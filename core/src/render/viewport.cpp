@@ -103,6 +103,19 @@ bool debugSwitch(const char* name) {
   return true;
 }
 
+// Android diagnostics only: "debug.omnicad.backend" = "vulkan" or "opengl" overrides the default
+// backend (KNOWN_GAPS G16). Elsewhere returns the default.
+Engine::Backend debugBackend(Engine::Backend fallback) {
+#if defined(__ANDROID__)
+  char value[PROP_VALUE_MAX] = {0};
+  if (__system_property_get("debug.omnicad.backend", value) > 0) {
+    if (std::strcmp(value, "vulkan") == 0) return Engine::Backend::VULKAN;
+    if (std::strcmp(value, "opengl") == 0) return Engine::Backend::OPENGL;
+  }
+#endif
+  return fallback;
+}
+
 template <typename T>
 void freeVector(void*, size_t, void* user) {
   delete static_cast<std::vector<T>*>(user);
@@ -125,6 +138,7 @@ struct Viewport::Impl {
   Material* edgeMat = nullptr;
   MaterialInstance* litMi = nullptr;
   MaterialInstance* edgeMi = nullptr;
+  MaterialInstance* unlitMi = nullptr;  // diagnostics: part drawn unlit (debug.omnicad.lit=0)
   IndirectLight* ibl = nullptr;
   ColorGrading* grading = nullptr;
   utils::Entity cameraEntity, sun, part, edges;
@@ -168,7 +182,7 @@ struct Viewport::Impl {
       uint64_t flags = cvPixelBuffer ? SwapChain::CONFIG_APPLE_CVPIXELBUFFER : 0;
       if (engine->getBackend() == Engine::Backend::OPENGL) flags |= SwapChain::CONFIG_READABLE;  // probe
       swapChain = engine->createSwapChain(window, flags);
-      probeFrames = 3;
+      probeFrames = engine->getBackend() == Engine::Backend::OPENGL ? 3 : 0;
 #if defined(__ANDROID__)
       auto* w = static_cast<ANativeWindow*>(window);
       logInfo("swapchain %p for window %p: buffers %dx%d format %d, view %ux%u", static_cast<void*>(swapChain),
@@ -253,7 +267,7 @@ struct Viewport::Impl {
     part = em.create();
     RenderableManager::Builder(1)
         .boundingBox(aabb)
-        .material(0, litMi)
+        .material(0, unlitMi ? unlitMi : litMi)
         .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, partVb, partIb, 0, ni)
         .culling(false)
         .castShadows(false)
@@ -513,6 +527,7 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
     i.width = std::max(1u, desc.width);
     i.height = std::max(1u, desc.height);
     Engine::Backend wanted = toFilament(desc.backend);
+    if (desc.backend == Backend::Default) wanted = debugBackend(wanted);
     i.engine = Engine::Builder().backend(wanted).build();
 #if !defined(__ANDROID__) && !defined(__APPLE__)
     if (!i.engine && desc.backend == Backend::Default) {
@@ -560,6 +575,14 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
     i.litMi->setPolygonOffset(1.0f, 1.0f);  // keep faces behind their edges
     i.edgeMi = i.edgeMat->createInstance();
     i.edgeMi->setParameter("color", float3{0.05f, 0.07f, 0.10f});
+#if defined(__ANDROID__)
+    if (!debugSwitch("debug.omnicad.lit")) {
+      i.unlitMi = i.edgeMat->createInstance();
+      i.unlitMi->setParameter("color", float3{0.38f, 0.55f, 0.78f});
+      i.unlitMi->setPolygonOffset(1.0f, 1.0f);
+      logInfo("part material: unlit (debug.omnicad.lit=0)");
+    }
+#endif
 
     i.sun = utils::EntityManager::get().create();
     LightManager::Builder(LightManager::Type::DIRECTIONAL)
@@ -621,6 +644,7 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
   if (i.swapChain) e->destroy(i.swapChain);
   e->destroy(i.litMi);
   e->destroy(i.edgeMi);
+  if (i.unlitMi) e->destroy(i.unlitMi);
   e->destroy(i.litMat);
   e->destroy(i.edgeMat);
   e->destroy(i.ibl);

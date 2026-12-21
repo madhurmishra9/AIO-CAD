@@ -34,11 +34,14 @@ done
 # Release build, installed once; the variants relaunch it with different debug properties.
 timeout -k 30 900 flutter run --release -d "$DEV" --no-resident > "$OUT/run-release.log" 2>&1 || true
 
-shot() {  # shot NAME POSTPROCESS COLORGRADING
-  local name=$1
+PROPS=(postprocess colorgrading lit backend)
+shot() {  # shot NAME POSTPROCESS COLORGRADING LIT BACKEND  (debug.omnicad.* values)
+  local name=$1; shift
+  local values=("$@") k
   adb -s "$DEV" shell am force-stop "$APP_ID" || true
-  adb -s "$DEV" shell setprop debug.omnicad.postprocess "$2" || true
-  adb -s "$DEV" shell setprop debug.omnicad.colorgrading "$3" || true
+  for k in 0 1 2 3; do
+    adb -s "$DEV" shell setprop "debug.omnicad.${PROPS[$k]}" "${values[$k]}" || true
+  done
   adb -s "$DEV" logcat -c || true
   adb -s "$DEV" shell am start -W -n "$APP_ID/.MainActivity" > "$OUT/start-$name.log" 2>&1 || true
   sleep 20
@@ -47,18 +50,21 @@ shot() {  # shot NAME POSTPROCESS COLORGRADING
   grep -E "OmniCAD|Filament|AndroidRuntime|FATAL" "$OUT/logcat-$name-full.txt" > "$OUT/logcat-$name.txt" || true
 }
 
-shot default 1 1
-shot no-colorgrading 1 0
-shot no-postprocess 0 1
-adb -s "$DEV" shell setprop debug.omnicad.postprocess 1 || true
-adb -s "$DEV" shell setprop debug.omnicad.colorgrading 1 || true
+VARIANTS=(default no-postprocess unlit unlit-no-postprocess vulkan)
+shot default              1 1 1 default
+shot no-postprocess       0 1 1 default
+shot unlit                1 1 0 default
+shot unlit-no-postprocess 0 1 0 default
+shot vulkan               1 1 1 vulkan
+for k in postprocess colorgrading lit; do adb -s "$DEV" shell setprop "debug.omnicad.$k" 1 || true; done
+adb -s "$DEV" shell setprop debug.omnicad.backend default || true
 
 {
   echo "integration test exit code: $test_rc"
-  for name in default no-colorgrading no-postprocess; do
+  for name in "${VARIANTS[@]}"; do
     python3 -I "$ROOT/tools/ci/check_cube_png.py" "$OUT/screen-$name.png"
     echo "$name: exit $?"
-    grep -hE "OmniCAD.*(engine:|probe)" "$OUT/logcat-$name.txt" | head -3
+    grep -hE "OmniCAD.*(engine:|probe|material|rror)|FATAL" "$OUT/logcat-$name.txt" | head -4
   done
 } 2>&1 | tee "$OUT/summary.txt"
 default_rc=$(sed -n 's/^default: exit //p' "$OUT/summary.txt")
