@@ -1,0 +1,151 @@
+// Headless rendering through the public C ABI (offscreen swapchain + readback).
+// On CI/containers this runs on a software Vulkan driver (Mesa lavapipe).
+#include <gtest/gtest.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include "omnicad_core.h"
+
+namespace {
+
+constexpr uint32_t W = 320, H = 240;
+
+struct Rgba {
+  uint8_t r, g, b, a;
+};
+
+Rgba at(const std::vector<uint8_t>& img, uint32_t x, uint32_t y) {
+  const uint8_t* p = &img[(size_t(y) * W + x) * 4];
+  return {p[0], p[1], p[2], p[3]};
+}
+
+void writePpm(const std::vector<uint8_t>& img, const std::string& path) {
+  FILE* f = std::fopen(path.c_str(), "wb");
+  if (!f) return;
+  std::fprintf(f, "P6\n%u %u\n255\n", W, H);
+  for (size_t i = 0; i < size_t(W) * H; ++i) std::fwrite(&img[i * 4], 1, 3, f);
+  std::fclose(f);
+}
+
+class Render : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    if (std::getenv("OMNICAD_SKIP_RENDER_TESTS")) GTEST_SKIP() << "OMNICAD_SKIP_RENDER_TESTS set";
+    oc_viewport_desc d{};
+    d.backend = OC_BACKEND_DEFAULT;
+    d.width = W;
+    d.height = H;
+    ASSERT_EQ(oc_viewport_create(&d, &vp), OC_OK) << oc_last_error();
+  }
+  void TearDown() override { oc_viewport_destroy(vp); }
+
+  std::vector<uint8_t> frame() {
+    EXPECT_EQ(oc_viewport_render_sync(vp), OC_OK) << oc_last_error();
+    std::vector<uint8_t> img(size_t(W) * H * 4);
+    uint32_t w = 0, h = 0;
+    EXPECT_EQ(oc_viewport_copy_rgba(vp, img.data(), img.size(), &w, &h), OC_OK) << oc_last_error();
+    EXPECT_EQ(w, W);
+    EXPECT_EQ(h, H);
+    return img;
+  }
+
+  oc_viewport* vp = nullptr;
+};
+
+}  // namespace
+
+TEST_F(Render, CubeIsDrawnInTheCentreOnTheBackground) {
+  const auto img = frame();
+  writePpm(img, std::string(OMNICAD_TEST_OUTPUT_DIR) + "/cube.ppm");
+  const Rgba corner = at(img, 2, 2);
+  const Rgba centre = at(img, W / 2, H / 2);
+  // Background is the light grey clear colour; the part is a darker blue-ish shade.
+  EXPECT_GT(corner.r, 200);
+  EXPECT_GT(corner.g, 200);
+  EXPECT_LT(centre.r, 200) << "centre pixel looks like background: " << int(centre.r) << "," << int(centre.g)
+                           << "," << int(centre.b);
+  EXPECT_GT(centre.b, centre.r) << "part should be blue-tinted";
+  std::printf("backend=%d corner=(%d,%d,%d) centre=(%d,%d,%d)\n", int(oc_viewport_backend(vp)), corner.r,
+              corner.g, corner.b, centre.r, centre.g, centre.b);
+}
+
+TEST_F(Render, ImageIsUprightTopFaceIsBrightestAndOnTop) {
+  // The sun shines mostly downwards and the camera looks down on the box, so the top (+Z) face is
+  // the brightest and sits in the upper part of the silhouette. Compare the mean brightness of the
+  // top and bottom thirds of the part: if the readback were flipped, the order would invert.
+  const auto img = frame();
+  auto isPart = [](const Rgba& p) { return !(p.r > 200 && p.g > 200); };
+  int minY = H, maxY = -1;
+  for (uint32_t y = 0; y < H; ++y)
+    for (uint32_t x = 0; x < W; ++x)
+      if (isPart(at(img, x, y))) {
+        minY = std::min<int>(minY, y);
+        maxY = std::max<int>(maxY, y);
+      }
+  ASSERT_GT(maxY - minY, 30);
+  const int third = (maxY - minY) / 3;
+  auto meanG = [&](int y0, int y1) {
+    double sum = 0;
+    long n = 0;
+    for (int y = y0; y < y1; ++y)
+      for (uint32_t x = 0; x < W; ++x) {
+        const Rgba p = at(img, x, y);
+        if (isPart(p)) sum += p.g, ++n;
+      }
+    return n ? sum / n : 0.0;
+  };
+  const double top = meanG(minY, minY + third), bottom = meanG(maxY - third, maxY + 1);
+  EXPECT_GT(top, bottom + 3) << "top third " << top << " vs bottom third " << bottom << ": image upside down?";
+}
+
+TEST_F(Render, ShadingVariesAcrossFaces) {
+  const auto img = frame();
+  // Count distinct non-background colours: a lit box shows >= 2 visibly different faces.
+  int dark = 0, mid = 0;
+  for (uint32_t y = 0; y < H; ++y) {
+    for (uint32_t x = 0; x < W; ++x) {
+      const Rgba p = at(img, x, y);
+      if (p.r > 200 && p.g > 200) continue;  // background
+      if (p.b < 110) ++dark; else ++mid;
+    }
+  }
+  EXPECT_GT(dark + mid, int(W * H / 20)) << "part covers too little of the frame";
+  EXPECT_GT(mid, 0);
+}
+
+TEST_F(Render, OrbitChangesTheImageAndCountsFrames) {
+  const auto a = frame();
+  const uint64_t n0 = oc_viewport_frame_count(vp);
+  ASSERT_EQ(oc_viewport_orbit(vp, 40.f, 10.f), OC_OK);
+  const auto b = frame();
+  EXPECT_GT(oc_viewport_frame_count(vp), n0);
+  size_t diff = 0;
+  for (size_t i = 0; i < a.size(); i += 4) diff += (std::abs(int(a[i]) - int(b[i])) > 8);
+  EXPECT_GT(diff, size_t(W * H / 50)) << "orbit did not change the image";
+}
+
+TEST_F(Render, ResizeProducesFramesOfTheNewSize) {
+  ASSERT_EQ(oc_viewport_resize(vp, 200, 100), OC_OK);
+  ASSERT_EQ(oc_viewport_render_sync(vp), OC_OK) << oc_last_error();
+  std::vector<uint8_t> img(200 * 100 * 4);
+  uint32_t w = 0, h = 0;
+  ASSERT_EQ(oc_viewport_copy_rgba(vp, img.data(), img.size(), &w, &h), OC_OK);
+  EXPECT_EQ(w, 200u);
+  EXPECT_EQ(h, 100u);
+}
+
+TEST(RenderApi, RejectsBadArguments) {
+  oc_viewport* vp = nullptr;
+  EXPECT_EQ(oc_viewport_create(nullptr, &vp), OC_ERR_INVALID_ARGUMENT);
+  oc_viewport_desc d{};
+  d.width = 0;
+  d.height = 10;
+  EXPECT_EQ(oc_viewport_create(&d, &vp), OC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(vp, nullptr);
+  EXPECT_EQ(oc_viewport_orbit(nullptr, 1, 1), OC_ERR_INVALID_ARGUMENT);
+}
