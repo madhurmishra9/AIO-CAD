@@ -122,9 +122,9 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
-          # swangle_indirect = ANGLE on SwiftShader Vulkan (modern GLES). The legacy swiftshader_indirect
-          # GLES 3.0 translator makes Filament output a white frame (KNOWN_GAPS G16).
-          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim
+          # GLES 3.0 translator. (swangle_indirect was too slow and lost adb on the runners.)
+          # Filament outputs a white frame here (KNOWN_GAPS G16); the script probes variants.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           # Integration test, screenshots with and without Impeller, logcat, and a pixel check
           # that the cube is actually on screen (the frame counter alone doesn't prove that).
