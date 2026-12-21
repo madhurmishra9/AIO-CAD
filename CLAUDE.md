@@ -43,7 +43,7 @@ cmake --build build/core && ctest --test-dir build/core --output-on-failure
 # Flutter
 cd app && flutter pub get && flutter analyze && flutter test
 flutter build linux --release
-flutter build apk --release --split-per-abi        # needs both android OCCT targets, or:
+flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64  # needs both android OCCT targets, or:
 flutter build apk --release --target-platform android-arm64
 xvfb-run -a flutter test integration_test/cube_test.dart -d linux
 

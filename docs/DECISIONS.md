@@ -52,7 +52,7 @@ Licensing statements here are engineering analysis, **not legal advice**. ADR-00
 
 **Decision.**
 - **OCCT 7.9.3** (tag `V7_9_3`) for M0. OCCT 8.0.x is released (8.0.2 at time of writing), but it changes build options and the data-exchange plugin layout. We evaluate upgrading at the start of M1, before any shape cache is persisted in `.omc` (the B-rep cache is version-tagged and disposable either way).
-- Toolkits built: FoundationClasses, ModelingData, ModelingAlgorithms (gives TKPrim, TKBO, TKBool, TKFillet, TKOffset, TKFeat, TKMesh, TKHLR, TKShHealing, TKTopAlgo…), DataExchange limited to STEP/IGES/STL/OBJ/glTF (TKDE*, TKXSBase, TKXCAF, TKLCAF/TKCAF as required). **Not built:** Visualization (TKV3d, TKOpenGl), Draw, ApplicationFramework beyond what XCAF needs, FreeType/Tcl/Tk/FreeImage/VTK integrations.
+- Toolkits built: FoundationClasses, ModelingData, ModelingAlgorithms (gives TKPrim, TKBO, TKBool, TKFillet, TKOffset, TKFeat, TKMesh, TKHLR, TKShHealing, TKTopAlgo…), DataExchange limited to STEP/IGES/STL/OBJ/glTF (TKDE*, TKXSBase, TKXCAF, TKLCAF/TKCAF as required). **Not built:** TKOpenGl and the other Visualization drivers, Draw, ApplicationFramework beyond what XCAF needs, FreeType/Tcl/Tk/FreeImage/VTK integrations. *Measured in M0:* XCAF depends on TKVCAF → TKV3d → TKService, so those three Visualization toolkits are built and shipped (about 4.4 MB) even though we never use OCCT's viewer. Dropping them needs STEP without XCAF (plain `STEPControl`), which we revisit when M5 settles which STEP metadata (colours, names) we keep.
 - **Shared libraries on every platform** (see ADR-004 for why): `.so` (Android/Linux), `.dll` (Windows), `.dylib`/`.framework` (macOS/iOS).
 - Compiled with `-ffp-contract=off` (MSVC `/fp:precise`) to reduce cross-platform floating-point divergence.
 - Built by `tools/build_occt.sh`, cached per `(target, OCCT tag, toolchain)` locally in `.deps/` and in CI.
@@ -63,7 +63,7 @@ Licensing statements here are engineering analysis, **not legal advice**. ADR-00
 
 | Target | Wall time | Installed libs (stripped) | Notes |
 |---|---|---|---|
-| linux-x86_64 | *see M0 report* | | |
+| linux-x86_64 | ≈75 min (clang 18 + libc++, Release) | 61 MB, 47 toolkits | Built in the dev container |
 | android-arm64-v8a | *see M0 report* | | |
 | android-x86_64 | *see M0 report* | | |
 
