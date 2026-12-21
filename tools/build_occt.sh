@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# Build Open CASCADE (OCCT) as shared libraries for one target (ADR-003, ADR-004).
+#
+# Usage: tools/build_occt.sh --target <linux|android-arm64|android-x86_64|macos|ios|iossim|windows>
+#                            [--jobs N] [--deps-dir DIR] [--clean]
+#
+# Output: $DEPS/occt/<target>/install/{include,lib,...}
+# Environment:
+#   ANDROID_NDK_HOME   required for android-* targets
+#   OMNICAD_DEPS       overrides the default deps dir (<repo>/.deps)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC1091
+source "$ROOT/third_party/versions.env"
+
+TARGET=""
+JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+DEPS="${OMNICAD_DEPS:-$ROOT/.deps}"
+CLEAN=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --target) TARGET="$2"; shift 2 ;;
+    --jobs) JOBS="$2"; shift 2 ;;
+    --deps-dir) DEPS="$2"; shift 2 ;;
+    --clean) CLEAN=1; shift ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+[[ -n "$TARGET" ]] || { echo "--target is required" >&2; exit 2; }
+
+SRC="$DEPS/src/occt"
+OUT="$DEPS/occt/$TARGET"
+BUILD="$OUT/build"
+INSTALL="$OUT/install"
+STAMP="$INSTALL/.omnicad-stamp"
+WANT_STAMP="$OCCT_TAG $OCCT_COMMIT $TARGET $(sha256sum "$0" 2>/dev/null | cut -c1-16 || shasum -a 256 "$0" | cut -c1-16)"
+
+if [[ $CLEAN -eq 0 && -f "$STAMP" && "$(cat "$STAMP")" == "$WANT_STAMP" ]]; then
+  echo "OCCT $OCCT_TAG for $TARGET is up to date: $INSTALL"
+  exit 0
+fi
+
+# --- source ---------------------------------------------------------------
+if [[ ! -d "$SRC/.git" ]]; then
+  mkdir -p "$DEPS/src"
+  GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --branch "$OCCT_TAG" "$OCCT_REPO" "$SRC"
+fi
+HAVE="$(git -C "$SRC" rev-parse HEAD)"
+if [[ "$HAVE" != "$OCCT_COMMIT" ]]; then
+  echo "OCCT checkout at $HAVE, expected $OCCT_COMMIT ($OCCT_TAG)" >&2
+  exit 1
+fi
+
+rm -rf "$BUILD" "$INSTALL"
+mkdir -p "$BUILD"
+
+# --- common options -------------------------------------------------------
+# Only kernel + modelling + data exchange. Visualization toolkits that DataExchange (XCAF)
+# depends on are pulled in automatically by OCCT's dependency resolution, but without OpenGL,
+# FreeType, Tk or X11.
+COMMON=(
+  -G Ninja
+  -DCMAKE_BUILD_TYPE=Release
+  -DCMAKE_INSTALL_PREFIX="$INSTALL"
+  -DBUILD_LIBRARY_TYPE=Shared
+  -DBUILD_CPP_STANDARD=C++17
+  -DBUILD_MODULE_FoundationClasses=ON
+  -DBUILD_MODULE_ModelingData=ON
+  -DBUILD_MODULE_ModelingAlgorithms=ON
+  -DBUILD_MODULE_DataExchange=ON
+  -DBUILD_MODULE_ApplicationFramework=OFF
+  -DBUILD_MODULE_Visualization=OFF
+  -DBUILD_MODULE_Draw=OFF
+  -DBUILD_MODULE_DETools=OFF
+  -DBUILD_DOC_Overview=OFF
+  -DBUILD_SAMPLES_QT=OFF
+  -DBUILD_Inspector=OFF
+  -DBUILD_USE_PCH=OFF
+  -DUSE_TK=OFF -DUSE_FREETYPE=OFF -DUSE_FREEIMAGE=OFF -DUSE_FFMPEG=OFF -DUSE_OPENVR=OFF
+  -DUSE_RAPIDJSON=OFF -DUSE_DRACO=OFF -DUSE_TBB=OFF -DUSE_VTK=OFF -DUSE_EIGEN=OFF
+  -DUSE_OPENGL=OFF -DUSE_GLES2=OFF -DUSE_XLIB=OFF -DUSE_D3D=OFF
+  -DINSTALL_DIR_LAYOUT=Unix
+)
+FP_FLAGS="-ffp-contract=off"
+
+case "$TARGET" in
+  linux)
+    # clang + libc++ to match Filament's prebuilt Linux libraries (ADR-006).
+    EXTRA=(
+      -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+      -DCMAKE_CXX_FLAGS="-stdlib=libc++ $FP_FLAGS"
+      -DCMAKE_C_FLAGS="$FP_FLAGS"
+      -DCMAKE_SHARED_LINKER_FLAGS="-stdlib=libc++"
+      -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++"
+    )
+    ;;
+  android-arm64|android-x86_64)
+    : "${ANDROID_NDK_HOME:?ANDROID_NDK_HOME must point at an Android NDK}"
+    ABI=arm64-v8a; [[ "$TARGET" == android-x86_64 ]] && ABI=x86_64
+    EXTRA=(
+      -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
+      -DANDROID_ABI="$ABI"
+      -DANDROID_PLATFORM="android-$ANDROID_MIN_SDK"
+      -DANDROID_STL=c++_shared
+      -DCMAKE_CXX_FLAGS="$FP_FLAGS"
+      -DCMAKE_C_FLAGS="$FP_FLAGS"
+    )
+    ;;
+  macos)
+    EXTRA=(
+      -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+      -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+      -DCMAKE_CXX_FLAGS="$FP_FLAGS" -DCMAKE_C_FLAGS="$FP_FLAGS"
+    )
+    ;;
+  ios|iossim)
+    SYSROOT=iphoneos; [[ "$TARGET" == iossim ]] && SYSROOT=iphonesimulator
+    EXTRA=(
+      -DCMAKE_SYSTEM_NAME=iOS
+      -DCMAKE_OSX_SYSROOT="$SYSROOT"
+      -DCMAKE_OSX_ARCHITECTURES=arm64
+      -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0
+      -DCMAKE_CXX_FLAGS="$FP_FLAGS" -DCMAKE_C_FLAGS="$FP_FLAGS"
+      -DCMAKE_MACOSX_BUNDLE=OFF
+    )
+    ;;
+  windows)
+    EXTRA=(-DCMAKE_CXX_FLAGS="/fp:precise /EHsc" -DCMAKE_C_FLAGS="/fp:precise")
+    ;;
+  *) echo "unknown target: $TARGET" >&2; exit 2 ;;
+esac
+
+START=$(date +%s)
+cmake -S "$SRC" -B "$BUILD" "${COMMON[@]}" "${EXTRA[@]}"
+cmake --build "$BUILD" --parallel "$JOBS"
+cmake --install "$BUILD" --strip
+END=$(date +%s)
+
+echo "$WANT_STAMP" > "$STAMP"
+SIZE="$(du -sh "$INSTALL/lib" | cut -f1)"
+echo "OCCT $OCCT_TAG for $TARGET built in $(( (END-START)/60 )) min; libs: $SIZE -> $INSTALL"
+# Keep the build tree small for caches: object files are not needed after install.
+rm -rf "$BUILD"
