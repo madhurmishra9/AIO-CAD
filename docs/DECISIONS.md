@@ -64,8 +64,10 @@ Licensing statements here are engineering analysis, **not legal advice**. ADR-00
 | Target | Wall time | Installed libs (stripped) | Notes |
 |---|---|---|---|
 | linux-x86_64 | ≈75 min (clang 18 + libc++, Release) | 61 MB, 47 toolkits | Built in the dev container |
-| android-arm64-v8a | *see M0 report* | | |
-| android-x86_64 | *see M0 report* | | |
+| android-arm64-v8a | ≈21 min (NDK 30, dev container) | 62 MB | 23 toolkits end up in the APK (link dependencies of the core) |
+| android-x86_64 | ≈21 min (CI job) | — | Built in CI only |
+
+CI job times on GitHub-hosted runners, cache cold, including checkout (deps.yml, M0): linux 30 min, android-arm64 24 min, android-x86_64 21 min, macos 43 min, ios 23 min, iossim 21 min, windows 38 min. With a warm cache every job takes under a minute.
 
 ---
 
