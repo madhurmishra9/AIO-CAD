@@ -3,7 +3,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstdarg>
+#include <cstdio>
 #include <future>
+
+#if defined(__ANDROID__)
+#include <android/log.h>
+#include <android/native_window.h>
+#endif
 
 #include <filament/Camera.h>
 #include <filament/ColorGrading.h>
@@ -69,6 +76,20 @@ Backend fromFilament(Engine::Backend b) {
   }
 }
 
+// Diagnostics: logcat on Android, stderr elsewhere.
+void logInfo(const char* fmt, ...) {
+  va_list args;
+  va_start(args, fmt);
+#if defined(__ANDROID__)
+  __android_log_vprint(ANDROID_LOG_INFO, "OmniCAD", fmt, args);
+#else
+  std::fputs("OmniCAD: ", stderr);
+  std::vfprintf(stderr, fmt, args);
+  std::fputc('\n', stderr);
+#endif
+  va_end(args);
+}
+
 template <typename T>
 void freeVector(void*, size_t, void* user) {
   delete static_cast<std::vector<T>*>(user);
@@ -113,6 +134,12 @@ struct Viewport::Impl {
   // row first. Metal/Windows readback paths must be verified when they are enabled (M1).
   bool readbackBottomUp = false;
   bool readbackDone = false;
+  // Window swapchains: the first frames read back the centre pixel and log it, so a device or
+  // emulator log shows whether the engine drew into the window (as opposed to the compositor
+  // not showing it).
+  int probeFrames = 0;
+  uint8_t probe[4] = {0, 0, 0, 0};
+  bool probeDone = false;
 
   void createSwapChain(void* window, bool cvPixelBuffer) {
     if (swapChain) {
@@ -126,7 +153,17 @@ struct Viewport::Impl {
       swapChain = engine->createSwapChain(width, height, SwapChain::CONFIG_READABLE);
     } else {
       uint64_t flags = cvPixelBuffer ? SwapChain::CONFIG_APPLE_CVPIXELBUFFER : 0;
+      if (engine->getBackend() == Engine::Backend::OPENGL) flags |= SwapChain::CONFIG_READABLE;  // probe
       swapChain = engine->createSwapChain(window, flags);
+      probeFrames = 3;
+#if defined(__ANDROID__)
+      auto* w = static_cast<ANativeWindow*>(window);
+      logInfo("swapchain %p for window %p: buffers %dx%d format %d, view %ux%u", static_cast<void*>(swapChain),
+              window, ANativeWindow_getWidth(w), ANativeWindow_getHeight(w), ANativeWindow_getFormat(w), width,
+              height);
+#else
+      logInfo("swapchain %p for window %p, view %ux%u", static_cast<void*>(swapChain), window, width, height);
+#endif
     }
   }
 
@@ -247,6 +284,7 @@ struct Viewport::Impl {
   }
 
   static void onReadback(void*, size_t, void* user) { static_cast<Impl*>(user)->readbackDone = true; }
+  static void onProbe(void*, size_t, void* user) { static_cast<Impl*>(user)->probeDone = true; }
 
   // Renders one frame. Returns true if a frame was produced.
   bool renderFrame() {
@@ -262,7 +300,33 @@ struct Viewport::Impl {
                                                               backend::PixelDataFormat::RGBA,
                                                               backend::PixelDataType::UBYTE, &onReadback, this));
         }
+        const bool probing = !offscreen && probeFrames > 0;
+        if (probing) {
+          probeDone = false;
+          renderer->readPixels(width / 2, height / 2, 1, 1,
+                               backend::PixelBufferDescriptor(probe, sizeof(probe), backend::PixelDataFormat::RGBA,
+                                                              backend::PixelDataType::UBYTE, &onProbe, this));
+        }
         renderer->endFrame();
+        if (!offscreen && !probing) {
+          // Window mode: wait until the driver has presented (eglSwapBuffers/vkQueuePresent ran), so
+          // the image is in the platform's surface when on_frame tells the UI to redraw. Costs a GPU
+          // sync per frame; acceptable for on-demand rendering (KNOWN_GAPS G15).
+          engine->flushAndWait();
+        }
+        if (probing) {
+          --probeFrames;
+          for (int i = 0; i < 100 && !probeDone; ++i) {
+            engine->flushAndWait();
+            engine->pumpMessageQueues();
+          }
+          if (probeDone) {
+            logInfo("window frame probe: centre pixel rgba(%u,%u,%u,%u) of %ux%u", probe[0], probe[1], probe[2],
+                    probe[3], width, height);
+          } else {
+            logInfo("window frame probe: readback did not complete");
+          }
+        }
         if (offscreen) {
           // Wait for the GPU and deliver the readback callback on this thread.
           for (int i = 0; i < 100 && !readbackDone; ++i) {
