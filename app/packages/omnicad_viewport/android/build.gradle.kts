@@ -25,6 +25,16 @@ plugins {
     id("com.android.library")
 }
 
+// ADR-010: arm64 devices + x86_64 emulators/Chromebooks. No 32-bit. `flutter build apk
+// --target-platform ...` passes the ABIs it wants as -Ptarget-platform; build only those, so a
+// single-ABI build doesn't need OCCT for the other one.
+val supportedAbis = mapOf("android-arm64" to "arm64-v8a", "android-x64" to "x86_64")
+val nativeAbis: List<String> = (findProperty("target-platform") as String?)
+    ?.split(",")
+    ?.mapNotNull { supportedAbis[it.trim()] }
+    ?.takeIf { it.isNotEmpty() }
+    ?: supportedAbis.values.toList()
+
 android {
     namespace = "dev.omnicad.omnicad_viewport"
 
@@ -42,13 +52,12 @@ android {
     }
 
     // Keep in sync with third_party/versions.env (ANDROID_NDK_VERSION, ANDROID_MIN_SDK).
-    ndkVersion = "28.2.13676358"
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         minSdk = 26
         ndk {
-            // ADR-010: arm64 devices + x86_64 emulators/Chromebooks. No 32-bit.
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += nativeAbis
         }
         externalNativeBuild {
             cmake {
