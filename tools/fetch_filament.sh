@@ -49,5 +49,12 @@ fi
 
 rm -rf "$DEST"; mkdir -p "$DEST"
 tar xzf "$TGZ" -C "$DEST"
+# Most packages unpack into filament/; the Windows one unpacks flat. Normalise to filament/.
+if [[ ! -d "$DEST/filament" ]]; then
+  mkdir "$DEST/filament.tmp"
+  find "$DEST" -mindepth 1 -maxdepth 1 ! -name filament.tmp -exec mv {} "$DEST/filament.tmp/" \;
+  mv "$DEST/filament.tmp" "$DEST/filament"
+fi
+[[ -f "$DEST/filament/include/filament/Engine.h" ]] || { echo "unexpected Filament package layout in $TGZ" >&2; exit 1; }
 echo "$FILAMENT_VERSION" > "$STAMP"
 echo "Filament $FILAMENT_VERSION ($PKG) unpacked: $DEST"
