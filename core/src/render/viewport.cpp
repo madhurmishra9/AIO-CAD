@@ -6,11 +6,15 @@
 #include <cstdarg>
 #include <cstdio>
 #include <future>
+#include <vector>
 
 #if defined(__ANDROID__)
 #include <android/log.h>
 #include <android/native_window.h>
+#include <dlfcn.h>
 #include <sys/system_properties.h>
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan.h>
 #endif
 
 #include <filament/Camera.h>
@@ -52,6 +56,55 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
+#if defined(__ANDROID__)
+// Android default backend (ADR-006): Vulkan when the device has a Vulkan 1.1 driver, which
+// Filament requires; GLES otherwise. Probed with the loader directly, because Filament aborts
+// rather than failing softly when Vulkan is unusable. Result cached for the process.
+bool androidVulkanUsable() {
+  static const bool usable = [] {
+    void* lib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) return false;
+    bool ok = false;
+    auto getProc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(lib, "vkGetInstanceProcAddr"));
+    auto version = getProc ? reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
+                                 getProc(nullptr, "vkEnumerateInstanceVersion"))
+                           : nullptr;
+    auto create = getProc ? reinterpret_cast<PFN_vkCreateInstance>(getProc(nullptr, "vkCreateInstance")) : nullptr;
+    uint32_t instanceVersion = 0;
+    if (version && create && version(&instanceVersion) == VK_SUCCESS && instanceVersion >= VK_API_VERSION_1_1) {
+      VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+      app.apiVersion = VK_API_VERSION_1_1;
+      VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+      info.pApplicationInfo = &app;
+      VkInstance instance = VK_NULL_HANDLE;
+      if (create(&info, nullptr, &instance) == VK_SUCCESS) {
+        auto enumerate = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(
+            getProc(instance, "vkEnumeratePhysicalDevices"));
+        auto props = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
+            getProc(instance, "vkGetPhysicalDeviceProperties"));
+        auto destroy = reinterpret_cast<PFN_vkDestroyInstance>(getProc(instance, "vkDestroyInstance"));
+        uint32_t n = 0;
+        if (enumerate && props && enumerate(instance, &n, nullptr) == VK_SUCCESS && n > 0) {
+          std::vector<VkPhysicalDevice> devices(n);
+          const VkResult listed = enumerate(instance, &n, devices.data());
+          if (listed == VK_SUCCESS || listed == VK_INCOMPLETE) {
+            for (uint32_t k = 0; k < n && !ok; ++k) {
+              VkPhysicalDeviceProperties p{};
+              props(devices[k], &p);
+              ok = p.apiVersion >= VK_API_VERSION_1_1;
+            }
+          }
+        }
+        if (destroy) destroy(instance, nullptr);
+      }
+    }
+    dlclose(lib);
+    return ok;
+  }();
+  return usable;
+}
+#endif
+
 Engine::Backend toFilament(Backend b) {
   switch (b) {
     case Backend::OpenGL: return Engine::Backend::OPENGL;
@@ -60,7 +113,7 @@ Engine::Backend toFilament(Backend b) {
     case Backend::Default: break;
   }
 #if defined(__ANDROID__)
-  return Engine::Backend::OPENGL;
+  return androidVulkanUsable() ? Engine::Backend::VULKAN : Engine::Backend::OPENGL;
 #elif defined(__APPLE__)
   return Engine::Backend::METAL;
 #else

@@ -2,8 +2,8 @@
 # CI only: runs on a booted emulator (emulator-5554) from the repository root.
 #  1. integration test (engine starts, frames are produced, orbit works)
 #  2. installs the release app and takes a screenshot + logcat with the default rendering settings
-#  3. relaunches it with diagnostic switches (debug.omnicad.* properties, KNOWN_GAPS G16) to narrow
-#     down GPU-specific rendering problems
+#  3. relaunches it with diagnostic switches (debug.omnicad.* properties, KNOWN_GAPS G16): the GLES
+#     fallback backend, with and without lit shading / post-processing
 #  4. pixel check: the cube must be visible in the default configuration
 # Usage: tools/ci/android_emulator_check.sh OUT_DIR
 set -u
@@ -50,12 +50,13 @@ shot() {  # shot NAME POSTPROCESS COLORGRADING LIT BACKEND  (debug.omnicad.* val
   grep -E "OmniCAD|Filament|AndroidRuntime|FATAL" "$OUT/logcat-$name-full.txt" > "$OUT/logcat-$name.txt" || true
 }
 
-VARIANTS=(default no-postprocess unlit unlit-no-postprocess vulkan)
-shot default              1 1 1 default
-shot no-postprocess       0 1 1 default
-shot unlit                1 1 0 default
-shot unlit-no-postprocess 0 1 0 default
-shot vulkan               1 1 1 vulkan
+# default: the shipped configuration (Vulkan where the device has Vulkan 1.1, ADR-006); gated.
+# opengl*: the GLES fallback, which renders wrongly on the emulator's GLES translator (G16); kept
+# as evidence so a change in that behaviour shows up.
+VARIANTS=(default opengl opengl-unlit-no-postprocess)
+shot default                     1 1 1 default
+shot opengl                      1 1 1 opengl
+shot opengl-unlit-no-postprocess 0 1 0 opengl
 for k in postprocess colorgrading lit; do adb -s "$DEV" shell setprop "debug.omnicad.$k" 1 || true; done
 adb -s "$DEV" shell setprop debug.omnicad.backend default || true
 
