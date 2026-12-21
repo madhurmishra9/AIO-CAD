@@ -108,6 +108,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Emulator integration test
+        timeout-minutes: 45
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -181,7 +182,11 @@ jobs:
         run: |
           cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
           cmake --build build/core
-          PATH="$PWD/.deps/occt/windows/install/bin:$PWD/build/core:$PATH" ctest --test-dir build/core --output-on-failure
+          # The runner has no GPU driver (no Vulkan ICD, only GDI OpenGL 1.1), so the GPU render tests
+          # can't run here; they run on Linux (lavapipe) and macOS (Metal). KNOWN_GAPS G13.
+          echo "Skipping Render.* GPU tests on Windows: no GPU driver on the runner (KNOWN_GAPS G13)"
+          PATH="$PWD/.deps/occt/windows/install/bin:$PWD/build/core:$PATH" ctest --test-dir build/core --output-on-failure -E '^Render\.'
+
       - uses: subosito/flutter-action@v2
         with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
       - name: Flutter Windows build

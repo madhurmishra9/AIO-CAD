@@ -12,14 +12,29 @@ APP_ID=dev.omnicad.omnicad
 DEV=emulator-5554
 cd "$ROOT/app"
 
-flutter test integration_test/cube_test.dart -d "$DEV" --timeout 10m 2>&1 | tee "$OUT/emulator-test.log"
-test_rc=${PIPESTATUS[0]}
+# Whole-session logcat, so a hang or crash anywhere below leaves evidence.
+adb -s "$DEV" logcat -v time > "$OUT/logcat-session.txt" 2>&1 &
+LOGCAT_PID=$!
+trap 'kill $LOGCAT_PID 2>/dev/null || true' EXIT
+
+# Hard time limits: a stuck emulator or VM-service connection must not stall the job.
+# One retry, because emulator connections are occasionally flaky.
+test_rc=1
+for attempt in 1 2; do
+  echo "== integration test, attempt $attempt" | tee -a "$OUT/emulator-test.log"
+  timeout -k 30 900 flutter test integration_test/cube_test.dart -d "$DEV" --timeout 10m 2>&1 \
+    | tee -a "$OUT/emulator-test.log"
+  test_rc=${PIPESTATUS[0]}
+  [[ "$test_rc" == 0 ]] && break
+  echo "== attempt $attempt failed (exit $test_rc)" | tee -a "$OUT/emulator-test.log"
+  adb -s "$DEV" shell am force-stop "$APP_ID" || true
+done
 
 shot() {  # shot NAME FLUTTER_RUN_ARGS...
   local name=$1; shift
   adb -s "$DEV" shell am force-stop "$APP_ID" || true
   adb -s "$DEV" logcat -c || true
-  flutter run -d "$DEV" --no-resident "$@" > "$OUT/run-$name.log" 2>&1 || true
+  timeout -k 30 600 flutter run -d "$DEV" --no-resident "$@" > "$OUT/run-$name.log" 2>&1 || true
   sleep 20
   adb -s "$DEV" exec-out screencap -p > "$OUT/screen-$name.png" || true
   adb -s "$DEV" logcat -d -v time > "$OUT/logcat-$name-full.txt" || true
