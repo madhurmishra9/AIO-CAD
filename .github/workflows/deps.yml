@@ -1,0 +1,48 @@
+# Pre-warms the OCCT caches used by ci.yml for every target (ADR-010). Runs when the OCCT pin or
+# build script changes, weekly (caches expire after 7 days unused), or by hand.
+name: Deps
+
+on:
+  push:
+    paths: ["third_party/versions.env", "tools/build_occt.sh", ".github/actions/occt/**", ".github/workflows/deps.yml"]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+jobs:
+  occt:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux, os: ubuntu-24.04 }
+          - { target: android-arm64, os: ubuntu-24.04 }
+          - { target: android-x86_64, os: ubuntu-24.04 }
+          - { target: macos, os: macos-15 }
+          - { target: ios, os: macos-15 }
+          - { target: iossim, os: macos-15 }
+          - { target: windows, os: windows-2025 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clang ninja-build libc++-dev libc++abi-dev
+      - if: startsWith(matrix.target, 'android')
+        run: |
+          ndk=$(grep '^ANDROID_NDK_VERSION=' third_party/versions.env | cut -d= -f2)
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+      - if: runner.os == 'macOS'
+        run: brew install ninja
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - uses: ./.github/actions/occt
+        with: { target: "${{ matrix.target }}" }
+      - name: Report size
+        run: du -sh .deps/occt/${{ matrix.target }}/install/lib .deps/occt/${{ matrix.target }}/install/bin 2>/dev/null || true

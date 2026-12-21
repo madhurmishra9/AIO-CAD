@@ -1,0 +1,195 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.50.3"
+  NDK_VERSION: "28.2.13676358"
+
+jobs:
+  # ---------------------------------------------------------------- Linux: core + app
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clang ninja-build pkg-config \
+            libc++-dev libc++abi-dev libgtk-3-dev xvfb mesa-vulkan-drivers libvulkan-dev libegl-dev \
+            libgles-dev libx11-dev libclang-dev
+      - uses: ./.github/actions/occt
+        with: { target: linux }
+      - uses: ./.github/actions/engine-deps
+        with: { filament-target: linux }
+      - name: Core build + tests (headless Vulkan via lavapipe)
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/core
+          ctest --test-dir build/core --output-on-failure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-render-test-output
+          path: build/core/tests/*.ppm
+          if-no-files-found: ignore
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
+      - name: Flutter analyze + unit tests
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+      - name: Dart FFI test against the built core
+        working-directory: app/packages/omnicad_viewport
+        env:
+          OMNICAD_CORE_LIB: ${{ github.workspace }}/build/core/libomnicad_core.so
+        run: flutter test test/core_ffi_test.dart
+      - name: Linux app build
+        working-directory: app
+        env: { CC: clang, CXX: clang++ }
+        run: flutter build linux --release
+      - name: Linux integration test (Xvfb)
+        working-directory: app
+        env: { CC: clang, CXX: clang++ }
+        run: xvfb-run -a flutter test integration_test/cube_test.dart -d linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omnicad-linux-x64
+          path: app/build/linux/x64/release/bundle
+
+  # ---------------------------------------------------------------- Android: APK + emulator
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clang ninja-build libc++-dev libc++abi-dev libx11-dev
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - name: Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" "cmake;3.22.1" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/occt
+        with: { target: android-arm64 }
+      - uses: ./.github/actions/occt
+        with: { target: android-x86_64 }
+      - uses: ./.github/actions/engine-deps
+        with: { filament-target: android }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
+      - name: Build APKs
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omnicad-android-apks
+          path: app/build/app/outputs/flutter-apk/*.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Emulator integration test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          working-directory: app
+          script: |
+            flutter test integration_test/cube_test.dart -d emulator-5554 --timeout 10m 2>&1 | tee ../emulator-test.log
+            flutter run --release -d emulator-5554 --no-resident || true
+            sleep 15 && adb exec-out screencap -p > ../android-emulator.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-emulator-evidence
+          path: |
+            emulator-test.log
+            android-emulator.png
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------- Apple: macOS + iOS build spike
+  apple:
+    runs-on: macos-15
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ninja
+      - uses: ./.github/actions/occt
+        with: { target: macos }
+      - uses: ./.github/actions/occt
+        with: { target: ios }
+      - uses: ./.github/actions/occt
+        with: { target: iossim }
+      - uses: ./.github/actions/engine-deps
+        with: { filament-target: ios }
+      - name: Core build + tests (macOS host)
+        run: |
+          cmake -S core -B build/core-macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          cmake --build build/core-macos
+          ctest --test-dir build/core-macos --output-on-failure
+      - name: Core build (iOS device + simulator, build spike)
+        run: |
+          for t in ios iossim; do
+            sysroot=iphoneos; [ "$t" = iossim ] && sysroot=iphonesimulator
+            cmake -S core -B build/core-$t -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=iOS \
+              -DCMAKE_OSX_SYSROOT=$sysroot -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
+              -DOMNICAD_BUILD_TESTS=OFF
+            cmake --build build/core-$t
+          done
+          ls -la build/core-ios build/core-iossim
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
+      - name: Flutter macOS + iOS builds (no codesign)
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build macos --release
+          flutter build ios --release --no-codesign
+
+  # ---------------------------------------------------------------- Windows: core + app build
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 240
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ./.github/actions/occt
+        with: { target: windows }
+      - uses: ./.github/actions/engine-deps
+        with: { filament-target: windows }
+      - name: Core build + tests
+        run: |
+          cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+          cmake --build build/core
+          PATH="$PWD/.deps/occt/windows/install/bin:$PWD/build/core:$PATH" ctest --test-dir build/core --output-on-failure
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
+      - name: Flutter Windows build
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build windows --release
