@@ -1,0 +1,125 @@
+package dev.omnicad.omnicad_viewport
+
+import android.view.Surface
+import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import io.flutter.view.TextureRegistry
+
+/** JNI entry points implemented in src/main/cpp/omnicad_viewport_jni.cpp. */
+internal object NativeBridge {
+    init {
+        // Load the engine first so its JNI_OnLoad hands the JavaVM to Filament.
+        System.loadLibrary("omnicad_core")
+        System.loadLibrary("omnicad_viewport_jni")
+    }
+
+    /** Returns an opaque instance handle (0 on failure; see lastError()). */
+    external fun create(surface: Surface, width: Int, height: Int): Long
+    external fun viewportPointer(handle: Long): Long
+    external fun backend(handle: Long): Int
+    external fun setSurface(handle: Long, surface: Surface?, width: Int, height: Int): Boolean
+    external fun destroy(handle: Long)
+    external fun lastError(): String
+}
+
+/**
+ * Android glue for the OmniCAD viewport (ADR-006): a Flutter SurfaceProducer provides the Surface,
+ * the engine renders into it directly through a Filament swapchain (zero copy).
+ */
+class OmnicadViewportPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
+    private lateinit var channel: MethodChannel
+    private lateinit var textures: TextureRegistry
+    private val instances = HashMap<Long, Instance>()
+
+    private class Instance(val producer: TextureRegistry.SurfaceProducer) {
+        var handle: Long = 0
+        var width = 0
+        var height = 0
+    }
+
+    override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        textures = binding.textureRegistry
+        channel = MethodChannel(binding.binaryMessenger, "dev.omnicad/viewport")
+        channel.setMethodCallHandler(this)
+    }
+
+    override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        channel.setMethodCallHandler(null)
+        for (inst in instances.values) release(inst)
+        instances.clear()
+    }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "create" -> create(call, result)
+            "resize" -> resize(call, result)
+            "dispose" -> dispose(call, result)
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun create(call: MethodCall, result: MethodChannel.Result) {
+        val w = call.argument<Int>("width") ?: 0
+        val h = call.argument<Int>("height") ?: 0
+        if (w <= 0 || h <= 0 || w > 16384 || h > 16384) {
+            result.error("bad_args", "width/height out of range", null); return
+        }
+        val producer = textures.createSurfaceProducer()
+        producer.setSize(w, h)
+        val inst = Instance(producer)
+        inst.width = w
+        inst.height = h
+        inst.handle = NativeBridge.create(producer.surface, w, h)
+        if (inst.handle == 0L) {
+            val msg = NativeBridge.lastError()
+            producer.release()
+            result.error("engine", msg, null); return
+        }
+        producer.setCallback(object : TextureRegistry.SurfaceProducer.Callback {
+            override fun onSurfaceAvailable() {
+                NativeBridge.setSurface(inst.handle, producer.surface, inst.width, inst.height)
+            }
+
+            override fun onSurfaceCleanup() {
+                NativeBridge.setSurface(inst.handle, null, 0, 0)
+            }
+        })
+        instances[inst.handle] = inst
+        result.success(
+            mapOf(
+                "textureId" to producer.id(),
+                "handle" to inst.handle,
+                "viewport" to NativeBridge.viewportPointer(inst.handle),
+                "backend" to NativeBridge.backend(inst.handle),
+            )
+        )
+    }
+
+    private fun resize(call: MethodCall, result: MethodChannel.Result) {
+        val inst = instances[call.argument<Number>("handle")?.toLong() ?: 0L]
+        if (inst == null) { result.error("bad_args", "unknown handle", null); return }
+        val w = call.argument<Int>("width") ?: 0
+        val h = call.argument<Int>("height") ?: 0
+        if (w <= 0 || h <= 0) { result.error("bad_args", "bad size", null); return }
+        inst.width = w
+        inst.height = h
+        inst.producer.setSize(w, h)
+        if (!NativeBridge.setSurface(inst.handle, inst.producer.surface, w, h)) {
+            result.error("engine", NativeBridge.lastError(), null); return
+        }
+        result.success(null)
+    }
+
+    private fun dispose(call: MethodCall, result: MethodChannel.Result) {
+        val inst = instances.remove(call.argument<Number>("handle")?.toLong() ?: 0L)
+        if (inst == null) { result.error("bad_args", "unknown handle", null); return }
+        release(inst)
+        result.success(null)
+    }
+
+    private fun release(inst: Instance) {
+        NativeBridge.destroy(inst.handle)
+        inst.producer.release()
+    }
+}

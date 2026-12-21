@@ -1,0 +1,28 @@
+# ffigen config: generates the Dart FFI bindings for omnicad_core.h (ADR-002).
+# Regenerate after any change to omnicad_core.h:
+#   cd app/packages/omnicad_viewport && dart run ffigen --config ../../../bindings/ffigen.yaml
+# The output is committed so app builds don't need libclang.
+name: OmniCoreBindings
+description: 'Generated from bindings/omnicad_core.h by ffigen. Do not edit by hand.'
+output: '../app/packages/omnicad_viewport/lib/src/omnicad_core_bindings.g.dart'
+headers:
+  entry-points:
+    - 'omnicad_core.h'
+  include-directives:
+    - '**omnicad_core.h'
+functions:
+  include:
+    - 'oc_.*'
+structs:
+  include:
+    - 'oc_.*'
+unnamed-enums:
+  include:
+    - 'OC_.*'
+macros:
+  include:
+    - 'OC_SWAPCHAIN_.*'
+llvm-path:
+  - '/usr/lib/llvm-18'
+preamble: |
+  // ignore_for_file: type=lint

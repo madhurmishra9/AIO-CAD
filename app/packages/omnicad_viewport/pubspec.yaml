@@ -1,0 +1,34 @@
+name: omnicad_viewport
+description: "OmniCAD engine bindings (dart:ffi over bindings/omnicad_core.h) and the native viewport widget."
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: ^3.14.3
+  flutter: '>=3.38.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  ffi: ^2.1.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  ffigen: any
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: dev.omnicad.omnicad_viewport
+        pluginClass: OmnicadViewportPlugin
+      ios:
+        pluginClass: OmnicadViewportPlugin
+      linux:
+        pluginClass: OmnicadViewportPlugin
+      macos:
+        pluginClass: OmnicadViewportPlugin
+      windows:
+        pluginClass: OmnicadViewportPluginCApi
