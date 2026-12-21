@@ -137,13 +137,14 @@ CI job times on GitHub-hosted runners, cache cold, including checkout (deps.yml,
 
 | Platform | M0 implementation | Zero-copy? |
 |---|---|---|
-| Android | Filament swapchain on `ANativeWindow` from `SurfaceProducer`; GLES backend by default (Vulkan opt-in after device testing) | yes |
+| Android | Filament swapchain on `ANativeWindow` from `SurfaceProducer`; **Vulkan** when the device has a Vulkan 1.1 driver, GLES otherwise (amended in M0, see below) | yes |
 | iOS / macOS | Filament Metal swapchain on `CVPixelBuffer` (`CONFIG_APPLE_CVPIXELBUFFER`) | yes |
 | Linux | Filament headless swapchain → `Renderer::readPixels` → `FlPixelBufferTexture` | no (copy) |
 | Windows | Same readback path → `FlutterDesktopPixelBuffer` | no (copy) |
 
 - Rendering is **on demand**: a frame is produced only when the scene, camera or size changes (battery and thermals on mobile).
 - All Filament calls happen on one core-owned render thread (Filament's engine is single-threaded from the API side).
+- **Amendment (M0): Android defaults to Vulkan.** The plan said GLES by default, with Vulkan opt-in after device testing. On the CI emulator, Filament's GLES path rendered a white frame. The lit material came out black, and post-processing turned the whole frame white. Vulkan (SwiftShader) rendered the lit, post-processed cube correctly (KNOWN_GAPS G16). The core now probes the Vulkan loader once per process: instance version ≥ 1.1 and a physical device with API ≥ 1.1. If both hold it uses Vulkan, otherwise GLES. It probes rather than trying and falling back because Filament aborts when Vulkan is unusable. Most Android 10+ devices ship Vulkan 1.1. Override for diagnostics: `adb shell setprop debug.omnicad.backend opengl|vulkan`. This must be confirmed on a real device, which is the phone check in `docs/demos/M0.md`.
 
 **Consequences.**
 - Desktop readback costs about 8 MB/frame at 1080p. That's fine on desktop GPUs, but zero-copy (GL shared context / dmabuf on Linux, Vulkan→D3D11 external memory on Windows) is an M8 performance item in `KNOWN_GAPS.md`.
