@@ -71,10 +71,27 @@ target_compile_definitions(omnicad_core PRIVATE OMNICAD_CORE_BUILD OMNICAD_VERSI
 set_target_properties(omnicad_core PROPERTIES
   CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON
-  BUILD_RPATH "\$ORIGIN;${OCCT_PREFIX}/lib"
   INSTALL_RPATH "\$ORIGIN")
+# Standalone builds (tests) find OCCT in .deps; app builds bundle everything next to the core,
+# so only $ORIGIN is embedded (no build-machine paths in shipped binaries).
 if(APPLE)
-  set_target_properties(omnicad_core PROPERTIES BUILD_RPATH "@loader_path;${OCCT_PREFIX}/lib" INSTALL_RPATH "@loader_path")
+  set_target_properties(omnicad_core PROPERTIES INSTALL_RPATH "@loader_path")
+endif()
+if(_top)
+  # CMake adds the OCCT library dir to the build RPATH by itself.
+  if(APPLE)
+    set_target_properties(omnicad_core PROPERTIES BUILD_RPATH "@loader_path")
+  else()
+    set_target_properties(omnicad_core PROPERTIES BUILD_RPATH "\$ORIGIN")
+  endif()
+else()
+  # Use only the install RPATH, even in the build tree: CMake would otherwise add the
+  # directories of every linked shared library.
+  set_target_properties(omnicad_core PROPERTIES BUILD_WITH_INSTALL_RPATH ON)
+  if(NOT APPLE AND NOT WIN32)
+    # Executables linking the core still need to resolve its OCCT dependencies at link time.
+    target_link_options(omnicad_core INTERFACE "-Wl,-rpath-link,${OCCT_PREFIX}/lib")
+  endif()
 endif()
 if(OMNICAD_TARGET_ID STREQUAL "linux" OR ANDROID)
   target_link_options(omnicad_core PRIVATE -Wl,--no-undefined)

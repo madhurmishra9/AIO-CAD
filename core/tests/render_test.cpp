@@ -129,14 +129,28 @@ TEST_F(Render, OrbitChangesTheImageAndCountsFrames) {
   EXPECT_GT(diff, size_t(W * H / 50)) << "orbit did not change the image";
 }
 
-TEST_F(Render, ResizeProducesFramesOfTheNewSize) {
-  ASSERT_EQ(oc_viewport_resize(vp, 200, 100), OC_OK);
-  ASSERT_EQ(oc_viewport_render_sync(vp), OC_OK) << oc_last_error();
-  std::vector<uint8_t> img(200 * 100 * 4);
-  uint32_t w = 0, h = 0;
-  ASSERT_EQ(oc_viewport_copy_rgba(vp, img.data(), img.size(), &w, &h), OC_OK);
-  EXPECT_EQ(w, 200u);
-  EXPECT_EQ(h, 100u);
+TEST_F(Render, ResizeProducesFramesOfTheNewSizeWithThePartCentred) {
+  for (const auto [rw, rh] : {std::pair<uint32_t, uint32_t>{200, 100}, {1100, 584}, {300, 500}}) {
+    ASSERT_EQ(oc_viewport_resize(vp, rw, rh), OC_OK);
+    ASSERT_EQ(oc_viewport_render_sync(vp), OC_OK) << oc_last_error();
+    std::vector<uint8_t> img(size_t(rw) * rh * 4);
+    uint32_t w = 0, h = 0;
+    ASSERT_EQ(oc_viewport_copy_rgba(vp, img.data(), img.size(), &w, &h), OC_OK);
+    EXPECT_EQ(w, rw);
+    EXPECT_EQ(h, rh);
+    // Bounding box of non-background pixels must be centred (the camera frames the part).
+    int minX = rw, maxX = -1, minY = rh, maxY = -1;
+    for (uint32_t y = 0; y < rh; ++y)
+      for (uint32_t x = 0; x < rw; ++x) {
+        const uint8_t* p = &img[(size_t(y) * rw + x) * 4];
+        if (p[0] > 200 && p[1] > 200) continue;
+        minX = std::min<int>(minX, x), maxX = std::max<int>(maxX, x);
+        minY = std::min<int>(minY, y), maxY = std::max<int>(maxY, y);
+      }
+    ASSERT_GE(maxX, 0) << "nothing drawn at " << rw << "x" << rh;
+    EXPECT_NEAR((minX + maxX) / 2.0, rw / 2.0, rw * 0.06) << rw << "x" << rh;
+    EXPECT_NEAR((minY + maxY) / 2.0, rh / 2.0, rh * 0.06) << rw << "x" << rh;
+  }
 }
 
 TEST(RenderApi, RejectsBadArguments) {
