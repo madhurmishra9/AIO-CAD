@@ -27,7 +27,7 @@ tools/           build_occt.sh, fetch_filament.sh, build_materials.sh, bootstrap
 # one-time toolchain (Flutter, Android SDK/NDK) into ~/.omnicad-sdk
 tools/bootstrap_linux.sh
 export PATH=$HOME/.omnicad-sdk/flutter/bin:$PATH ANDROID_HOME=$HOME/.omnicad-sdk/android
-export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358
+export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370
 
 # dependencies (cached in .deps/; re-runs are no-ops)
 tools/build_occt.sh --target linux            # ~70 min on 4 cores the first time
@@ -61,6 +61,7 @@ cd app/packages/omnicad_viewport && dart run ffigen --config ../../../bindings/f
 ## Gotchas
 - **Linux uses clang + libc++** for the core *and* OCCT, because Filament's prebuilt libs need libc++. GCC won't configure (`core/CMakeLists.txt` errors out). The Flutter runner/plugin use the system C++ runtime and see only the C ABI. The Linux bundle ships `libc++.so.1`/`libc++abi.so.1`.
 - **Filament `matc` (prebuilt) needs glibc 2.43.** Don't use it. Materials come from `core/tools/matgen` via `tools/build_materials.sh`. When bumping `FILAMENT_VERSION`, rebuild materials. The runtime rejects packages from another version.
+- **The Android NDK must match Filament's** (`GITHUB_NDK_VERSION` in Filament's `build/common/versions`; ADR-010). With another NDK, linking fails on libc++ symbols such as `__hash_memory`. When bumping `FILAMENT_VERSION`, bump `ANDROID_NDK_VERSION` and both `ndkVersion` lines in the Gradle files.
 - **Filament on Android needs the JavaVM.** `core/src/platform/android_jni.cpp` defines `JNI_OnLoad`, so Kotlin must `System.loadLibrary("omnicad_core")` *before* the JNI shim.
 - Filament prebuilt Linux libs need glibc ≥ 2.38 (Ubuntu 24.04+). See KNOWN_GAPS G4.
 - `readPixels` returns the bottom row first; `Viewport::publish` flips it.

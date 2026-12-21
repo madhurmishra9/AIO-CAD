@@ -205,8 +205,9 @@ Licensing statements here are engineering analysis, **not legal advice**. ADR-00
 - Versions and checksums live in one place: `third_party/versions.env` (plain `KEY=VALUE`, sourced by `tools/*.sh` and parsed by `core/cmake/Versions.cmake`).
 - OCCT is built from the source tag by `tools/build_occt.sh`. Filament comes from prebuilt release tarballs (`tools/fetch_filament.sh`). GoogleTest comes via CMake `FetchContent` at a pinned tag.
 - Local caches go under `.deps/` (git-ignored).
-- In CI, `actions/cache` is keyed on `hash(versions.cmake, build_occt.sh, runner OS, target)`. A separate `deps.yml` workflow pre-warms caches for every target, so `ci.yml` normally restores OCCT in seconds.
+- In CI, `actions/cache` is keyed on target + OCCT tag + `hash(build_occt.sh)`, plus the NDK version on Android targets. A separate `deps.yml` workflow pre-warms caches for every target, so `ci.yml` normally restores OCCT in seconds.
 - Android ABIs: **arm64-v8a** (devices) and **x86_64** (emulators/Chromebooks). armeabi-v7a dropped (owner to confirm, Q5).
+- **The Android NDK follows Filament.** Filament's prebuilt Android libraries are static archives compiled against their NDK's libc++, and newer libc++ adds symbols (for example `std::__ndk1::__hash_memory`) that older NDKs don't have. `ANDROID_NDK_VERSION` therefore equals `GITHUB_NDK_VERSION` from Filament's `build/common/versions` for the pinned release: NDK 30.0.16248370 for Filament 1.82.0. OCCT and the core are built with that same NDK, so one `libc++_shared.so` serves all of them. *Found in M0:* the plan's NDK r28 failed to link Filament 1.82.0.
 
 ---
 

@@ -36,6 +36,11 @@ BUILD="$OUT/build"
 INSTALL="$OUT/install"
 STAMP="$INSTALL/.omnicad-stamp"
 WANT_STAMP="$OCCT_TAG $OCCT_COMMIT $TARGET $(sha256sum "$0" 2>/dev/null | cut -c1-16 || shasum -a 256 "$0" | cut -c1-16)"
+if [[ "$TARGET" == android-* ]]; then
+  # A different NDK means a different libc++: rebuild.
+  : "${ANDROID_NDK_HOME:?ANDROID_NDK_HOME must point at an Android NDK}"
+  WANT_STAMP+=" ndk-$(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_NDK_HOME/source.properties")"
+fi
 
 if [[ $CLEAN -eq 0 && -f "$STAMP" && "$(cat "$STAMP")" == "$WANT_STAMP" ]]; then
   echo "OCCT $OCCT_TAG for $TARGET is up to date: $INSTALL"

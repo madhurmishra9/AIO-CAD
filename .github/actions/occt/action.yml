@@ -1,5 +1,5 @@
 name: OCCT
-description: Restore or build OCCT for one target (tools/build_occt.sh), cached by OCCT tag + script hash.
+description: Restore or build OCCT for one target (tools/build_occt.sh), cached by OCCT tag + script hash (+ NDK version on Android).
 inputs:
   target:
     description: linux | android-arm64 | android-x86_64 | macos | ios | iossim | windows
@@ -11,7 +11,11 @@ runs:
       shell: bash
       run: |
         tag=$(grep '^OCCT_TAG=' third_party/versions.env | cut -d= -f2)
-        echo "key=occt-${{ inputs.target }}-${tag}-${{ hashFiles('tools/build_occt.sh') }}" >> "$GITHUB_OUTPUT"
+        extra=""
+        case "${{ inputs.target }}" in
+          android-*) extra="-ndk$(grep '^ANDROID_NDK_VERSION=' third_party/versions.env | cut -d= -f2)" ;;
+        esac
+        echo "key=occt-${{ inputs.target }}-${tag}${extra}-${{ hashFiles('tools/build_occt.sh') }}" >> "$GITHUB_OUTPUT"
     - id: cache
       uses: actions/cache@v4
       with:

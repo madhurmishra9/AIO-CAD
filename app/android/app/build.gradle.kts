@@ -7,7 +7,7 @@ plugins {
 android {
     namespace = "dev.omnicad.omnicad"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    ndkVersion = "30.0.16248370"  // third_party/versions.env ANDROID_NDK_VERSION (matches Filament)
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
