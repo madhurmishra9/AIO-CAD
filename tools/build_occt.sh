@@ -129,6 +129,8 @@ case "$TARGET" in
       -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0
       -DCMAKE_CXX_FLAGS="$FP_FLAGS" -DCMAKE_C_FLAGS="$FP_FLAGS"
       -DCMAKE_MACOSX_BUNDLE=OFF
+      # TKService's Cocoa code needs Foundation; OCCT only links UIKit on iOS.
+      -DCMAKE_SHARED_LINKER_FLAGS="-framework Foundation"
     )
     ;;
   windows)
