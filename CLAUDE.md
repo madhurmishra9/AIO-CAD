@@ -1,0 +1,69 @@
+# CLAUDE.md — working notes for OmniCAD
+
+Read `PROMPT.md` (product brief), `docs/DECISIONS.md` (ADRs), `docs/ARCHITECTURE.md` and `docs/KNOWN_GAPS.md` before changing anything significant. The current milestone plan is in `docs/plans/M<n>.md`.
+
+## Rules (from the brief)
+- Plan before code: every milestone gets `docs/plans/M<n>.md` and owner approval.
+- Milestone gate: builds on Linux + Android, all tests green, `docs/demos/M<n>.md` written.
+- No placeholder features: anything stubbed goes in `docs/KNOWN_GAPS.md` and is visibly disabled in the UI.
+- Ask the owner before: licensing changes, paid dependencies, file-format changes after M2, dropping a requirement.
+- No GPL/AGPL code in shipped binaries (ADR-004). New third-party code → add it to `third_party/LICENSES.md`.
+- Small commits; one feature per branch.
+
+## Layout
+```
+core/            C++20 engine → libomnicad_core (C ABI in bindings/omnicad_core.h)
+core/tests/      GoogleTest
+core/tools/      host-only build tools (matgen: Filament material compiler)
+bindings/        omnicad_core.h + ffigen.yaml
+app/             Flutter app; app/packages/omnicad_viewport = FFI bindings + viewport plugin
+third_party/     versions.env (single source of pinned versions), LICENSES.md
+tools/           build_occt.sh, fetch_filament.sh, build_materials.sh, bootstrap_linux.sh
+.deps/           (git-ignored) fetched/built dependencies
+```
+
+## Build commands (Linux host)
+```bash
+# one-time toolchain (Flutter, Android SDK/NDK) into ~/.omnicad-sdk
+tools/bootstrap_linux.sh
+export PATH=$HOME/.omnicad-sdk/flutter/bin:$PATH ANDROID_HOME=$HOME/.omnicad-sdk/android
+export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358
+
+# dependencies (cached in .deps/; re-runs are no-ops)
+tools/build_occt.sh --target linux            # ~70 min on 4 cores the first time
+tools/build_occt.sh --target android-arm64    # and android-x86_64 for emulators
+tools/fetch_filament.sh --target linux
+tools/fetch_filament.sh --target android
+tools/build_materials.sh
+
+# core + tests (headless rendering via Mesa lavapipe Vulkan)
+CC=clang CXX=clang++ cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/core && ctest --test-dir build/core --output-on-failure
+
+# Flutter
+cd app && flutter pub get && flutter analyze && flutter test
+flutter build linux --release
+flutter build apk --release --split-per-abi        # needs both android OCCT targets, or:
+flutter build apk --release --target-platform android-arm64
+xvfb-run -a flutter test integration_test/cube_test.dart -d linux
+
+# regenerate Dart FFI bindings after editing bindings/omnicad_core.h
+cd app/packages/omnicad_viewport && dart run ffigen --config ../../../bindings/ffigen.yaml
+```
+
+## Conventions
+- C ABI: `oc_` prefix, `int32_t` status (`OC_OK` = 0, negative = error), message via `oc_last_error()`. No enums in signatures (FFI enum sizes are implementation-defined), no exceptions across the boundary. Every function is wrapped in `guarded()` in `core/src/capi/omnicad_capi.cpp`.
+- Core throws only `omnicad::Error` (with an `ErrorKind`); OCCT `Standard_Failure` is caught and converted at the geometry layer.
+- All Filament calls happen on the viewport's render thread. Public `Viewport` methods post tasks.
+- Floating point: `-ffp-contract=off` everywhere (ADR-003).
+- Dart: the plugin imports `package:flutter/widgets.dart`. The app uses `package:material_ui` (Material moved out of the Flutter SDK in 3.47).
+
+## Gotchas
+- **Linux uses clang + libc++** for the core *and* OCCT, because Filament's prebuilt libs need libc++. GCC won't configure (`core/CMakeLists.txt` errors out). The Flutter runner/plugin use the system C++ runtime and see only the C ABI. The Linux bundle ships `libc++.so.1`/`libc++abi.so.1`.
+- **Filament `matc` (prebuilt) needs glibc 2.43.** Don't use it. Materials come from `core/tools/matgen` via `tools/build_materials.sh`. When bumping `FILAMENT_VERSION`, rebuild materials. The runtime rejects packages from another version.
+- **Filament on Android needs the JavaVM.** `core/src/platform/android_jni.cpp` defines `JNI_OnLoad`, so Kotlin must `System.loadLibrary("omnicad_core")` *before* the JNI shim.
+- Filament prebuilt Linux libs need glibc ≥ 2.38 (Ubuntu 24.04+). See KNOWN_GAPS G4.
+- `readPixels` returns the bottom row first; `Viewport::publish` flips it.
+- OCCT's Android build: the Android Gradle plugin packages IMPORTED OCCT `.so` files automatically because they are link dependencies of `omnicad_core`.
+- No `/dev/kvm` in the cloud dev container: the Android emulator only runs in CI.
+- `flutter` warns about running as root in the container. That's harmless.

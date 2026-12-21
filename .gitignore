@@ -1,0 +1,9 @@
+# Prebuilt / fetched dependencies and their build trees (tools/*.sh)
+/.deps/
+# CMake build trees
+/build/
+/core/build*/
+# Editors / OS
+.DS_Store
+.idea/
+*.swp
