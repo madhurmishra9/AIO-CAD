@@ -127,7 +127,10 @@ case "$TARGET" in
     )
     ;;
   windows)
-    EXTRA=(-DCMAKE_CXX_FLAGS="/fp:precise /EHsc" -DCMAKE_C_FLAGS="/fp:precise")
+    # Run from an MSVC developer shell (CI: ilammy/msvc-dev-cmd). Force cl so a MinGW gcc on PATH
+    # is never picked up.
+    EXTRA=(-DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+           -DCMAKE_CXX_FLAGS="/fp:precise /EHsc" -DCMAKE_C_FLAGS="/fp:precise")
     ;;
   *) echo "unknown target: $TARGET" >&2; exit 2 ;;
 esac
