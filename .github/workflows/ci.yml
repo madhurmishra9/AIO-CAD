@@ -143,7 +143,7 @@ jobs:
         with: { filament-target: ios }
       - name: Core build + tests (macOS host)
         run: |
-          cmake -S core -B build/core-macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          cmake -S core -B build/core-macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
           cmake --build build/core-macos
           ctest --test-dir build/core-macos --output-on-failure
       - name: Core build (iOS device + simulator, build spike)
