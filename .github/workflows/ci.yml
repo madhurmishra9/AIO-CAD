@@ -115,18 +115,14 @@ jobs:
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          working-directory: app
-          script: |
-            flutter test integration_test/cube_test.dart -d emulator-5554 --timeout 10m 2>&1 | tee ../emulator-test.log
-            flutter run --release -d emulator-5554 --no-resident || true
-            sleep 15 && adb exec-out screencap -p > ../android-emulator.png || true
+          # Integration test, screenshots with and without Impeller, logcat, and a pixel check
+          # that the cube is actually on screen (the frame counter alone doesn't prove that).
+          script: tools/ci/android_emulator_check.sh emulator-evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: android-emulator-evidence
-          path: |
-            emulator-test.log
-            android-emulator.png
+          path: emulator-evidence/
           if-no-files-found: ignore
 
   # ---------------------------------------------------------------- Apple: macOS + iOS build spike
