@@ -25,7 +25,7 @@ jobs:
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clang ninja-build pkg-config \
             libc++-dev libc++abi-dev libgtk-3-dev xvfb mesa-vulkan-drivers libvulkan-dev libegl-dev \
-            libgles-dev libx11-dev libclang-dev
+            libgles-dev libx11-dev libclang-dev xdotool x11-apps netpbm
       - uses: ./.github/actions/occt
         with: { target: linux }
       - uses: ./.github/actions/engine-deps
@@ -63,6 +63,14 @@ jobs:
         working-directory: app
         env: { CC: clang, CXX: clang++ }
         run: xvfb-run -a flutter test integration_test/cube_test.dart -d linux
+      - name: Linux app screenshot check (cube on screen, orbit changes it)
+        run: tools/ci/linux_screenshot_check.sh app/build/linux/x64/release/bundle linux-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-app-evidence
+          path: linux-evidence/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: omnicad-linux-x64
@@ -114,7 +122,9 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          # swangle_indirect = ANGLE on SwiftShader Vulkan (modern GLES). The legacy swiftshader_indirect
+          # GLES 3.0 translator makes Filament output a white frame (KNOWN_GAPS G16).
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           # Integration test, screenshots with and without Impeller, logcat, and a pixel check
           # that the cube is actually on screen (the frame counter alone doesn't prove that).
