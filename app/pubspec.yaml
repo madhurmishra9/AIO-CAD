@@ -1,0 +1,24 @@
+name: omnicad
+description: "OmniCAD: offline-first CAD for parts, drafting and floor plans."
+publish_to: 'none'
+version: 0.0.1+1
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  omnicad_viewport:
+    path: packages/omnicad_viewport
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
