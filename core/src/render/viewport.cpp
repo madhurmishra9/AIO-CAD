@@ -10,6 +10,7 @@
 #if defined(__ANDROID__)
 #include <android/log.h>
 #include <android/native_window.h>
+#include <sys/system_properties.h>
 #endif
 
 #include <filament/Camera.h>
@@ -88,6 +89,18 @@ void logInfo(const char* fmt, ...) {
   std::fputc('\n', stderr);
 #endif
   va_end(args);
+}
+
+// Rendering switches for diagnosing GPU-specific problems (KNOWN_GAPS G16). On Android they are
+// debug.omnicad.* system properties, which only adb can set; elsewhere they are always on.
+bool debugSwitch(const char* name) {
+#if defined(__ANDROID__)
+  char value[PROP_VALUE_MAX] = {0};
+  if (__system_property_get(name, value) > 0) return std::strcmp(value, "0") != 0;
+#else
+  (void)name;
+#endif
+  return true;
 }
 
 template <typename T>
@@ -526,11 +539,17 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
     i.view->setViewport({0, 0, i.width, i.height});
     i.view->setShadowingEnabled(false);
     // CAD colours must be predictable: linear tone mapping (no filmic shift of the background).
-    {
+    const bool postProcessing = debugSwitch("debug.omnicad.postprocess");
+    const bool colorGrading = debugSwitch("debug.omnicad.colorgrading");
+    i.view->setPostProcessingEnabled(postProcessing);
+    if (colorGrading) {
       LinearToneMapper linear;
       i.grading = ColorGrading::Builder().toneMapper(&linear).build(*i.engine);
       i.view->setColorGrading(i.grading);
     }
+    logInfo("engine: backend %d, feature level %d, post-processing %d, colour grading %d",
+            int(i.engine->getBackend()), int(i.engine->getActiveFeatureLevel()), int(postProcessing),
+            int(colorGrading));
     i.camera->setExposure(16.0f, 1.0f / 125.0f, 100.0f);
 
     i.litMat = Material::Builder().package(OMNICAD_MAT_CAD_LIT, OMNICAD_MAT_CAD_LIT_SIZE).build(*i.engine);
@@ -605,7 +624,7 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
   e->destroy(i.litMat);
   e->destroy(i.edgeMat);
   e->destroy(i.ibl);
-  e->destroy(i.grading);
+  if (i.grading) e->destroy(i.grading);
   e->destroy(i.sun);
   utils::EntityManager::get().destroy(i.sun);
   e->destroyCameraComponent(i.cameraEntity);
