@@ -56,6 +56,7 @@ android {
 
     defaultConfig {
         minSdk = 26
+        consumerProguardFiles("consumer-rules.pro")
         ndk {
             abiFilters += nativeAbis
         }

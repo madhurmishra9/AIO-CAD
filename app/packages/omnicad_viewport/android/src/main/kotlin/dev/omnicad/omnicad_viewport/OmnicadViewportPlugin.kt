@@ -1,5 +1,8 @@
 package dev.omnicad.omnicad_viewport
 
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import android.view.Surface
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
@@ -21,7 +24,21 @@ internal object NativeBridge {
     external fun setSurface(handle: Long, surface: Surface?, width: Int, height: Int): Boolean
     external fun destroy(handle: Long)
     external fun lastError(): String
+
+    private val mainThread = Handler(Looper.getMainLooper())
+
+    /** Set by the plugin: called on the main thread after the engine presented a frame. */
+    @Volatile
+    var frameListener: ((Long) -> Unit)? = null
+
+    /** Called from native code on the engine's render thread (see omnicad_viewport_jni.cpp). */
+    @JvmStatic
+    fun onFrame(handle: Long) {
+        mainThread.post { frameListener?.invoke(handle) }
+    }
 }
+
+private const val TAG = "OmniCAD"
 
 /**
  * Android glue for the OmniCAD viewport (ADR-006): a Flutter SurfaceProducer provides the Surface,
@@ -42,10 +59,14 @@ class OmnicadViewportPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         textures = binding.textureRegistry
         channel = MethodChannel(binding.binaryMessenger, "dev.omnicad/viewport")
         channel.setMethodCallHandler(this)
+        // The engine renders on demand: tell Flutter each time a new image is in the producer,
+        // otherwise the Texture keeps showing nothing until something else triggers a Flutter frame.
+        NativeBridge.frameListener = { handle -> instances[handle]?.producer?.scheduleFrame() }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        NativeBridge.frameListener = null
         for (inst in instances.values) release(inst)
         instances.clear()
     }
@@ -76,12 +97,15 @@ class OmnicadViewportPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             producer.release()
             result.error("engine", msg, null); return
         }
+        Log.i(TAG, "viewport created: ${w}x$h, texture ${producer.id()}, backend ${NativeBridge.backend(inst.handle)}")
         producer.setCallback(object : TextureRegistry.SurfaceProducer.Callback {
             override fun onSurfaceAvailable() {
+                Log.i(TAG, "surface available: ${inst.width}x${inst.height}")
                 NativeBridge.setSurface(inst.handle, producer.surface, inst.width, inst.height)
             }
 
             override fun onSurfaceCleanup() {
+                Log.i(TAG, "surface cleanup")
                 NativeBridge.setSurface(inst.handle, null, 0, 0)
             }
         })
@@ -104,6 +128,7 @@ class OmnicadViewportPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         if (w <= 0 || h <= 0) { result.error("bad_args", "bad size", null); return }
         inst.width = w
         inst.height = h
+        Log.i(TAG, "resize: ${w}x$h")
         inst.producer.setSize(w, h)
         if (!NativeBridge.setSurface(inst.handle, inst.producer.surface, w, h)) {
             result.error("engine", NativeBridge.lastError(), null); return

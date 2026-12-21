@@ -3,6 +3,8 @@
 #include <android/native_window_jni.h>
 #include <jni.h>
 
+#include <pthread.h>
+
 #include <mutex>
 #include <string>
 
@@ -19,6 +21,51 @@ struct Instance {
 std::string gLastError;
 std::mutex gErrorMutex;
 
+// Frame notifications: the engine calls onFrame on its render thread; we forward to the static
+// Kotlin method NativeBridge.onFrame(handle), which asks Flutter to redraw the texture.
+JavaVM* gVm = nullptr;
+jclass gBridgeClass = nullptr;  // global ref, looked up on a Java thread (app class loader)
+jmethodID gOnFrame = nullptr;
+pthread_key_t gDetachKey;
+pthread_once_t gDetachOnce = PTHREAD_ONCE_INIT;
+
+// ART aborts if a native thread exits while still attached: detach in a thread-exit destructor.
+void detachThread(void*) {
+  if (gVm) gVm->DetachCurrentThread();
+}
+void makeDetachKey() { pthread_key_create(&gDetachKey, detachThread); }
+
+JNIEnv* renderThreadEnv() {
+  JNIEnv* env = nullptr;
+  if (gVm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK) return env;
+  if (gVm->AttachCurrentThread(&env, nullptr) != JNI_OK) return nullptr;
+  pthread_once(&gDetachOnce, makeDetachKey);
+  pthread_setspecific(gDetachKey, env);  // non-null value so the destructor runs
+  return env;
+}
+
+void onFrame(void* user, uint64_t) {
+  if (!gVm || !gBridgeClass || !gOnFrame) return;
+  JNIEnv* env = renderThreadEnv();
+  if (!env) return;
+  env->CallStaticVoidMethod(gBridgeClass, gOnFrame, static_cast<jlong>(reinterpret_cast<intptr_t>(user)));
+  if (env->ExceptionCheck()) env->ExceptionClear();
+}
+
+bool initFrameBridge(JNIEnv* env, jobject bridge) {
+  if (gOnFrame) return true;
+  env->GetJavaVM(&gVm);
+  jclass cls = env->GetObjectClass(bridge);
+  gOnFrame = env->GetStaticMethodID(cls, "onFrame", "(J)V");
+  if (!gOnFrame) {
+    env->ExceptionClear();
+    return false;
+  }
+  gBridgeClass = static_cast<jclass>(env->NewGlobalRef(cls));
+  env->DeleteLocalRef(cls);
+  return true;
+}
+
 void setError(const char* msg) {
   std::lock_guard<std::mutex> lock(gErrorMutex);
   gLastError = msg ? msg : "";
@@ -30,8 +77,12 @@ Instance* from(jlong handle) { return reinterpret_cast<Instance*>(handle); }
 
 extern "C" {
 
-JNIEXPORT jlong JNICALL Java_dev_omnicad_omnicad_1viewport_NativeBridge_create(JNIEnv* env, jobject, jobject surface,
+JNIEXPORT jlong JNICALL Java_dev_omnicad_omnicad_1viewport_NativeBridge_create(JNIEnv* env, jobject bridge, jobject surface,
                                                                                jint width, jint height) {
+  if (!initFrameBridge(env, bridge)) {
+    setError("NativeBridge.onFrame(long) not found");
+    return 0;
+  }
   ANativeWindow* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
   if (!window) {
     setError("no native window for surface");
@@ -44,6 +95,8 @@ JNIEXPORT jlong JNICALL Java_dev_omnicad_omnicad_1viewport_NativeBridge_create(J
   desc.native_window = window;
   desc.width = static_cast<uint32_t>(width);
   desc.height = static_cast<uint32_t>(height);
+  desc.on_frame = onFrame;
+  desc.user_data = inst;  // the handle Kotlin knows
   if (oc_viewport_create(&desc, &inst->viewport) != OC_OK) {
     setError(oc_last_error());
     ANativeWindow_release(window);
