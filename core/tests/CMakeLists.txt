@@ -19,6 +19,7 @@ add_executable(aiocad_core_tests
 target_link_libraries(aiocad_core_tests PRIVATE aiocad_geom aiocad_core GTest::gtest_main)
 target_compile_definitions(aiocad_core_tests PRIVATE
   AIOCAD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}"
+  AIOCAD_FIXTURES_DIR="${PROJECT_SOURCE_DIR}/../tests/fixtures"
   AIOCAD_WITH_RENDER=$<BOOL:${AIOCAD_WITH_RENDER}>)
 set_target_properties(aiocad_core_tests PROPERTIES BUILD_RPATH "$<TARGET_FILE_DIR:aiocad_core>;${AIOCAD_OCCT_LIB_DIR}")
 

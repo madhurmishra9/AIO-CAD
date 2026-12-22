@@ -2,6 +2,7 @@
 // The document through the C ABI, as the Dart bindings use it.
 #include <gtest/gtest.h>
 
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -166,5 +167,36 @@ TEST(DocumentCApi, SaveLoadAndBytes) {
 
   ac_document_destroy(fromBytes);
   ac_document_destroy(loaded);
+  ac_document_destroy(d);
+}
+
+// tests/fixtures/one_box.aiocad: the document CI opens at launch for the screenshot checks
+// (tools/ci/*_check.sh). It must keep loading: it doubles as a schema 1 compatibility file.
+// Regenerate with AIOCAD_WRITE_FIXTURES=1 build/core/tests/aiocad_core_tests --gtest_filter='*Fixture*'.
+TEST(DocumentCApi, OneBoxFixtureLoads) {
+  const std::string path = std::string(AIOCAD_FIXTURES_DIR) + "/one_box.aiocad";
+  if (std::getenv("AIOCAD_WRITE_FIXTURES") != nullptr) {
+    Doc doc;
+    uint64_t layers[4] = {};
+    size_t n = 0;
+    ASSERT_EQ(ac_document_list(doc.d, "layer", layers, 4, &n), AC_OK);
+    ASSERT_EQ(n, 1u);
+    uint64_t box = 0;
+    ASSERT_EQ(ac_document_begin(doc.d, "Add box"), AC_OK);
+    ASSERT_EQ(ac_document_create_entity(doc.d, "box", "Box 1", &box), AC_OK);
+    ASSERT_EQ(ac_document_set_ref(doc.d, box, "layer", layers[0]), AC_OK);
+    ASSERT_EQ(ac_document_commit(doc.d), AC_OK);
+    ASSERT_EQ(ac_document_save(doc.d, path.c_str()), AC_OK) << ac_last_error();
+  }
+  ac_document* d = nullptr;
+  ASSERT_EQ(ac_document_load(path.c_str(), &d), AC_OK) << ac_last_error();
+  uint64_t boxes[4] = {};
+  size_t n = 0;
+  ASSERT_EQ(ac_document_list(d, "box", boxes, 4, &n), AC_OK);
+  ASSERT_EQ(n, 1u);
+  EXPECT_EQ(name(d, boxes[0]), "Box 1");
+  double w = 0;
+  EXPECT_EQ(ac_document_get_number(d, boxes[0], "width", &w), AC_OK);
+  EXPECT_GT(w, 0);
   ac_document_destroy(d);
 }

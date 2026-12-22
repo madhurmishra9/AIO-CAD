@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# CI only: starts the Linux release bundle under Xvfb, takes a screenshot before and after an
-# orbit drag, and fails unless both show the cube (tools/ci/check_cube_png.py).
+# CI only: starts the Linux release bundle under Xvfb with a one-box document
+# (tests/fixtures/one_box.aiocad, passed on the command line), takes a screenshot before and after
+# an orbit drag, and fails unless both show the box (tools/ci/check_cube_png.py).
 # Needs: Xvfb, xdotool, xwd (x11-apps), xwdtopnm + pnmtopng (netpbm).
 # Usage: tools/ci/linux_screenshot_check.sh BUNDLE_DIR OUT_DIR
 set -u
@@ -15,7 +16,10 @@ XVFB=$!
 trap 'kill $APP $XVFB 2>/dev/null || true' EXIT
 sleep 2
 export DISPLAY="$DISPLAY_NUM"
-(cd "$BUNDLE" && exec ./aio_cad) > "$OUT/linux-app.log" 2>&1 &
+# A copy, so autosave and recent files never touch the repository; a fresh HOME for app data.
+WORK="$(mktemp -d)"
+cp "$ROOT/tests/fixtures/one_box.aiocad" "$WORK/one_box.aiocad"
+(cd "$BUNDLE" && HOME="$WORK" exec ./aio_cad "$WORK/one_box.aiocad") > "$OUT/linux-app.log" 2>&1 &
 APP=$!
 sleep 10
 

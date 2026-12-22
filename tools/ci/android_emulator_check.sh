@@ -5,7 +5,9 @@
 #  2. installs the release app and takes a screenshot + logcat with the default rendering settings
 #  3. relaunches it with diagnostic switches (debug.aiocad.* properties, KNOWN_GAPS G16): the GLES
 #     fallback backend, with and without lit shading / post-processing
-#  4. pixel check: the cube must be visible in the default configuration
+#  4. pixel check: the box must be visible in the default configuration
+# The release app is started with a one-box document (tests/fixtures/one_box.aiocad), pushed to
+# the app's external files folder and passed as Flutter's dart_entrypoint_args intent extra.
 # Usage: tools/ci/android_emulator_check.sh OUT_DIR
 set -u
 OUT="$(mkdir -p "${1:-evidence}" && cd "${1:-evidence}" && pwd)"
@@ -35,6 +37,10 @@ done
 # Release build, installed once; the variants relaunch it with different debug properties.
 timeout -k 30 900 flutter run --release -d "$DEV" --no-resident > "$OUT/run-release.log" 2>&1 || true
 
+DOC="/storage/emulated/0/Android/data/$APP_ID/files/one_box.aiocad"
+adb -s "$DEV" shell mkdir -p "$(dirname "$DOC")" || true
+adb -s "$DEV" push "$ROOT/tests/fixtures/one_box.aiocad" "$DOC" > "$OUT/push-fixture.log" 2>&1 || true
+
 PROPS=(postprocess colorgrading lit backend)
 shot() {  # shot NAME POSTPROCESS COLORGRADING LIT BACKEND  (debug.aiocad.* values)
   local name=$1; shift
@@ -44,7 +50,8 @@ shot() {  # shot NAME POSTPROCESS COLORGRADING LIT BACKEND  (debug.aiocad.* valu
     adb -s "$DEV" shell setprop "debug.aiocad.${PROPS[$k]}" "${values[$k]}" || true
   done
   adb -s "$DEV" logcat -c || true
-  adb -s "$DEV" shell am start -W -n "$APP_ID/.MainActivity" > "$OUT/start-$name.log" 2>&1 || true
+  adb -s "$DEV" shell am start -W -n "$APP_ID/.MainActivity" --esal dart_entrypoint_args "$DOC" \
+    > "$OUT/start-$name.log" 2>&1 || true
   sleep 20
   adb -s "$DEV" exec-out screencap -p > "$OUT/screen-$name.png" || true
   adb -s "$DEV" logcat -d -v time > "$OUT/logcat-$name-full.txt" || true
