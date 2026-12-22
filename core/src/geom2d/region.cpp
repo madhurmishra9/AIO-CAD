@@ -115,12 +115,35 @@ int findRoot(std::vector<int>& parent, int i) {
 
 // Drops vertices on a straight run (lines split where others cross them).
 std::vector<Vec2> withoutStraightRuns(const std::vector<Vec2>& loop, double gap) {
-  std::vector<Vec2> out;
+  // Drops vertices on straight runs. Every dropped vertex stays within `gap` of the edge that
+  // replaces it, measured against the vertices kept (not its original neighbours, which may be
+  // dropped too: two short steps dropped together could move the boundary far more than `gap`).
   const size_t n = loop.size();
-  for (size_t i = 0; i < n; ++i) {
-    const Vec2 a = loop[(i + n - 1) % n], b = loop[i], c = loop[(i + 1) % n];
-    if (std::fabs(cross(b - a, c - b)) <= gap * dist(a, c) && dot(b - a, c - b) > 0) continue;
-    out.push_back(b);
+  if (n < 4) return loop;
+  // Start at the lowest-leftmost vertex: a corner of the convex hull, always kept.
+  size_t s = 0;
+  for (size_t i = 1; i < n; ++i) {
+    if (loop[i].x < loop[s].x || (loop[i].x == loop[s].x && loop[i].y < loop[s].y)) s = i;
+  }
+  auto near = [&](Vec2 p, Vec2 a, Vec2 c) {
+    const Vec2 r = c - a;
+    const double len2 = dot(r, r);
+    if (len2 <= 0) return false;
+    const double t = dot(p - a, r) / len2;
+    return t > 0 && t < 1 && dist(a + r * t, p) <= gap;
+  };
+  std::vector<Vec2> out{loop[s]};
+  std::vector<Vec2> dropped;
+  for (size_t k = 1; k < n; ++k) {
+    const Vec2 b = loop[(s + k) % n], c = loop[(s + k + 1) % n], a = out.back();
+    bool drop = dot(b - a, c - b) > 0 && near(b, a, c);
+    for (size_t i = 0; drop && i < dropped.size(); ++i) drop = near(dropped[i], a, c);
+    if (drop) {
+      dropped.push_back(b);
+    } else {
+      out.push_back(b);
+      dropped.clear();
+    }
   }
   return out.size() >= 3 ? out : loop;
 }

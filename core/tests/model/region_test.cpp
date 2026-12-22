@@ -115,6 +115,17 @@ TEST(Region, GridOfLinesIsQuick) {
   EXPECT_LT(ms, 5000);
 }
 
+TEST(Region, ShortStepsAreNotSmoothedAway) {
+  // Found by region_fuzz: a line ending 0.01 inside a circle crosses its tessellation 0.4 um
+  // from its end. Dropping both of those vertices as "straight" moved the boundary 0.4 mm and
+  // left the pick outside its own region.
+  std::vector<Curve> c{Line{{-80, -80}, {-50, 60}}, Line{{60, -22.6734}, {-80, 60}}, Circle{{-30, -70}, 51}};
+  const Vec2 pick{-79.63, -79.79};
+  const auto r = regionAt(c, pick, 0.01);
+  ASSERT_TRUE(r.has_value());
+  EXPECT_TRUE(insideLoop(r->front(), pick));
+}
+
 TEST(Region, TooMuchGeometryThrows) {
   std::vector<Curve> c;
   for (int i = 0; i < 20; ++i) c.push_back(Circle{{0, 0}, 1000.0 + i});
