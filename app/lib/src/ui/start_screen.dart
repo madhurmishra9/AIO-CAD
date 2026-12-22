@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../../l10n/app_localizations.dart';
 import '../model/workspace.dart';
+import '../services/file_dialogs.dart';
 import '../services/recovery_store.dart';
 import 'about_screen.dart';
 import 'dialogs.dart';
@@ -164,7 +165,9 @@ Future<void> openDocument(BuildContext context, Workspace ws) async {
   try {
     final picked = await ws.services.dialogs.pickDocument();
     if (picked == null) return;
-    if (picked.path != null) {
+    if (isDxfName(picked.name)) {
+      await ws.importDxf(picked.name, l.opening, path: picked.path, bytes: picked.path == null ? picked.bytes : null);
+    } else if (picked.path != null) {
       await ws.openPath(picked.path!, l.opening);
     } else if (picked.bytes != null) {
       await ws.openBytes(picked.name, picked.bytes!, l.opening);

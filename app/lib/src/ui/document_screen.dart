@@ -15,6 +15,7 @@ import '../model/units.dart';
 import '../model/workspace.dart';
 import 'about_screen.dart';
 import 'dialogs.dart';
+import 'dxf_ui.dart';
 import 'draft_panels.dart';
 import 'panels.dart';
 import 'start_screen.dart';
@@ -334,6 +335,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                   child: ModeSwitcher(compact: true, mode: s.mode, onChanged: _setMode),
                 ),
               ),
+            if (s.importReport != null) DxfImportBanner(session: s),
             Expanded(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -434,6 +436,8 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               unawaited(_save(saveAs: true));
                             case 'export':
                               unawaited(_exportCopy());
+                            case 'exportDxf':
+                              unawaited(exportDxf(context, ws, s));
                             case 'documents':
                               unawaited(_switchDocument());
                             case 'units':
@@ -457,6 +461,11 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           PopupMenuItem(value: 'open', child: Text(mobileStorage ? l.importDocument : l.openDocument)),
                           PopupMenuItem(value: 'saveAs', child: Text(l.saveAs)),
                           if (mobileStorage) PopupMenuItem(value: 'export', child: Text(l.exportCopy)),
+                          PopupMenuItem(
+                            key: const Key('menu-export-dxf'),
+                            value: 'exportDxf',
+                            child: Text(l.exportDxf),
+                          ),
                           if (phone && ws.sessions.length > 1)
                             PopupMenuItem(value: 'documents', child: Text(l.switchDocument)),
                           PopupMenuItem(

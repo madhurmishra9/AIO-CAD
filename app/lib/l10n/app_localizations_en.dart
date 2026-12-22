@@ -1023,4 +1023,95 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get opDimStyle => 'Change dimension style';
+
+  @override
+  String get details => 'Details';
+
+  @override
+  String get dismiss => 'Dismiss';
+
+  @override
+  String get exportDxf => 'Export as DXF…';
+
+  @override
+  String get dxfExportVersion => 'DXF version';
+
+  @override
+  String dxfRecommended(String name) {
+    return '$name (recommended)';
+  }
+
+  @override
+  String get dxfExported => 'Exported as DXF';
+
+  @override
+  String get dxfImportTitle => 'DXF import';
+
+  @override
+  String get dxfExportTitle => 'DXF export';
+
+  @override
+  String dxfVersionLine(String name) {
+    return 'File version: $name';
+  }
+
+  @override
+  String dxfConvertedImport(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items imported',
+      one: '1 item imported',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String dxfConvertedExport(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items written',
+      one: '1 item written',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dxfKeptTitle => 'Kept but not shown';
+
+  @override
+  String get dxfKeptExplanation =>
+      'AIO-CAD can\'t show or edit these yet. They are kept and written back when you export as DXF.';
+
+  @override
+  String get dxfLeftOutImport => 'Not imported';
+
+  @override
+  String get dxfLeftOutExport => 'Not written';
+
+  @override
+  String get dxfLeftOutExplanation => 'AIO-CAD doesn\'t support these.';
+
+  @override
+  String get dxfImportChanged => 'Some things in the DXF were changed on import.';
+
+  @override
+  String dxfImportSummary(int kept, int leftOut) {
+    String _temp0 = intl.Intl.pluralLogic(
+      kept,
+      locale: localeName,
+      other: '$kept items from the DXF aren\'t shown. ',
+      one: '1 item from the DXF isn\'t shown. ',
+      zero: '',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      leftOut,
+      locale: localeName,
+      other: '$leftOut items weren\'t imported.',
+      one: '1 item wasn\'t imported.',
+      zero: '',
+    );
+    return '$_temp0$_temp1';
+  }
 }

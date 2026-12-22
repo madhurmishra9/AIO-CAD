@@ -96,6 +96,7 @@ class Workspace extends ChangeNotifier {
 
   /// Opens a file, or switches to it if it is already open.
   Future<DocumentSession> openPath(String path, String loadingLabel) async {
+    if (isDxfName(path)) return importDxf(p.basename(path), loadingLabel, path: path);
     final absolute = p.absolute(path);
     for (final s in sessions) {
       if (s.path == absolute) {
@@ -114,6 +115,41 @@ class Workspace extends ChangeNotifier {
   Future<DocumentSession> openBytes(String name, Uint8List bytes, String loadingLabel) async {
     final doc = await presentJob(AiocadDocument.loadBytes(core, bytes), loadingLabel);
     return _add(DocumentSession(document: doc, title: p.basenameWithoutExtension(name)));
+  }
+
+  /// Imports a DXF file (from [path], or [bytes] the platform handed over) as a new, unsaved
+  /// document named after it: saving asks where to put the .aiocad file, so the DXF is never
+  /// overwritten.
+  Future<DocumentSession> importDxf(String name, String loadingLabel, {String? path, Uint8List? bytes}) async {
+    assert((path == null) != (bytes == null));
+    final job = path != null
+        ? AiocadDocument.importDxf(core, p.absolute(path))
+        : AiocadDocument.importDxfBytes(core, bytes!);
+    final r = await presentJob(job, loadingLabel);
+    return _add(
+      DocumentSession(
+        document: r.document,
+        title: p.basenameWithoutExtension(name),
+        importReport: r.report.hasNotice ? r.report : null,
+      ),
+    );
+  }
+
+  /// "Export as DXF": the core writes a temporary file, the platform dialog saves its bytes.
+  /// Null if the user cancelled the dialog.
+  Future<DxfReport?> exportDxf(DocumentSession s, String version, String savingLabel) async {
+    final dir = await Directory.systemTemp.createTemp('aiocad_dxf');
+    try {
+      final tmp = p.join(dir.path, 'export.dxf');
+      final report = await presentJob(s.document.exportDxf(tmp, version: version), savingLabel);
+      final saved = await services.dialogs.exportFile(
+        withExtension(s.title, dxfExtension),
+        await File(tmp).readAsBytes(),
+      );
+      return saved ? report : null;
+    } finally {
+      await dir.delete(recursive: true);
+    }
   }
 
   Future<DocumentSession> recover(RecoveryEntry e, String loadingLabel) async {

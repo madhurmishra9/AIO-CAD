@@ -1961,6 +1961,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Change dimension style'**
   String get opDimStyle;
+
+  /// No description provided for @details.
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get details;
+
+  /// No description provided for @dismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get dismiss;
+
+  /// No description provided for @exportDxf.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as DXF…'**
+  String get exportDxf;
+
+  /// No description provided for @dxfExportVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'DXF version'**
+  String get dxfExportVersion;
+
+  /// No description provided for @dxfRecommended.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} (recommended)'**
+  String dxfRecommended(String name);
+
+  /// No description provided for @dxfExported.
+  ///
+  /// In en, this message translates to:
+  /// **'Exported as DXF'**
+  String get dxfExported;
+
+  /// No description provided for @dxfImportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'DXF import'**
+  String get dxfImportTitle;
+
+  /// No description provided for @dxfExportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'DXF export'**
+  String get dxfExportTitle;
+
+  /// No description provided for @dxfVersionLine.
+  ///
+  /// In en, this message translates to:
+  /// **'File version: {name}'**
+  String dxfVersionLine(String name);
+
+  /// No description provided for @dxfConvertedImport.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item imported} other{{count} items imported}}'**
+  String dxfConvertedImport(int count);
+
+  /// No description provided for @dxfConvertedExport.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item written} other{{count} items written}}'**
+  String dxfConvertedExport(int count);
+
+  /// No description provided for @dxfKeptTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Kept but not shown'**
+  String get dxfKeptTitle;
+
+  /// No description provided for @dxfKeptExplanation.
+  ///
+  /// In en, this message translates to:
+  /// **'AIO-CAD can\'t show or edit these yet. They are kept and written back when you export as DXF.'**
+  String get dxfKeptExplanation;
+
+  /// No description provided for @dxfLeftOutImport.
+  ///
+  /// In en, this message translates to:
+  /// **'Not imported'**
+  String get dxfLeftOutImport;
+
+  /// No description provided for @dxfLeftOutExport.
+  ///
+  /// In en, this message translates to:
+  /// **'Not written'**
+  String get dxfLeftOutExport;
+
+  /// No description provided for @dxfLeftOutExplanation.
+  ///
+  /// In en, this message translates to:
+  /// **'AIO-CAD doesn\'t support these.'**
+  String get dxfLeftOutExplanation;
+
+  /// No description provided for @dxfImportChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Some things in the DXF were changed on import.'**
+  String get dxfImportChanged;
+
+  /// No description provided for @dxfImportSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{kept, plural, =0{} =1{1 item from the DXF isn\'t shown. } other{{kept} items from the DXF aren\'t shown. }}{leftOut, plural, =0{} =1{1 item wasn\'t imported.} other{{leftOut} items weren\'t imported.}}'**
+  String dxfImportSummary(int kept, int leftOut);
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

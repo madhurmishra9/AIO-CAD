@@ -1,0 +1,16 @@
+libdxfrw (LibreCAD's in-tree fork, LibreCAD commit 947d616), used for DXF import and export.
+https://github.com/LibreCAD/LibreCAD/tree/master/libraries/libdxfrw
+
+libdxfrw is free software: you can redistribute it and/or modify it under the terms of the GNU
+General Public License as published by the Free Software Foundation, either version 2 of the
+License, or (at your option) any later version. AIO-CAD uses it under version 3 (see the AIO-CAD
+entry for the full text).
+
+Authors:
+
+Rallaz <rallazz@gmail.com>
+	Original author.
+Nicu Tofan <nicu.tofan@gmail.com>
+	contributor.
+Miguel E. Hernández Cuervo <mhcuervo@gmail.com>
+	contributor.

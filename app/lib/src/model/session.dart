@@ -18,7 +18,7 @@ const draftTypes = ['line', 'circle', 'arc', 'ellipse', 'spline', 'polyline', 'p
 /// One open document: the engine document plus what the UI tracks about it (file, title,
 /// selection, autosave state). Every edit method is one undoable transaction.
 class DocumentSession extends ChangeNotifier {
-  DocumentSession({required this.document, required this.title, this.path, String? recoveryKey})
+  DocumentSession({required this.document, required this.title, this.path, String? recoveryKey, this.importReport})
     : recoveryKey = recoveryKey ?? RecoveryStore.newKey() {
     _changes = document.changes.listen((_) => _changed());
   }
@@ -32,6 +32,14 @@ class DocumentSession extends ChangeNotifier {
 
   /// Where the document lives, or null if it was never saved.
   String? path;
+
+  /// What importing the file this session came from did, while the user hasn't dismissed it.
+  DxfReport? importReport;
+
+  void dismissImportReport() {
+    importReport = null;
+    _changed();
+  }
 
   /// Revision written by the last autosave (to skip unchanged documents).
   int autosavedRevision = -1;

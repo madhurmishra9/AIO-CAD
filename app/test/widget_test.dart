@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:aio_cad/main.dart';
 import 'package:aio_cad/src/model/session.dart';
 import 'package:aio_cad/src/model/units.dart';
+import 'package:aio_cad/src/services/file_dialogs.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey, TextInputAction;
 import 'package:flutter_test/flutter_test.dart';
@@ -218,6 +219,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('menu')));
     await settle(tester);
+    await tester.pump(const Duration(milliseconds: 400)); // the menu's entrance animation
     await tester.tap(find.byKey(const Key('menu-close')));
     await settle(tester);
     expect(app.workspace.sessions, isEmpty);
@@ -228,6 +230,55 @@ void main() {
     final reopened = app.workspace.active!;
     expect(reopened.document.getNumber(reopened.boxes.single, 'width'), 42);
     expect(reopened.isDirty, isFalse);
+  }, skip: engineSkip);
+
+  testWidgets('open a DXF: notice and details; export as DXF', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final app = await start(tester, dialogs: dialogs);
+    final fixture = File('../tests/fixtures/dxf/full_r2013.dxf');
+    dialogs.nextPick = PickedDocument(name: 'plan.dxf', bytes: fixture.readAsBytesSync());
+    await tester.tap(find.byKey(const Key('openDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    expect(s.title, 'plan');
+    expect(s.path, isNull); // saving asks for a new .aiocad file; the DXF is never overwritten
+    expect(s.isDirty, isFalse);
+    expect(s.document.list('circle'), hasLength(2));
+    expect(find.byKey(const Key('dxf-banner')), findsOneWidget);
+    expect(find.textContaining("aren't shown"), findsOneWidget);
+
+    await tester.tap(find.text('Details'));
+    await settle(tester);
+    expect(find.text('Kept but not shown'), findsOneWidget);
+    expect(find.text('HATCH: 1'), findsOneWidget);
+    expect(find.text('Not imported'), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await settle(tester);
+    await tester.tap(find.text('Dismiss'));
+    await settle(tester);
+    expect(find.byKey(const Key('dxf-banner')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('menu')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export-dxf')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('dxf-version-AC1009')));
+    for (var i = 0; i < 4 && !dialogs.exported.containsKey('plan.dxf'); i++) {
+      await settle(tester);
+    }
+    expect(dialogs.exported.keys, contains('plan.dxf'));
+    // R12 can't carry what was kept from the R2013 file: the report says so.
+    expect(find.text('DXF export'), findsOneWidget);
+    expect(find.text('Not written'), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await settle(tester);
+
+    final again = await tester.runAsync(
+      () => AiocadDocument.importDxfBytes(app.workspace.core, dialogs.exported['plan.dxf']!).result,
+    );
+    expect(again!.report.version, 'AC1009');
+    expect(again.document.list('circle'), hasLength(2));
+    again.document.dispose();
   }, skip: engineSkip);
 
   testWidgets('an autosaved document is offered for recovery after a crash', (tester) async {
