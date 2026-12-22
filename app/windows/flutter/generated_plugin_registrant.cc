@@ -6,9 +6,9 @@
 
 #include "generated_plugin_registrant.h"
 
-#include <omnicad_viewport/omnicad_viewport_plugin_c_api.h>
+#include <aiocad_viewport/aiocad_viewport_plugin_c_api.h>
 
 void RegisterPlugins(flutter::PluginRegistry* registry) {
-  OmnicadViewportPluginCApiRegisterWithRegistrar(
-      registry->GetRegistrarForPlugin("OmnicadViewportPluginCApi"));
+  AiocadViewportPluginCApiRegisterWithRegistrar(
+      registry->GetRegistrarForPlugin("AiocadViewportPluginCApi"));
 }

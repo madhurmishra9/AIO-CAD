@@ -1,6 +1,6 @@
-# omnicad
+# aio_cad
 
-OmniCAD: offline-first CAD for parts, drafting and floor plans.
+AIO-CAD: offline-first CAD for parts, drafting and floor plans.
 
 ## Getting Started
 

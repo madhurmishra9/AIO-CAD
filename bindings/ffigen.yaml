@@ -1,28 +1,30 @@
-# ffigen config: generates the Dart FFI bindings for omnicad_core.h (ADR-002).
-# Regenerate after any change to omnicad_core.h:
-#   cd app/packages/omnicad_viewport && dart run ffigen --config ../../../bindings/ffigen.yaml
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ffigen config: generates the Dart FFI bindings for aiocad_core.h (ADR-002).
+# Regenerate after any change to aiocad_core.h:
+#   cd app/packages/aiocad_viewport && dart run ffigen --config ../../../bindings/ffigen.yaml
 # The output is committed so app builds don't need libclang.
-name: OmniCoreBindings
-description: 'Generated from bindings/omnicad_core.h by ffigen. Do not edit by hand.'
-output: '../app/packages/omnicad_viewport/lib/src/omnicad_core_bindings.g.dart'
+name: AiocadCoreBindings
+description: 'Generated from bindings/aiocad_core.h by ffigen. Do not edit by hand.'
+output: '../app/packages/aiocad_viewport/lib/src/aiocad_core_bindings.g.dart'
 headers:
   entry-points:
-    - 'omnicad_core.h'
+    - 'aiocad_core.h'
   include-directives:
-    - '**omnicad_core.h'
+    - '**aiocad_core.h'
 functions:
   include:
-    - 'oc_.*'
+    - 'ac_.*'
 structs:
   include:
-    - 'oc_.*'
+    - 'ac_.*'
 unnamed-enums:
   include:
-    - 'OC_.*'
+    - 'AC_.*'
 macros:
   include:
-    - 'OC_SWAPCHAIN_.*'
+    - 'AC_SWAPCHAIN_.*'
 llvm-path:
   - '/usr/lib/llvm-18'
 preamble: |
+  // SPDX-License-Identifier: GPL-3.0-or-later
   // ignore_for_file: type=lint

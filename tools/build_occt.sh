@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build Open CASCADE (OCCT) as shared libraries for one target (ADR-003, ADR-004).
 #
 # Usage: tools/build_occt.sh --target <linux|android-arm64|android-x86_64|macos|ios|iossim|windows>
@@ -7,7 +8,7 @@
 # Output: $DEPS/occt/<target>/install/{include,lib,...}
 # Environment:
 #   ANDROID_NDK_HOME   required for android-* targets
-#   OMNICAD_DEPS       overrides the default deps dir (<repo>/.deps)
+#   AIOCAD_DEPS       overrides the default deps dir (<repo>/.deps)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,7 +17,7 @@ source "$ROOT/third_party/versions.env"
 
 TARGET=""
 JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
-DEPS="${OMNICAD_DEPS:-$ROOT/.deps}"
+DEPS="${AIOCAD_DEPS:-$ROOT/.deps}"
 CLEAN=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -34,7 +35,7 @@ SRC="$DEPS/src/occt"
 OUT="$DEPS/occt/$TARGET"
 BUILD="$OUT/build"
 INSTALL="$OUT/install"
-STAMP="$INSTALL/.omnicad-stamp"
+STAMP="$INSTALL/.aiocad-stamp"
 WANT_STAMP="$OCCT_TAG $OCCT_COMMIT $TARGET $(sha256sum "$0" 2>/dev/null | cut -c1-16 || shasum -a 256 "$0" | cut -c1-16)"
 if [[ "$TARGET" == android-* ]]; then
   # A different NDK means a different libc++: rebuild.

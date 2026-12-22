@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include <gtest/gtest.h>
 
 #include <cstdio>
@@ -11,7 +12,7 @@
 #include "geom/mesh.h"
 #include "geom/step_io.h"
 
-using namespace omnicad;
+using namespace aiocad;
 
 TEST(Geom, BoxVolumeMatchesDimensions) {
   const TopoDS_Shape box = geom::makeBox(120, 80, 40);
@@ -55,7 +56,7 @@ TEST(Geom, InvalidBoxThrows) {
 }
 
 TEST(Geom, StepRoundTripKeepsVolume) {
-  const std::string path = std::string(OMNICAD_TEST_OUTPUT_DIR) + "/roundtrip_box.step";
+  const std::string path = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/roundtrip_box.step";
   const TopoDS_Shape box = geom::makeBox(120, 80, 40);
   geom::writeStep(box, path);
   const TopoDS_Shape back = geom::readStep(path);
@@ -64,7 +65,7 @@ TEST(Geom, StepRoundTripKeepsVolume) {
 }
 
 TEST(Geom, StepReadOfGarbageFailsCleanly) {
-  const std::string path = std::string(OMNICAD_TEST_OUTPUT_DIR) + "/garbage.step";
+  const std::string path = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/garbage.step";
   FILE* f = std::fopen(path.c_str(), "wb");
   ASSERT_NE(f, nullptr);
   std::fputs("ISO-10303-21;\nHEADER;\nthis is not a step file\n", f);

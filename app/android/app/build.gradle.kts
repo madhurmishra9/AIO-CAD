@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.omnicad.omnicad"
+    namespace = "io.github.madhurmishra9.aiocad"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = "30.0.16248370"  // third_party/versions.env ANDROID_NDK_VERSION (matches Filament)
 
@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "dev.omnicad.omnicad"
+        applicationId = "io.github.madhurmishra9.aiocad"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 26 // ADR-011 (Filament GLES 3 + plugin floor)

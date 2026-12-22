@@ -1,5 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(omnicad_core VERSION 0.0.1 LANGUAGES C CXX)
+project(aiocad_core VERSION 0.0.1 LANGUAGES C CXX)
 
 # ---------------------------------------------------------------- options
 get_directory_property(_has_parent PARENT_DIRECTORY)
@@ -8,10 +9,10 @@ if(_has_parent)
 else()
   set(_top ON)
 endif()
-option(OMNICAD_BUILD_TESTS "Build GoogleTest suite" ${_top})
-option(OMNICAD_WITH_RENDER "Build the Filament viewport" ON)
-set(OMNICAD_DEPS_DIR "${CMAKE_CURRENT_LIST_DIR}/../.deps" CACHE PATH "Prebuilt dependencies (tools/*.sh output)")
-get_filename_component(OMNICAD_DEPS_DIR "${OMNICAD_DEPS_DIR}" ABSOLUTE)
+option(AIOCAD_BUILD_TESTS "Build GoogleTest suite" ${_top})
+option(AIOCAD_WITH_RENDER "Build the Filament viewport" ON)
+set(AIOCAD_DEPS_DIR "${CMAKE_CURRENT_LIST_DIR}/../.deps" CACHE PATH "Prebuilt dependencies (tools/*.sh output)")
+get_filename_component(AIOCAD_DEPS_DIR "${AIOCAD_DEPS_DIR}" ABSOLUTE)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
 include(Versions)
@@ -30,7 +31,7 @@ else()
 endif()
 
 # Linux: clang + libc++ to match Filament's prebuilt libraries (ADR-006).
-if(OMNICAD_TARGET_ID STREQUAL "linux")
+if(AIOCAD_TARGET_ID STREQUAL "linux")
   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR "Linux builds require clang (Filament prebuilts use libc++). Set CXX=clang++.")
   endif()
@@ -39,68 +40,68 @@ if(OMNICAD_TARGET_ID STREQUAL "linux")
 endif()
 
 # ---------------------------------------------------------------- OCCT
-set(OCCT_PREFIX "${OMNICAD_DEPS_DIR}/occt/${OMNICAD_TARGET_ID}/install")
+set(OCCT_PREFIX "${AIOCAD_DEPS_DIR}/occt/${AIOCAD_TARGET_ID}/install")
 if(NOT EXISTS "${OCCT_PREFIX}/lib/cmake/opencascade/OpenCASCADEConfig.cmake")
-  message(FATAL_ERROR "OCCT not found at ${OCCT_PREFIX}. Run: tools/build_occt.sh --target ${OMNICAD_TARGET_ID}")
+  message(FATAL_ERROR "OCCT not found at ${OCCT_PREFIX}. Run: tools/build_occt.sh --target ${AIOCAD_TARGET_ID}")
 endif()
 set(OpenCASCADE_DIR "${OCCT_PREFIX}/lib/cmake/opencascade")
 find_package(OpenCASCADE CONFIG REQUIRED NO_DEFAULT_PATH PATHS "${OpenCASCADE_DIR}" NO_CMAKE_FIND_ROOT_PATH)
-set(OMNICAD_OCCT_LIBS TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo TKPrim TKBO TKMesh
+set(AIOCAD_OCCT_LIBS TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo TKPrim TKBO TKMesh
                       TKShHealing TKXSBase TKDE TKDESTEP)
-set(OMNICAD_OCCT_LIB_DIR "${OCCT_PREFIX}/lib" CACHE INTERNAL "")
+set(AIOCAD_OCCT_LIB_DIR "${OCCT_PREFIX}/lib" CACHE INTERNAL "")
 
 # ---------------------------------------------------------------- geometry (static, unit-tested directly)
-add_library(omnicad_geom STATIC
+add_library(aiocad_geom STATIC
   src/geom/mesh.cpp
   src/geom/step_io.cpp
 )
-target_include_directories(omnicad_geom PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
-target_include_directories(omnicad_geom SYSTEM PUBLIC "${OpenCASCADE_INCLUDE_DIR}")
-target_link_libraries(omnicad_geom PUBLIC ${OMNICAD_OCCT_LIBS})
-set_target_properties(omnicad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+target_include_directories(aiocad_geom PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+target_include_directories(aiocad_geom SYSTEM PUBLIC "${OpenCASCADE_INCLUDE_DIR}")
+target_link_libraries(aiocad_geom PUBLIC ${AIOCAD_OCCT_LIBS})
+set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
 # ---------------------------------------------------------------- core library (the C ABI)
-add_library(omnicad_core SHARED
-  src/capi/omnicad_capi.cpp
+add_library(aiocad_core SHARED
+  src/capi/aiocad_capi.cpp
 )
-target_include_directories(omnicad_core
+target_include_directories(aiocad_core
   PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../bindings"
   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src")
-target_link_libraries(omnicad_core PRIVATE omnicad_geom)
-target_compile_definitions(omnicad_core PRIVATE OMNICAD_CORE_BUILD OMNICAD_VERSION="${PROJECT_VERSION}")
-set_target_properties(omnicad_core PROPERTIES
+target_link_libraries(aiocad_core PRIVATE aiocad_geom)
+target_compile_definitions(aiocad_core PRIVATE AIOCAD_CORE_BUILD AIOCAD_VERSION="${PROJECT_VERSION}")
+set_target_properties(aiocad_core PROPERTIES
   CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON
   INSTALL_RPATH "\$ORIGIN")
 # Standalone builds (tests) find OCCT in .deps; app builds bundle everything next to the core,
 # so only $ORIGIN is embedded (no build-machine paths in shipped binaries).
 if(APPLE)
-  set_target_properties(omnicad_core PROPERTIES INSTALL_RPATH "@loader_path")
+  set_target_properties(aiocad_core PROPERTIES INSTALL_RPATH "@loader_path")
 endif()
 if(_top)
   # CMake adds the OCCT library dir to the build RPATH by itself.
   if(APPLE)
-    set_target_properties(omnicad_core PROPERTIES BUILD_RPATH "@loader_path")
+    set_target_properties(aiocad_core PROPERTIES BUILD_RPATH "@loader_path")
   else()
-    set_target_properties(omnicad_core PROPERTIES BUILD_RPATH "\$ORIGIN")
+    set_target_properties(aiocad_core PROPERTIES BUILD_RPATH "\$ORIGIN")
   endif()
 else()
   # Use only the install RPATH, even in the build tree: CMake would otherwise add the
   # directories of every linked shared library.
-  set_target_properties(omnicad_core PROPERTIES BUILD_WITH_INSTALL_RPATH ON)
+  set_target_properties(aiocad_core PROPERTIES BUILD_WITH_INSTALL_RPATH ON)
   if(NOT APPLE AND NOT WIN32)
     # Executables linking the core still need to resolve its OCCT dependencies at link time.
-    target_link_options(omnicad_core INTERFACE "-Wl,-rpath-link,${OCCT_PREFIX}/lib")
+    target_link_options(aiocad_core INTERFACE "-Wl,-rpath-link,${OCCT_PREFIX}/lib")
   endif()
 endif()
-if(OMNICAD_TARGET_ID STREQUAL "linux" OR ANDROID)
-  target_link_options(omnicad_core PRIVATE -Wl,--no-undefined)
+if(AIOCAD_TARGET_ID STREQUAL "linux" OR ANDROID)
+  target_link_options(aiocad_core PRIVATE -Wl,--no-undefined)
 endif()
 
-if(OMNICAD_WITH_RENDER)
+if(AIOCAD_WITH_RENDER)
   include(Filament)
-  set(OMNICAD_MATERIALS_DIR "${OMNICAD_DEPS_DIR}/materials/${FILAMENT_VERSION}" CACHE PATH "Compiled .filamat")
-  set(_mats "${OMNICAD_MATERIALS_DIR}/cad_lit.filamat;${OMNICAD_MATERIALS_DIR}/cad_edge.filamat")
+  set(AIOCAD_MATERIALS_DIR "${AIOCAD_DEPS_DIR}/materials/${FILAMENT_VERSION}" CACHE PATH "Compiled .filamat")
+  set(_mats "${AIOCAD_MATERIALS_DIR}/cad_lit.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge.filamat")
   foreach(_m IN LISTS _mats)
     if(NOT EXISTS "${_m}")
       message(FATAL_ERROR "Material ${_m} missing. Run: tools/build_materials.sh")
@@ -108,28 +109,28 @@ if(OMNICAD_WITH_RENDER)
   endforeach()
   set(_gen "${CMAKE_CURRENT_BINARY_DIR}/generated")
   add_custom_command(
-    OUTPUT "${_gen}/omnicad_materials.c" "${_gen}/omnicad_materials.h"
+    OUTPUT "${_gen}/aiocad_materials.c" "${_gen}/aiocad_materials.h"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_gen}"
-    COMMAND ${CMAKE_COMMAND} "-DINPUTS=${_mats}" "-DNAMES=OMNICAD_MAT_CAD_LIT;OMNICAD_MAT_CAD_EDGE"
-            "-DOUT_C=${_gen}/omnicad_materials.c" "-DOUT_H=${_gen}/omnicad_materials.h"
-            "-DEXTRA_H=#define OMNICAD_FILAMENT_VERSION \"${FILAMENT_VERSION}\""
+    COMMAND ${CMAKE_COMMAND} "-DINPUTS=${_mats}" "-DNAMES=AIOCAD_MAT_CAD_LIT;AIOCAD_MAT_CAD_EDGE"
+            "-DOUT_C=${_gen}/aiocad_materials.c" "-DOUT_H=${_gen}/aiocad_materials.h"
+            "-DEXTRA_H=#define AIOCAD_FILAMENT_VERSION \"${FILAMENT_VERSION}\""
             -P "${CMAKE_CURRENT_LIST_DIR}/cmake/bin2c.cmake"
     DEPENDS ${_mats} "${CMAKE_CURRENT_LIST_DIR}/cmake/bin2c.cmake"
     COMMENT "Embedding Filament materials"
     VERBATIM)
-  target_sources(omnicad_core PRIVATE src/render/viewport.cpp "${_gen}/omnicad_materials.c")
+  target_sources(aiocad_core PRIVATE src/render/viewport.cpp "${_gen}/aiocad_materials.c")
   if(ANDROID)
-    target_sources(omnicad_core PRIVATE src/platform/android_jni.cpp)
+    target_sources(aiocad_core PRIVATE src/platform/android_jni.cpp)
   endif()
-  target_include_directories(omnicad_core PRIVATE "${_gen}")
-  target_link_libraries(omnicad_core PRIVATE omnicad::filament)
-  target_compile_definitions(omnicad_core PRIVATE OMNICAD_WITH_RENDER=1)
+  target_include_directories(aiocad_core PRIVATE "${_gen}")
+  target_link_libraries(aiocad_core PRIVATE aiocad::filament)
+  target_compile_definitions(aiocad_core PRIVATE AIOCAD_WITH_RENDER=1)
 else()
-  target_compile_definitions(omnicad_core PRIVATE OMNICAD_WITH_RENDER=0)
+  target_compile_definitions(aiocad_core PRIVATE AIOCAD_WITH_RENDER=0)
 endif()
 
 # ---------------------------------------------------------------- tests
-if(OMNICAD_BUILD_TESTS)
+if(AIOCAD_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
 endif()

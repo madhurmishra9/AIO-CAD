@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install the Linux dev toolchain for OmniCAD into ~/.omnicad-sdk (idempotent).
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Install the Linux dev toolchain for AIO-CAD into ~/.aiocad-sdk (idempotent).
 #   - system packages (clang/libc++, GTK, Mesa Vulkan, Xvfb) via apt, if run as root or with sudo
 #   - Flutter SDK (version from third_party/versions.env)
 #   - Android cmdline-tools, platform, build-tools, NDK, CMake
@@ -7,7 +8,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$ROOT/third_party/versions.env"
-SDK="${OMNICAD_SDK:-$HOME/.omnicad-sdk}"
+SDK="${AIOCAD_SDK:-$HOME/.aiocad-sdk}"
 mkdir -p "$SDK"
 
 if command -v apt-get >/dev/null; then

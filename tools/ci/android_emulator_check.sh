@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # CI only: runs on a booted emulator (emulator-5554) from the repository root.
 #  1. integration test (engine starts, frames are produced, orbit works)
 #  2. installs the release app and takes a screenshot + logcat with the default rendering settings
-#  3. relaunches it with diagnostic switches (debug.omnicad.* properties, KNOWN_GAPS G16): the GLES
+#  3. relaunches it with diagnostic switches (debug.aiocad.* properties, KNOWN_GAPS G16): the GLES
 #     fallback backend, with and without lit shading / post-processing
 #  4. pixel check: the cube must be visible in the default configuration
 # Usage: tools/ci/android_emulator_check.sh OUT_DIR
 set -u
 OUT="$(mkdir -p "${1:-evidence}" && cd "${1:-evidence}" && pwd)"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-APP_ID=dev.omnicad.omnicad
+APP_ID=io.github.madhurmishra9.aiocad
 DEV=emulator-5554
 cd "$ROOT/app"
 
@@ -35,19 +36,19 @@ done
 timeout -k 30 900 flutter run --release -d "$DEV" --no-resident > "$OUT/run-release.log" 2>&1 || true
 
 PROPS=(postprocess colorgrading lit backend)
-shot() {  # shot NAME POSTPROCESS COLORGRADING LIT BACKEND  (debug.omnicad.* values)
+shot() {  # shot NAME POSTPROCESS COLORGRADING LIT BACKEND  (debug.aiocad.* values)
   local name=$1; shift
   local values=("$@") k
   adb -s "$DEV" shell am force-stop "$APP_ID" || true
   for k in 0 1 2 3; do
-    adb -s "$DEV" shell setprop "debug.omnicad.${PROPS[$k]}" "${values[$k]}" || true
+    adb -s "$DEV" shell setprop "debug.aiocad.${PROPS[$k]}" "${values[$k]}" || true
   done
   adb -s "$DEV" logcat -c || true
   adb -s "$DEV" shell am start -W -n "$APP_ID/.MainActivity" > "$OUT/start-$name.log" 2>&1 || true
   sleep 20
   adb -s "$DEV" exec-out screencap -p > "$OUT/screen-$name.png" || true
   adb -s "$DEV" logcat -d -v time > "$OUT/logcat-$name-full.txt" || true
-  grep -E "OmniCAD|Filament|AndroidRuntime|FATAL" "$OUT/logcat-$name-full.txt" > "$OUT/logcat-$name.txt" || true
+  grep -E "AIO-CAD|Filament|AndroidRuntime|FATAL" "$OUT/logcat-$name-full.txt" > "$OUT/logcat-$name.txt" || true
 }
 
 # default: the shipped configuration (Vulkan where the device has Vulkan 1.1, ADR-006); gated.
@@ -57,15 +58,15 @@ VARIANTS=(default opengl opengl-unlit-no-postprocess)
 shot default                     1 1 1 default
 shot opengl                      1 1 1 opengl
 shot opengl-unlit-no-postprocess 0 1 0 opengl
-for k in postprocess colorgrading lit; do adb -s "$DEV" shell setprop "debug.omnicad.$k" 1 || true; done
-adb -s "$DEV" shell setprop debug.omnicad.backend default || true
+for k in postprocess colorgrading lit; do adb -s "$DEV" shell setprop "debug.aiocad.$k" 1 || true; done
+adb -s "$DEV" shell setprop debug.aiocad.backend default || true
 
 {
   echo "integration test exit code: $test_rc"
   for name in "${VARIANTS[@]}"; do
     python3 -I "$ROOT/tools/ci/check_cube_png.py" "$OUT/screen-$name.png"
     echo "$name: exit $?"
-    grep -hE "OmniCAD.*(engine:|probe|material|rror)|FATAL" "$OUT/logcat-$name.txt" | head -4
+    grep -hE "AIO-CAD.*(engine:|probe|material|rror)|FATAL" "$OUT/logcat-$name.txt" | head -4
   done
 } 2>&1 | tee "$OUT/summary.txt"
 default_rc=$(sed -n 's/^default: exit //p' "$OUT/summary.txt")

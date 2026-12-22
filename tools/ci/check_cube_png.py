@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Checks that a screenshot shows the M0 cube: enough "part blue" pixels in the central region.
 
 Usage: check_cube_png.py SCREEN.png [--min-fraction 0.05]

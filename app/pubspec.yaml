@@ -1,5 +1,5 @@
-name: omnicad
-description: "OmniCAD: offline-first CAD for parts, drafting and floor plans."
+name: aio_cad
+description: "AIO-CAD: offline-first CAD for parts, drafting and floor plans."
 publish_to: 'none'
 version: 0.0.1+1
 
@@ -10,8 +10,8 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.1.0
-  omnicad_viewport:
-    path: packages/omnicad_viewport
+  aiocad_viewport:
+    path: packages/aiocad_viewport
 
 dev_dependencies:
   flutter_test:

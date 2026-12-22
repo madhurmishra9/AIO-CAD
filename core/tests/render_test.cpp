@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Headless rendering through the public C ABI (offscreen swapchain + readback).
 // On CI/containers this runs on a software Vulkan driver (Mesa lavapipe).
 #include <gtest/gtest.h>
@@ -9,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "omnicad_core.h"
+#include "aiocad_core.h"
 
 namespace {
 
@@ -35,33 +36,33 @@ void writePpm(const std::vector<uint8_t>& img, const std::string& path) {
 class Render : public ::testing::Test {
  protected:
   void SetUp() override {
-    if (std::getenv("OMNICAD_SKIP_RENDER_TESTS")) GTEST_SKIP() << "OMNICAD_SKIP_RENDER_TESTS set";
-    oc_viewport_desc d{};
-    d.backend = OC_BACKEND_DEFAULT;
+    if (std::getenv("AIOCAD_SKIP_RENDER_TESTS")) GTEST_SKIP() << "AIOCAD_SKIP_RENDER_TESTS set";
+    ac_viewport_desc d{};
+    d.backend = AC_BACKEND_DEFAULT;
     d.width = W;
     d.height = H;
-    ASSERT_EQ(oc_viewport_create(&d, &vp), OC_OK) << oc_last_error();
+    ASSERT_EQ(ac_viewport_create(&d, &vp), AC_OK) << ac_last_error();
   }
-  void TearDown() override { oc_viewport_destroy(vp); }
+  void TearDown() override { ac_viewport_destroy(vp); }
 
   std::vector<uint8_t> frame() {
-    EXPECT_EQ(oc_viewport_render_sync(vp), OC_OK) << oc_last_error();
+    EXPECT_EQ(ac_viewport_render_sync(vp), AC_OK) << ac_last_error();
     std::vector<uint8_t> img(size_t(W) * H * 4);
     uint32_t w = 0, h = 0;
-    EXPECT_EQ(oc_viewport_copy_rgba(vp, img.data(), img.size(), &w, &h), OC_OK) << oc_last_error();
+    EXPECT_EQ(ac_viewport_copy_rgba(vp, img.data(), img.size(), &w, &h), AC_OK) << ac_last_error();
     EXPECT_EQ(w, W);
     EXPECT_EQ(h, H);
     return img;
   }
 
-  oc_viewport* vp = nullptr;
+  ac_viewport* vp = nullptr;
 };
 
 }  // namespace
 
 TEST_F(Render, CubeIsDrawnInTheCentreOnTheBackground) {
   const auto img = frame();
-  writePpm(img, std::string(OMNICAD_TEST_OUTPUT_DIR) + "/cube.ppm");
+  writePpm(img, std::string(AIOCAD_TEST_OUTPUT_DIR) + "/cube.ppm");
   const Rgba corner = at(img, 2, 2);
   const Rgba centre = at(img, W / 2, H / 2);
   // Background is the light grey clear colour; the part is a darker blue-ish shade.
@@ -70,7 +71,7 @@ TEST_F(Render, CubeIsDrawnInTheCentreOnTheBackground) {
   EXPECT_LT(centre.r, 200) << "centre pixel looks like background: " << int(centre.r) << "," << int(centre.g)
                            << "," << int(centre.b);
   EXPECT_GT(centre.b, centre.r) << "part should be blue-tinted";
-  std::printf("backend=%d corner=(%d,%d,%d) centre=(%d,%d,%d)\n", int(oc_viewport_backend(vp)), corner.r,
+  std::printf("backend=%d corner=(%d,%d,%d) centre=(%d,%d,%d)\n", int(ac_viewport_backend(vp)), corner.r,
               corner.g, corner.b, centre.r, centre.g, centre.b);
 }
 
@@ -120,10 +121,10 @@ TEST_F(Render, ShadingVariesAcrossFaces) {
 
 TEST_F(Render, OrbitChangesTheImageAndCountsFrames) {
   const auto a = frame();
-  const uint64_t n0 = oc_viewport_frame_count(vp);
-  ASSERT_EQ(oc_viewport_orbit(vp, 40.f, 10.f), OC_OK);
+  const uint64_t n0 = ac_viewport_frame_count(vp);
+  ASSERT_EQ(ac_viewport_orbit(vp, 40.f, 10.f), AC_OK);
   const auto b = frame();
-  EXPECT_GT(oc_viewport_frame_count(vp), n0);
+  EXPECT_GT(ac_viewport_frame_count(vp), n0);
   size_t diff = 0;
   for (size_t i = 0; i < a.size(); i += 4) diff += (std::abs(int(a[i]) - int(b[i])) > 8);
   EXPECT_GT(diff, size_t(W * H / 50)) << "orbit did not change the image";
@@ -131,11 +132,11 @@ TEST_F(Render, OrbitChangesTheImageAndCountsFrames) {
 
 TEST_F(Render, ResizeProducesFramesOfTheNewSizeWithThePartCentred) {
   for (const auto [rw, rh] : {std::pair<uint32_t, uint32_t>{200, 100}, {1100, 584}, {300, 500}}) {
-    ASSERT_EQ(oc_viewport_resize(vp, rw, rh), OC_OK);
-    ASSERT_EQ(oc_viewport_render_sync(vp), OC_OK) << oc_last_error();
+    ASSERT_EQ(ac_viewport_resize(vp, rw, rh), AC_OK);
+    ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK) << ac_last_error();
     std::vector<uint8_t> img(size_t(rw) * rh * 4);
     uint32_t w = 0, h = 0;
-    ASSERT_EQ(oc_viewport_copy_rgba(vp, img.data(), img.size(), &w, &h), OC_OK);
+    ASSERT_EQ(ac_viewport_copy_rgba(vp, img.data(), img.size(), &w, &h), AC_OK);
     EXPECT_EQ(w, rw);
     EXPECT_EQ(h, rh);
     // Bounding box of non-background pixels must be centred (the camera frames the part).
@@ -154,12 +155,12 @@ TEST_F(Render, ResizeProducesFramesOfTheNewSizeWithThePartCentred) {
 }
 
 TEST(RenderApi, RejectsBadArguments) {
-  oc_viewport* vp = nullptr;
-  EXPECT_EQ(oc_viewport_create(nullptr, &vp), OC_ERR_INVALID_ARGUMENT);
-  oc_viewport_desc d{};
+  ac_viewport* vp = nullptr;
+  EXPECT_EQ(ac_viewport_create(nullptr, &vp), AC_ERR_INVALID_ARGUMENT);
+  ac_viewport_desc d{};
   d.width = 0;
   d.height = 10;
-  EXPECT_EQ(oc_viewport_create(&d, &vp), OC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_viewport_create(&d, &vp), AC_ERR_INVALID_ARGUMENT);
   EXPECT_EQ(vp, nullptr);
-  EXPECT_EQ(oc_viewport_orbit(nullptr, 1, 1), OC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_viewport_orbit(nullptr, 1, 1), AC_ERR_INVALID_ARGUMENT);
 }

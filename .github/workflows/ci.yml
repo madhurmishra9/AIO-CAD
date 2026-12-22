@@ -51,9 +51,9 @@ jobs:
           flutter analyze
           flutter test
       - name: Dart FFI test against the built core
-        working-directory: app/packages/omnicad_viewport
+        working-directory: app/packages/aiocad_viewport
         env:
-          OMNICAD_CORE_LIB: ${{ github.workspace }}/build/core/libomnicad_core.so
+          AIOCAD_CORE_LIB: ${{ github.workspace }}/build/core/libaiocad_core.so
         run: flutter test test/core_ffi_test.dart
       - name: Linux app build
         working-directory: app
@@ -73,7 +73,7 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: omnicad-linux-x64
+          name: aio-cad-linux-x64
           path: app/build/linux/x64/release/bundle
 
   # ---------------------------------------------------------------- Android: APK + emulator
@@ -109,7 +109,7 @@ jobs:
           flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64
       - uses: actions/upload-artifact@v4
         with:
-          name: omnicad-android-apks
+          name: aio-cad-android-apks
           path: app/build/app/outputs/flutter-apk/*.apk
       - name: Enable KVM
         run: |
@@ -162,7 +162,7 @@ jobs:
             sysroot=iphoneos; [ "$t" = iossim ] && sysroot=iphonesimulator
             cmake -S core -B build/core-$t -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=iOS \
               -DCMAKE_OSX_SYSROOT=$sysroot -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
-              -DOMNICAD_BUILD_TESTS=OFF
+              -DAIOCAD_BUILD_TESTS=OFF
             cmake --build build/core-$t
           done
           ls -la build/core-ios build/core-iossim

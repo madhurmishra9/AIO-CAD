@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Download and unpack the pinned prebuilt Filament release for a target (ADR-006, ADR-010).
 #
 # Usage: tools/fetch_filament.sh --target <linux|android|macos|ios|windows> [--print-sha]
@@ -7,7 +8,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$ROOT/third_party/versions.env"
-DEPS="${OMNICAD_DEPS:-$ROOT/.deps}"
+DEPS="${AIOCAD_DEPS:-$ROOT/.deps}"
 TARGET=""; PRINT=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -27,7 +28,7 @@ case "$TARGET" in
 esac
 
 DEST="$DEPS/filament-$PKG"
-STAMP="$DEST/.omnicad-version"
+STAMP="$DEST/.aiocad-version"
 if [[ -f "$STAMP" && "$(cat "$STAMP")" == "$FILAMENT_VERSION" ]]; then
   echo "Filament $FILAMENT_VERSION ($PKG) present: $DEST"; exit 0
 fi

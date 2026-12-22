@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: aiocad_viewport
+description: "AIO-CAD engine bindings (dart:ffi over bindings/aiocad_core.h) and the native viewport widget."
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: ^3.14.3
+  flutter: '>=3.38.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  ffi: ^2.1.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  ffigen: any
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: io.github.madhurmishra9.aiocad.viewport
+        pluginClass: AiocadViewportPlugin
+      ios:
+        pluginClass: AiocadViewportPlugin
+      linux:
+        pluginClass: AiocadViewportPlugin
+      macos:
+        pluginClass: AiocadViewportPlugin
+      windows:
+        pluginClass: AiocadViewportPluginCApi

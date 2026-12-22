@@ -14,7 +14,7 @@ One offline-first CAD app for **3D parts**, **2D drafting (DXF)** and **floor pl
 ## Layout
 ```
 core/        C++ engine (geometry, rendering, C ABI)   bindings/   C header + ffigen config
-app/         Flutter app + omnicad_viewport plugin      tools/      dependency build scripts
+app/         Flutter app + aiocad_viewport plugin      tools/      dependency build scripts
 third_party/ pinned versions + licence manifest         docs/       ADRs, plans, demos
 ```
 

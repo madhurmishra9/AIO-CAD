@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "geom/step_io.h"
 
 #include <IFSelect_ReturnStatus.hxx>
@@ -8,7 +9,7 @@
 
 #include "error.h"
 
-namespace omnicad::geom {
+namespace aiocad::geom {
 
 void writeStep(const TopoDS_Shape& shape, const std::string& path) {
   try {
@@ -34,4 +35,4 @@ TopoDS_Shape readStep(const std::string& path) {
   }
 }
 
-}  // namespace omnicad::geom
+}  // namespace aiocad::geom

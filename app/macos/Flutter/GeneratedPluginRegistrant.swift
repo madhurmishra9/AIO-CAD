@@ -5,8 +5,8 @@
 import FlutterMacOS
 import Foundation
 
-import omnicad_viewport
+import aiocad_viewport
 
 func RegisterGeneratedPlugins(registry: FlutterPluginRegistry) {
-  OmnicadViewportPlugin.register(with: registry.registrar(forPlugin: "OmnicadViewportPlugin"))
+  AiocadViewportPlugin.register(with: registry.registrar(forPlugin: "AiocadViewportPlugin"))
 }

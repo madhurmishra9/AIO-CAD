@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "geom/mesh.h"
 
 #include <algorithm>
@@ -24,7 +25,7 @@
 
 #include "error.h"
 
-namespace omnicad::geom {
+namespace aiocad::geom {
 
 namespace {
 
@@ -137,4 +138,4 @@ Mesh meshShape(const TopoDS_Shape& shape, const MeshParams& params) {
   return m;
 }
 
-}  // namespace omnicad::geom
+}  // namespace aiocad::geom

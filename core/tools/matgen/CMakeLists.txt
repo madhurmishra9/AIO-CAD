@@ -1,7 +1,8 @@
-# Host-only tool: compiles OmniCAD materials with the prebuilt Filament material builder library.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Host-only tool: compiles AIO-CAD materials with the prebuilt Filament material builder library.
 # Built and run by tools/build_materials.sh; never part of the shipped app.
 cmake_minimum_required(VERSION 3.22)
-project(omnicad_matgen CXX)
+project(aiocad_matgen CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(FILAMENT_HOST_ROOT "" CACHE PATH "Filament package for the build machine")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

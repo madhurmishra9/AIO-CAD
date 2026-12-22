@@ -1,4 +1,4 @@
-# CLAUDE.md — working notes for OmniCAD
+# CLAUDE.md — working notes for AIO-CAD
 
 Read `PROMPT.md` (product brief), `docs/DECISIONS.md` (ADRs), `docs/ARCHITECTURE.md` and `docs/KNOWN_GAPS.md` before changing anything significant. The current milestone plan is in `docs/plans/M<n>.md`.
 
@@ -13,11 +13,11 @@ Read `PROMPT.md` (product brief), `docs/DECISIONS.md` (ADRs), `docs/ARCHITECTURE
 
 ## Layout
 ```
-core/            C++20 engine → libomnicad_core (C ABI in bindings/omnicad_core.h)
+core/            C++20 engine → libaiocad_core (C ABI in bindings/aiocad_core.h)
 core/tests/      GoogleTest
 core/tools/      host-only build tools (matgen: Filament material compiler)
-bindings/        omnicad_core.h + ffigen.yaml
-app/             Flutter app; app/packages/omnicad_viewport = FFI bindings + viewport plugin
+bindings/        aiocad_core.h + ffigen.yaml
+app/             Flutter app; app/packages/aiocad_viewport = FFI bindings + viewport plugin
 third_party/     versions.env (single source of pinned versions), LICENSES.md
 tools/           build_occt.sh, fetch_filament.sh, build_materials.sh, bootstrap_linux.sh
 .deps/           (git-ignored) fetched/built dependencies
@@ -25,9 +25,9 @@ tools/           build_occt.sh, fetch_filament.sh, build_materials.sh, bootstrap
 
 ## Build commands (Linux host)
 ```bash
-# one-time toolchain (Flutter, Android SDK/NDK) into ~/.omnicad-sdk
+# one-time toolchain (Flutter, Android SDK/NDK) into ~/.aiocad-sdk
 tools/bootstrap_linux.sh
-export PATH=$HOME/.omnicad-sdk/flutter/bin:$PATH ANDROID_HOME=$HOME/.omnicad-sdk/android
+export PATH=$HOME/.aiocad-sdk/flutter/bin:$PATH ANDROID_HOME=$HOME/.aiocad-sdk/android
 export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370
 
 # dependencies (cached in .deps/; re-runs are no-ops)
@@ -48,13 +48,13 @@ flutter build apk --release --split-per-abi --target-platform android-arm64,andr
 flutter build apk --release --target-platform android-arm64
 xvfb-run -a flutter test integration_test/cube_test.dart -d linux
 
-# regenerate Dart FFI bindings after editing bindings/omnicad_core.h
-cd app/packages/omnicad_viewport && dart run ffigen --config ../../../bindings/ffigen.yaml
+# regenerate Dart FFI bindings after editing bindings/aiocad_core.h
+cd app/packages/aiocad_viewport && dart run ffigen --config ../../../bindings/ffigen.yaml
 ```
 
 ## Conventions
-- C ABI: `oc_` prefix, `int32_t` status (`OC_OK` = 0, negative = error), message via `oc_last_error()`. No enums in signatures (FFI enum sizes are implementation-defined), no exceptions across the boundary. Every function is wrapped in `guarded()` in `core/src/capi/omnicad_capi.cpp`.
-- Core throws only `omnicad::Error` (with an `ErrorKind`); OCCT `Standard_Failure` is caught and converted at the geometry layer.
+- C ABI: `ac_` prefix, `int32_t` status (`AC_OK` = 0, negative = error), message via `ac_last_error()`. No enums in signatures (FFI enum sizes are implementation-defined), no exceptions across the boundary. Every function is wrapped in `guarded()` in `core/src/capi/aiocad_capi.cpp`.
+- Core throws only `aiocad::Error` (with an `ErrorKind`); OCCT `Standard_Failure` is caught and converted at the geometry layer.
 - All Filament calls happen on the viewport's render thread. Public `Viewport` methods post tasks.
 - Floating point: `-ffp-contract=off` everywhere (ADR-003).
 - Dart: the plugin imports `package:flutter/widgets.dart`. The app uses `package:material_ui` (Material moved out of the Flutter SDK in 3.47).
@@ -63,10 +63,10 @@ cd app/packages/omnicad_viewport && dart run ffigen --config ../../../bindings/f
 - **Linux uses clang + libc++** for the core *and* OCCT, because Filament's prebuilt libs need libc++. GCC won't configure (`core/CMakeLists.txt` errors out). The Flutter runner/plugin use the system C++ runtime and see only the C ABI. The Linux bundle ships `libc++.so.1`/`libc++abi.so.1`.
 - **Filament `matc` (prebuilt) needs glibc 2.43.** Don't use it. Materials come from `core/tools/matgen` via `tools/build_materials.sh`. When bumping `FILAMENT_VERSION`, rebuild materials. The runtime rejects packages from another version.
 - **The Android NDK must match Filament's** (`GITHUB_NDK_VERSION` in Filament's `build/common/versions`; ADR-010). With another NDK, linking fails on libc++ symbols such as `__hash_memory`. When bumping `FILAMENT_VERSION`, bump `ANDROID_NDK_VERSION` and both `ndkVersion` lines in the Gradle files.
-- **Android renders with Vulkan when the device has Vulkan 1.1, GLES otherwise** (ADR-006). The emulator's GLES translator renders Filament wrongly (G16). Diagnostic properties (release builds too): `adb shell setprop debug.omnicad.backend opengl|vulkan`, `debug.omnicad.postprocess 0`, `debug.omnicad.colorgrading 0`, `debug.omnicad.lit 0`. Logcat tag `OmniCAD`.
-- **Filament on Android needs the JavaVM.** `core/src/platform/android_jni.cpp` defines `JNI_OnLoad`, so Kotlin must `System.loadLibrary("omnicad_core")` *before* the JNI shim.
+- **Android renders with Vulkan when the device has Vulkan 1.1, GLES otherwise** (ADR-006). The emulator's GLES translator renders Filament wrongly (G16). Diagnostic properties (release builds too): `adb shell setprop debug.aiocad.backend opengl|vulkan`, `debug.aiocad.postprocess 0`, `debug.aiocad.colorgrading 0`, `debug.aiocad.lit 0`. Logcat tag `AIO-CAD`.
+- **Filament on Android needs the JavaVM.** `core/src/platform/android_jni.cpp` defines `JNI_OnLoad`, so Kotlin must `System.loadLibrary("aiocad_core")` *before* the JNI shim.
 - Filament prebuilt Linux libs need glibc ≥ 2.38 (Ubuntu 24.04+). See KNOWN_GAPS G4.
 - `readPixels` returns the bottom row first; `Viewport::publish` flips it.
-- OCCT's Android build: the Android Gradle plugin packages IMPORTED OCCT `.so` files automatically because they are link dependencies of `omnicad_core`.
+- OCCT's Android build: the Android Gradle plugin packages IMPORTED OCCT `.so` files automatically because they are link dependencies of `aiocad_core`.
 - No `/dev/kvm` in the cloud dev container: the Android emulator only runs in CI.
 - `flutter` warns about running as root in the container. That's harmless.

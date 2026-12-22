@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # cmake -DINPUTS="a.filamat;b.filamat" -DNAMES="A;B" -DOUT_C=x.c -DOUT_H=x.h -DEXTRA_H="..." -P bin2c.cmake
 # Embeds binary files as C arrays (portable replacement for xxd/resgen).
 list(LENGTH INPUTS _n)

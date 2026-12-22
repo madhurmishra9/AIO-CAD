@@ -1,4 +1,5 @@
-// matgen — host tool that compiles OmniCAD's Filament materials to .filamat packages.
+// SPDX-License-Identifier: GPL-3.0-or-later
+// matgen — host tool that compiles AIO-CAD's Filament materials to .filamat packages.
 //
 // Why not `matc`? Filament's prebuilt Linux `matc` needs glibc 2.43 (newer than Ubuntu 24.04),
 // but the prebuilt `libfilamat` static library does not. Building materials through the

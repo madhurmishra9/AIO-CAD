@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Triangle + edge mesh produced from B-rep shapes for rendering.
 #pragma once
 
@@ -6,7 +7,7 @@
 
 #include <TopoDS_Shape.hxx>
 
-namespace omnicad::geom {
+namespace aiocad::geom {
 
 struct Mesh {
   std::vector<float> positions;      // xyz per vertex
@@ -26,7 +27,7 @@ struct MeshParams {
 };
 
 // Triangulates every face and polygonises every edge of the shape.
-// Throws omnicad::Error on failure.
+// Throws aiocad::Error on failure.
 Mesh meshShape(const TopoDS_Shape& shape, const MeshParams& params = {});
 
 // A box of size w*h*d (mm) centred at the origin.
@@ -34,4 +35,4 @@ TopoDS_Shape makeBox(double w, double h, double d);
 
 double volume(const TopoDS_Shape& shape);
 
-}  // namespace omnicad::geom
+}  // namespace aiocad::geom

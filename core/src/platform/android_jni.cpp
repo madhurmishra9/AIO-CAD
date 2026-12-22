@@ -1,5 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Android only: Filament's EGL platform needs the JavaVM. The Kotlin side loads this library
-// with System.loadLibrary("omnicad_core") before anything else, so JNI_OnLoad runs here.
+// with System.loadLibrary("aiocad_core") before anything else, so JNI_OnLoad runs here.
 #include <jni.h>
 
 namespace filament {

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Filament-backed viewport (ADR-006). All Filament calls happen on the viewport's own render
 // thread; public methods are thread-safe and post work to that thread.
 #pragma once
@@ -15,7 +16,7 @@
 
 #include "geom/mesh.h"
 
-namespace omnicad::render {
+namespace aiocad::render {
 
 enum class Backend { Default, OpenGL, Vulkan, Metal };
 
@@ -30,7 +31,7 @@ struct ViewportDesc {
 
 class Viewport {
  public:
-  explicit Viewport(const ViewportDesc& desc);  // throws omnicad::Error
+  explicit Viewport(const ViewportDesc& desc);  // throws aiocad::Error
   ~Viewport();
   Viewport(const Viewport&) = delete;
   Viewport& operator=(const Viewport&) = delete;
@@ -81,4 +82,4 @@ class Viewport {
 
 const char* filamentVersion();
 
-}  // namespace omnicad::render
+}  // namespace aiocad::render

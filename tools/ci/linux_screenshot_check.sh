@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # CI only: starts the Linux release bundle under Xvfb, takes a screenshot before and after an
 # orbit drag, and fails unless both show the cube (tools/ci/check_cube_png.py).
 # Needs: Xvfb, xdotool, xwd (x11-apps), xwdtopnm + pnmtopng (netpbm).
@@ -14,7 +15,7 @@ XVFB=$!
 trap 'kill $APP $XVFB 2>/dev/null || true' EXIT
 sleep 2
 export DISPLAY="$DISPLAY_NUM"
-(cd "$BUNDLE" && exec ./omnicad) > "$OUT/linux-app.log" 2>&1 &
+(cd "$BUNDLE" && exec ./aio_cad) > "$OUT/linux-app.log" 2>&1 &
 APP=$!
 sleep 10
 

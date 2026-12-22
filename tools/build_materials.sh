@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Compile OmniCAD's Filament materials on the build machine (see core/tools/matgen/matgen.cpp).
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Compile AIO-CAD's Filament materials on the build machine (see core/tools/matgen/matgen.cpp).
 # Output: $DEPS/materials/<FILAMENT_VERSION>/*.filamat (used by every target build).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$ROOT/third_party/versions.env"
-DEPS="${OMNICAD_DEPS:-$ROOT/.deps}"
+DEPS="${AIOCAD_DEPS:-$ROOT/.deps}"
 case "$(uname -s)" in
   Linux) HOST=linux; PKG=linux; GEN=(-G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++) ;;
   Darwin) HOST=macos; PKG=mac; GEN=(-G Ninja) ;;

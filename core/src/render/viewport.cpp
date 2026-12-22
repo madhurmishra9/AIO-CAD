@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/viewport.h"
 
 #include <algorithm>
@@ -43,9 +44,9 @@
 #include <utils/EntityManager.h>
 
 #include "error.h"
-#include "omnicad_materials.h"  // generated: embedded .filamat packages
+#include "aiocad_materials.h"  // generated: embedded .filamat packages
 
-namespace omnicad::render {
+namespace aiocad::render {
 
 using namespace filament;
 using filament::math::float3;
@@ -135,9 +136,9 @@ void logInfo(const char* fmt, ...) {
   va_list args;
   va_start(args, fmt);
 #if defined(__ANDROID__)
-  __android_log_vprint(ANDROID_LOG_INFO, "OmniCAD", fmt, args);
+  __android_log_vprint(ANDROID_LOG_INFO, "AIO-CAD", fmt, args);
 #else
-  std::fputs("OmniCAD: ", stderr);
+  std::fputs("AIO-CAD: ", stderr);
   std::vfprintf(stderr, fmt, args);
   std::fputc('\n', stderr);
 #endif
@@ -145,7 +146,7 @@ void logInfo(const char* fmt, ...) {
 }
 
 // Rendering switches for diagnosing GPU-specific problems (KNOWN_GAPS G16). On Android they are
-// debug.omnicad.* system properties, which only adb can set; elsewhere they are always on.
+// debug.aiocad.* system properties, which only adb can set; elsewhere they are always on.
 bool debugSwitch(const char* name) {
 #if defined(__ANDROID__)
   char value[PROP_VALUE_MAX] = {0};
@@ -156,12 +157,12 @@ bool debugSwitch(const char* name) {
   return true;
 }
 
-// Android diagnostics only: "debug.omnicad.backend" = "vulkan" or "opengl" overrides the default
+// Android diagnostics only: "debug.aiocad.backend" = "vulkan" or "opengl" overrides the default
 // backend (KNOWN_GAPS G16). Elsewhere returns the default.
 Engine::Backend debugBackend(Engine::Backend fallback) {
 #if defined(__ANDROID__)
   char value[PROP_VALUE_MAX] = {0};
-  if (__system_property_get("debug.omnicad.backend", value) > 0) {
+  if (__system_property_get("debug.aiocad.backend", value) > 0) {
     if (std::strcmp(value, "vulkan") == 0) return Engine::Backend::VULKAN;
     if (std::strcmp(value, "opengl") == 0) return Engine::Backend::OPENGL;
   }
@@ -176,7 +177,7 @@ void freeVector(void*, size_t, void* user) {
 
 }  // namespace
 
-const char* filamentVersion() { return OMNICAD_FILAMENT_VERSION; }
+const char* filamentVersion() { return AIOCAD_FILAMENT_VERSION; }
 
 // ----------------------------------------------------------------------------- Impl
 
@@ -191,7 +192,7 @@ struct Viewport::Impl {
   Material* edgeMat = nullptr;
   MaterialInstance* litMi = nullptr;
   MaterialInstance* edgeMi = nullptr;
-  MaterialInstance* unlitMi = nullptr;  // diagnostics: part drawn unlit (debug.omnicad.lit=0)
+  MaterialInstance* unlitMi = nullptr;  // diagnostics: part drawn unlit (debug.aiocad.lit=0)
   IndirectLight* ibl = nullptr;
   ColorGrading* grading = nullptr;
   utils::Entity cameraEntity, sun, part, edges;
@@ -607,8 +608,8 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
     i.view->setViewport({0, 0, i.width, i.height});
     i.view->setShadowingEnabled(false);
     // CAD colours must be predictable: linear tone mapping (no filmic shift of the background).
-    const bool postProcessing = debugSwitch("debug.omnicad.postprocess");
-    const bool colorGrading = debugSwitch("debug.omnicad.colorgrading");
+    const bool postProcessing = debugSwitch("debug.aiocad.postprocess");
+    const bool colorGrading = debugSwitch("debug.aiocad.colorgrading");
     i.view->setPostProcessingEnabled(postProcessing);
     if (colorGrading) {
       LinearToneMapper linear;
@@ -620,8 +621,8 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
             int(colorGrading));
     i.camera->setExposure(16.0f, 1.0f / 125.0f, 100.0f);
 
-    i.litMat = Material::Builder().package(OMNICAD_MAT_CAD_LIT, OMNICAD_MAT_CAD_LIT_SIZE).build(*i.engine);
-    i.edgeMat = Material::Builder().package(OMNICAD_MAT_CAD_EDGE, OMNICAD_MAT_CAD_EDGE_SIZE).build(*i.engine);
+    i.litMat = Material::Builder().package(AIOCAD_MAT_CAD_LIT, AIOCAD_MAT_CAD_LIT_SIZE).build(*i.engine);
+    i.edgeMat = Material::Builder().package(AIOCAD_MAT_CAD_EDGE, AIOCAD_MAT_CAD_EDGE_SIZE).build(*i.engine);
     if (!i.litMat || !i.edgeMat) throw Error(ErrorKind::Render, "material package rejected (version mismatch?)");
     i.litMi = i.litMat->createInstance();
     i.litMi->setParameter("baseColor", float3{0.38f, 0.55f, 0.78f});
@@ -629,11 +630,11 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
     i.edgeMi = i.edgeMat->createInstance();
     i.edgeMi->setParameter("color", float3{0.05f, 0.07f, 0.10f});
 #if defined(__ANDROID__)
-    if (!debugSwitch("debug.omnicad.lit")) {
+    if (!debugSwitch("debug.aiocad.lit")) {
       i.unlitMi = i.edgeMat->createInstance();
       i.unlitMi->setParameter("color", float3{0.38f, 0.55f, 0.78f});
       i.unlitMi->setPolygonOffset(1.0f, 1.0f);
-      logInfo("part material: unlit (debug.omnicad.lit=0)");
+      logInfo("part material: unlit (debug.aiocad.lit=0)");
     }
 #endif
 
@@ -713,4 +714,4 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
   impl_.reset();
 }
 
-}  // namespace omnicad::render
+}  // namespace aiocad::render
