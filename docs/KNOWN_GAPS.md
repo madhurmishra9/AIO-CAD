@@ -9,9 +9,9 @@ Everything stubbed, disabled or knowingly incomplete. Each entry says where it s
 | G3 | **Desktop viewport uses CPU readback** (`readPixels` → pixel-buffer texture). Zero-copy (GL shared context / dmabuf on Linux, Vulkan→D3D11 on Windows) not done. | Lower frame rates on large desktop windows. | M8 |
 | G4 | **Linux glibc floor is 2.38** (Ubuntu 24.04 / Debian 13 class), not 2.35, because Filament's prebuilt Linux libraries reference glibc 2.38 symbols. Fix: build Filament from source on an older base, or add `__isoc23_*` shims. | App won't start on Ubuntu 22.04. | Decide in M1 |
 | G5 | **Edges are 1-px lines; no line weights, dashes, text or hatches.** The CAD overlay renderer (ADR-007) isn't built. | Thin edges on the cube. | M2 |
-| G6 | **DWG** not supported (ADR-005, option a′ pending confirmation). | No DWG entries in any menu. | post-M2, desktop only |
+| G6 | **DWG not supported yet.** Planned with LibreDWG on every platform (ADR-005). iOS App Store builds will leave it out (GPL-3 vs App Store terms, ADR-004 §6) unless another iOS channel is chosen. | No DWG entries in any menu. | Milestone after M2 (scheduled in the M3 plan) |
 | G7 | **Desktop multi-window**: tabs only. | n/a | after Flutter stable support |
-| G8 | **Android emulator uses the GLES backend** (default). Vulkan on Android isn't enabled until real-device testing. | n/a | M1 |
+| G8 | **Android backend choice unverified on real devices.** Vulkan is used where the device has Vulkan 1.1, GLES otherwise (ADR-006 amendment). Only the emulator has been tested (G16). | n/a | M1 (owner's phone) |
 | G9 | **Bundle identifiers are placeholders** (`dev.omnicad.*`) until naming is confirmed (M0 question 11). | App ID on devices. | before any store upload |
 | G10 | **No document model, undo, files, units, snapping…** (M1+). The M0 page is a feasibility screen, not a product screen. | Only the spike page exists. | M1+ |
 | G11 | **OCCT 7.9.3, not 8.0.x.** The upgrade is evaluated at the start of M1 (ADR-003). | n/a | M1 |

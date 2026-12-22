@@ -1,4 +1,4 @@
-# OmniCAD (AIO-CAD)
+# AIO-CAD
 
 One offline-first CAD app for **3D parts**, **2D drafting (DXF)** and **floor plans**, for Android, iOS, macOS, Windows and Linux. It has a Flutter UI over a C++20 engine (Open CASCADE for geometry, Filament for rendering).
 
@@ -17,3 +17,6 @@ core/        C++ engine (geometry, rendering, C ABI)   bindings/   C header + ff
 app/         Flutter app + omnicad_viewport plugin      tools/      dependency build scripts
 third_party/ pinned versions + licence manifest         docs/       ADRs, plans, demos
 ```
+
+## Licence
+AIO-CAD is free software under the [GNU General Public License v3.0 or later](LICENSE). Third-party components and their licences are listed in [`third_party/LICENSES.md`](third_party/LICENSES.md).

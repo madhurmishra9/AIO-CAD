@@ -7,7 +7,8 @@ Read `PROMPT.md` (product brief), `docs/DECISIONS.md` (ADRs), `docs/ARCHITECTURE
 - Milestone gate: builds on Linux + Android, all tests green, `docs/demos/M<n>.md` written.
 - No placeholder features: anything stubbed goes in `docs/KNOWN_GAPS.md` and is visibly disabled in the UI.
 - Ask the owner before: licensing changes, paid dependencies, file-format changes after M2, dropping a requirement.
-- No GPL/AGPL code in shipped binaries (ADR-004). New third-party code → add it to `third_party/LICENSES.md`.
+- The app is **GPL-3.0-or-later** (ADR-004). Dependencies must be GPL-3 compatible: no GPL-2.0-only, AGPL, proprietary or paid SDKs. New third-party code → add it to `third_party/LICENSES.md`. New source files start with `// SPDX-License-Identifier: GPL-3.0-or-later`.
+- Product name **AIO-CAD**, app ID `io.github.madhurmishra9.aiocad` (ADR-014). Milestone order is in ADR-015 (Plan mode is M3).
 - Small commits; one feature per branch.
 
 ## Layout

@@ -71,49 +71,71 @@ CI job times on GitHub-hosted runners, cache cold, including checkout (deps.yml,
 
 ---
 
-## ADR-004 — Licensing and LGPL compliance
+## ADR-004 — Licensing: AIO-CAD is GPL-3.0-or-later
 
-**Status:** Proposed. Depends on the app's own licence (open question Q1). Needs legal review before store release.
+**Status:** Accepted (owner decision, 2026-12-22, answers Q1). Supersedes the M0 draft "no GPL in shipped binaries". Not legal advice: get counsel to review the App Store points before the first store release.
 
-**Context.** Distribution targets include Google Play and the Apple App Store. GPL/AGPL code cannot ship in the binary. OCCT (LGPL-2.1 + Open CASCADE exception 1.0) and PlaneGCS (LGPL-2.1+) are LGPL.
+**Context.** The brief assumed a closed app on Google Play and the App Store, and so banned GPL code. The owner chose to make the app open source under **GPL-3.0-or-later**. That lets us bundle LibreDWG (GPL-3.0-or-later) for DWG on every platform (ADR-005).
 
 **Decision.**
-1. **Allowed in shipped binaries:** MIT, BSD-2/3, Apache-2.0, zlib, BSL-1.0, MPL-2.0 (file-level copyleft; we don't modify MPL files, or we publish modifications), FTL, public domain/CC0, and LGPL-2.1 under the plan below. **Forbidden:** GPL-any, AGPL-any, SSPL, "non-commercial" licences.
-2. Every third-party component is listed in `third_party/LICENSES.md` (name, version, licence, linking mode, notices). CI fails if a C++ dependency isn't in that manifest. Dart package licences are checked by a CI script against the same allow-list.
-3. **In-app notices:** an "Open-source licences" screen (Flutter `LicenseRegistry`) includes every third-party notice and the LGPL written offer / source link.
-4. **LGPL libraries are dynamically linked on every platform, including iOS.** The original brief assumed "iOS forces static linking". That isn't true: embedded dynamic frameworks have been allowed in App Store apps since iOS 8. OCCT and PlaneGCS ship as separate `.so`/`.dll`/`.framework`. A user can rebuild a modified OCCT with the same ABI and swap it in. On iOS this means re-signing the app with their own (free or paid) Apple developer certificate. That satisfies LGPL-2.1 §6(b) ("a suitable shared library mechanism").
-5. **Fallback** if a platform ever requires static linking: comply with LGPL-2.1 §6(a). For each release we publish the app's object files / static archive plus link scripts, so users can relink against a modified library, together with a 3-year written offer.
-6. For any modifications we make to OCCT/PlaneGCS, we publish the patch series (`third_party/patches/`) and a link to the exact upstream source tag.
-7. Our EULA/terms must not forbid reverse-engineering "for debugging such modifications" (LGPL-2.1 §6). **Open risk:** whether Apple's standard EULA conflicts with LGPL is a grey area. Counsel sign-off is required. If OmniCAD itself is open source under an LGPL-compatible licence (for example MPL-2.0 or Apache-2.0), this risk becomes negligible.
-8. PlaneGCS is LGPL "2.1 or later". We use it under 2.1.
-9. Fonts bundled: SIL OFL / Apache only. AutoCAD SHX fonts are proprietary and not shipped; we map them to open substitutes.
+1. **Our code:** GPL-3.0-or-later. The full text is in `LICENSE`. New source files carry `SPDX-License-Identifier: GPL-3.0-or-later`; existing files get the header in the M1 rename step. Contributions are accepted under the same licence (inbound = outbound), signed off per the Developer Certificate of Origin (`Signed-off-by:`).
+2. **Allowed dependencies** (all GPL-3 compatible):
+   - MIT, BSD-2/3, zlib, BSL-1.0 and public domain/CC0
+   - Apache-2.0 (Filament). It's compatible with GPL-3 but not GPL-2, which is one more reason for "3.0-or-later".
+   - MPL-2.0 (Eigen)
+   - FTL (FreeType), which the FSF lists as GPL-3 compatible
+   - LGPL-2.1/3 (OCCT with its exception, PlaneGCS)
+   - GPL-2.0-or-later and GPL-3.0-or-later (LibreDWG)
 
-**Consequences.** We need a small amount of build plumbing to ship frameworks on iOS/macOS, plus a release-time compliance checklist (added in M8). Test-time-only tools (for example ezdxf, LibreCAD for manual checks) aren't shipped and aren't constrained.
+   **Not allowed:**
+   - GPL-2.0-only, because it can't combine with Apache-2.0 or GPL-3
+   - AGPL, because its network clause is unwanted here
+   - SSPL, "non-commercial" or proprietary licences
+   - paid SDKs (ODA)
+3. **Manifest and notices are unchanged:** every component is listed in `third_party/LICENSES.md`, CI checks the manifest, and an in-app "Open-source licences" screen shows every notice plus our own GPL notice and a source link.
+4. **Linking:** OCCT and PlaneGCS stay shared libraries, as built in M0. This is no longer needed for LGPL compliance, because the whole source is public, but it keeps builds and updates simple.
+5. **Corresponding source** (GPL-3 §6): every release is a git tag. Its release page carries the app binaries, the full source, and the exact source archives of every GPL/LGPL dependency we ship: OCCT, PlaneGCS and LibreDWG. We host those archives ourselves rather than relying on upstream. Store listings link to that page. Our build scripts (`tools/`) count as the "scripts used to control compilation".
+6. **Distribution channels:**
+   - Google Play, direct APK, Linux (AppImage/Flatpak) and Windows/macOS direct downloads: no conflict with the GPL.
+   - **Apple App Store (iOS and Mac App Store):** Apple's usage rules (device limits, FairPlay DRM) are widely held to be "further restrictions" under GPL-3 §10. That was the FSF's position when VLC was removed in 2011. For **our own code**, the copyright holder can grant an additional permission (GPL-3 §7) that allows App Store distribution. That permission can't cover **third-party GPL code (LibreDWG, FSF copyright)**. **Consequence:** an App Store build either leaves out LibreDWG, with DWG visibly disabled (KNOWN_GAPS G6), or iOS ships through a channel without those terms, such as EU alternative marketplaces. Owner decision pending: Q13, whether to add the App Store permission for our own code. It's easiest to add now, while there is a single author.
+   - Microsoft Store: check its policy on copyleft licences in M8. MSIX sideloading, winget and direct download are unaffected.
+7. PlaneGCS is LGPL "2.1 or later" and OCCT is LGPL-2.1. Both are used as published, so their notices travel with the binaries.
+8. **Fonts:** only fonts under SIL OFL, Apache or another GPL-compatible licence are bundled. AutoCAD SHX fonts are proprietary, so they're mapped to open substitutes.
+
+**Consequences.**
+- We need a release checklist covering the source archive, dependency source archives, notices and the store-specific build flags (M8).
+- Test-only tools (ezdxf, LibreCAD) are unconstrained.
+- Third parties may fork the app under the same licence. That is intended.
 
 ---
 
-## ADR-005 — DWG support
+## ADR-005 — DWG support: LibreDWG, bundled on every platform
 
-**Status:** Proposed. Default chosen. Owner to confirm (Q2).
+**Status:** Accepted (owner decision, 2026-12-22, answers Q2: DWG "on all devices"). Supersedes option (a′).
 
-**Context.** DWG is proprietary and undocumented. LibreDWG is GPL-3 (incompatible with store distribution). The ODA Drawings SDK is commercial.
+**Context.** DWG is proprietary. Its structure is described publicly by the Open Design Alliance's *Open Design Specification for .dwg files*. The options were:
+- **LibreDWG** (GNU, GPL-3.0-or-later): reads R13–R2018 well enough to convert to DXF; writing is experimental.
+- **ODA Drawings SDK**: commercial, and its licence is incompatible with a GPL app.
+- **Our own reader**: several weeks of work.
 
-**Options.**
+Now that the app is GPL-3.0-or-later (ADR-004), LibreDWG can be linked in-process.
 
-| Option | Pros | Cons |
-|---|---|---|
-| **(a′) DXF only in store apps + optional desktop-only *external* DWG converter** | Store binaries stay GPL-free. Separate processes swapping DXF files at arm's length are clearly a separate work under the GPL. | Desktop only. LibreDWG read is decent for R2000–R2018 and write is experimental. The user installs the converter separately. |
-| (a) In-process GPL plugin loaded by the desktop app | Smoother UX | The FSF treats dynamically loaded plugins sharing data structures as a combined work, so the app would have to be GPL-compatible. Not recommended. |
-| (b) ODA Drawings SDK | Best fidelity; read/write; all platforms including mobile | Paid annual ODA membership (price to confirm with ODA); proprietary terms; adds a paid dependency (needs owner approval). |
-| (c) No DWG | Simplest | Users must convert elsewhere (for example the free ODA File Converter). |
+**Decision.**
+- **LibreDWG is built from source for every target** (Android arm64/x86_64, iOS, macOS, Windows, Linux) by a `tools/build_libredwg.sh` in the style of `build_occt.sh`, pinned in `third_party/versions.env`, and linked by the core.
+- **Import:** the core converts LibreDWG's object model into our 2D document model (the same one the DXF importer fills). Unsupported entities are kept as opaque records where possible, matching the DXF rule from acceptance test 3.
+- **Export:** DWG writing is shown as **experimental** (LibreDWG's writer is incomplete). DXF stays the recommended exchange format.
+- **When:** in the milestone after M2, once the 2D document model and the DXF importer exist. It is planned in that milestone's plan.
+- **Robustness:** LibreDWG has a history of crashes on malformed files (many fuzzing CVEs). Mitigations:
+  - DWG parsing runs off the UI thread with size and time limits.
+  - CI fuzzes our import path.
+  - On desktop and Android, the import runs in a separate process where practical, so a crash can't take the open document with it. This is decided in that milestone's plan.
+- **iOS App Store builds:** without LibreDWG, and DWG is visibly disabled (ADR-004 §6), unless the owner picks another iOS channel.
+- "DWG" is an Autodesk trademark, so the UI says "DWG (via LibreDWG)" and makes no compatibility claims.
+- DXF remains our own clean-room reader/writer (ASCII + binary, R12–R2018). No libdxfrw: it is GPL-2.0-or-later, so it's now licence-compatible, but we keep our own for quality and control.
 
-**Decision (default).** **(a′).**
-- DXF (ASCII + binary, R12–R2018) is our own clean-room reader/writer. No libdxfrw.
-- After M2, the desktop builds may detect a user-installed converter (LibreDWG `dwg2dxf`/`dxf2dwg`, or ODA File Converter if its licence permits automated invocation, to be checked) and run it as a **subprocess** on temporary files.
-- No GPL code is compiled into, linked with or distributed with OmniCAD.
-- The UI labels it "DWG import via external converter (desktop)". "DWG" is an Autodesk trademark, so we make no compatibility claims.
-
-**Consequences.** Mobile has no DWG. Listed in `KNOWN_GAPS.md`.
+**Consequences.**
+- One more native dependency to cross-compile for 7 targets (in deps.yml).
+- The app's binaries are GPL-3.0-or-later as a combined work.
 
 ---
 
@@ -178,11 +200,11 @@ CI job times on GitHub-hosted runners, cache cold, including checkout (deps.yml,
 
 ## ADR-008 — PlaneGCS as the 2D constraint solver
 
-**Status:** Accepted (M0, integration in M3/M4 depending on milestone order)
+**Status:** Accepted (M0; integration in M4, ADR-015). To be re-checked in the M4 plan: see the note below.
 
 **Context.** We need a robust 2D geometric constraint solver with DOF analysis, under a licence compatible with ADR-004.
 
-**Decision.** Vendor PlaneGCS (from FreeCAD's `src/Mod/Sketcher/App/planegcs`, LGPL-2.1+) at a pinned FreeCAD commit, built as its own shared library `omnicad_planegcs` with Eigen (MPL-2, header-only). It is wrapped by a small adapter so FreeCAD types never leak into our document model. SolveSpace/libslvs (GPL-3) was rejected for licensing.
+**Decision.** Vendor PlaneGCS (from FreeCAD's `src/Mod/Sketcher/App/planegcs`, LGPL-2.1+) at a pinned FreeCAD commit, built as its own shared library (`aiocad_planegcs`) with Eigen (MPL-2, header-only). It is wrapped by a small adapter so FreeCAD types never leak into our document model. SolveSpace/libslvs (GPL-3) was rejected for licensing. *Note (2026-12-22):* the app is now GPL-3.0-or-later (ADR-004), so libslvs is allowed after all. The M4 plan compares both solvers on robustness, DOF reporting and mobile performance before integrating either.
 
 **Consequences.** We maintain a minimal patch set (build system only, ideally) in `third_party/patches/planegcs/`.
 
@@ -209,14 +231,14 @@ CI job times on GitHub-hosted runners, cache cold, including checkout (deps.yml,
 - OCCT is built from the source tag by `tools/build_occt.sh`. Filament comes from prebuilt release tarballs (`tools/fetch_filament.sh`). GoogleTest comes via CMake `FetchContent` at a pinned tag.
 - Local caches go under `.deps/` (git-ignored).
 - In CI, `actions/cache` is keyed on target + OCCT tag + `hash(build_occt.sh)`, plus the NDK version on Android targets. A separate `deps.yml` workflow pre-warms caches for every target, so `ci.yml` normally restores OCCT in seconds.
-- Android ABIs: **arm64-v8a** (devices) and **x86_64** (emulators/Chromebooks). armeabi-v7a dropped (owner to confirm, Q5).
+- Android ABIs: **arm64-v8a** (devices) and **x86_64** (emulators/Chromebooks). armeabi-v7a dropped (owner decision, Q5).
 - **The Android NDK follows Filament.** Filament's prebuilt Android libraries are static archives compiled against their NDK's libc++, and newer libc++ adds symbols (for example `std::__ndk1::__hash_memory`) that older NDKs don't have. `ANDROID_NDK_VERSION` therefore equals `GITHUB_NDK_VERSION` from Filament's `build/common/versions` for the pinned release: NDK 30.0.16248370 for Filament 1.82.0. OCCT and the core are built with that same NDK, so one `libc++_shared.so` serves all of them. *Found in M0:* the plan's NDK r28 failed to link Filament 1.82.0.
 
 ---
 
 ## ADR-011 — Minimum OS versions
 
-**Status:** Proposed (owner to confirm, Q4)
+**Status:** Proposed. Q4 (minimum OS) is still open; the owner wants support "on all devices", so these minimums are set as low as the toolchain allows. 32-bit Android (armeabi-v7a) dropped by owner decision (Q5, 2026-12-22).
 
 | Platform | Minimum | Reason |
 |---|---|---|
@@ -228,7 +250,44 @@ CI job times on GitHub-hosted runners, cache cold, including checkout (deps.yml,
 
 ---
 
+## ADR-014 — Product name and identifiers
+
+**Status:** Accepted (owner decision, 2026-12-22, Q11: "same as the repo name")
+
+- Product and display name: **AIO-CAD** (replacing the brief's working title "OmniCAD").
+- Android `applicationId` and iOS/macOS bundle ID: **`io.github.madhurmishra9.aiocad`**. Android IDs can't contain hyphens, and `io.github.<user>` is the usual reverse-domain form for a project hosted on GitHub without its own domain.
+- Code identifiers follow in M1 (rename step):
+  - Dart app package `aio_cad`
+  - plugin `aiocad_viewport`
+  - core library `aiocad_core`
+  - C++ namespace `aiocad`
+  - C ABI prefix `ac_`
+  - logcat tag `AIO-CAD`
+  - Android debug properties `debug.aiocad.*`
+- Document extension: **`.aiocad`**, replacing the planned `.omc`. The format is defined in M1, so this costs nothing now.
+
+---
+
+## ADR-015 — Milestone order: Plan mode before constraints and Part mode
+
+**Status:** Accepted (owner decision, 2026-12-22, Q3)
+
+| # | Milestone |
+|---|---|
+| M1 | Skeleton (shell on all 5 targets, FFI bridge, document model, command/undo, document save/load) |
+| M2 | 2D core + DXF |
+| **M3** | **Plan mode v1** (brief's M5) |
+| M4 | Constraints (PlaneGCS) (brief's M3) |
+| M5 | Part mode v1 (brief's M4) |
+| M6 | Drawings & layouts |
+| M7 | Advanced 3D |
+| M8 | Polish & release |
+
+DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the 2D core: walls are made with Clipper2, not OCCT. Acceptance test 1 (the floor plan on a phone) can therefore be run after M3 instead of M5.
+
+---
+
 ## Open decisions (recorded, not yet made)
 
-- **ADR-012 (Open, decide before M4): persistent naming / topological naming.** Features reference sub-shapes (faces/edges) that are renumbered when upstream features change. Candidate: history-based naming using OCCT `BRepTools_History` / `Generated()`/`Modified()` maps from each algorithm, plus geometric signatures (surface type, normal, centroid, adjacency) for re-matching, with clear errors when matching fails. A spike is required before M4.
-- **ADR-013 (Open, decide in M1): `.omc` schema v1.** Zip (miniz) with `document.json`, `shapes/*.bin` (OCCT binary B-rep cache tagged with the OCCT version), `thumb.png`, plus an app-private append-only command journal for crash recovery. Schema number + migrations from day one.
+- **ADR-012 (Open, decide before M5, Part mode): persistent naming / topological naming.** Features reference sub-shapes (faces/edges) that are renumbered when upstream features change. Candidate: history-based naming using OCCT `BRepTools_History` / `Generated()`/`Modified()` maps from each algorithm, plus geometric signatures (surface type, normal, centroid, adjacency) for re-matching, with clear errors when matching fails. A spike is required before M5.
+- **ADR-013 (Open, decide in M1): document schema v1 (`.aiocad`, ADR-014).** Zip (miniz) with `document.json`, `shapes/*.bin` (OCCT binary B-rep cache tagged with the OCCT version), `thumb.png`, plus an app-private append-only command journal for crash recovery. Schema number + migrations from day one.
