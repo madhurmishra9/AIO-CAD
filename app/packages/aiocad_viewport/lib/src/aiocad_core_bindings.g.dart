@@ -2190,6 +2190,25 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// The view as of the last camera change (it follows pan/zoom calls once their frame is drawn).
+  int ac_viewport_get_view_2d(
+    ffi.Pointer<ac_viewport> vp,
+    ffi.Pointer<ac_view_2d> out,
+  ) {
+    return _ac_viewport_get_view_2d(vp, out);
+  }
+
+  late final _ac_viewport_get_view_2dPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Pointer<ac_view_2d>)
+        >
+      >('ac_viewport_get_view_2d');
+  late final _ac_viewport_get_view_2d = _ac_viewport_get_view_2dPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_viewport>, ffi.Pointer<ac_view_2d>)
+      >();
+
   /// Orbit the camera by yaw/pitch in degrees. Schedules a frame. [any thread]
   int ac_viewport_orbit(
     ffi.Pointer<ac_viewport> vp,
@@ -2207,6 +2226,113 @@ class AiocadCoreBindings {
       >('ac_viewport_orbit');
   late final _ac_viewport_orbit = _ac_viewport_orbitPtr
       .asFunction<int Function(ffi.Pointer<ac_viewport>, double, double)>();
+
+  /// 2D: move the drawing with the pointer by (dx, dy) pixels.
+  int ac_viewport_pan(ffi.Pointer<ac_viewport> vp, double dx_px, double dy_px) {
+    return _ac_viewport_pan(vp, dx_px, dy_px);
+  }
+
+  late final _ac_viewport_panPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Float, ffi.Float)
+        >
+      >('ac_viewport_pan');
+  late final _ac_viewport_pan = _ac_viewport_panPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>, double, double)>();
+
+  /// The document entity drawn nearest to (x, y) within tolerance (world mm); *out_id = 0 if none.
+  /// Entities on hidden or locked layers are skipped. Needs a document (ac_viewport_set_document);
+  /// reflects what is drawn (see ac_viewport_wait_idle).
+  int ac_viewport_pick(
+    ffi.Pointer<ac_viewport> vp,
+    double x,
+    double y,
+    double tolerance,
+    ffi.Pointer<ffi.Uint64> out_id,
+  ) {
+    return _ac_viewport_pick(vp, x, y, tolerance, out_id);
+  }
+
+  late final _ac_viewport_pickPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_viewport_pick');
+  late final _ac_viewport_pick = _ac_viewport_pickPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_viewport>,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// Window (crossing = 0: entirely inside) or crossing selection; ascending ids, min(count, capacity)
+  /// written to out_ids (may be NULL), *out_count = the count.
+  int ac_viewport_pick_box(
+    ffi.Pointer<ac_viewport> vp,
+    double x0,
+    double y0,
+    double x1,
+    double y1,
+    int crossing,
+    ffi.Pointer<ffi.Uint64> out_ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_viewport_pick_box(
+      vp,
+      x0,
+      y0,
+      x1,
+      y1,
+      crossing,
+      out_ids,
+      capacity,
+      out_count,
+    );
+  }
+
+  late final _ac_viewport_pick_boxPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Int32,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_viewport_pick_box');
+  late final _ac_viewport_pick_box = _ac_viewport_pick_boxPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_viewport>,
+          double,
+          double,
+          double,
+          double,
+          int,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
 
   /// Render one frame and wait until it is available. For tests and first frames. [any thread]
   int ac_viewport_render_sync(ffi.Pointer<ac_viewport> vp) {
@@ -2294,6 +2420,47 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ac_viewport>, ffi.Pointer<ac_document>)
       >();
 
+  int ac_viewport_set_grid(ffi.Pointer<ac_viewport> vp, int on) {
+    return _ac_viewport_set_grid(vp, on);
+  }
+
+  late final _ac_viewport_set_gridPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Int32)
+        >
+      >('ac_viewport_set_grid');
+  late final _ac_viewport_set_grid = _ac_viewport_set_gridPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>, int)>();
+
+  /// Highlight one entity under the pointer (0: none).
+  int ac_viewport_set_hover(ffi.Pointer<ac_viewport> vp, int id) {
+    return _ac_viewport_set_hover(vp, id);
+  }
+
+  late final _ac_viewport_set_hoverPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Uint64)
+        >
+      >('ac_viewport_set_hover');
+  late final _ac_viewport_set_hover = _ac_viewport_set_hoverPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>, int)>();
+
+  /// on != 0: orthographic plan view with a grid; 0: the 3D orbit camera. Schedules a frame.
+  int ac_viewport_set_mode_2d(ffi.Pointer<ac_viewport> vp, int on) {
+    return _ac_viewport_set_mode_2d(vp, on);
+  }
+
+  late final _ac_viewport_set_mode_2dPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Int32)
+        >
+      >('ac_viewport_set_mode_2d');
+  late final _ac_viewport_set_mode_2d = _ac_viewport_set_mode_2dPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>, int)>();
+
   /// Replace the native window (e.g. Android surface recreated). NULL detaches. Blocks until done. [any thread]
   int ac_viewport_set_native_window(
     ffi.Pointer<ac_viewport> vp,
@@ -2334,6 +2501,70 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Device pixels per logical pixel: line widths scale with it (default 1).
+  int ac_viewport_set_pixel_ratio(ffi.Pointer<ac_viewport> vp, double ratio) {
+    return _ac_viewport_set_pixel_ratio(vp, ratio);
+  }
+
+  late final _ac_viewport_set_pixel_ratioPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Float)
+        >
+      >('ac_viewport_set_pixel_ratio');
+  late final _ac_viewport_set_pixel_ratio = _ac_viewport_set_pixel_ratioPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>, double)>();
+
+  /// Highlight entities as selected (replaces the previous selection; count 0 clears).
+  int ac_viewport_set_selection(
+    ffi.Pointer<ac_viewport> vp,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+  ) {
+    return _ac_viewport_set_selection(vp, ids, count);
+  }
+
+  late final _ac_viewport_set_selectionPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+          )
+        >
+      >('ac_viewport_set_selection');
+  late final _ac_viewport_set_selection = _ac_viewport_set_selectionPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_viewport>, ffi.Pointer<ffi.Uint64>, int)
+      >();
+
+  /// 2D: show world point (cx, cy) at the frame's centre at mm_per_pixel.
+  int ac_viewport_set_view_2d(
+    ffi.Pointer<ac_viewport> vp,
+    double cx,
+    double cy,
+    double mm_per_pixel,
+  ) {
+    return _ac_viewport_set_view_2d(vp, cx, cy, mm_per_pixel);
+  }
+
+  late final _ac_viewport_set_view_2dPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+          )
+        >
+      >('ac_viewport_set_view_2d');
+  late final _ac_viewport_set_view_2d = _ac_viewport_set_view_2dPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_viewport>, double, double, double)
+      >();
+
   /// Block until the viewport shows the document's current committed state (timeout_ms < 0: no
   /// limit). AC_ERR_STATE on timeout; AC_OK at once with no document. Tests and screenshots.
   int ac_viewport_wait_idle(ffi.Pointer<ac_viewport> vp, int timeout_ms) {
@@ -2362,6 +2593,32 @@ class AiocadCoreBindings {
       >('ac_viewport_zoom');
   late final _ac_viewport_zoom = _ac_viewport_zoomPtr
       .asFunction<int Function(ffi.Pointer<ac_viewport>, double)>();
+
+  /// 2D: multiply mm per pixel by factor (>1 zooms out), keeping the point (px, py) still.
+  int ac_viewport_zoom_at(
+    ffi.Pointer<ac_viewport> vp,
+    double factor,
+    double px,
+    double py,
+  ) {
+    return _ac_viewport_zoom_at(vp, factor, px, py);
+  }
+
+  late final _ac_viewport_zoom_atPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Float,
+            ffi.Float,
+            ffi.Float,
+          )
+        >
+      >('ac_viewport_zoom_at');
+  late final _ac_viewport_zoom_at = _ac_viewport_zoom_atPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_viewport>, double, double, double)
+      >();
 }
 
 const int AC_BACKEND_DEFAULT = 0;
@@ -2469,6 +2726,52 @@ typedef Dartac_job_callbackFunction = void Function(
   ffi.Pointer<ffi.Void> user_data,
   int status,
 );
+
+final class ac_view_2d extends ffi.Struct {
+  @ffi.Double()
+  external double cx;
+
+  @ffi.Double()
+  external double cy;
+
+  @ffi.Double()
+  external double mm_per_pixel;
+
+  @ffi.Double()
+  external double grid_minor;
+
+  @ffi.Uint32()
+  external int width;
+
+  @ffi.Uint32()
+  external int height;
+
+  @ffi.Int32()
+  external int active;
+
+  @ffi.Uint32()
+  external int seq;
+
+  static ffi.Pointer<ac_view_2d> $allocate(
+    ffi.Allocator $allocator, {
+    required double cx,
+    required double cy,
+    required double mm_per_pixel,
+    required double grid_minor,
+    required int width,
+    required int height,
+    required int active,
+    required int seq,
+  }) => $allocator<ac_view_2d>()
+    ..ref.cx = cx
+    ..ref.cy = cy
+    ..ref.mm_per_pixel = mm_per_pixel
+    ..ref.grid_minor = grid_minor
+    ..ref.width = width
+    ..ref.height = height
+    ..ref.active = active
+    ..ref.seq = seq;
+}
 
 final class ac_viewport extends ffi.Opaque {}
 

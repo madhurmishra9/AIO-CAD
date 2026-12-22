@@ -213,6 +213,7 @@ int32_t ac_viewport_get_view_2d(const ac_viewport* vp, ac_view_2d* out) {
     out->width = v.width;
     out->height = v.height;
     out->active = v.active ? 1 : 0;
+    out->seq = v.seq;
   });
 }
 

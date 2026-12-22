@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
-import 'dart:ffi' show AllocatorAlloc, Pointer, Uint32, Uint32Pointer, nullptr;
+import 'dart:ffi' as ffi show Size;
+import 'dart:ffi' show AbiSpecificIntegerPointer, AllocatorAlloc, Pointer, StructPointer, Uint32, Uint32Pointer, Uint64, Uint64Pointer, nullptr;
 
-import 'package:ffi/ffi.dart' show using;
+import 'package:ffi/ffi.dart' show calloc, using;
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -11,6 +12,7 @@ import 'package:flutter/services.dart';
 
 import 'core.dart';
 import 'document.dart';
+import 'view2d.dart';
 import 'aiocad_core_bindings.g.dart';
 
 /// Controls one native viewport. Platform glue (Kotlin / GTK) owns the surface and texture;
@@ -74,7 +76,11 @@ class AiocadViewportController extends ChangeNotifier {
       _vp = Pointer<ac_viewport>.fromAddress(result['viewport']! as int);
       _backend = result['backend']! as int;
       _pixelSize = pixelSize;
+      core.check(core.raw.ac_viewport_set_pixel_ratio(_vp, _pixelRatio));
+      if (!_grid) core.check(core.raw.ac_viewport_set_grid(_vp, 0));
+      if (_mode2d) core.check(core.raw.ac_viewport_set_mode_2d(_vp, 1));
       if (_document != null) _applyDocument();
+      if (_mode2d) _followView();
       // Layout may have changed while the platform was creating the surface.
       final wanted = _wantedSize;
       if (wanted != null && wanted != pixelSize) await resize(wanted);
@@ -102,6 +108,160 @@ class AiocadViewportController extends ChangeNotifier {
       'width': pixelSize.width.round(),
       'height': pixelSize.height.round(),
     });
+    if (_mode2d) _followView();
+  }
+
+  // ------------------------------------------------------------------ 2D (Draft mode)
+
+  bool _mode2d = false;
+  double _pixelRatio = 1;
+  bool _grid = true;
+
+  /// The plan view as last applied: predicted at once for pan and zoom, and read back from the
+  /// engine after anything it computes itself (zoom to fit, resizing). Overlays (grips, snap
+  /// markers) listen to it.
+  final ValueNotifier<View2D> view2d = ValueNotifier(const View2D());
+
+  /// Draft mode: an orthographic plan view with a grid. Off: the 3D orbit camera.
+  bool get mode2d => _mode2d;
+  set mode2d(bool on) {
+    if (on == _mode2d) return;
+    _mode2d = on;
+    if (_vp != nullptr) {
+      final core = AiocadCore.instance!;
+      core.check(core.raw.ac_viewport_set_mode_2d(_vp, on ? 1 : 0));
+      _followView();
+    }
+    notifyListeners();
+  }
+
+  bool get grid => _grid;
+  set grid(bool on) {
+    if (on == _grid) return;
+    _grid = on;
+    if (_vp != nullptr) AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_grid(_vp, on ? 1 : 0));
+    notifyListeners();
+  }
+
+  /// Device pixels per logical pixel (the widget sets it from MediaQuery).
+  set pixelRatio(double ratio) {
+    if (ratio == _pixelRatio || !(ratio > 0)) return;
+    _pixelRatio = ratio;
+    view2d.value = view2d.value.copyWith(pixelRatio: ratio);
+    if (_vp != nullptr) AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_pixel_ratio(_vp, ratio));
+  }
+
+  /// 2D: the drawing follows a drag of `logicalDelta`.
+  void pan(Offset logicalDelta) {
+    if (_vp == nullptr || !_mode2d || !logicalDelta.isFinite) return;
+    AiocadCore.instance!.check(
+        AiocadCore.instance!.raw.ac_viewport_pan(_vp, logicalDelta.dx * _pixelRatio, logicalDelta.dy * _pixelRatio));
+    view2d.value = view2d.value.panned(logicalDelta);
+  }
+
+  /// 2D: mm per pixel × factor (> 1 zooms out), keeping the point under `logicalFocal` still.
+  void zoomAt(double factor, Offset logicalFocal) {
+    if (_vp == nullptr || !_mode2d || !factor.isFinite || factor <= 0 || !logicalFocal.isFinite) return;
+    AiocadCore.instance!.check(AiocadCore.instance!.raw
+        .ac_viewport_zoom_at(_vp, factor, logicalFocal.dx * _pixelRatio, logicalFocal.dy * _pixelRatio));
+    view2d.value = view2d.value.zoomedAt(factor, logicalFocal);
+  }
+
+  /// 2D: shows world point `centre` at the middle at `mmPerPixel` (device pixels).
+  void setView2D(Point2 centre, double mmPerPixel) {
+    if (_vp == nullptr) return;
+    AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_view_2d(_vp, centre.x, centre.y, mmPerPixel));
+    view2d.value = view2d.value.copyWith(cx: centre.x, cy: centre.y, mmPerPixel: mmPerPixel);
+  }
+
+  /// Reads the engine's view (after zoom to fit, a resize or a mode change).
+  View2D? readView2D() {
+    if (_vp == nullptr) return null;
+    final core = AiocadCore.instance!;
+    return using((arena) {
+      final v = arena<ac_view_2d>();
+      if (core.raw.ac_viewport_get_view_2d(_vp, v) != AC_OK) return null;
+      return View2D.fromNative(v.ref, _pixelRatio);
+    });
+  }
+
+  int _followToken = 0;
+
+  // The engine computes some views itself on its render thread: poll briefly until it settles.
+  void _followView() {
+    final token = ++_followToken;
+    var last = -1, stable = 0;
+    void poll(int left) {
+      if (token != _followToken || _vp == nullptr) return;
+      final v = readView2D();
+      if (v != null) {
+        if (v.seq != last) {
+          last = v.seq;
+          stable = 0;
+          if (v != view2d.value) view2d.value = v;
+        } else {
+          ++stable;
+        }
+      }
+      if (left > 0 && stable < 6) Timer(const Duration(milliseconds: 16), () => poll(left - 1));
+    }
+
+    poll(60);
+  }
+
+  /// The entity drawn nearest to `world` within `toleranceMm`, or 0. Entities on hidden or
+  /// locked layers are skipped.
+  int pick(Point2 world, double toleranceMm) {
+    if (_vp == nullptr || _document == null) return 0;
+    final core = AiocadCore.instance!;
+    return using((arena) {
+      final out = arena<Uint64>();
+      core.check(core.raw.ac_viewport_pick(_vp, world.x, world.y, toleranceMm, out));
+      return out.value;
+    });
+  }
+
+  /// The entity under a logical point, within `radius` logical pixels.
+  int pickAt(Offset logical, {double radius = 6}) {
+    final v = view2d.value;
+    return pick(v.screenToWorld(logical), radius * v.mmPerLogicalPixel);
+  }
+
+  /// Window selection (`crossing` false: entirely inside) or crossing selection (touching).
+  List<int> pickBox(Point2 a, Point2 b, {required bool crossing}) {
+    if (_vp == nullptr || _document == null) return const [];
+    final core = AiocadCore.instance!;
+    return using((arena) {
+      final count = arena<ffi.Size>();
+      core.check(core.raw.ac_viewport_pick_box(_vp, a.x, a.y, b.x, b.y, crossing ? 1 : 0, nullptr, 0, count));
+      final n = count.value;
+      if (n == 0) return const <int>[];
+      final ids = arena<Uint64>(n);
+      core.check(core.raw.ac_viewport_pick_box(_vp, a.x, a.y, b.x, b.y, crossing ? 1 : 0, ids, n, count));
+      return [for (var i = 0; i < n; ++i) ids[i]];
+    });
+  }
+
+  /// Highlights the selected entities (empty clears).
+  void setSelection(Iterable<int> ids) {
+    if (_vp == nullptr || _document == null) return;
+    final list = ids.toList();
+    final core = AiocadCore.instance!;
+    final buf = calloc<Uint64>(list.isEmpty ? 1 : list.length);
+    try {
+      for (var i = 0; i < list.length; ++i) {
+        buf[i] = list[i];
+      }
+      core.check(core.raw.ac_viewport_set_selection(_vp, list.isEmpty ? nullptr : buf, list.length));
+    } finally {
+      calloc.free(buf);
+    }
+  }
+
+  /// Highlights the entity under the pointer (0: none).
+  void setHover(int id) {
+    if (_vp == nullptr || _document == null) return;
+    AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_hover(_vp, id));
   }
 
   /// Orbit by a drag delta in logical pixels.
@@ -131,12 +291,14 @@ class AiocadViewportController extends ChangeNotifier {
     final core = AiocadCore.instance!;
     final doc = _document;
     core.check(core.raw.ac_viewport_set_document(_vp, doc == null || doc.isDisposed ? nullptr : doc.handle));
+    if (_mode2d) _followView(); // framed once drawn
   }
 
   /// Frames all visible items ("zoom to fit").
   void fitAll() {
     if (_vp == nullptr) return;
     AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_fit_all(_vp));
+    if (_mode2d) _followView();
   }
 
   /// M0 test scene: one box (detaches the document).
@@ -150,6 +312,8 @@ class AiocadViewportController extends ChangeNotifier {
     final handle = _handle;
     _handle = null;
     _vp = nullptr;
+    ++_followToken;
+    view2d.dispose();
     _textureId = null;
     if (handle != null) {
       unawaited(_channel.invokeMethod<void>('dispose', {'handle': handle}));
@@ -158,7 +322,9 @@ class AiocadViewportController extends ChangeNotifier {
   }
 }
 
-/// Shows the engine's viewport. One-finger drag orbits, pinch or mouse wheel zooms.
+/// Shows the engine's viewport. 3D: one-finger drag orbits, pinch or mouse wheel zooms.
+/// 2D (Draft mode): drag, two fingers, or the middle or right mouse button pans; pinch or the
+/// wheel zooms about the pointer.
 class AiocadViewport extends StatefulWidget {
   const AiocadViewport({super.key, this.controller});
 
@@ -195,6 +361,7 @@ class _AiocadViewportState extends State<AiocadViewport> {
 
   void _layout(Size logical) {
     final dpr = MediaQuery.devicePixelRatioOf(context);
+    _controller.pixelRatio = dpr;
     final px = Size((logical.width * dpr).clamp(1, 8192), (logical.height * dpr).clamp(1, 8192));
     if (!_controller.isReady) {
       unawaited(_controller.ensureCreated(px));
@@ -226,18 +393,32 @@ class _AiocadViewportState extends State<AiocadViewport> {
         });
       }
       final id = _controller.textureId;
+      final flat = _controller.mode2d;
       return Semantics(
-        label: '3D viewport. Drag to orbit, pinch to zoom.',
+        label: flat ? 'Drawing. Drag to pan, pinch to zoom.' : '3D viewport. Drag to orbit, pinch to zoom.',
         child: Listener(
           onPointerSignal: (event) {
             if (event is PointerScrollEvent) {
-              _controller.zoomBy(math.exp(event.scrollDelta.dy * 0.0015));
+              final f = math.exp(event.scrollDelta.dy * 0.0015);
+              flat ? _controller.zoomAt(f, event.localPosition) : _controller.zoomBy(f);
+            }
+          },
+          onPointerMove: (event) {
+            // Middle- or right-button drags pan the drawing (desktop habit).
+            if (flat && (event.buttons & (kMiddleMouseButton | kSecondaryMouseButton)) != 0) {
+              _controller.pan(event.delta);
             }
           },
           child: GestureDetector(
             onScaleStart: (_) => _lastScale = 1,
             onScaleUpdate: (d) {
-              if (d.pointerCount >= 2) {
+              if (flat) {
+                if (d.pointerCount >= 2 && d.scale > 0) {
+                  _controller.zoomAt(_lastScale / d.scale, d.localFocalPoint);
+                  _lastScale = d.scale;
+                }
+                _controller.pan(d.focalPointDelta);
+              } else if (d.pointerCount >= 2) {
                 if (d.scale > 0) _controller.zoomBy(_lastScale / d.scale);
                 _lastScale = d.scale;
               } else {

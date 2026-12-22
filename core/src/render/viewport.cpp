@@ -816,6 +816,7 @@ void Viewport::publishView(Impl& i) {
   v.active = i.mode2d;
   {
     std::lock_guard lock(viewMutex_);
+    v.seq = view_.seq + 1;
     view_ = v;
   }
   if (v.active && viewListener_) viewListener_(v);

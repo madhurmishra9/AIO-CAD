@@ -407,7 +407,7 @@ typedef struct ac_view_2d {
   double grid_minor;    /* the grid's minor spacing in mm (major lines every 10) */
   uint32_t width, height;
   int32_t active;       /* 1 in 2D mode */
-  int32_t reserved;
+  uint32_t seq;         /* changes whenever the view does (wraps) */
 } ac_view_2d;
 
 /** The view as of the last camera change (it follows pan/zoom calls once their frame is drawn). */

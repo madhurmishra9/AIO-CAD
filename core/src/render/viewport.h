@@ -46,6 +46,7 @@ struct View2D {
   uint32_t width = 0, height = 0;  // device pixels
   double gridMinor = 10;      // grid spacing in mm (minor lines; major lines every 10)
   bool active = false;        // the viewport is in 2D mode
+  uint32_t seq = 0;           // incremented on every change
 };
 
 struct ViewportDesc {
