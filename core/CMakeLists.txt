@@ -60,14 +60,23 @@ target_include_directories(aiocad_geom SYSTEM PUBLIC "${OpenCASCADE_INCLUDE_DIR}
 target_link_libraries(aiocad_geom PUBLIC ${AIOCAD_OCCT_LIBS})
 set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
+# ---------------------------------------------------------------- document model (static, no OCCT)
+add_library(aiocad_document STATIC
+  src/document/schema.cpp
+  src/document/document.cpp
+)
+target_include_directories(aiocad_document PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+set_target_properties(aiocad_document PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+
 # ---------------------------------------------------------------- core library (the C ABI)
 add_library(aiocad_core SHARED
   src/capi/aiocad_capi.cpp
+  src/capi/document_capi.cpp
 )
 target_include_directories(aiocad_core
   PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../bindings"
   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src")
-target_link_libraries(aiocad_core PRIVATE aiocad_geom)
+target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_document)
 target_compile_definitions(aiocad_core PRIVATE AIOCAD_CORE_BUILD AIOCAD_VERSION="${PROJECT_VERSION}")
 set_target_properties(aiocad_core PROPERTIES
   CXX_VISIBILITY_PRESET hidden

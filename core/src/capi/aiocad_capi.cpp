@@ -11,6 +11,7 @@
 #include <Standard_Failure.hxx>
 #include <Standard_Version.hxx>
 
+#include "capi/guard.h"
 #include "error.h"
 #include "geom/mesh.h"
 
@@ -21,45 +22,13 @@
 using aiocad::Error;
 using aiocad::ErrorKind;
 
-namespace {
+using aiocad::capi::fail;
+using aiocad::capi::guarded;
 
-thread_local std::string tlsError;
-
-int32_t fail(int32_t s, const std::string& msg) {
-  tlsError = msg;
-  return s;
+std::string& aiocad::capi::lastError() {
+  thread_local std::string message;
+  return message;
 }
-
-int32_t toStatus(ErrorKind k) {
-  switch (k) {
-    case ErrorKind::InvalidArgument: return AC_ERR_INVALID_ARGUMENT;
-    case ErrorKind::Geometry: return AC_ERR_GEOMETRY;
-    case ErrorKind::Render: return AC_ERR_RENDER;
-    case ErrorKind::Io: return AC_ERR_IO;
-    case ErrorKind::Internal: break;
-  }
-  return AC_ERR_INTERNAL;
-}
-
-template <typename F>
-int32_t guarded(F&& f) {
-  try {
-    f();
-    return AC_OK;
-  } catch (const Error& e) {
-    return fail(toStatus(e.kind()), e.what());
-  } catch (const Standard_Failure& e) {
-    return fail(AC_ERR_GEOMETRY, std::string("OCCT: ") + e.GetMessageString());
-  } catch (const std::bad_alloc&) {
-    return fail(AC_ERR_INTERNAL, "out of memory");
-  } catch (const std::exception& e) {
-    return fail(AC_ERR_INTERNAL, e.what());
-  } catch (...) {
-    return fail(AC_ERR_INTERNAL, "unknown error");
-  }
-}
-
-}  // namespace
 
 #if AIOCAD_WITH_RENDER
 struct ac_viewport {
@@ -69,7 +38,7 @@ struct ac_viewport {
 
 extern "C" {
 
-const char* ac_last_error(void) { return tlsError.c_str(); }
+const char* ac_last_error(void) { return aiocad::capi::lastError().c_str(); }
 
 const char* ac_version(void) { return AIOCAD_VERSION; }
 

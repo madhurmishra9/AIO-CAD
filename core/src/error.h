@@ -6,7 +6,17 @@
 
 namespace aiocad {
 
-enum class ErrorKind { InvalidArgument, Geometry, Render, Io, Internal };
+enum class ErrorKind {
+  InvalidArgument,  // bad input from the caller
+  Geometry,         // kernel failure
+  Render,
+  Io,               // file system
+  NotFound,         // no such entity / property
+  State,            // call not valid now (e.g. no open transaction)
+  Format,           // malformed, unsupported or newer file
+  Cancelled,        // job cancelled
+  Internal
+};
 
 // The only exception type thrown inside the core. Converted to ac_status at the C ABI.
 class Error : public std::runtime_error {

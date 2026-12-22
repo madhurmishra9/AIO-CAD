@@ -23,6 +23,7 @@ unnamed-enums:
 macros:
   include:
     - 'AC_SWAPCHAIN_.*'
+    - 'AC_ENTITY_.*'
 llvm-path:
   - '/usr/lib/llvm-18'
 preamble: |

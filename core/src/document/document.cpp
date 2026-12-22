@@ -1,0 +1,492 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "document/document.h"
+
+#include <algorithm>
+#include <cmath>
+#include <set>
+
+#include "error.h"
+
+namespace aiocad::doc {
+
+namespace {
+
+constexpr size_t kChangeLogLimit = 1024;
+
+Entity makeEntity(const TypeSpec& t, EntityId id, std::string name) {
+  Entity e;
+  e.id = id;
+  e.type = t.name;
+  e.name = std::move(name);
+  for (const auto& p : t.props) e.props.emplace(p.name, p.def);
+  return e;
+}
+
+[[noreturn]] void invalid(const std::string& msg) { throw Error(ErrorKind::InvalidArgument, msg); }
+
+std::string describe(const Entity& e) {
+  return e.type + " '" + e.name + "' (#" + std::to_string(e.id) + ")";
+}
+
+}  // namespace
+
+Document::Document() {
+  const TypeSpec* docT = findType("document");
+  const TypeSpec* layerT = findType("layer");
+  entities_.emplace(kDocumentEntity, makeEntity(*docT, kDocumentEntity, "Untitled"));
+  entities_.emplace(kDefaultLayer, makeEntity(*layerT, kDefaultLayer, "0"));
+  nextId_ = kDefaultLayer + 1;
+}
+
+std::unique_ptr<Document> Document::fromEntities(std::vector<Entity> entities, EntityId nextId) {
+  auto d = std::unique_ptr<Document>(new Document());
+  d->entities_.clear();
+  Pending p;
+  p.label = "load";
+  EntityId maxId = 0;
+  for (auto& e : entities) {
+    if (e.id == kNoEntity) throw Error(ErrorKind::Format, "entity with id 0");
+    if (p.touched.count(e.id)) throw Error(ErrorKind::Format, "duplicate entity id " + std::to_string(e.id));
+    maxId = std::max(maxId, e.id);
+    const EntityId id = e.id;
+    p.touched.emplace(id, std::move(e));
+  }
+  if (nextId <= maxId) throw Error(ErrorKind::Format, "next id " + std::to_string(nextId) + " is not above every entity id");
+  auto docIt = p.touched.find(kDocumentEntity);
+  if (docIt == p.touched.end() || !docIt->second || docIt->second->type != "document") {
+    throw Error(ErrorKind::Format, "missing document settings entity #1");
+  }
+  try {
+    d->validate(p);
+  } catch (const Error& e) {
+    throw Error(ErrorKind::Format, std::string("invalid document: ") + e.what());
+  }
+  for (auto& [id, e] : p.touched) d->entities_.emplace(id, std::move(*e));
+  d->nextId_ = nextId;
+  return d;
+}
+
+// ------------------------------------------------------------------ reading
+
+std::optional<Entity> Document::get(EntityId id) const {
+  std::shared_lock lock(mutex_);
+  auto it = entities_.find(id);
+  if (it == entities_.end()) return std::nullopt;
+  return it->second;
+}
+
+std::vector<EntityId> Document::list(std::string_view type) const {
+  std::shared_lock lock(mutex_);
+  std::vector<EntityId> out;
+  for (const auto& [id, e] : entities_) {
+    if (type.empty() || e.type == type) out.push_back(id);
+  }
+  return out;
+}
+
+std::vector<Entity> Document::snapshot() const {
+  std::shared_lock lock(mutex_);
+  std::vector<Entity> out;
+  out.reserve(entities_.size());
+  for (const auto& [id, e] : entities_) out.push_back(e);
+  return out;
+}
+
+size_t Document::size() const {
+  std::shared_lock lock(mutex_);
+  return entities_.size();
+}
+
+EntityId Document::nextId() const {
+  std::lock_guard edit(editMutex_);
+  std::shared_lock lock(mutex_);
+  return nextId_;
+}
+
+uint64_t Document::revision() const {
+  std::shared_lock lock(mutex_);
+  return revision_;
+}
+
+uint64_t Document::currentSeq() const { return undo_.empty() ? 0 : undo_.back().seq; }
+
+bool Document::dirty() const {
+  std::shared_lock lock(mutex_);
+  return currentSeq() != savedSeq_;
+}
+
+void Document::markSaved() {
+  std::unique_lock lock(mutex_);
+  savedSeq_ = currentSeq();
+}
+
+void Document::markDirty() {
+  std::unique_lock lock(mutex_);
+  savedSeq_ = UINT64_MAX;
+}
+
+// ------------------------------------------------------------------ editing
+
+bool Document::inTransaction() const {
+  std::lock_guard edit(editMutex_);
+  return pending_.has_value();
+}
+
+void Document::begin(std::string label) {
+  std::lock_guard edit(editMutex_);
+  if (pending_) throw Error(ErrorKind::State, "a transaction is already open ('" + pending_->label + "')");
+  pending_.emplace();
+  pending_->label = label.empty() ? "Edit" : std::move(label);
+}
+
+const Entity* Document::lookup(EntityId id) const {
+  if (pending_) {
+    auto it = pending_->touched.find(id);
+    if (it != pending_->touched.end()) return it->second ? &*it->second : nullptr;
+  }
+  auto it = entities_.find(id);
+  return it == entities_.end() ? nullptr : &it->second;
+}
+
+std::optional<Entity> Document::getPending(EntityId id) const {
+  std::lock_guard edit(editMutex_);
+  std::shared_lock lock(mutex_);
+  const Entity* e = lookup(id);
+  if (!e) return std::nullopt;
+  return *e;
+}
+
+Entity& Document::touch(EntityId id) {
+  if (!pending_) throw Error(ErrorKind::State, "no open transaction");
+  auto it = pending_->touched.find(id);
+  if (it != pending_->touched.end()) {
+    if (!it->second) throw Error(ErrorKind::NotFound, "entity #" + std::to_string(id) + " was removed");
+    return *it->second;
+  }
+  std::shared_lock lock(mutex_);
+  auto c = entities_.find(id);
+  if (c == entities_.end()) throw Error(ErrorKind::NotFound, "no entity #" + std::to_string(id));
+  return *pending_->touched.emplace(id, c->second).first->second;
+}
+
+EntityId Document::create(std::string_view type, std::string name) {
+  std::lock_guard edit(editMutex_);
+  if (!pending_) throw Error(ErrorKind::State, "no open transaction");
+  const TypeSpec* t = findType(type);
+  if (!t) throw Error(ErrorKind::InvalidArgument, "unknown entity type '" + std::string(type) + "'");
+  if (t->singleton) throw Error(ErrorKind::InvalidArgument, "'" + t->name + "' can't be created");
+
+  std::shared_lock lock(mutex_);
+  const EntityId id = nextId_;
+  if (name.empty()) {
+    // "Box 3": the first number not used by an entity of the same type.
+    std::set<std::string> used;
+    for (const auto& [eid, e] : entities_) {
+      if (const Entity* m = lookup(eid); m && m->type == t->name) used.insert(m->name);
+    }
+    for (const auto& [eid, e] : pending_->touched) {
+      if (e && e->type == t->name) used.insert(e->name);
+    }
+    for (int n = 1;; ++n) {
+      name = t->displayName + " " + std::to_string(n);
+      if (!used.count(name)) break;
+    }
+  }
+  Entity e = makeEntity(*t, id, std::move(name));
+  // Refs without a default point at the document's current layer.
+  for (auto& [pname, v] : e.props) {
+    const PropSpec* ps = t->prop(pname);
+    if (ps->kind == ValueKind::Ref && std::get<Ref>(v).id == kNoEntity && ps->refType == "layer") {
+      const Entity* d = lookup(kDocumentEntity);
+      v = d->props.at("current_layer");
+    }
+  }
+  lock.unlock();
+  pending_->touched[id] = std::move(e);
+  ++nextId_;  // ids are never reused, even if this transaction is aborted
+  return id;
+}
+
+void Document::set(EntityId id, std::string_view prop, Value value) {
+  std::lock_guard edit(editMutex_);
+  Entity& e = touch(id);
+  const TypeSpec* t = findType(e.type);
+  const PropSpec* ps = t ? t->prop(prop) : nullptr;
+  if (!ps) throw Error(ErrorKind::NotFound, describe(e) + " has no property '" + std::string(prop) + "'");
+  if (kindOf(value) != ps->kind) {
+    throw Error(ErrorKind::InvalidArgument, "property '" + ps->name + "' is a " + kindName(ps->kind) + ", not a " +
+                                                kindName(kindOf(value)));
+  }
+  e.props[ps->name] = std::move(value);
+}
+
+void Document::rename(EntityId id, std::string name) {
+  std::lock_guard edit(editMutex_);
+  touch(id).name = std::move(name);
+}
+
+void Document::remove(EntityId id) {
+  std::lock_guard edit(editMutex_);
+  Entity& e = touch(id);
+  const TypeSpec* t = findType(e.type);
+  if (t && t->singleton) throw Error(ErrorKind::InvalidArgument, describe(e) + " can't be removed");
+  pending_->touched[id].reset();
+}
+
+void Document::abort() {
+  std::lock_guard edit(editMutex_);
+  pending_.reset();
+}
+
+void Document::validate(const Pending& p) const {
+  // Merged view: committed entities overlaid with the pending ones.
+  auto find = [&](EntityId id) -> const Entity* {
+    auto it = p.touched.find(id);
+    if (it != p.touched.end()) return it->second ? &*it->second : nullptr;
+    auto c = entities_.find(id);
+    return c == entities_.end() ? nullptr : &c->second;
+  };
+
+  bool removedAny = false;
+  bool layersTouched = false;
+  for (const auto& [id, pe] : p.touched) {
+    if (!pe) {
+      removedAny = true;
+      layersTouched = true;
+      continue;
+    }
+    const Entity& e = *pe;
+    if (e.id != id) invalid("entity id mismatch for #" + std::to_string(id));
+    const TypeSpec* t = findType(e.type);
+    if (!t) invalid("unknown entity type '" + e.type + "' (#" + std::to_string(id) + ")");
+    if (t->singleton && id != kDocumentEntity) invalid(describe(e) + ": only one " + t->name + " is allowed");
+    if (e.type == "layer") layersTouched = true;
+    if (e.props.size() != t->props.size()) invalid(describe(e) + " has unknown or missing properties");
+    for (const auto& ps : t->props) {
+      auto it = e.props.find(ps.name);
+      if (it == e.props.end()) invalid(describe(e) + " is missing property '" + ps.name + "'");
+      const Value& v = it->second;
+      if (kindOf(v) != ps.kind) invalid(describe(e) + ": '" + ps.name + "' must be a " + kindName(ps.kind));
+      switch (ps.kind) {
+        case ValueKind::Number: {
+          const double x = std::get<double>(v);
+          if (!std::isfinite(x)) invalid(describe(e) + ": '" + ps.name + "' must be a finite number");
+          if (ps.unit == Unit::Length && std::fabs(x) > kMaxLength) {
+            invalid(describe(e) + ": '" + ps.name + "' is too large");
+          }
+          if (ps.minExclusive && !(x > *ps.minExclusive)) {
+            invalid(describe(e) + ": '" + ps.name + "' must be greater than " + std::to_string(*ps.minExclusive));
+          }
+          break;
+        }
+        case ValueKind::String:
+          if (!ps.choices.empty() &&
+              std::find(ps.choices.begin(), ps.choices.end(), std::get<std::string>(v)) == ps.choices.end()) {
+            invalid(describe(e) + ": '" + std::get<std::string>(v) + "' is not a valid " + ps.name);
+          }
+          break;
+        case ValueKind::Ref: {
+          const Entity* target = find(std::get<Ref>(v).id);
+          if (!target) invalid(describe(e) + ": '" + ps.name + "' points to a missing entity");
+          if (!ps.refType.empty() && target->type != ps.refType) {
+            invalid(describe(e) + ": '" + ps.name + "' must point to a " + ps.refType);
+          }
+          break;
+        }
+        default: break;
+      }
+    }
+    if (e.name.size() > 255) invalid(describe(e) + ": name is longer than 255 bytes");
+  }
+
+  if (layersTouched) {
+    // Layer names are unique and non-empty (DXF requires it); at least one layer remains.
+    std::set<std::string> names;
+    size_t layers = 0;
+    auto checkLayer = [&](const Entity& e) {
+      if (e.type != "layer") return;
+      ++layers;
+      if (e.name.empty()) invalid("layer names can't be empty");
+      if (!names.insert(e.name).second) invalid("there is already a layer named '" + e.name + "'");
+    };
+    for (const auto& [id, e] : entities_) {
+      if (!p.touched.count(id)) checkLayer(e);
+    }
+    for (const auto& [id, e] : p.touched) {
+      if (e) checkLayer(*e);
+    }
+    if (layers == 0) invalid("a document needs at least one layer");
+  }
+
+  if (removedAny) {
+    // Nothing that remains may reference a removed entity.
+    auto checkRefs = [&](const Entity& e) {
+      for (const auto& [n, v] : e.props) {
+        if (kindOf(v) != ValueKind::Ref) continue;
+        const EntityId target = std::get<Ref>(v).id;
+        auto it = p.touched.find(target);
+        if (it != p.touched.end() && !it->second) {
+          const Entity* gone = nullptr;
+          auto c = entities_.find(target);
+          if (c != entities_.end()) gone = &c->second;
+          invalid((gone ? describe(*gone) : "#" + std::to_string(target)) + " is still used by " + describe(e));
+        }
+      }
+    };
+    for (const auto& [id, e] : entities_) {
+      if (!p.touched.count(id)) checkRefs(e);
+    }
+    for (const auto& [id, e] : p.touched) {
+      if (e) checkRefs(*e);
+    }
+  }
+}
+
+void Document::commit() {
+  uint64_t rev = 0;
+  std::vector<EntityId> changed;
+  {
+    std::lock_guard edit(editMutex_);
+    if (!pending_) throw Error(ErrorKind::State, "no open transaction");
+    Pending p = std::move(*pending_);
+    pending_.reset();
+
+    std::unique_lock lock(mutex_);
+    Transaction tx;
+    tx.label = p.label;
+    for (auto& [id, after] : p.touched) {
+      auto c = entities_.find(id);
+      std::optional<Entity> before;
+      if (c != entities_.end()) before = c->second;
+      if (before == after) continue;  // touched but unchanged
+      tx.changes.push_back({id, std::move(before), after});
+    }
+    if (tx.changes.empty()) return;  // nothing to record
+    validate(p);                     // throws: the pending state is already discarded
+    tx.seq = ++seqCounter_;
+    applyLocked(tx.changes, true);
+    for (const auto& c : tx.changes) changed.push_back(c.id);
+    undo_.push_back(std::move(tx));
+    redo_.clear();
+    rev = ++revision_;
+    changeLog_.emplace_back(rev, changed);
+    if (changeLog_.size() > kChangeLogLimit) changeLog_.pop_front();
+  }
+  notify(rev, changed);
+}
+
+void Document::applyLocked(const std::vector<Change>& changes, bool forward) {
+  for (const auto& c : changes) {
+    const auto& state = forward ? c.after : c.before;
+    if (state) {
+      entities_[c.id] = *state;
+    } else {
+      entities_.erase(c.id);
+    }
+  }
+}
+
+// ------------------------------------------------------------------ history
+
+bool Document::canUndo() const {
+  std::shared_lock lock(mutex_);
+  return !undo_.empty();
+}
+
+bool Document::canRedo() const {
+  std::shared_lock lock(mutex_);
+  return !redo_.empty();
+}
+
+std::string Document::undoLabel() const {
+  std::shared_lock lock(mutex_);
+  return undo_.empty() ? std::string() : undo_.back().label;
+}
+
+std::string Document::redoLabel() const {
+  std::shared_lock lock(mutex_);
+  return redo_.empty() ? std::string() : redo_.back().label;
+}
+
+void Document::undo() {
+  uint64_t rev = 0;
+  std::vector<EntityId> changed;
+  {
+    std::lock_guard edit(editMutex_);
+    if (pending_) throw Error(ErrorKind::State, "finish the open transaction first");
+    std::unique_lock lock(mutex_);
+    if (undo_.empty()) throw Error(ErrorKind::State, "nothing to undo");
+    Transaction tx = std::move(undo_.back());
+    undo_.pop_back();
+    applyLocked(tx.changes, false);
+    for (const auto& c : tx.changes) changed.push_back(c.id);
+    redo_.push_back(std::move(tx));
+    rev = ++revision_;
+    changeLog_.emplace_back(rev, changed);
+    if (changeLog_.size() > kChangeLogLimit) changeLog_.pop_front();
+  }
+  notify(rev, changed);
+}
+
+void Document::redo() {
+  uint64_t rev = 0;
+  std::vector<EntityId> changed;
+  {
+    std::lock_guard edit(editMutex_);
+    if (pending_) throw Error(ErrorKind::State, "finish the open transaction first");
+    std::unique_lock lock(mutex_);
+    if (redo_.empty()) throw Error(ErrorKind::State, "nothing to redo");
+    Transaction tx = std::move(redo_.back());
+    redo_.pop_back();
+    applyLocked(tx.changes, true);
+    for (const auto& c : tx.changes) changed.push_back(c.id);
+    undo_.push_back(std::move(tx));
+    rev = ++revision_;
+    changeLog_.emplace_back(rev, changed);
+    if (changeLog_.size() > kChangeLogLimit) changeLog_.pop_front();
+  }
+  notify(rev, changed);
+}
+
+// ------------------------------------------------------------------ notifications
+
+uint64_t Document::addListener(Listener fn) {
+  std::lock_guard lock(listenerMutex_);
+  const uint64_t token = nextListener_++;
+  listeners_.emplace(token, std::move(fn));
+  return token;
+}
+
+void Document::removeListener(uint64_t token) {
+  std::lock_guard lock(listenerMutex_);
+  listeners_.erase(token);
+}
+
+void Document::notify(uint64_t revision, const std::vector<EntityId>& changed) {
+  std::vector<Listener> fns;
+  {
+    std::lock_guard lock(listenerMutex_);
+    for (const auto& [t, fn] : listeners_) fns.push_back(fn);
+  }
+  for (const auto& fn : fns) {
+    try {
+      fn(revision, changed);
+    } catch (...) {
+      // A listener must not break the edit that triggered it.
+    }
+  }
+}
+
+std::vector<EntityId> Document::changedSince(uint64_t revision, bool* complete) const {
+  std::shared_lock lock(mutex_);
+  std::set<EntityId> ids;
+  // Complete if the log still holds every revision after `revision`.
+  const bool reaches = revision >= revision_ || (!changeLog_.empty() && changeLog_.front().first <= revision + 1);
+  for (const auto& [rev, changed] : changeLog_) {
+    if (rev > revision) ids.insert(changed.begin(), changed.end());
+  }
+  if (complete) *complete = reaches;
+  return {ids.begin(), ids.end()};
+}
+
+}  // namespace aiocad::doc

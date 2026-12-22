@@ -40,6 +40,10 @@ enum {
   AC_ERR_GEOMETRY = -2,
   AC_ERR_RENDER = -3,
   AC_ERR_IO = -4,
+  AC_ERR_NOT_FOUND = -5,  /* no such entity or property */
+  AC_ERR_STATE = -6,      /* not valid now, e.g. no open transaction, nothing to undo */
+  AC_ERR_FORMAT = -7,     /* malformed, unsupported or newer file */
+  AC_ERR_CANCELLED = -8,  /* job cancelled */
   AC_ERR_INTERNAL = -100
 };
 
@@ -63,6 +67,107 @@ AC_API int32_t ac_box_volume(double w, double h, double d, double* out_volume);
 /** Triangle and edge-segment counts of the meshed box. [any thread] */
 AC_API int32_t ac_box_mesh_stats(double w, double h, double d,
                                  int32_t* out_triangles, int32_t* out_edge_segments);
+
+/* ---------------------------------------------------------------- document */
+/*
+ * A document holds entities with stable 64-bit ids. Every change happens inside a transaction
+ * (begin ... commit); each committed transaction is one undo step.
+ *
+ * Threading: one thread edits a document (the UI); getters may be called from any thread.
+ * Getters see the open transaction's pending state when one is open, so the editing thread can
+ * read back what it just changed.
+ *
+ * Strings out: the caller passes a buffer; at most capacity-1 bytes plus a NUL are written and
+ * *out_len receives the full length. If *out_len >= capacity, call again with a bigger buffer.
+ *
+ * Lengths are millimetres; angles are degrees.
+ */
+
+typedef struct ac_document ac_document;
+
+/* Property value kinds (ac_document_get_kind). */
+enum {
+  AC_VALUE_NUMBER = 0,
+  AC_VALUE_INT = 1,
+  AC_VALUE_BOOL = 2,
+  AC_VALUE_STRING = 3,
+  AC_VALUE_COLOUR = 4, /* uint32 0xRRGGBBAA; 0 = by layer */
+  AC_VALUE_REF = 5     /* entity id */
+};
+
+/* Ids of the entities every document has. */
+#define AC_ENTITY_DOCUMENT ((uint64_t)1) /* settings: "units", "current_layer" */
+#define AC_ENTITY_DEFAULT_LAYER ((uint64_t)2)
+
+/** New document with the settings entity and layer "0". [any thread] */
+AC_API int32_t ac_document_create(ac_document** out);
+/** Release a document. Viewports showing it keep their own reference. [any thread] */
+AC_API void ac_document_destroy(ac_document* doc);
+
+/** Increments on every commit, undo and redo. [any thread] */
+AC_API uint64_t ac_document_revision(const ac_document* doc);
+/** 1 if there are changes since the last save or load, else 0. [any thread] */
+AC_API int32_t ac_document_is_dirty(const ac_document* doc);
+/** Mark the current state as saved (the save job does this itself) or as unsaved (dirty=1). */
+AC_API void ac_document_set_dirty(ac_document* doc, int32_t dirty);
+
+AC_API int32_t ac_document_begin(ac_document* doc, const char* label);
+/** Validate and apply; on failure nothing changes, the transaction is discarded and an error is returned. */
+AC_API int32_t ac_document_commit(ac_document* doc);
+AC_API void ac_document_abort(ac_document* doc);
+
+/** Create an entity with default properties. name may be NULL or "" for an automatic name ("Box 3"). */
+AC_API int32_t ac_document_create_entity(ac_document* doc, const char* type, const char* name, uint64_t* out_id);
+AC_API int32_t ac_document_remove_entity(ac_document* doc, uint64_t id);
+AC_API int32_t ac_document_rename_entity(ac_document* doc, uint64_t id, const char* name);
+
+AC_API int32_t ac_document_set_number(ac_document* doc, uint64_t id, const char* prop, double value);
+AC_API int32_t ac_document_set_int(ac_document* doc, uint64_t id, const char* prop, int64_t value);
+AC_API int32_t ac_document_set_bool(ac_document* doc, uint64_t id, const char* prop, int32_t value);
+AC_API int32_t ac_document_set_string(ac_document* doc, uint64_t id, const char* prop, const char* value);
+AC_API int32_t ac_document_set_colour(ac_document* doc, uint64_t id, const char* prop, uint32_t rgba);
+AC_API int32_t ac_document_set_ref(ac_document* doc, uint64_t id, const char* prop, uint64_t target);
+
+/** Ids of all entities (type NULL or "") or of one type, ascending. Writes min(count, capacity). */
+AC_API int32_t ac_document_list(const ac_document* doc, const char* type, uint64_t* ids, size_t capacity,
+                                size_t* out_count);
+/** 1 if the entity exists. [any thread] */
+AC_API int32_t ac_document_exists(const ac_document* doc, uint64_t id);
+AC_API int32_t ac_document_entity_type(const ac_document* doc, uint64_t id, char* buf, size_t capacity,
+                                       size_t* out_len);
+AC_API int32_t ac_document_entity_name(const ac_document* doc, uint64_t id, char* buf, size_t capacity,
+                                       size_t* out_len);
+AC_API int32_t ac_document_get_kind(const ac_document* doc, uint64_t id, const char* prop, int32_t* out_kind);
+AC_API int32_t ac_document_get_number(const ac_document* doc, uint64_t id, const char* prop, double* out);
+AC_API int32_t ac_document_get_int(const ac_document* doc, uint64_t id, const char* prop, int64_t* out);
+AC_API int32_t ac_document_get_bool(const ac_document* doc, uint64_t id, const char* prop, int32_t* out);
+AC_API int32_t ac_document_get_string(const ac_document* doc, uint64_t id, const char* prop, char* buf,
+                                      size_t capacity, size_t* out_len);
+AC_API int32_t ac_document_get_colour(const ac_document* doc, uint64_t id, const char* prop, uint32_t* out);
+AC_API int32_t ac_document_get_ref(const ac_document* doc, uint64_t id, const char* prop, uint64_t* out);
+
+/** 1/0. [any thread] */
+AC_API int32_t ac_document_can_undo(const ac_document* doc);
+AC_API int32_t ac_document_can_redo(const ac_document* doc);
+AC_API int32_t ac_document_undo_label(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+AC_API int32_t ac_document_redo_label(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+AC_API int32_t ac_document_undo(ac_document* doc);
+AC_API int32_t ac_document_redo(ac_document* doc);
+
+/**
+ * Called after every commit, undo and redo, on the thread that made the change, after the
+ * document's locks are released. May call getters; must not edit the document.
+ */
+typedef void (*ac_document_callback)(void* user_data, uint64_t revision);
+AC_API int32_t ac_document_add_listener(ac_document* doc, ac_document_callback cb, void* user_data,
+                                        uint64_t* out_token);
+AC_API void ac_document_remove_listener(ac_document* doc, uint64_t token);
+/**
+ * Entities changed after `revision` (ascending ids, at most capacity written, *out_count = total).
+ * *out_complete = 0 if the change log no longer reaches back that far: treat everything as changed.
+ */
+AC_API int32_t ac_document_changed_since(const ac_document* doc, uint64_t revision, uint64_t* ids,
+                                         size_t capacity, size_t* out_count, int32_t* out_complete);
 
 /* ---------------------------------------------------------------- viewport */
 

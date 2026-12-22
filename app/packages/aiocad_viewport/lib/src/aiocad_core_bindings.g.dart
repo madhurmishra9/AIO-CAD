@@ -82,6 +82,861 @@ class AiocadCoreBindings {
         int Function(double, double, double, ffi.Pointer<ffi.Double>)
       >();
 
+  void ac_document_abort(ffi.Pointer<ac_document> doc) {
+    return _ac_document_abort(doc);
+  }
+
+  late final _ac_document_abortPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ac_document>)>>(
+        'ac_document_abort',
+      );
+  late final _ac_document_abort = _ac_document_abortPtr
+      .asFunction<void Function(ffi.Pointer<ac_document>)>();
+
+  int ac_document_add_listener(
+    ffi.Pointer<ac_document> doc,
+    ac_document_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Uint64> out_token,
+  ) {
+    return _ac_document_add_listener(doc, cb, user_data, out_token);
+  }
+
+  late final _ac_document_add_listenerPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ac_document_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_document_add_listener');
+  late final _ac_document_add_listener = _ac_document_add_listenerPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ac_document_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  int ac_document_begin(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> label,
+  ) {
+    return _ac_document_begin(doc, label);
+  }
+
+  late final _ac_document_beginPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Pointer<ffi.Char>)
+        >
+      >('ac_document_begin');
+  late final _ac_document_begin = _ac_document_beginPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, ffi.Pointer<ffi.Char>)
+      >();
+
+  int ac_document_can_redo(ffi.Pointer<ac_document> doc) {
+    return _ac_document_can_redo(doc);
+  }
+
+  late final _ac_document_can_redoPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ac_document>)>>(
+        'ac_document_can_redo',
+      );
+  late final _ac_document_can_redo = _ac_document_can_redoPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>)>();
+
+  /// 1/0. [any thread]
+  int ac_document_can_undo(ffi.Pointer<ac_document> doc) {
+    return _ac_document_can_undo(doc);
+  }
+
+  late final _ac_document_can_undoPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ac_document>)>>(
+        'ac_document_can_undo',
+      );
+  late final _ac_document_can_undo = _ac_document_can_undoPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>)>();
+
+  /// Entities changed after `revision` (ascending ids, at most capacity written, *out_count = total).
+  /// *out_complete = 0 if the change log no longer reaches back that far: treat everything as changed.
+  int ac_document_changed_since(
+    ffi.Pointer<ac_document> doc,
+    int revision,
+    ffi.Pointer<ffi.Uint64> ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+    ffi.Pointer<ffi.Int32> out_complete,
+  ) {
+    return _ac_document_changed_since(
+      doc,
+      revision,
+      ids,
+      capacity,
+      out_count,
+      out_complete,
+    );
+  }
+
+  late final _ac_document_changed_sincePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+            ffi.Pointer<ffi.Int32>,
+          )
+        >
+      >('ac_document_changed_since');
+  late final _ac_document_changed_since = _ac_document_changed_sincePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<ffi.Int32>,
+        )
+      >();
+
+  /// Validate and apply; on failure nothing changes, the transaction is discarded and an error is returned.
+  int ac_document_commit(ffi.Pointer<ac_document> doc) {
+    return _ac_document_commit(doc);
+  }
+
+  late final _ac_document_commitPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ac_document>)>>(
+        'ac_document_commit',
+      );
+  late final _ac_document_commit = _ac_document_commitPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>)>();
+
+  /// New document with the settings entity and layer "0". [any thread]
+  int ac_document_create(ffi.Pointer<ffi.Pointer<ac_document>> out) {
+    return _ac_document_create(out);
+  }
+
+  late final _ac_document_createPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ffi.Pointer<ac_document>>)
+        >
+      >('ac_document_create');
+  late final _ac_document_create = _ac_document_createPtr
+      .asFunction<int Function(ffi.Pointer<ffi.Pointer<ac_document>>)>();
+
+  /// Create an entity with default properties. name may be NULL or "" for an automatic name ("Box 3").
+  int ac_document_create_entity(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> type,
+    ffi.Pointer<ffi.Char> name,
+    ffi.Pointer<ffi.Uint64> out_id,
+  ) {
+    return _ac_document_create_entity(doc, type, name, out_id);
+  }
+
+  late final _ac_document_create_entityPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_document_create_entity');
+  late final _ac_document_create_entity = _ac_document_create_entityPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// Release a document. Viewports showing it keep their own reference. [any thread]
+  void ac_document_destroy(ffi.Pointer<ac_document> doc) {
+    return _ac_document_destroy(doc);
+  }
+
+  late final _ac_document_destroyPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ac_document>)>>(
+        'ac_document_destroy',
+      );
+  late final _ac_document_destroy = _ac_document_destroyPtr
+      .asFunction<void Function(ffi.Pointer<ac_document>)>();
+
+  int ac_document_entity_name(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_document_entity_name(doc, id, buf, capacity, out_len);
+  }
+
+  late final _ac_document_entity_namePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_entity_name');
+  late final _ac_document_entity_name = _ac_document_entity_namePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  int ac_document_entity_type(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_document_entity_type(doc, id, buf, capacity, out_len);
+  }
+
+  late final _ac_document_entity_typePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_entity_type');
+  late final _ac_document_entity_type = _ac_document_entity_typePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// 1 if the entity exists. [any thread]
+  int ac_document_exists(ffi.Pointer<ac_document> doc, int id) {
+    return _ac_document_exists(doc, id);
+  }
+
+  late final _ac_document_existsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64)
+        >
+      >('ac_document_exists');
+  late final _ac_document_exists = _ac_document_existsPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int)>();
+
+  int ac_document_get_bool(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Int32> out,
+  ) {
+    return _ac_document_get_bool(doc, id, prop, out);
+  }
+
+  late final _ac_document_get_boolPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Int32>,
+          )
+        >
+      >('ac_document_get_bool');
+  late final _ac_document_get_bool = _ac_document_get_boolPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Int32>,
+        )
+      >();
+
+  int ac_document_get_colour(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Uint32> out,
+  ) {
+    return _ac_document_get_colour(doc, id, prop, out);
+  }
+
+  late final _ac_document_get_colourPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint32>,
+          )
+        >
+      >('ac_document_get_colour');
+  late final _ac_document_get_colour = _ac_document_get_colourPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint32>,
+        )
+      >();
+
+  int ac_document_get_int(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Int64> out,
+  ) {
+    return _ac_document_get_int(doc, id, prop, out);
+  }
+
+  late final _ac_document_get_intPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Int64>,
+          )
+        >
+      >('ac_document_get_int');
+  late final _ac_document_get_int = _ac_document_get_intPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Int64>,
+        )
+      >();
+
+  int ac_document_get_kind(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Int32> out_kind,
+  ) {
+    return _ac_document_get_kind(doc, id, prop, out_kind);
+  }
+
+  late final _ac_document_get_kindPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Int32>,
+          )
+        >
+      >('ac_document_get_kind');
+  late final _ac_document_get_kind = _ac_document_get_kindPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Int32>,
+        )
+      >();
+
+  int ac_document_get_number(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Double> out,
+  ) {
+    return _ac_document_get_number(doc, id, prop, out);
+  }
+
+  late final _ac_document_get_numberPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Double>,
+          )
+        >
+      >('ac_document_get_number');
+  late final _ac_document_get_number = _ac_document_get_numberPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Double>,
+        )
+      >();
+
+  int ac_document_get_ref(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Uint64> out,
+  ) {
+    return _ac_document_get_ref(doc, id, prop, out);
+  }
+
+  late final _ac_document_get_refPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_document_get_ref');
+  late final _ac_document_get_ref = _ac_document_get_refPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  int ac_document_get_string(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_document_get_string(doc, id, prop, buf, capacity, out_len);
+  }
+
+  late final _ac_document_get_stringPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_get_string');
+  late final _ac_document_get_string = _ac_document_get_stringPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// 1 if there are changes since the last save or load, else 0. [any thread]
+  int ac_document_is_dirty(ffi.Pointer<ac_document> doc) {
+    return _ac_document_is_dirty(doc);
+  }
+
+  late final _ac_document_is_dirtyPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ac_document>)>>(
+        'ac_document_is_dirty',
+      );
+  late final _ac_document_is_dirty = _ac_document_is_dirtyPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>)>();
+
+  /// Ids of all entities (type NULL or "") or of one type, ascending. Writes min(count, capacity).
+  int ac_document_list(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> type,
+    ffi.Pointer<ffi.Uint64> ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_list(doc, type, ids, capacity, out_count);
+  }
+
+  late final _ac_document_listPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_list');
+  late final _ac_document_list = _ac_document_listPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  int ac_document_redo(ffi.Pointer<ac_document> doc) {
+    return _ac_document_redo(doc);
+  }
+
+  late final _ac_document_redoPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ac_document>)>>(
+        'ac_document_redo',
+      );
+  late final _ac_document_redo = _ac_document_redoPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>)>();
+
+  int ac_document_redo_label(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_document_redo_label(doc, buf, capacity, out_len);
+  }
+
+  late final _ac_document_redo_labelPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_redo_label');
+  late final _ac_document_redo_label = _ac_document_redo_labelPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  int ac_document_remove_entity(ffi.Pointer<ac_document> doc, int id) {
+    return _ac_document_remove_entity(doc, id);
+  }
+
+  late final _ac_document_remove_entityPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64)
+        >
+      >('ac_document_remove_entity');
+  late final _ac_document_remove_entity = _ac_document_remove_entityPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int)>();
+
+  void ac_document_remove_listener(ffi.Pointer<ac_document> doc, int token) {
+    return _ac_document_remove_listener(doc, token);
+  }
+
+  late final _ac_document_remove_listenerPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<ac_document>, ffi.Uint64)
+        >
+      >('ac_document_remove_listener');
+  late final _ac_document_remove_listener = _ac_document_remove_listenerPtr
+      .asFunction<void Function(ffi.Pointer<ac_document>, int)>();
+
+  int ac_document_rename_entity(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> name,
+  ) {
+    return _ac_document_rename_entity(doc, id, name);
+  }
+
+  late final _ac_document_rename_entityPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('ac_document_rename_entity');
+  late final _ac_document_rename_entity = _ac_document_rename_entityPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Char>)
+      >();
+
+  /// Increments on every commit, undo and redo. [any thread]
+  int ac_document_revision(ffi.Pointer<ac_document> doc) {
+    return _ac_document_revision(doc);
+  }
+
+  late final _ac_document_revisionPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Uint64 Function(ffi.Pointer<ac_document>)>
+      >('ac_document_revision');
+  late final _ac_document_revision = _ac_document_revisionPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>)>();
+
+  int ac_document_set_bool(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    int value,
+  ) {
+    return _ac_document_set_bool(doc, id, prop, value);
+  }
+
+  late final _ac_document_set_boolPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Int32,
+          )
+        >
+      >('ac_document_set_bool');
+  late final _ac_document_set_bool = _ac_document_set_boolPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Char>, int)
+      >();
+
+  int ac_document_set_colour(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    int rgba,
+  ) {
+    return _ac_document_set_colour(doc, id, prop, rgba);
+  }
+
+  late final _ac_document_set_colourPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Uint32,
+          )
+        >
+      >('ac_document_set_colour');
+  late final _ac_document_set_colour = _ac_document_set_colourPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Char>, int)
+      >();
+
+  /// Mark the current state as saved (the save job does this itself) or as unsaved (dirty=1).
+  void ac_document_set_dirty(ffi.Pointer<ac_document> doc, int dirty) {
+    return _ac_document_set_dirty(doc, dirty);
+  }
+
+  late final _ac_document_set_dirtyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<ac_document>, ffi.Int32)
+        >
+      >('ac_document_set_dirty');
+  late final _ac_document_set_dirty = _ac_document_set_dirtyPtr
+      .asFunction<void Function(ffi.Pointer<ac_document>, int)>();
+
+  int ac_document_set_int(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    int value,
+  ) {
+    return _ac_document_set_int(doc, id, prop, value);
+  }
+
+  late final _ac_document_set_intPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Int64,
+          )
+        >
+      >('ac_document_set_int');
+  late final _ac_document_set_int = _ac_document_set_intPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Char>, int)
+      >();
+
+  int ac_document_set_number(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    double value,
+  ) {
+    return _ac_document_set_number(doc, id, prop, value);
+  }
+
+  late final _ac_document_set_numberPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Double,
+          )
+        >
+      >('ac_document_set_number');
+  late final _ac_document_set_number = _ac_document_set_numberPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          double,
+        )
+      >();
+
+  int ac_document_set_ref(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    int target,
+  ) {
+    return _ac_document_set_ref(doc, id, prop, target);
+  }
+
+  late final _ac_document_set_refPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Uint64,
+          )
+        >
+      >('ac_document_set_ref');
+  late final _ac_document_set_ref = _ac_document_set_refPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Char>, int)
+      >();
+
+  int ac_document_set_string(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Char> value,
+  ) {
+    return _ac_document_set_string(doc, id, prop, value);
+  }
+
+  late final _ac_document_set_stringPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('ac_document_set_string');
+  late final _ac_document_set_string = _ac_document_set_stringPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+        )
+      >();
+
+  int ac_document_undo(ffi.Pointer<ac_document> doc) {
+    return _ac_document_undo(doc);
+  }
+
+  late final _ac_document_undoPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ac_document>)>>(
+        'ac_document_undo',
+      );
+  late final _ac_document_undo = _ac_document_undoPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>)>();
+
+  int ac_document_undo_label(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_document_undo_label(doc, buf, capacity, out_len);
+  }
+
+  late final _ac_document_undo_labelPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_undo_label');
+  late final _ac_document_undo_label = _ac_document_undo_labelPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// Message for the last failure on the calling thread, or "" if none. [any thread]
   ffi.Pointer<ffi.Char> ac_last_error() {
     return _ac_last_error();
@@ -399,6 +1254,14 @@ const int AC_BACKEND_OPENGL = 1;
 
 const int AC_BACKEND_VULKAN = 2;
 
+const int AC_ENTITY_DEFAULT_LAYER = 2;
+
+const int AC_ENTITY_DOCUMENT = 1;
+
+const int AC_ERR_CANCELLED = -8;
+
+const int AC_ERR_FORMAT = -7;
+
 const int AC_ERR_GEOMETRY = -2;
 
 const int AC_ERR_INTERNAL = -100;
@@ -407,11 +1270,42 @@ const int AC_ERR_INVALID_ARGUMENT = -1;
 
 const int AC_ERR_IO = -4;
 
+const int AC_ERR_NOT_FOUND = -5;
+
 const int AC_ERR_RENDER = -3;
+
+const int AC_ERR_STATE = -6;
 
 const int AC_OK = 0;
 
 const int AC_SWAPCHAIN_APPLE_CVPIXELBUFFER = 1;
+
+const int AC_VALUE_BOOL = 2;
+
+const int AC_VALUE_COLOUR = 4;
+
+const int AC_VALUE_INT = 1;
+
+const int AC_VALUE_NUMBER = 0;
+
+const int AC_VALUE_REF = 5;
+
+const int AC_VALUE_STRING = 3;
+
+final class ac_document extends ffi.Opaque {}
+
+/// Called after every commit, undo and redo, on the thread that made the change, after the
+/// document's locks are released. May call getters; must not edit the document.
+typedef ac_document_callback =
+    ffi.Pointer<ffi.NativeFunction<ac_document_callbackFunction>>;
+typedef ac_document_callbackFunction = ffi.Void Function(
+  ffi.Pointer<ffi.Void> user_data,
+  ffi.Uint64 revision,
+);
+typedef Dartac_document_callbackFunction = void Function(
+  ffi.Pointer<ffi.Void> user_data,
+  int revision,
+);
 
 /// Called on the engine's render thread after a new frame is available:
 /// - window/pixel-buffer mode: the frame was presented to native_window;

@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The document: entities with stable ids, edited only through transactions, with unlimited
+// undo/redo (docs/ARCHITECTURE.md, "Document model").
+//
+// Threading: reads (get, list, ...) are safe from any thread and see committed state only.
+// Edits come from one thread at a time (the UI); a transaction collects changes privately and
+// applies them atomically on commit. Listeners run on the thread that committed, after all locks
+// are released.
+#pragma once
+
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <shared_mutex>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "document/schema.h"
+#include "document/value.h"
+
+namespace aiocad::doc {
+
+// One entity's state before and after a transaction; nullopt = did not exist.
+struct Change {
+  EntityId id = kNoEntity;
+  std::optional<Entity> before;
+  std::optional<Entity> after;
+};
+
+struct Transaction {
+  std::string label;
+  std::vector<Change> changes;
+  uint64_t seq = 0;  // unique per committed transaction, for dirty tracking
+};
+
+class Document {
+ public:
+  // A new document: the settings entity and layer "0".
+  Document();
+  // A document from stored entities (the file loader). Validates everything; throws
+  // Error(Format) on any problem. The result has empty history and is not dirty.
+  static std::unique_ptr<Document> fromEntities(std::vector<Entity> entities, EntityId nextId);
+
+  Document(const Document&) = delete;
+  Document& operator=(const Document&) = delete;
+
+  // --- reading (any thread)
+  std::optional<Entity> get(EntityId id) const;
+  std::vector<EntityId> list(std::string_view type = {}) const;  // ascending ids
+  std::vector<Entity> snapshot() const;                           // all entities, ascending ids
+  size_t size() const;
+  EntityId nextId() const;
+  uint64_t revision() const;  // increments on every commit, undo and redo
+  bool dirty() const;
+  void markSaved();  // the current state is what's on disk
+  void markDirty();  // e.g. restored from a recovery file
+
+  // --- editing (one thread at a time)
+  void begin(std::string label);
+  EntityId create(std::string_view type, std::string name = {});
+  void set(EntityId id, std::string_view prop, Value value);
+  void rename(EntityId id, std::string name);
+  void remove(EntityId id);
+  // Validates the result, then applies it. On failure nothing changes, the transaction is
+  // discarded and Error(InvalidArgument) is thrown.
+  void commit();
+  void abort();
+  bool inTransaction() const;
+  // Reads inside the open transaction (pending state), e.g. to show a just-created entity.
+  std::optional<Entity> getPending(EntityId id) const;
+
+  // --- history
+  bool canUndo() const;
+  bool canRedo() const;
+  std::string undoLabel() const;
+  std::string redoLabel() const;
+  void undo();  // throws Error(State) if nothing to undo or a transaction is open
+  void redo();
+
+  // --- notifications
+  using Listener = std::function<void(uint64_t revision, const std::vector<EntityId>& changed)>;
+  uint64_t addListener(Listener fn);
+  void removeListener(uint64_t token);
+  // Entities changed after `revision`. *complete is false if the log no longer reaches back that
+  // far (the caller should then treat everything as changed).
+  std::vector<EntityId> changedSince(uint64_t revision, bool* complete) const;
+
+ private:
+  struct Pending {
+    std::string label;
+    std::map<EntityId, std::optional<Entity>> touched;  // pending state of each touched entity
+  };
+
+  const Entity* lookup(EntityId id) const;       // pending state if touched, else committed
+  Entity& touch(EntityId id);                    // copy into the pending set; throws NotFound
+  void validate(const Pending& p) const;         // throws InvalidArgument
+  void applyLocked(const std::vector<Change>& changes, bool forward);
+  void notify(uint64_t revision, const std::vector<EntityId>& changed);
+  uint64_t currentSeq() const;
+
+  mutable std::shared_mutex mutex_;  // committed state below
+  std::map<EntityId, Entity> entities_;
+  EntityId nextId_ = 1;
+  uint64_t revision_ = 0;
+  std::vector<Transaction> undo_;
+  std::vector<Transaction> redo_;
+  uint64_t seqCounter_ = 0;
+  uint64_t savedSeq_ = 0;
+  std::deque<std::pair<uint64_t, std::vector<EntityId>>> changeLog_;
+
+  mutable std::recursive_mutex editMutex_;  // serialises edit calls; guards pending_
+  std::optional<Pending> pending_;
+
+  std::mutex listenerMutex_;
+  std::map<uint64_t, Listener> listeners_;
+  uint64_t nextListener_ = 1;
+};
+
+}  // namespace aiocad::doc

@@ -11,9 +11,11 @@ FetchContent_MakeAvailable(googletest)
 add_executable(aiocad_core_tests
   geom_test.cpp
   capi_test.cpp
+  document_test.cpp
+  document_capi_test.cpp
   $<$<BOOL:${AIOCAD_WITH_RENDER}>:render_test.cpp>
 )
-target_link_libraries(aiocad_core_tests PRIVATE aiocad_geom aiocad_core GTest::gtest_main)
+target_link_libraries(aiocad_core_tests PRIVATE aiocad_geom aiocad_document aiocad_core GTest::gtest_main)
 target_compile_definitions(aiocad_core_tests PRIVATE
   AIOCAD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}"
   AIOCAD_WITH_RENDER=$<BOOL:${AIOCAD_WITH_RENDER}>)
