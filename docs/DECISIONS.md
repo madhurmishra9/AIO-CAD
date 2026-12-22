@@ -364,7 +364,8 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
     - Kinds: `number` (JSON double, round-trips exactly), `int`, `bool`, `string` (UTF-8), `colour` (`"#RRGGBBAA"`), `ref` (entity id).
     - Every entity, property and reference is validated through `Document::fromEntities`, the same rules as a commit, so a file can't hold a state the editor couldn't produce. Unknown keys are errors, not ignored.
   - **Untrusted input:** default limits of 512 MiB per file and per member, 256 members, 5 M entities and JSON depth 32. CRC-checked extraction. Fuzzed with libFuzzer (`core/fuzz/`, in CI every push).
-  - **Reserved for later schemas:** `thumb.png` (M2, G18) and `shapes/*.bin` (OCCT B-rep cache tagged with the OCCT version, M5). Undo history isn't saved.
+  - **`thumb.png`** (from M2 step 12, any schema): a 256 px RGB PNG drawn on the CPU in the save job (`core/src/io/thumbnail.cpp`), so it needs no GPU and works headless. Optional: loading ignores it, and an empty document has none. File lists read only that member (`ac_job_thumbnail`), at most 4 MB.
+  - **Reserved for later schemas:** `shapes/*.bin` (OCCT B-rep cache tagged with the OCCT version, M5). Undo history isn't saved.
   - **Schema 2 (M2):**
     - It adds the ADR-017 entity types and the value kinds `point`, `points` (x, y, bulge triples) and `numbers`.
     - It adds layer lock, line type and line weight, variables, and per-entity expression bindings.
