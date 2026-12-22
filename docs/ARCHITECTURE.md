@@ -76,4 +76,4 @@ The Linux core is built with clang + libc++ (Filament's prebuilts require it). T
   - Autosave writes each changed document into the recovery store every 30 s and when the app is paused or hidden. Start-up offers copies that are newer than their files.
   - Desktops open and save anywhere through system dialogs. Phones and tablets keep documents in app storage and import or export copies (G20).
 
-`tests/fixtures/one_box.aiocad` is a schema 1 file that must keep loading. CI opens it for its screenshot checks.
+`tests/fixtures/one_box.aiocad` is a schema 1 file that must keep loading. The Linux CI screenshot checks open it.

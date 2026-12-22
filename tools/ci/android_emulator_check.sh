@@ -9,8 +9,8 @@
 #  5. document flow integration test (new, edit, undo, save, reopen, recover)
 #  6. kill test (acceptance test 5): add a box through UiAutomator, wait past the 30 s autosave,
 #     `am force-stop`, restart, tap Recover, and the recovered document must render
-# The release app is started with a one-box document (tests/fixtures/one_box.aiocad), pushed to
-# the app's external files folder and passed as Flutter's dart_entrypoint_args intent extra.
+# Each screenshot run creates its document through the UI (New, then Box), with taps found through
+# UiAutomator, which reads Flutter's semantics tree.
 # Usage: tools/ci/android_emulator_check.sh OUT_DIR
 set -u
 OUT="$(mkdir -p "${1:-evidence}" && cd "${1:-evidence}" && pwd)"
@@ -50,9 +50,30 @@ done
 # Release build, installed once; the variants relaunch it with different debug properties.
 timeout -k 30 900 flutter run --release -d "$DEV" --no-resident > "$OUT/run-release.log" 2>&1 || true
 
-DOC="/storage/emulated/0/Android/data/$APP_ID/files/one_box.aiocad"
-adb -s "$DEV" shell mkdir -p "$(dirname "$DOC")" || true
-adb -s "$DEV" push "$ROOT/tests/fixtures/one_box.aiocad" "$DOC" > "$OUT/push-fixture.log" 2>&1 || true
+# Flutter builds its semantics tree once an accessibility client (UiAutomator) asks, so the first
+# dump can come back before the labels exist: dump until the label shows up.
+tap() {  # tap STEP LABEL [LABEL...]
+  local step=$1 i xy label
+  shift
+  for i in 1 2 3 4 5 6; do
+    adb -s "$DEV" shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
+    adb -s "$DEV" pull /sdcard/ui.xml "$OUT/ui-$step.xml" > /dev/null 2>&1 || true
+    for label in "$@"; do
+      if xy="$(python3 -I "$ROOT/tools/ci/android_find.py" "$OUT/ui-$step.xml" "$label" 2>/dev/null)"; then
+        echo "tap '$label' at $xy ($step)"
+        adb -s "$DEV" shell input tap $xy
+        return 0
+      fi
+    done
+    sleep 3
+  done
+  echo "'$1' not found on screen (see ui-$step.xml)"
+  return 1
+}
+# A new document with one box, through the UI.
+new_box() {  # new_box STEP
+  tap "$1-new" New && sleep 3 && tap "$1-box" Box "Add a box (M1 test primitive)"
+}
 
 PROPS=(postprocess colorgrading lit backend)
 shot() {  # shot NAME POSTPROCESS COLORGRADING LIT BACKEND  (debug.aiocad.* values)
@@ -63,9 +84,10 @@ shot() {  # shot NAME POSTPROCESS COLORGRADING LIT BACKEND  (debug.aiocad.* valu
     adb -s "$DEV" shell setprop "debug.aiocad.${PROPS[$k]}" "${values[$k]}" || true
   done
   adb -s "$DEV" logcat -c || true
-  adb -s "$DEV" shell am start -W -n "$APP_ID/.MainActivity" --esal dart_entrypoint_args "$DOC" \
-    > "$OUT/start-$name.log" 2>&1 || true
-  sleep 20
+  adb -s "$DEV" shell am start -W -n "$APP_ID/.MainActivity" > "$OUT/start-$name.log" 2>&1 || true
+  sleep 10
+  new_box "$name" || true
+  sleep 10
   adb -s "$DEV" exec-out screencap -p > "$OUT/screen-$name.png" || true
   adb -s "$DEV" logcat -d -v time > "$OUT/logcat-$name-full.txt" || true
   grep -E "AIO-CAD|Filament|AndroidRuntime|FATAL" "$OUT/logcat-$name-full.txt" > "$OUT/logcat-$name.txt" || true
@@ -81,29 +103,14 @@ shot opengl-unlit-no-postprocess 0 1 0 opengl
 for k in postprocess colorgrading lit; do adb -s "$DEV" shell setprop "debug.aiocad.$k" 1 || true; done
 adb -s "$DEV" shell setprop debug.aiocad.backend default || true
 
-# Kill test. Flutter builds its semantics tree once an accessibility client (UiAutomator) asks, so
-# the first dump can come back before the labels exist: dump until the label shows up.
-tap() {  # tap LABEL STEP
-  local i xy
-  for i in 1 2 3 4 5; do
-    adb -s "$DEV" shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
-    adb -s "$DEV" pull /sdcard/ui.xml "$OUT/ui-$2.xml" > /dev/null 2>&1 || true
-    if xy="$(python3 -I "$ROOT/tools/ci/android_find.py" "$OUT/ui-$2.xml" "$1")"; then
-      echo "kill test: tap '$1' at $xy"
-      adb -s "$DEV" shell input tap $xy
-      return 0
-    fi
-    sleep 3
-  done
-  echo "kill test: '$1' not found on screen (see ui-$2.xml)"
-  return 1
-}
+# Kill test.
 kill_test() {
-  adb -s "$DEV" shell am force-stop "$APP_ID" || true
+  # Fresh app data, so the only recovery copy afterwards is this test's (not a screenshot run's).
+  adb -s "$DEV" shell pm clear "$APP_ID" > /dev/null || return 1
   adb -s "$DEV" logcat -c || true
-  adb -s "$DEV" shell am start -W -n "$APP_ID/.MainActivity" --esal dart_entrypoint_args "$DOC" > /dev/null 2>&1 || return 1
-  sleep 15
-  tap Box add-box || return 1
+  adb -s "$DEV" shell am start -W -n "$APP_ID/.MainActivity" > /dev/null 2>&1 || return 1
+  sleep 10
+  new_box kill-test || return 1
   sleep 2
   adb -s "$DEV" exec-out screencap -p > "$OUT/kill-test-1-edited.png" || true
   echo "kill test: waiting for the 30 s autosave"
@@ -112,7 +119,7 @@ kill_test() {
   adb -s "$DEV" shell am start -W -n "$APP_ID/.MainActivity" > /dev/null 2>&1 || return 1
   sleep 15
   adb -s "$DEV" exec-out screencap -p > "$OUT/kill-test-2-restarted.png" || true
-  tap Recover recover || return 1
+  tap kill-test-recover Recover || return 1
   sleep 8
   adb -s "$DEV" exec-out screencap -p > "$OUT/kill-test-3-recovered.png" || true
   adb -s "$DEV" logcat -d -v time > "$OUT/logcat-kill-test-full.txt" || true
