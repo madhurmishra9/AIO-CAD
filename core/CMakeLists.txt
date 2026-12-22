@@ -60,6 +60,9 @@ if(AIOCAD_TARGET_ID STREQUAL "linux" AND NOT AIOCAD_MODEL_ONLY)
 endif()
 
 # ---------------------------------------------------------------- model (no OCCT, no Filament)
+add_library(aiocad_expr STATIC src/expr/expr.cpp)
+target_include_directories(aiocad_expr PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+
 add_library(aiocad_document STATIC
   src/document/schema.cpp
   src/document/document.cpp
@@ -87,7 +90,7 @@ target_include_directories(aiocad_jobs PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 find_package(Threads REQUIRED)
 target_link_libraries(aiocad_jobs PUBLIC Threads::Threads)
 
-set_target_properties(aiocad_document aiocad_io aiocad_miniz aiocad_jobs PROPERTIES
+set_target_properties(aiocad_expr aiocad_document aiocad_io aiocad_miniz aiocad_jobs PROPERTIES
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON C_VISIBILITY_PRESET hidden)
 
 if(AIOCAD_MODEL_ONLY)

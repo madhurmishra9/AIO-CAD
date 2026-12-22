@@ -124,7 +124,7 @@ jobs:
             -DAIOCAD_BUILD_TESTS=OFF -DAIOCAD_FUZZ=ON -DAIOCAD_SANITIZE=address,undefined
           cmake --build build/fuzz
           mkdir -p fuzz-out
-          for t in load json; do
+          for t in load json expr; do
             mkdir -p "fuzz-work/$t"
             build/fuzz/fuzz/aiocad_${t}_fuzz -max_total_time=60 -max_len=65536 -artifact_prefix="fuzz-out/$t-" \
               "fuzz-work/$t" "core/fuzz/corpus/$t"
