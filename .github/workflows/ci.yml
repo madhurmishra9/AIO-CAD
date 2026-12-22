@@ -1,8 +1,10 @@
 name: CI
 
 on:
+  # Branches are tested through their pull request, so each commit runs once (owner, 2026-12-22).
+  # A branch without a pull request can be run by hand (workflow_dispatch).
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
