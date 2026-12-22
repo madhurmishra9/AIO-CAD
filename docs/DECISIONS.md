@@ -131,7 +131,16 @@ Now that the app is GPL-3.0-or-later (ADR-004), LibreDWG can be linked in-proces
   - On desktop and Android, the import runs in a separate process where practical, so a crash can't take the open document with it. This is decided in that milestone's plan.
 - **iOS App Store builds:** without LibreDWG, and DWG is visibly disabled (ADR-004 §6), unless the owner picks another iOS channel.
 - "DWG" is an Autodesk trademark, so the UI says "DWG (via LibreDWG)" and makes no compatibility claims.
-- DXF remains our own clean-room reader/writer (ASCII + binary, R12–R2018). No libdxfrw: it is GPL-2.0-or-later, so it's now licence-compatible, but we keep our own for quality and control.
+- DXF remains our own clean-room reader/writer (ASCII + binary, R12–R2018). No libdxfrw: it is GPL-2.0-or-later, so it's now licence-compatible, but we keep our own for quality and control. *(Superseded by ADR-016: DXF goes through libdxfrw.)*
+
+**Revision (M3 plan, owner approval 2026-12-22): DWG through libdxfrw, not LibreDWG.**
+- LibreCAD's in-tree libdxfrw, which M2 already builds on every platform for DXF (ADR-016), reads DWG R1.40–R2018 and writes R2000–R2018. Its 2026 code has explicit allocation and page limits (`dwgsafety.h`).
+- It needs no new native dependency or cross-build, and the same `DRW_Interface` adapter as DXF import delivers the same entities.
+- Unmodelled DWG records arrive DWG-encoded; they are kept (`dwg_raw`) and written back only to DWG of the same version. A DXF export lists them as not written (KNOWN_GAPS).
+- DWG export is labelled *experimental*; the UI says "DWG (via libdxfrw)".
+- No separate import process in M3: an autosave runs right before every import, so a crash in the reader loses at most the file being opened. iOS can't run one anyway. Revisited in M8.
+- iOS: DWG is the same GPL-2.0-or-later code as DXF, so it adds nothing to the App Store question (Q13).
+- LibreDWG stays the fallback if libdxfrw's DWG coverage turns out poor; its `dwgread` and test data are used in CI only, as an independent reader.
 
 **Consequences.**
 - One more native dependency to cross-compile for 7 targets (in deps.yml).
@@ -200,6 +209,11 @@ Now that the app is GPL-3.0-or-later (ADR-004), LibreDWG can be linked in-proces
 - Drawing text uses LibreCAD's single-stroke `.lff` fonts: `standard.lff` (ISO 3098, GPL-2.0-or-later) and `simplex.lff` (Hershey, public domain), shipped as app assets.
 - Glyphs are polylines, so text goes through the wide-line pipeline: there's no glyph atlas, and FreeType and HarfBuzz aren't needed on five platforms. Text is exact at any zoom, and the same strokes feed PDF and DXF output later.
 - DXF text styles map onto these fonts. TrueType rendering and complex scripts (right-to-left, shaping) are a known gap (KNOWN_GAPS G22), to be revisited with the M6 drawing sheets.
+
+**Amendment (M3, 2026-12-22): fills and hatches.**
+- Solid fills (hatches, wall fills, solids) are triangulated on the CPU with earcut and drawn with an unlit fill material.
+- Pattern hatches are not a pattern shader: their lines are clipped to the boundary on the CPU (Clipper2 open-path clipping) and drawn through the wide-line pipeline, so they print to PDF and export to DXF exactly as shown. They are re-clipped when the zoom changes by more than 2×, and a hatch over 200k segments is drawn as a tint with a warning.
+- Pattern definitions come from LibreCAD's pattern library (GPL-2.0-or-later); DXF hatches keep their own pattern lines.
 
 ---
 
@@ -354,6 +368,25 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 
 ---
 
+## ADR-019 — Plan mode: semantic objects, derived geometry
+
+**Status:** Accepted (M3 plan, owner approval 2026-12-22)
+
+**Context.** Plan mode (M3, ADR-015) needs walls that join, openings hosted in walls, rooms found from the walls, and a 3D preview, all inside the document, undo history and file format that Draft uses.
+
+**Decision.**
+- **Semantic objects.** The document stores what the user chose: `wall` (start, end, thickness, height, justification, fill), `opening` (host wall, kind, offset, width, height, sill, hinge, swing, frame), `room` (name, label point), `column`, `plot` (boundary, setbacks) and `north_arrow`. Plan settings are document properties: north angle, plot facing, default wall height and thickness, slab thickness, automatic dimensions.
+- **Derived geometry is never stored.** Wall outlines, joins, room polygons, areas, plan symbols, dimension strings and 3D meshes are computed by the core's `plan/` engine from change events, for the connected group of walls that changed. Undo stays a diff of what was edited, files stay small, and old files get new geometry when the engine improves.
+- **Joins are found, not stored.** Two wall ends within 1 mm form a node; a wall end on another wall's face or centre line forms a T. Dragging a node moves every wall end at it, in one transaction.
+- **Outlines:** each wall's rectangle, lengthened at its joined ends, is united with Clipper2 (Boost Software License) in integer coordinates of 1 µm. The union is the wall mass; openings are cut from it for the plan view.
+- **Rooms** are the holes in the wall mass, and spaces the plot boundary closes. A `room` entity exists only once the user names a space or sets a property; it follows its space as long as its label point stays inside. Areas: carpet area inside the wall faces; a room's built-up area adds half of each wall it shares with another room and all of each wall it shares with the outside; the floor's built-up area is inside the outer faces.
+- **3D** is built from 2D polygon operations and extrusion (earcut, ISC, for triangulation), not OCCT solids: the wall mass minus openings extruded to the wall height, plus sill and lintel blocks per opening, slabs, door leaves, window frames and glass, and library furniture as simple solids.
+- **Plan to Draft** is one conversion used by *Export as drawing*, DXF export and PDF export: plain lines, hatches, text, dimensions and blocks on AIA-style layers (`A-WALL`, `A-DOOR`, `A-GLAZ`, `A-FURN`, `A-AREA-IDEN`, `A-ANNO-DIMS`, `P-PLUMB`, `E-POWR`).
+
+**Consequences.** Other CAD programs see a plan as ordinary geometry; the plan semantics live only in `.aiocad`. Straight walls only, one level (curved walls later; stairs, beams and levels in M6).
+
+---
+
 ## Open decisions (recorded, not yet made)
 
 - **ADR-012 (Open, decide before M5, Part mode): persistent naming / topological naming.** Features reference sub-shapes (faces/edges) that are renumbered when upstream features change. Candidate: history-based naming using OCCT `BRepTools_History` / `Generated()`/`Modified()` maps from each algorithm, plus geometric signatures (surface type, normal, centroid, adjacency) for re-matching, with clear errors when matching fails. A spike is required before M5.
@@ -371,5 +404,10 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
     - It adds layer lock, line type and line weight, variables, and per-entity expression bindings.
     - `upgrade(1 → 2)` adds the new document and layer properties with their defaults.
     - It is the last format change made without asking the owner (brief §1.5: after M2, format changes need approval).
+  - **Schema 3 (M3, approved by the owner 2026-12-22):**
+    - It adds the ADR-019 plan types (`wall`, `opening`, `room`, `column`, `plot`, `north_arrow`), `hatch`, `dwg_raw`, and the value kind `loops` (closed paths of x, y, bulge; the first is the outer boundary).
+    - `dxf_raw` gains `handle` (its original handle, in hex), and keeps handle references in its data, so OBJECTS-dependent records survive a round trip (brief §4.3).
+    - Blocks gain `source` (`library:<id>`), and the document gains the plan settings.
+    - `upgrade(2 → 3)` adds the new properties with their defaults.
   - **Saving:** crash-safe. Write `<file>.tmp`, flush it (`F_FULLFSYNC` on Apple), rename it over the file, then flush the directory. On Windows: `FlushFileBuffers` + `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`. Destinations that aren't paths (SAF, iOS document URIs) use `ac_document_serialize` and then confirm with a save token.
   - **Crash recovery:** a 30 s autosave snapshot to app-private storage (M1 step 7). The append-only command journal is deferred to M5 (G17).
