@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <map>
+#include <set>
 
 #include "document/geometry.h"
 #include "error.h"
@@ -79,6 +81,21 @@ EntityId writeCurve(Document& d, const Entity& e, const geom2d::Curve& c) {
 bool isDrawing(const Entity& e) {
   const TypeSpec* t = findType(e.type);
   return t && t->drawable2d;
+}
+
+bool isPlanObject(const Entity& e) {
+  const TypeSpec* t = findType(e.type);
+  return t && t->plan;
+}
+
+// The openings in wall `wall`, in id order.
+std::vector<EntityId> openingsOf(const Document& d, EntityId wall) {
+  std::vector<EntityId> out;
+  for (EntityId id : d.list()) {
+    auto e = d.getPending(id);
+    if (e && e->type == "opening" && std::get<Ref>(e->props.at("wall")).id == wall) out.push_back(id);
+  }
+  return out;
 }
 
 double rotationOf(const Affine& m) { return std::atan2(m.c, m.a); }  // the image of +X
@@ -191,6 +208,61 @@ void transformEntity(Document& d, const Entity& e, const Affine& m) {
     put(d, e.id, e, "scale_y", num("scale_y") * s * (mirrored ? -1 : 1));
     return;
   }
+  // Plan objects (ADR-019). Heights are vertical: a plan scale leaves them.
+  if (e.type == "wall") {
+    put(d, e.id, e, "start", apply(m, pt("start")));
+    put(d, e.id, e, "end", apply(m, pt("end")));
+    put(d, e.id, e, "thickness", num("thickness") * s);
+    put(d, e.id, e, "fill_scale", num("fill_scale") * s);
+    // A mirror swaps the sides of the drawn line.
+    const std::string j = std::get<std::string>(e.props.at("justification"));
+    if (mirrored && j != "centre") put(d, e.id, e, "justification", std::string(j == "left" ? "right" : "left"));
+    return;
+  }
+  if (e.type == "opening") {
+    // It sits along its wall, which moves with it: the offset and sizes scale, a mirror swaps
+    // the side it opens to.
+    put(d, e.id, e, "offset", num("offset") * s);
+    put(d, e.id, e, "width", num("width") * s);
+    put(d, e.id, e, "frame", num("frame") * s);
+    if (mirrored) {
+      const std::string side = std::get<std::string>(e.props.at("side"));
+      put(d, e.id, e, "side", std::string(side == "left" ? "right" : "left"));
+    }
+    return;
+  }
+  if (e.type == "column") {
+    const double th = num("rotation") * kDegToRad;
+    const double r = mirrored ? rot - th : rot + th;
+    put(d, e.id, e, "centre", apply(m, pt("centre")));
+    put(d, e.id, e, "rotation", geom2d::normAngle(r) * kRadToDeg);
+    put(d, e.id, e, "width", num("width") * s);
+    put(d, e.id, e, "depth", num("depth") * s);
+    return;
+  }
+  if (e.type == "room") {
+    put(d, e.id, e, "label", apply(m, pt("label")));
+    return;
+  }
+  if (e.type == "plot") {
+    Points p = std::get<Points>(e.props.at("vertices"));
+    for (auto& q : p) {
+      const Vec2 v = m.apply({q.x, q.y});
+      q.x = v.x;
+      q.y = v.y;
+    }
+    Numbers setbacks = std::get<Numbers>(e.props.at("setbacks"));
+    for (double& x : setbacks) x *= s;
+    put(d, e.id, e, "vertices", p);
+    put(d, e.id, e, "setbacks", setbacks);
+    return;
+  }
+  if (e.type == "north_arrow") {
+    // It points to the document's north, which doesn't turn with it.
+    put(d, e.id, e, "position", apply(m, pt("position")));
+    put(d, e.id, e, "size", num("size") * s);
+    return;
+  }
   bad(e.type + " can't be transformed");
 }
 
@@ -242,13 +314,43 @@ std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, c
   if (!m.similarity(1e-9)) bad("only moves, rotations, uniform scales and mirrors are supported");
   if (!(m.scaleFactor() > 0) || !std::isfinite(m.scaleFactor())) bad("the scale must be > 0");
   return inTransaction(d, label, [&] {
-    std::vector<EntityId> out;
+    // A wall takes its openings with it. An opening without its wall stays on its wall: it is
+    // moved along it by its offset.
+    std::vector<EntityId> order;
+    std::vector<EntityId> hosted;
+    std::set<EntityId> chosen(ids.begin(), ids.end());
     for (EntityId id : ids) {
       const Entity e = current(d, id);
-      if (!isDrawing(e)) bad(e.type + " can't be transformed");
+      if (!isDrawing(e) && !isPlanObject(e)) bad(e.type + " can't be transformed");
+      if (e.type == "opening") {
+        if (!chosen.count(std::get<Ref>(e.props.at("wall")).id)) {
+          bad("an opening moves with its wall: select the wall too, or change the opening's offset");
+        }
+        continue;  // with its wall, below
+      }
+      order.push_back(id);
+      if (e.type == "wall") {
+        for (EntityId o : openingsOf(d, id)) hosted.push_back(o);
+      }
+    }
+    std::vector<EntityId> out;
+    std::map<EntityId, EntityId> copies;  // wall -> its copy
+    for (EntityId id : order) {
+      const Entity e = current(d, id);
       const EntityId target = copy ? copyEntity(d, e) : id;
       transformEntity(d, current(d, target), m);
+      copies[id] = target;
       out.push_back(target);
+    }
+    for (EntityId id : hosted) {
+      const Entity e = current(d, id);
+      EntityId target = id;
+      if (copy) {
+        target = copyEntity(d, e);
+        d.set(target, "wall", Ref{copies.at(std::get<Ref>(e.props.at("wall")).id)});
+      }
+      transformEntity(d, current(d, target), m);
+      if (chosen.count(id) || copy) out.push_back(target);
     }
     return out;
   });

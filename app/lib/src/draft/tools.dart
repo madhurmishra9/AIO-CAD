@@ -7,6 +7,7 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
+import '../plan/plan_tools.dart';
 import 'annotate_tools.dart';
 import 'hatch_tool.dart';
 import 'modify_tools.dart';
@@ -14,6 +15,7 @@ import 'modify_tools.dart';
 export 'annotate_tools.dart';
 export 'hatch_tool.dart';
 export 'modify_tools.dart';
+export '../plan/plan_tools.dart';
 
 /// Rubber-band shapes the overlay draws while a tool runs (world mm).
 sealed class Preview {
@@ -105,6 +107,12 @@ enum DraftToolKind {
   dimRadius,
   dimDiameter,
   measure,
+  // Plan mode (M3)
+  wall,
+  door,
+  window,
+  opening,
+  column,
 }
 
 abstract class DraftTool {
@@ -203,6 +211,9 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.dimRadius => RadialDimTool(host, diameter: false),
   DraftToolKind.dimDiameter => RadialDimTool(host, diameter: true),
   DraftToolKind.measure => MeasureTool(host),
+  DraftToolKind.wall => WallTool(host),
+  DraftToolKind.door || DraftToolKind.window || DraftToolKind.opening => OpeningTool(host, kind),
+  DraftToolKind.column => ColumnTool(host),
 };
 
 /// Consecutive lines, each its own entity and transaction (as AutoCAD's LINE).

@@ -67,6 +67,16 @@ const toolAliases = {
   'measuregeom': DraftToolKind.measure,
   'di': DraftToolKind.measure,
   'dist': DraftToolKind.measure,
+  'wa': DraftToolKind.wall,
+  'wall': DraftToolKind.wall,
+  'do': DraftToolKind.door,
+  'door': DraftToolKind.door,
+  'wi': DraftToolKind.window,
+  'window': DraftToolKind.window,
+  'op': DraftToolKind.opening,
+  'opening': DraftToolKind.opening,
+  'col': DraftToolKind.column,
+  'column': DraftToolKind.column,
 };
 
 /// A selection box being dragged (world mm). Left to right selects what is inside (window);

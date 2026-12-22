@@ -124,7 +124,68 @@ List<Grip> gripsOf(AiocadDocument doc, int id) {
             ]),
           ),
       ];
+    case 'wall':
+      return _wallGrips(doc, id);
+    case 'opening':
+      final wall = doc.getRef(id, 'wall').id;
+      if (!doc.exists(wall)) return const [];
+      final w = WallInfo.of(doc, wall);
+      final width = doc.getNumber(id, 'width');
+      final at = w.at(doc.getNumber(id, 'offset'), w.middle);
+      double along(Point2 to) =>
+          w.length < width ? w.length / 2 : w.locate(to).along.clamp(width / 2, w.length - width / 2).toDouble();
+      return [
+        Grip(id, at, (to) {
+          final c = along(to);
+          return [PreviewLine(w.at(c - width / 2, w.middle), w.at(c + width / 2, w.middle))];
+        }, (d, to) => d.setNumber(id, 'offset', along(to))),
+      ];
+    case 'column':
+      final c = doc.getPoint(id, 'centre');
+      return [_mover(id, c, (_) => const [])];
+    case 'room':
+      return [_mover(id, doc.getPoint(id, 'label'), (_) => const [])];
+    case 'north_arrow':
+      return [_mover(id, doc.getPoint(id, 'position'), (_) => const [])];
+    case 'plot':
+      final v = doc.getPoints(id, 'vertices');
+      return [
+        for (var i = 0; i < v.length; ++i)
+          Grip(
+            id,
+            Point2(v[i].x, v[i].y),
+            (to) => [
+              PreviewPolyline([for (var k = 0; k < v.length; ++k) k == i ? to : Point2(v[k].x, v[k].y)], closed: true),
+            ],
+            (d, to) => d.setPoints(id, 'vertices', [
+              for (var k = 0; k < v.length; ++k) k == i ? PointW(to.x, to.y, v[k].w) : v[k],
+            ]),
+          ),
+      ];
     default:
       return const [];
   }
+}
+
+/// A wall's ends and middle. An end's grip takes the other walls' ends at that corner along, so
+/// the corner stays joined; the middle moves the wall with its openings.
+List<Grip> _wallGrips(AiocadDocument doc, int id) {
+  final w = WallInfo.of(doc, id);
+  final mid = (w.a + w.b) * 0.5;
+  Grip end(String prop, Point2 at, Point2 other) {
+    final joined = endsAt(doc, at, except: id);
+    final others = [for (final (j, p) in joined) (p == 'start' ? doc.getPoint(j, 'end') : doc.getPoint(j, 'start'))];
+    return Grip(id, at, (to) => [PreviewLine(to, other), for (final o in others) PreviewLine(to, o)], (d, to) {
+      d.setPoint(id, prop, to);
+      for (final (j, p) in joined) {
+        d.setPoint(j, p, to);
+      }
+    });
+  }
+
+  return [
+    end('start', w.a, w.b),
+    end('end', w.b, w.a),
+    _mover(id, mid, (v) => [PreviewLine(w.a + v, w.b + v)]),
+  ];
 }

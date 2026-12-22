@@ -535,6 +535,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get draftEmptyHint => 'Pick a Draw tool, or type L for a line.';
 
   @override
+  String get planEmptyHint => 'Pick Wall to start a plan, or type WA. Walls join where they meet.';
+
+  @override
   String get toolCursor => 'Cursor';
 
   @override
@@ -1166,4 +1169,211 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0$_temp1';
   }
+
+  @override
+  String get groupBuild => 'Build';
+
+  @override
+  String get toolWall => 'Wall';
+
+  @override
+  String get toolWallTip => 'Wall (WA): click points; thickness from wall_ext or wall_int, [Justify] to draw by a face';
+
+  @override
+  String get toolDoor => 'Door';
+
+  @override
+  String get toolDoorTip => 'Door (DO): move along a wall and click; it opens to the side you\'re on';
+
+  @override
+  String get toolWindow => 'Window';
+
+  @override
+  String get toolWindowTip => 'Window (WI): move along a wall and click';
+
+  @override
+  String get toolOpening => 'Opening';
+
+  @override
+  String get toolOpeningTip => 'Opening (OP): a gap in a wall without a door or window';
+
+  @override
+  String get toolColumn => 'Column';
+
+  @override
+  String get toolColumnTip => 'Column (COL): click to place; [Shape] for round, type a number for the size';
+
+  @override
+  String get promptWallStart => 'First point of the wall:';
+
+  @override
+  String get promptWallThickness => 'Wall thickness:';
+
+  @override
+  String wallInfo(String thickness, String source, String justification) {
+    return 'Wall $thickness ($source), $justification';
+  }
+
+  @override
+  String get wallTyped => 'typed';
+
+  @override
+  String get justifyCentre => 'on the centre line';
+
+  @override
+  String get justifyLeft => 'body to the left';
+
+  @override
+  String get justifyRight => 'body to the right';
+
+  @override
+  String get optionExterior => 'Exterior';
+
+  @override
+  String get optionInterior => 'Interior';
+
+  @override
+  String get optionThickness => 'Thickness';
+
+  @override
+  String get optionJustify => 'Justify';
+
+  @override
+  String get wallThicknessPositive => 'The thickness must be more than zero';
+
+  @override
+  String get promptOpeningWall => 'Click a wall to place, or type a width:';
+
+  @override
+  String openingInfo(String kind, String width) {
+    return '$kind, $width wide';
+  }
+
+  @override
+  String get optionType => 'Type';
+
+  @override
+  String get optionFlip => 'Flip';
+
+  @override
+  String get optionSwing => 'Swing';
+
+  @override
+  String get openingNeedsWall => 'Click on a wall long enough for the opening';
+
+  @override
+  String get openingWidthPositive => 'The width must be more than zero';
+
+  @override
+  String get kindDoor => 'Door';
+
+  @override
+  String get kindDoubleDoor => 'Double door';
+
+  @override
+  String get kindSlidingDoor => 'Sliding door';
+
+  @override
+  String get kindWindow => 'Window';
+
+  @override
+  String get kindSlidingWindow => 'Sliding window';
+
+  @override
+  String get kindFixedWindow => 'Fixed window';
+
+  @override
+  String get kindVentilator => 'Ventilator';
+
+  @override
+  String get kindOpening => 'Opening';
+
+  @override
+  String get promptColumn => 'Click to place a column, or type its size:';
+
+  @override
+  String columnInfo(String shape, String size) {
+    return '$shape column, $size';
+  }
+
+  @override
+  String get shapeRound => 'Round';
+
+  @override
+  String get shapeRectangle => 'Rectangular';
+
+  @override
+  String get optionShape => 'Shape';
+
+  @override
+  String get optionSize => 'Size';
+
+  @override
+  String get columnSizePositive => 'The size must be more than zero';
+
+  @override
+  String get typeWall => 'Wall';
+
+  @override
+  String get typeOpening => 'Opening';
+
+  @override
+  String get typeColumn => 'Column';
+
+  @override
+  String get typeRoom => 'Room';
+
+  @override
+  String get typePlot => 'Plot';
+
+  @override
+  String get typeNorthArrow => 'North arrow';
+
+  @override
+  String get propThickness => 'Thickness';
+
+  @override
+  String get propJustification => 'Drawn line';
+
+  @override
+  String get propWallFill => 'Fill';
+
+  @override
+  String get propKind => 'Kind';
+
+  @override
+  String get propOffset => 'Centre from the wall\'s start';
+
+  @override
+  String get propSill => 'Sill height';
+
+  @override
+  String get propHinge => 'Hinge at';
+
+  @override
+  String get propSide => 'Opens to';
+
+  @override
+  String get propFrame => 'Frame';
+
+  @override
+  String get propShape => 'Shape';
+
+  @override
+  String get propWall => 'In wall';
+
+  @override
+  String get valueStart => 'start';
+
+  @override
+  String get valueEnd => 'end';
+
+  @override
+  String get valueLeft => 'left';
+
+  @override
+  String get valueRight => 'right';
+
+  @override
+  String get valueCentre => 'centre';
 }

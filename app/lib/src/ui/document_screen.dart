@@ -51,7 +51,12 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   Workspace get ws => widget.workspace;
   DocumentSession get s => widget.session;
 
-  bool get _drafting => s.mode == WorkMode.draft;
+  /// Draft or Plan: the 2D view, the command line and the drawing tools.
+  bool get _drafting => s.mode.is2d;
+
+  /// The tool groups of the current mode.
+  List<(String, List<ToolEntry>)> _groups(AppLocalizations l) =>
+      s.mode == WorkMode.plan ? planToolGroups(l) : toolGroups(l);
 
   @override
   DocumentSession get session => s;
@@ -120,7 +125,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   }
 
   void _setMode(WorkMode m) {
-    if (m != WorkMode.draft) _draft.escape();
+    if (m != s.mode) _draft.escape();
     s.mode = m;
     _focusCommandLine();
   }
@@ -138,7 +143,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       builder: (context) => SafeArea(
         child: Wrap(
           children: [
-            for (final t in [for (final g in toolGroups(l)) ...g.$2])
+            for (final t in [for (final g in _groups(l)) ...g.$2])
               SizedBox(
                 width: 96,
                 child: _ToolButton(
@@ -346,7 +351,10 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (!phone) _drafting ? _DraftRail(draft: _draft, onTool: _startTool) : _ToolRail(onBox: _addBox),
+                  if (!phone)
+                    _drafting
+                        ? _DraftRail(draft: _draft, groups: _groups(l), onTool: _startTool)
+                        : _ToolRail(onBox: _addBox),
                   Expanded(
                     child: _drafting
                         ? Column(
@@ -545,7 +553,7 @@ class _CommandAction extends Action<_Command> {
   }
 }
 
-/// Part / Draft / Plan. Plan is visibly disabled until M3 (no-placeholder rule).
+/// Part / Draft / Plan.
 class ModeSwitcher extends StatelessWidget {
   const ModeSwitcher({super.key, this.compact = false, required this.mode, required this.onChanged});
 
@@ -563,13 +571,7 @@ class ModeSwitcher extends StatelessWidget {
       segments: [
         ButtonSegment(value: 'part', icon: const Icon(Icons.view_in_ar_outlined), label: Text(l.modePart)),
         ButtonSegment(value: 'draft', icon: const Icon(Icons.architecture), label: Text(l.modeDraft)),
-        ButtonSegment(
-          value: 'plan',
-          icon: const Icon(Icons.home_work_outlined),
-          label: Text(compact ? l.modePlan : l.modeLater(l.modePlan, 'M3')),
-          tooltip: l.arrivesIn(l.modePlan, 'M3'),
-          enabled: false,
-        ),
+        ButtonSegment(value: 'plan', icon: const Icon(Icons.home_work_outlined), label: Text(l.modePlan)),
       ],
       selected: {mode.name},
       onSelectionChanged: (v) => onChanged(WorkMode.values.byName(v.first)),
@@ -832,9 +834,10 @@ class _ViewportPane extends StatelessWidget {
 }
 
 class _DraftRail extends StatelessWidget {
-  const _DraftRail({required this.draft, required this.onTool});
+  const _DraftRail({required this.draft, required this.groups, required this.onTool});
 
   final DraftController draft;
+  final List<(String, List<ToolEntry>)> groups;
   final ValueChanged<DraftToolKind> onTool;
 
   /// Height of the labelled single column: tools at 62 px plus the group headings.
@@ -842,10 +845,8 @@ class _DraftRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme.labelSmall;
-    final groups = toolGroups(l);
     final count = groups.fold(0, (n, g) => n + g.$2.length);
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -929,7 +930,8 @@ class _DraftPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final empty = draftTypes.every((t) => session.document.list(t).isEmpty);
+    final plan = session.mode == WorkMode.plan;
+    final empty = [...draftTypes, ...planTypes].every((t) => session.document.list(t).isEmpty);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -952,7 +954,7 @@ class _DraftPane extends StatelessWidget {
                       child: Card(
                         child: Padding(
                           padding: const EdgeInsets.all(16),
-                          child: Text(l.draftEmptyHint, textAlign: TextAlign.center),
+                          child: Text(plan ? l.planEmptyHint : l.draftEmptyHint, textAlign: TextAlign.center),
                         ),
                       ),
                     ),

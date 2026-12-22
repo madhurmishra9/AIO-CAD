@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
+import '../plan/plan_tools.dart' show openingKindLabel;
 import '../model/units.dart';
 import 'dialogs.dart';
 import 'panels.dart';
@@ -61,6 +62,12 @@ String typeLabel(AppLocalizations l, String type) => switch (type) {
   'dimension' => l.typeDimension,
   'insert' => l.typeInsert,
   'hatch' => l.toolHatch,
+  'wall' => l.typeWall,
+  'opening' => l.typeOpening,
+  'column' => l.typeColumn,
+  'room' => l.typeRoom,
+  'plot' => l.typePlot,
+  'north_arrow' => l.typeNorthArrow,
   _ => type,
 };
 
@@ -220,13 +227,20 @@ class DraftPropertiesPanel extends StatelessWidget {
       value: doc.getBool(id, prop),
       onChanged: (v) => _guard(context, () => s.edit(l.opChange(label), () => doc.setBool(id, prop, v))),
     );
-    Widget choice(String prop, String label, List<String> values) => Padding(
+    Widget choice(String prop, String label, List<String> values, [Map<String, String> names = const {}]) => Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: DropdownButtonFormField<String>(
         key: Key('prop-$prop-$id'),
         initialValue: doc.getString(id, prop),
+        isExpanded: true,
         decoration: InputDecoration(labelText: label, isDense: true),
-        items: [for (final v in values) DropdownMenuItem(value: v, child: Text(v))],
+        items: [
+          for (final v in values)
+            DropdownMenuItem(
+              value: v,
+              child: Text(names[v] ?? v, overflow: TextOverflow.ellipsis),
+            ),
+        ],
         onChanged: (v) {
           if (v != null) _guard(context, () => s.edit(l.opChange(label), () => doc.setString(id, prop, v)));
         },
@@ -300,6 +314,59 @@ class DraftPropertiesPanel extends StatelessWidget {
         ];
       case 'hatch':
         return _hatch(context, l, id, info, num);
+      case 'wall':
+        final a = doc.getPoint(id, 'start'), b = doc.getPoint(id, 'end');
+        final len = math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+        return [
+          pt('start', l.propStart),
+          pt('end', l.propEnd),
+          info('${l.propLength}: ${formatLength(len, s.units)} ${unitSuffix(s.units)}'),
+          num('thickness', l.propThickness),
+          num('height', l.propHeight),
+          choice(
+            'justification',
+            l.propJustification,
+            const ['centre', 'left', 'right'],
+            {'centre': l.justifyCentre, 'left': l.justifyLeft, 'right': l.justifyRight},
+          ),
+        ];
+      case 'opening':
+        final kinds = const [
+          'door',
+          'double_door',
+          'sliding_door',
+          'opening',
+          'window',
+          'sliding_window',
+          'fixed_window',
+          'ventilator',
+        ];
+        final wall = doc.getRef(id, 'wall').id;
+        return [
+          if (doc.exists(wall)) info('${l.propWall}: ${s.nameOf(wall)}'),
+          choice('kind', l.propKind, kinds, {for (final k in kinds) k: openingKindLabel(l, k)}),
+          num('offset', l.propOffset),
+          num('width', l.propWidth),
+          num('height', l.propHeight),
+          num('sill', l.propSill),
+          choice('hinge', l.propHinge, const ['start', 'end'], {'start': l.valueStart, 'end': l.valueEnd}),
+          choice('side', l.propSide, const ['left', 'right'], {'left': l.valueLeft, 'right': l.valueRight}),
+          num('frame', l.propFrame),
+        ];
+      case 'column':
+        return [
+          pt('centre', l.propCentre),
+          choice(
+            'shape',
+            l.propShape,
+            const ['rectangle', 'round'],
+            {'rectangle': l.shapeRectangle, 'round': l.shapeRound},
+          ),
+          num('width', l.propWidth),
+          num('depth', l.propDepth),
+          num('rotation', l.propRotation, ExprExpect.angle),
+          num('height', l.propHeight),
+        ];
       default:
         return const [];
     }
@@ -354,12 +421,18 @@ class DraftPropertiesPanel extends StatelessWidget {
           ],
           onChanged: (v) {
             if (v == null || v == pattern) return;
-            final suggested = [for (final p in AiocadCore.instance!.hatchPatterns()) if (p.name == v) p.suggestedScale];
-            _guard(context, () => s.edit(l.opChange(l.hatchPattern), () {
-              doc.setString(id, 'pattern', v);
-              doc.setNumbers(id, 'pattern_lines', const []);
-              if (suggested.isNotEmpty) doc.setNumber(id, 'scale', suggested.first);
-            }));
+            final suggested = [
+              for (final p in AiocadCore.instance!.hatchPatterns())
+                if (p.name == v) p.suggestedScale,
+            ];
+            _guard(
+              context,
+              () => s.edit(l.opChange(l.hatchPattern), () {
+                doc.setString(id, 'pattern', v);
+                doc.setNumbers(id, 'pattern_lines', const []);
+                if (suggested.isNotEmpty) doc.setNumber(id, 'scale', suggested.first);
+              }),
+            );
           },
         ),
       ),
@@ -384,9 +457,11 @@ class DraftPropertiesPanel extends StatelessWidget {
         _guard(context, () => s.edit(label, () => ids.forEach(set)));
     final layer = common((id) => doc.getRef(id, 'layer').id);
     final colour = common((id) => doc.getColour(id, 'colour'));
-    final lt = common((id) => doc.getString(id, 'linetype'));
-    final lw = common((id) => doc.getInt(id, 'lineweight'));
-    final construction = common((id) => doc.getBool(id, 'construction'));
+    // Plan objects have a layer and a colour only: their lines come from the plan's style.
+    final drawing = ids.every((id) => !planTypes.contains(doc.entityType(id)));
+    final lt = drawing ? common((id) => doc.getString(id, 'linetype')) : null;
+    final lw = drawing ? common((id) => doc.getInt(id, 'lineweight')) : null;
+    final construction = drawing ? common((id) => doc.getBool(id, 'construction')) : null;
     return [
       const SizedBox(height: 8),
       DropdownButtonFormField<int>(
@@ -411,38 +486,40 @@ class DraftPropertiesPanel extends StatelessWidget {
           if (c != null && context.mounted) setAll(l.opColour, (id) => doc.setColour(id, 'colour', c));
         },
       ),
-      DropdownButtonFormField<String>(
-        key: const Key('prop-linetype'),
-        initialValue: lt,
-        decoration: InputDecoration(labelText: l.propLineType, isDense: true),
-        items: [
-          DropdownMenuItem(value: '', child: Text(l.byLayerOption)),
-          for (final t in lineTypes) DropdownMenuItem(value: t, child: Text(t)),
-        ],
-        onChanged: (v) {
-          if (v != null) setAll(l.opLineType, (id) => doc.setString(id, 'linetype', v));
-        },
-      ),
-      const SizedBox(height: 8),
-      DropdownButtonFormField<int>(
-        key: const Key('prop-lineweight'),
-        initialValue: lw,
-        decoration: InputDecoration(labelText: l.propLineWeight, isDense: true),
-        items: [
-          DropdownMenuItem(value: -1, child: Text(l.byLayerOption)),
-          for (final w in lineWeights) DropdownMenuItem(value: w, child: Text('${_trimNum(w / 100, 2)} mm')),
-        ],
-        onChanged: (v) {
-          if (v != null) setAll(l.opLineWeight, (id) => doc.setInt(id, 'lineweight', v));
-        },
-      ),
-      SwitchListTile(
-        key: const Key('prop-construction'),
-        contentPadding: EdgeInsets.zero,
-        title: Text(l.propConstruction),
-        value: construction ?? false,
-        onChanged: (v) => setAll(l.opChange(l.propConstruction), (id) => doc.setBool(id, 'construction', v)),
-      ),
+      if (drawing) ...[
+        DropdownButtonFormField<String>(
+          key: const Key('prop-linetype'),
+          initialValue: lt,
+          decoration: InputDecoration(labelText: l.propLineType, isDense: true),
+          items: [
+            DropdownMenuItem(value: '', child: Text(l.byLayerOption)),
+            for (final t in lineTypes) DropdownMenuItem(value: t, child: Text(t)),
+          ],
+          onChanged: (v) {
+            if (v != null) setAll(l.opLineType, (id) => doc.setString(id, 'linetype', v));
+          },
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<int>(
+          key: const Key('prop-lineweight'),
+          initialValue: lw,
+          decoration: InputDecoration(labelText: l.propLineWeight, isDense: true),
+          items: [
+            DropdownMenuItem(value: -1, child: Text(l.byLayerOption)),
+            for (final w in lineWeights) DropdownMenuItem(value: w, child: Text('${_trimNum(w / 100, 2)} mm')),
+          ],
+          onChanged: (v) {
+            if (v != null) setAll(l.opLineWeight, (id) => doc.setInt(id, 'lineweight', v));
+          },
+        ),
+        SwitchListTile(
+          key: const Key('prop-construction'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l.propConstruction),
+          value: construction ?? false,
+          onChanged: (v) => setAll(l.opChange(l.propConstruction), (id) => doc.setBool(id, 'construction', v)),
+        ),
+      ],
     ];
   }
 }

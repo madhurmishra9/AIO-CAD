@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:aio_cad/main.dart';
 import 'package:aio_cad/src/model/session.dart';
 import 'package:aio_cad/src/model/units.dart';
+import 'package:aio_cad/src/plan/plan_tools.dart' show variableNamed;
 import 'package:aio_cad/src/services/file_dialogs.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel, TextInputAction;
@@ -53,13 +54,13 @@ void main() {
     expect(button.onPressed, isNull);
   });
 
-  testWidgets('new document, add a box, edit, undo, redo; Plan is disabled', (tester) async {
+  testWidgets('new document, add a box, edit, undo, redo; all three modes', (tester) async {
     final app = await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));
     await settle(tester);
     expect(find.text('Untitled 1'), findsWidgets);
     expect(find.text('Draft'), findsOneWidget);
-    expect(find.text('Plan · M3'), findsOneWidget);
+    expect(find.text('Plan'), findsOneWidget); // since M3
 
     await tester.tap(find.byKey(const Key('addBox')));
     await settle(tester);
@@ -350,6 +351,117 @@ void main() {
     expect(parseLength('abc', 'mm'), isNull);
     expect(parseLength('', 'mm'), isNull);
   });
+  testWidgets('Plan mode: walls with presets, a door, a window, a column; Delete takes openings', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    expect(s.mode, WorkMode.plan);
+    expect(find.text('Pick Wall to start a plan, or type WA. Walls join where they meet.'), findsOneWidget);
+    expect(find.byKey(const Key('tool-wall')), findsOneWidget);
+    expect(find.byKey(const Key('tool-line')), findsNothing); // Draft's Draw tools stay in Draft
+    final field = find.byKey(const Key('commandField'));
+    Future<void> type(String text) async {
+      await tester.enterText(field, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+
+    // Three exterior walls and Close: four walls bound to the document's wall_ext.
+    await tester.tap(find.byKey(const Key('tool-wall')));
+    await settle(tester);
+    expect(find.text('Wall: First point of the wall:'), findsOneWidget);
+    expect(find.textContaining('(wall_ext), on the centre line'), findsOneWidget);
+    for (final p in ['0,0', '4000,0', '4000,3000', '0,3000']) {
+      await type(p);
+    }
+    // The options scroll sideways: Close is past the presets.
+    await tester.ensureVisible(find.byKey(const Key('option-Close')));
+    await tester.tap(find.byKey(const Key('option-Close')));
+    await settle(tester);
+    expect(doc.list('wall'), hasLength(4));
+    final ext = variableNamed(doc, 'wall_ext');
+    expect(ext, isNot(0));
+    for (final w in doc.list('wall')) {
+      expect(doc.getExpression(w, 'thickness'), 'wall_ext');
+      expect(doc.getNumber(w, 'thickness'), 230);
+    }
+    final bottom = doc.list('wall').first;
+
+    // An interior wall with the other preset, body to the left of the drawn line.
+    await type('wa');
+    await type('i');
+    await type('j');
+    expect(find.textContaining('(wall_int), body to the left'), findsOneWidget);
+    await type('2000,0');
+    await type('2000,3000');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    final inner = doc.list('wall').last;
+    expect(doc.getNumber(inner, 'thickness'), 115);
+    expect(doc.getString(inner, 'justification'), 'left');
+
+    // A door on the bottom wall and a sliding window on the right one.
+    await type('door');
+    await type('1000,40');
+    expect(doc.list('opening'), hasLength(1));
+    final door = doc.list('opening').single;
+    expect(doc.getRef(door, 'wall').id, bottom);
+    expect(doc.getString(door, 'kind'), 'door');
+    expect(doc.getString(door, 'side'), 'left'); // the click was inside, left of the wall's line
+    await type('1000,-2000');
+    expect(find.text('Click on a wall long enough for the opening'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    await type('window');
+    await type('t');
+    expect(find.textContaining('Sliding window, '), findsOneWidget);
+    await type('4000,1500');
+    final window = doc.list('opening').last;
+    expect(doc.getString(window, 'kind'), 'sliding_window');
+    expect(doc.getNumber(window, 'sill'), 900);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+
+    // A round column of a typed size.
+    await type('col');
+    await type('s');
+    await type('400');
+    await type('1000,1500');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    final column = doc.list('column').single;
+    expect(doc.getString(column, 'shape'), 'round');
+    expect(doc.getNumber(column, 'width'), 400);
+
+    // The door's properties.
+    s.selection = [door];
+    await settle(tester);
+    expect(find.byKey(Key('prop-offset-$door')), findsOneWidget);
+    expect(find.byKey(Key('prop-kind-$door')), findsOneWidget);
+
+    // Deleting the bottom wall takes its door; one undo brings both back.
+    s.selection = [bottom];
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await settle(tester);
+    expect(doc.exists(bottom), isFalse);
+    expect(doc.exists(door), isFalse);
+    expect(doc.exists(window), isTrue);
+    await tester.tap(find.byKey(const Key('undo')));
+    await settle(tester);
+    expect(doc.exists(bottom), isTrue);
+    expect(doc.exists(door), isTrue);
+
+    // Changing wall_ext changes every wall bound to it.
+    s.edit('wall_ext', () => doc.setString(ext, 'expression', '300mm'));
+    await settle(tester);
+    expect(doc.getNumber(bottom, 'thickness'), 300);
+  }, skip: engineSkip);
+
   testWidgets('Draft mode: tools from the rail and the command line, keys, mode memory', (tester) async {
     final app = await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));

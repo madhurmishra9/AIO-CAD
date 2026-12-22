@@ -242,3 +242,53 @@ TEST(Edit, LockedLayersRefuseEdits) {
   d.commit();
   expectPoint(pt(d, l, "end"), {20, 0});
 }
+
+// Plan objects (M3): a wall takes its openings along; a copy gets its own; a mirror swaps sides.
+TEST(Edit, PlanObjectsMoveWithTheirOpenings) {
+  Document d;
+  d.begin("plan");
+  const EntityId w = d.create("wall");
+  d.set(w, "start", Point{0, 0});
+  d.set(w, "end", Point{4000, 0});
+  d.set(w, "justification", std::string("left"));
+  const EntityId o = d.create("opening");
+  d.set(o, "wall", Ref{w});
+  d.set(o, "offset", 1000.0);
+  const EntityId c = d.create("column");
+  d.set(c, "centre", Point{0, 0});
+  d.commit();
+
+  // An opening alone is refused: it stays on its wall.
+  EXPECT_NE(failure([&] { edit::transform(d, {o}, Affine::translate({0, 100}), false, "Move"); }), "");
+
+  edit::transform(d, {w, c}, Affine::translate({100, 200}), false, "Move");
+  expectPoint(pt(d, w, "end"), {4100, 200});
+  expectPoint(pt(d, c, "centre"), {100, 200});
+  EXPECT_DOUBLE_EQ(num(d, o, "offset"), 1000);
+
+  const auto copied = edit::transform(d, {w}, Affine::translate({0, 5000}), true, "Copy");
+  ASSERT_EQ(copied.size(), 2u);  // the wall and its opening
+  const EntityId w2 = copied[0], o2 = copied[1];
+  EXPECT_EQ(d.get(w2)->type, "wall");
+  EXPECT_EQ(d.get(o2)->type, "opening");
+  EXPECT_EQ(std::get<Ref>(d.get(o2)->props.at("wall")).id, w2);
+  EXPECT_EQ(std::get<Ref>(d.get(o)->props.at("wall")).id, w);
+  expectPoint(pt(d, w2, "start"), {100, 5200});
+
+  // Mirror in the x axis: the wall's left side becomes its right; the door opens the other way.
+  edit::transform(d, {w2}, Affine::mirror({0, 0}, {1, 0}), false, "Mirror");
+  EXPECT_EQ(std::get<std::string>(d.get(w2)->props.at("justification")), "right");
+  EXPECT_EQ(std::get<std::string>(d.get(o2)->props.at("side")), "right");
+
+  // Scale: plan sizes scale, heights don't.
+  edit::transform(d, {w}, Affine::scale(2, 2, {100, 200}), false, "Scale");
+  EXPECT_DOUBLE_EQ(num(d, w, "thickness"), 460);
+  EXPECT_DOUBLE_EQ(num(d, w, "height"), 3000);
+  EXPECT_DOUBLE_EQ(num(d, o, "offset"), 2000);
+  EXPECT_DOUBLE_EQ(num(d, o, "width"), 1800);
+  EXPECT_DOUBLE_EQ(num(d, o, "height"), 2100);
+
+  // Each edit was one undo step.
+  d.undo();
+  EXPECT_DOUBLE_EQ(num(d, w, "thickness"), 230);
+}

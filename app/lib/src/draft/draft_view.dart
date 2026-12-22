@@ -314,14 +314,27 @@ class _CommandBarState extends State<CommandBar> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    for (final o in tool?.options ?? const <ToolOption>[])
-                      Padding(
-                        padding: const EdgeInsets.only(left: 4),
-                        child: ActionChip(
-                          key: Key('option-${o.keyword}'),
-                          visualDensity: VisualDensity.compact,
-                          label: Text(o.label),
-                          onPressed: () => d.submit(o.keyword),
+                    // Options scroll sideways when they don't fit (the Wall tool has six).
+                    if (tool?.options case final options? when options.isNotEmpty)
+                      Flexible(
+                        flex: 2,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final o in options)
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 4),
+                                  child: ActionChip(
+                                    key: Key('option-${o.keyword}'),
+                                    visualDensity: VisualDensity.compact,
+                                    label: Text(o.label),
+                                    onPressed: () => d.submit(o.keyword),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     if (tool != null) ...[
@@ -491,6 +504,43 @@ List<(String, List<ToolEntry>)> toolGroups(AppLocalizations l) => [
   (l.groupDraw, drawTools(l)),
   (l.groupModify, modifyTools(l)),
   (l.groupAnnotate, annotateTools(l)),
+  (l.groupMeasure, measureTools(l)),
+];
+
+/// Plan mode's Build tools (M3).
+List<ToolEntry> buildTools(AppLocalizations l) => [
+  (kind: DraftToolKind.wall, icon: Icons.view_agenda_outlined, label: l.toolWall, tip: l.toolWallTip),
+  (kind: DraftToolKind.door, icon: Icons.door_front_door_outlined, label: l.toolDoor, tip: l.toolDoorTip),
+  (kind: DraftToolKind.window, icon: Icons.window_outlined, label: l.toolWindow, tip: l.toolWindowTip),
+  (kind: DraftToolKind.opening, icon: Icons.crop_portrait, label: l.toolOpening, tip: l.toolOpeningTip),
+  (kind: DraftToolKind.column, icon: Icons.crop_square, label: l.toolColumn, tip: l.toolColumnTip),
+];
+
+/// Plan mode's groups: Build, then Draft's Modify, Annotate (dimensions and text) and Measure.
+List<(String, List<ToolEntry>)> planToolGroups(AppLocalizations l) => [
+  (l.groupBuild, buildTools(l)),
+  (
+    l.groupModify,
+    [
+      for (final t in modifyTools(l))
+        if (const {
+          DraftToolKind.move,
+          DraftToolKind.copy,
+          DraftToolKind.rotate,
+          DraftToolKind.mirror,
+          DraftToolKind.erase,
+        }.contains(t.kind))
+          t,
+    ],
+  ),
+  (
+    l.groupAnnotate,
+    [
+      ...annotateTools(l),
+      for (final t in drawTools(l))
+        if (t.kind == DraftToolKind.text) t,
+    ],
+  ),
   (l.groupMeasure, measureTools(l)),
 ];
 

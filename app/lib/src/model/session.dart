@@ -10,10 +10,19 @@ import '../services/recovery_store.dart';
 const boxLengthProps = ['width', 'depth', 'height', 'x', 'y', 'z'];
 
 /// Part mode (3D, the M1 box primitive) or Draft mode (2D drawing). Plan mode arrives in M3.
-enum WorkMode { part, draft }
+/// Part (3D boxes), Draft (2D drawing) and Plan (walls, openings and rooms, drawn in 2D).
+enum WorkMode { part, draft, plan }
+
+/// Draft and Plan both work in the 2D view, with the same tools for drawing and editing.
+extension WorkModeView on WorkMode {
+  bool get is2d => this != WorkMode.part;
+}
 
 /// Entity types drawn in Draft mode.
 const draftTypes = ['line', 'circle', 'arc', 'ellipse', 'spline', 'polyline', 'point', 'text', 'dimension', 'insert'];
+
+/// Plan mode objects (ADR-019).
+const planTypes = ['wall', 'opening', 'room', 'column', 'plot', 'north_arrow'];
 
 /// One open document: the engine document plus what the UI tracks about it (file, title,
 /// selection, autosave state). Every edit method is one undoable transaction.
@@ -48,9 +57,15 @@ class DocumentSession extends ChangeNotifier {
   List<int> _selection = const [];
   WorkMode? _mode;
 
-  /// Draft for documents with drawing entities and no boxes, Part otherwise, until changed.
-  WorkMode get mode =>
-      _mode ??= boxes.isEmpty && draftTypes.any((t) => document.list(t).isNotEmpty) ? WorkMode.draft : WorkMode.part;
+  /// Until changed: Plan for documents with plan objects and no boxes, Draft for documents with
+  /// drawing entities and no boxes, Part otherwise.
+  WorkMode get mode => _mode ??= boxes.isNotEmpty
+      ? WorkMode.part
+      : planTypes.any((t) => document.list(t).isNotEmpty)
+      ? WorkMode.plan
+      : draftTypes.any((t) => document.list(t).isNotEmpty)
+      ? WorkMode.draft
+      : WorkMode.part;
   set mode(WorkMode m) {
     if (m == _mode) return;
     _mode = m;
@@ -139,11 +154,21 @@ class DocumentSession extends ChangeNotifier {
     }
   }
 
-  /// Erases entities in one transaction.
+  /// Erases entities in one transaction. A wall's openings go with it.
   void erase(String label, List<int> ids) {
     if (ids.isEmpty) return;
+    final walls = {
+      for (final id in ids)
+        if (document.exists(id) && document.entityType(id) == 'wall') id,
+    };
+    final openings = walls.isEmpty
+        ? const <int>[]
+        : [
+            for (final o in document.list('opening'))
+              if (walls.contains(document.getRef(o, 'wall').id) && !ids.contains(o)) o,
+          ];
     _edit(label, () {
-      for (final id in ids) {
+      for (final id in [...openings, ...ids]) {
         if (document.exists(id)) document.removeEntity(id);
       }
     });

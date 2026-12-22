@@ -1026,6 +1026,12 @@ abstract class AppLocalizations {
   /// **'Pick a Draw tool, or type L for a line.'**
   String get draftEmptyHint;
 
+  /// No description provided for @planEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick Wall to start a plan, or type WA. Walls join where they meet.'**
+  String get planEmptyHint;
+
   /// No description provided for @toolCursor.
   ///
   /// In en, this message translates to:
@@ -2165,6 +2171,408 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{kept, plural, =0{} =1{1 item from the DXF isn\'t shown. } other{{kept} items from the DXF aren\'t shown. }}{leftOut, plural, =0{} =1{1 item wasn\'t imported.} other{{leftOut} items weren\'t imported.}}'**
   String dxfImportSummary(int kept, int leftOut);
+
+  /// No description provided for @groupBuild.
+  ///
+  /// In en, this message translates to:
+  /// **'Build'**
+  String get groupBuild;
+
+  /// No description provided for @toolWall.
+  ///
+  /// In en, this message translates to:
+  /// **'Wall'**
+  String get toolWall;
+
+  /// No description provided for @toolWallTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Wall (WA): click points; thickness from wall_ext or wall_int, [Justify] to draw by a face'**
+  String get toolWallTip;
+
+  /// No description provided for @toolDoor.
+  ///
+  /// In en, this message translates to:
+  /// **'Door'**
+  String get toolDoor;
+
+  /// No description provided for @toolDoorTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Door (DO): move along a wall and click; it opens to the side you\'re on'**
+  String get toolDoorTip;
+
+  /// No description provided for @toolWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Window'**
+  String get toolWindow;
+
+  /// No description provided for @toolWindowTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Window (WI): move along a wall and click'**
+  String get toolWindowTip;
+
+  /// No description provided for @toolOpening.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening'**
+  String get toolOpening;
+
+  /// No description provided for @toolOpeningTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening (OP): a gap in a wall without a door or window'**
+  String get toolOpeningTip;
+
+  /// No description provided for @toolColumn.
+  ///
+  /// In en, this message translates to:
+  /// **'Column'**
+  String get toolColumn;
+
+  /// No description provided for @toolColumnTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Column (COL): click to place; [Shape] for round, type a number for the size'**
+  String get toolColumnTip;
+
+  /// No description provided for @promptWallStart.
+  ///
+  /// In en, this message translates to:
+  /// **'First point of the wall:'**
+  String get promptWallStart;
+
+  /// No description provided for @promptWallThickness.
+  ///
+  /// In en, this message translates to:
+  /// **'Wall thickness:'**
+  String get promptWallThickness;
+
+  /// No description provided for @wallInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'Wall {thickness} ({source}), {justification}'**
+  String wallInfo(String thickness, String source, String justification);
+
+  /// No description provided for @wallTyped.
+  ///
+  /// In en, this message translates to:
+  /// **'typed'**
+  String get wallTyped;
+
+  /// No description provided for @justifyCentre.
+  ///
+  /// In en, this message translates to:
+  /// **'on the centre line'**
+  String get justifyCentre;
+
+  /// No description provided for @justifyLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'body to the left'**
+  String get justifyLeft;
+
+  /// No description provided for @justifyRight.
+  ///
+  /// In en, this message translates to:
+  /// **'body to the right'**
+  String get justifyRight;
+
+  /// No description provided for @optionExterior.
+  ///
+  /// In en, this message translates to:
+  /// **'Exterior'**
+  String get optionExterior;
+
+  /// No description provided for @optionInterior.
+  ///
+  /// In en, this message translates to:
+  /// **'Interior'**
+  String get optionInterior;
+
+  /// No description provided for @optionThickness.
+  ///
+  /// In en, this message translates to:
+  /// **'Thickness'**
+  String get optionThickness;
+
+  /// No description provided for @optionJustify.
+  ///
+  /// In en, this message translates to:
+  /// **'Justify'**
+  String get optionJustify;
+
+  /// No description provided for @wallThicknessPositive.
+  ///
+  /// In en, this message translates to:
+  /// **'The thickness must be more than zero'**
+  String get wallThicknessPositive;
+
+  /// No description provided for @promptOpeningWall.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a wall to place, or type a width:'**
+  String get promptOpeningWall;
+
+  /// No description provided for @openingInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind}, {width} wide'**
+  String openingInfo(String kind, String width);
+
+  /// No description provided for @optionType.
+  ///
+  /// In en, this message translates to:
+  /// **'Type'**
+  String get optionType;
+
+  /// No description provided for @optionFlip.
+  ///
+  /// In en, this message translates to:
+  /// **'Flip'**
+  String get optionFlip;
+
+  /// No description provided for @optionSwing.
+  ///
+  /// In en, this message translates to:
+  /// **'Swing'**
+  String get optionSwing;
+
+  /// No description provided for @openingNeedsWall.
+  ///
+  /// In en, this message translates to:
+  /// **'Click on a wall long enough for the opening'**
+  String get openingNeedsWall;
+
+  /// No description provided for @openingWidthPositive.
+  ///
+  /// In en, this message translates to:
+  /// **'The width must be more than zero'**
+  String get openingWidthPositive;
+
+  /// No description provided for @kindDoor.
+  ///
+  /// In en, this message translates to:
+  /// **'Door'**
+  String get kindDoor;
+
+  /// No description provided for @kindDoubleDoor.
+  ///
+  /// In en, this message translates to:
+  /// **'Double door'**
+  String get kindDoubleDoor;
+
+  /// No description provided for @kindSlidingDoor.
+  ///
+  /// In en, this message translates to:
+  /// **'Sliding door'**
+  String get kindSlidingDoor;
+
+  /// No description provided for @kindWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Window'**
+  String get kindWindow;
+
+  /// No description provided for @kindSlidingWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Sliding window'**
+  String get kindSlidingWindow;
+
+  /// No description provided for @kindFixedWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Fixed window'**
+  String get kindFixedWindow;
+
+  /// No description provided for @kindVentilator.
+  ///
+  /// In en, this message translates to:
+  /// **'Ventilator'**
+  String get kindVentilator;
+
+  /// No description provided for @kindOpening.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening'**
+  String get kindOpening;
+
+  /// No description provided for @promptColumn.
+  ///
+  /// In en, this message translates to:
+  /// **'Click to place a column, or type its size:'**
+  String get promptColumn;
+
+  /// No description provided for @columnInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'{shape} column, {size}'**
+  String columnInfo(String shape, String size);
+
+  /// No description provided for @shapeRound.
+  ///
+  /// In en, this message translates to:
+  /// **'Round'**
+  String get shapeRound;
+
+  /// No description provided for @shapeRectangle.
+  ///
+  /// In en, this message translates to:
+  /// **'Rectangular'**
+  String get shapeRectangle;
+
+  /// No description provided for @optionShape.
+  ///
+  /// In en, this message translates to:
+  /// **'Shape'**
+  String get optionShape;
+
+  /// No description provided for @optionSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get optionSize;
+
+  /// No description provided for @columnSizePositive.
+  ///
+  /// In en, this message translates to:
+  /// **'The size must be more than zero'**
+  String get columnSizePositive;
+
+  /// No description provided for @typeWall.
+  ///
+  /// In en, this message translates to:
+  /// **'Wall'**
+  String get typeWall;
+
+  /// No description provided for @typeOpening.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening'**
+  String get typeOpening;
+
+  /// No description provided for @typeColumn.
+  ///
+  /// In en, this message translates to:
+  /// **'Column'**
+  String get typeColumn;
+
+  /// No description provided for @typeRoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Room'**
+  String get typeRoom;
+
+  /// No description provided for @typePlot.
+  ///
+  /// In en, this message translates to:
+  /// **'Plot'**
+  String get typePlot;
+
+  /// No description provided for @typeNorthArrow.
+  ///
+  /// In en, this message translates to:
+  /// **'North arrow'**
+  String get typeNorthArrow;
+
+  /// No description provided for @propThickness.
+  ///
+  /// In en, this message translates to:
+  /// **'Thickness'**
+  String get propThickness;
+
+  /// No description provided for @propJustification.
+  ///
+  /// In en, this message translates to:
+  /// **'Drawn line'**
+  String get propJustification;
+
+  /// No description provided for @propWallFill.
+  ///
+  /// In en, this message translates to:
+  /// **'Fill'**
+  String get propWallFill;
+
+  /// No description provided for @propKind.
+  ///
+  /// In en, this message translates to:
+  /// **'Kind'**
+  String get propKind;
+
+  /// No description provided for @propOffset.
+  ///
+  /// In en, this message translates to:
+  /// **'Centre from the wall\'s start'**
+  String get propOffset;
+
+  /// No description provided for @propSill.
+  ///
+  /// In en, this message translates to:
+  /// **'Sill height'**
+  String get propSill;
+
+  /// No description provided for @propHinge.
+  ///
+  /// In en, this message translates to:
+  /// **'Hinge at'**
+  String get propHinge;
+
+  /// No description provided for @propSide.
+  ///
+  /// In en, this message translates to:
+  /// **'Opens to'**
+  String get propSide;
+
+  /// No description provided for @propFrame.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame'**
+  String get propFrame;
+
+  /// No description provided for @propShape.
+  ///
+  /// In en, this message translates to:
+  /// **'Shape'**
+  String get propShape;
+
+  /// No description provided for @propWall.
+  ///
+  /// In en, this message translates to:
+  /// **'In wall'**
+  String get propWall;
+
+  /// No description provided for @valueStart.
+  ///
+  /// In en, this message translates to:
+  /// **'start'**
+  String get valueStart;
+
+  /// No description provided for @valueEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'end'**
+  String get valueEnd;
+
+  /// No description provided for @valueLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'left'**
+  String get valueLeft;
+
+  /// No description provided for @valueRight.
+  ///
+  /// In en, this message translates to:
+  /// **'right'**
+  String get valueRight;
+
+  /// No description provided for @valueCentre.
+  ///
+  /// In en, this message translates to:
+  /// **'centre'**
+  String get valueCentre;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
