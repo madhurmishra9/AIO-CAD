@@ -237,9 +237,12 @@ jobs:
           cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
           cmake --build build/core
           # The runner has no GPU driver (no Vulkan ICD, only GDI OpenGL 1.1), so the GPU render tests
-          # can't run here; they run on Linux (lavapipe) and macOS (Metal). KNOWN_GAPS G13.
-          echo "Skipping Render.* GPU tests on Windows: no GPU driver on the runner (KNOWN_GAPS G13)"
-          PATH="$PWD/.deps/occt/windows/install/bin:$PWD/build/core:$PATH" ctest --test-dir build/core --output-on-failure -E '^Render\.'
+          # can't run here; they run on Linux (lavapipe) and macOS (Metal).
+          echo "Skipping Render* GPU tests on Windows: no GPU driver on the runner"
+          export PATH="$PWD/.deps/occt/windows/install/bin:$PWD/build/core:$PATH"
+          ctest --test-dir build/core --output-on-failure -E '^Render'
+          # Without Vulkan the viewport must fail with an error, not crash (KNOWN_GAPS G13).
+          AIOCAD_EXPECT_NO_VULKAN=1 build/core/tests/aiocad_core_tests.exe --gtest_filter=NoVulkan.ViewportFailsSoftly
 
       - uses: subosito/flutter-action@v2
         with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
