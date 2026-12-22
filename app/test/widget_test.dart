@@ -252,7 +252,9 @@ void main() {
     await settle(tester);
     expect(find.text('Kept but not shown'), findsOneWidget);
     expect(find.text('HATCH: 2'), findsOneWidget);
-    expect(find.text('Not imported'), findsOneWidget);
+    expect(find.text('IMAGE: 1'), findsOneWidget); // kept with its image definition (M3)
+    expect(find.text('Not imported'), findsNothing); // nothing in this file is lost
+    expect(find.textContaining('supporting records'), findsOneWidget);
     await tester.tap(find.text('OK'));
     await settle(tester);
     await tester.tap(find.byTooltip('Dismiss'));
@@ -269,6 +271,7 @@ void main() {
     // R12 can't carry what was kept from the R2013 file: the report says so.
     expect(find.text('DXF export'), findsOneWidget);
     expect(find.text('Not written'), findsOneWidget);
+    expect(find.textContaining("can't be written in R12"), findsOneWidget);
     await tester.tap(find.text('OK'));
     await settle(tester);
 

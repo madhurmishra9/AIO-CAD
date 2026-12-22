@@ -19,14 +19,15 @@ struct Group {
   bool operator==(const Group&) const = default;
 };
 
-// One record (a code-0 group and what follows) of the BLOCKS or ENTITIES section.
-// A POLYLINE's VERTEX and SEQEND records, and an INSERT's ATTRIB and SEQEND records, belong to
-// it: they are in `groups` with their own code-0 groups.
+// One record (a code-0 group and what follows) of the CLASSES, TABLES, BLOCKS, ENTITIES or
+// OBJECTS section. A POLYLINE's VERTEX and SEQEND records, and an INSERT's ATTRIB and SEQEND
+// records, belong to it: they are in `groups` with their own code-0 groups.
 struct Record {
-  std::string type;   // "LINE", "BLOCK", "LTYPE"...
-  std::string section;  // "BLOCKS" or "ENTITIES"
+  std::string type;   // "LINE", "BLOCK", "LTYPE", "TABLE", "CLASS", "DICTIONARY"...
+  std::string section;  // "CLASSES", "TABLES", "BLOCKS", "ENTITIES" or "OBJECTS"
   std::string block;  // BLOCKS only: the name of the block it is in (BLOCK records: their own)
-  uint32_t handle = 0;  // code 5, 0 if none
+  std::string name;   // TABLES: the entry's name (a TABLE's: the table's); CLASSES: the record name
+  uint32_t handle = 0;  // code 5 (a DIMSTYLE's 105), 0 if none
   std::vector<Group> groups;  // after the record's own code-0 group
 };
 

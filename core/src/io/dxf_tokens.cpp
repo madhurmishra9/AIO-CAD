@@ -282,7 +282,11 @@ Tokens tokenize(std::string_view bytes, const Limits& limits) {
         continue;
       }
       if (v == "EOF") break;
-      if (section != "BLOCKS" && section != "ENTITIES") continue;
+      if (section != "BLOCKS" && section != "ENTITIES" && section != "TABLES" && section != "CLASSES" &&
+          section != "OBJECTS") {
+        continue;
+      }
+      if (v == "ENDTAB") continue;
       const bool sub = parent != SIZE_MAX && (v == "VERTEX" || v == "ATTRIB" || v == "SEQEND");
       if (sub) {
         Record& p = t.records[parent];
@@ -324,8 +328,11 @@ Tokens tokenize(std::string_view bytes, const Limits& limits) {
     if (!cur) continue;
     Record& rec = *cur;
     if (ownGroups) {
-      if (g.code == 5 && rec.handle == 0) {
-        rec.handle = parseHandle(g.value);
+      if ((g.code == 5 || (g.code == 105 && rec.type == "DIMSTYLE")) && rec.handle == 0) {
+        rec.handle = parseHandle(trimmed(g.value));
+      }
+      if (rec.name.empty() && ((rec.section == "TABLES" && g.code == 2) || (rec.section == "CLASSES" && g.code == 1))) {
+        rec.name = trimmed(g.value);
       }
       if (rec.type == "BLOCK" && g.code == 2 && rec.block.empty()) {
         block = g.value;

@@ -36,7 +36,7 @@ struct DxfImport {
 DxfImport importDxf(std::string_view bytes);
 DxfImport importDxfFile(const std::string& path);  // UTF-8 path
 
-// "AC1027" (R2013, the default), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
+// "AC1032" (R2018), "AC1027" (R2013, the default), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
 // Throws Error(InvalidArgument) for another version, Error(Io) if the file can't be written.
 // The file is replaced atomically.
 DxfReport exportDxf(const doc::Document& d, const std::string& path, const std::string& version = "AC1027");

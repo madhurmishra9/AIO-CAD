@@ -103,6 +103,48 @@ def modern(doc, msp):
     doc.layout("Layout1").add_line((0, 0), (10, 10))
 
 
+def floor_plan(doc):
+    """A floor plan with the content that depends on OBJECTS: images, a wipeout, a multiline,
+    a multileader, a group, XDATA and an extension dictionary, a text style, and two layouts
+    with viewports."""
+    from ezdxf.math import Vec2
+    from ezdxf.render import mleader
+
+    for name, colour in (("A-WALL", 1), ("A-DOOR", 3), ("A-ANNO", 7), ("A-GRID", 8)):
+        doc.layers.add(name, color=colour)
+    doc.styles.new("ROOMS", dxfattribs={"font": "arial.ttf", "width": 0.9})
+    msp = doc.modelspace()
+    walls = [((0, 0), (6000, 0)), ((6000, 0), (6000, 4000)), ((6000, 4000), (0, 4000)), ((0, 4000), (0, 0))]
+    lines = [msp.add_line(a, b, dxfattribs={"layer": "A-WALL"}) for a, b in walls]
+    msp.add_lwpolyline([(3000, 0), (3000, 4000)], dxfattribs={"layer": "A-WALL"})
+    msp.add_mtext("Kitchen", dxfattribs={"layer": "A-ANNO", "style": "ROOMS", "char_height": 250}).set_location((1000, 2000))
+    msp.add_linear_dim(base=(0, -500), p1=(0, 0), p2=(6000, 0), dxfattribs={"layer": "A-ANNO"}).render()
+    for x in range(0, 6001, 3000):
+        msp.add_line((x, -1000), (x, 5000), dxfattribs={"layer": "A-GRID"})
+
+    imgdef = doc.add_image_def(filename="site.png", size_in_pixel=(800, 600))
+    msp.add_image(imgdef, insert=(7000, 0), size_in_units=(4000, 3000))
+    wipeout = msp.add_wipeout([(500, 500), (1500, 500), (1500, 1200), (500, 1200)])
+    doc.appids.new("AIO_TEST")
+    wipeout.set_xdata("AIO_TEST", [(1000, "room tag"), (1070, 3)])
+    mline = msp.add_mline([(0, 4500), (6000, 4500)], dxfattribs={"layer": "A-WALL"})
+    xdict = mline.new_extension_dict()
+    xrec = xdict.add_xrecord("AIO_NOTE")
+    xrec.extend([(1, "kept with the multiline"), (40, 2.5)])
+    ml = msp.add_multileader_mtext("Standard")
+    ml.set_content("Store", char_height=200)
+    ml.add_leader_line(mleader.ConnectionSide.left, [Vec2(4500, 1000)])
+    ml.build(insert=Vec2(5000, 1500))
+    group = doc.groups.new("WALLS")
+    group.extend([lines[0], wipeout])
+
+    for name, frozen in (("Plan A1", []), ("Detail", ["A-GRID"])):
+        layout = doc.layouts.new(name)
+        vp = layout.add_viewport(center=(150, 100), size=(250, 180), view_center_point=(3000, 2000), view_height=5000)
+        vp.frozen_layers = frozen
+        layout.add_text("Title: " + name, height=5).set_placement((20, 10))
+
+
 def save(doc, out, name, binary=False):
     path = out / name
     if binary:
@@ -122,6 +164,10 @@ def main():
     modern(doc, doc.modelspace())
     save(doc, out, "full_r2013.dxf")
     save(doc, out, "full_r2013_binary.dxf", binary=True)
+
+    doc = ezdxf.new("R2013", setup=True, units=4)
+    floor_plan(doc)
+    save(doc, out, "floorplan_r2013.dxf")
 
     doc = ezdxf.new("R2000", setup=True, units=1)  # inches
     layers(doc)

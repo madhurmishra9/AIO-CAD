@@ -51,13 +51,15 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/ezdxf"
           "$RUNNER_TEMP/ezdxf/bin/pip" install -q ezdxf==1.4.5
-          "$RUNNER_TEMP/ezdxf/bin/python" -I tools/ci/audit_dxf.py build/core/tests/model/roundtrip_*.dxf \
-            build/core/tests/capi_export_r12.dxf
+          "$RUNNER_TEMP/ezdxf/bin/python" -I tools/ci/audit_dxf.py build/core/tests/model/roundtrip_AC10{09,15}.dxf \
+            build/core/tests/capi_export_r12.dxf \
+            --strict build/core/tests/model/roundtrip_AC1027.dxf build/core/tests/model/floorplan_AC1027*.dxf \
+            build/core/tests/model/tables_AC10{27,32}.dxf
       - name: DXF exports open in LibreCAD (headless dxf2pdf, page must not be blank)
         run: |
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends librecad poppler-utils
           tools/ci/librecad_check.sh linux-dxf-evidence build/core/tests/model/roundtrip_*.dxf \
-            build/core/tests/capi_export_r12.dxf
+            build/core/tests/capi_export_r12.dxf build/core/tests/model/floorplan_AC1027.dxf
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -157,17 +159,17 @@ jobs:
             -DAIOCAD_SANITIZE=thread
           cmake --build build/tsan
           ctest --test-dir build/tsan --output-on-failure
-      - name: Fuzz the .aiocad loader, JSON, expressions, DXF import, the plan engine and hatch regions (1 min each)
+      - name: Fuzz the .aiocad loader, JSON, expressions, DXF import and its references, the plan engine and hatch regions (1 min each)
         env: { CC: clang, CXX: clang++ }
         run: |
           cmake -S core -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DAIOCAD_MODEL_ONLY=ON \
             -DAIOCAD_BUILD_TESTS=OFF -DAIOCAD_FUZZ=ON -DAIOCAD_SANITIZE=address,undefined
           cmake --build build/fuzz
           mkdir -p fuzz-out
-          for t in load json expr dxf plan region; do
+          for t in load json expr dxf dxf_refs plan region; do
             mkdir -p "fuzz-work/$t"
             seeds="core/fuzz/corpus/$t"; len=65536
-            [ "$t" = dxf ] && { seeds=tests/fixtures/dxf; len=262144; }
+            case "$t" in dxf*) seeds=tests/fixtures/dxf; len=262144 ;; esac
             build/fuzz/fuzz/aiocad_${t}_fuzz -max_total_time=60 -max_len=$len -artifact_prefix="fuzz-out/$t-" \
               "fuzz-work/$t" "$seeds"
           done

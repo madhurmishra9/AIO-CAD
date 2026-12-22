@@ -69,7 +69,8 @@ EntityId refOf(const Entity& e, const char* k) {
 DRW::Version versionOf(const std::string& v) {
   static const std::map<std::string, DRW::Version> kV{{"AC1009", DRW::AC1009}, {"AC1015", DRW::AC1015},
                                                       {"AC1018", DRW::AC1018}, {"AC1021", DRW::AC1021},
-                                                      {"AC1024", DRW::AC1024}, {"AC1027", DRW::AC1027}};
+                                                      {"AC1024", DRW::AC1024}, {"AC1027", DRW::AC1027},
+                                                      {"AC1032", DRW::AC1032}};
   auto it = kV.find(v);
   if (it == kV.end()) throw Error(ErrorKind::InvalidArgument, "can't export DXF version '" + v + "'");
   return it->second;
@@ -93,9 +94,16 @@ std::string toMText(const std::string& s) {
 
 class Writer final : public DRW_Interface {
  public:
-  Writer(const doc::Document& d, DRW::Version v, const std::string& vname, DxfReport& rep)
+  Writer(const doc::Document& d, DRW::Version v, const std::string& vname, DxfReport& rep,
+         const std::set<EntityId>& exclude)
       : version_(v), vname_(vname), r12_(v <= DRW::AC1009), rep_(rep) {
-    for (auto& e : d.snapshot()) ents_.emplace(e.id, std::move(e));
+    for (auto& e : d.snapshot()) {
+      if (exclude.count(e.id)) {
+        rep_.leftOut[e.type == "dxf_raw" ? str(e, "record") : e.type]++;
+        continue;
+      }
+      ents_.emplace(e.id, std::move(e));
+    }
     const Entity& de = ents_.at(doc::kDocumentEntity);
     units_ = str(de, "units");
     insunits_ = dxf::insunitsOf(units_);
@@ -103,8 +111,14 @@ class Writer final : public DRW_Interface {
     style_ = draw2d::DimStyle::of(&de);
     for (const auto& [id, e] : ents_) {
       if (e.type == "layer") layers_.push_back(id);
-      if (e.type == "block") blocks_.push_back(id);
-      if (!findTypeIsDrawable(e) && !(e.type == "dxf_raw" && str(e, "section") != "TABLES")) continue;
+      if (e.type == "block") {
+        if (dxf::iequals(e.name, "*Paper_Space") && !paperBlock_) {
+          paperBlock_ = id;  // the active layout: written in ENTITIES with group 67 set
+        } else {
+          blocks_.push_back(id);
+        }
+      }
+      if (!findTypeIsDrawable(e) && !(e.type == "dxf_raw" && isEntitySection(str(e, "section")))) continue;
       const EntityId owner = refOf(e, "owner");
       members_[owner].push_back(id);
       // R12 has no DIMENSION libdxfrw writes: the dimension is an insert of its graphics.
@@ -114,8 +128,194 @@ class Writer final : public DRW_Interface {
     }
     for (EntityId l : layers_) usedTypes_.insert(str(ents_.at(l), "linetype"));
     for (const auto& [id, e] : ents_) {
-      if (e.type == "dxf_raw" && str(e, "section") == "TABLES" && str(e, "record") == "LTYPE") customTypes_.push_back(id);
+      if (e.type != "dxf_raw") continue;
+      const std::string sec = str(e, "section"), rec = str(e, "record");
+      try {
+        parsed_.emplace(id, dxf::parse(str(e, "data")));
+      } catch (const Error&) {
+        continue;  // reported when written
+      }
+      if (sec == "TABLES" && rec == "LTYPE") customTypes_.push_back(id);
+      if (sec == "TABLES" && rec == "STYLE") styles_.push_back(id);
+      if (sec == "CLASSES" && rec == "CLASS") classes_.push_back(id);
+      if (sec == "OBJECTS") {
+        if (rec == "GROUP") {
+          groups_.push_back(id);
+          if (uint32_t h = dxf::parseHandle(str(e, "handle"))) groupSources_.emplace(h, id);
+          for (const auto& g : parsed_.at(id)) {
+            if (g.code == 340) memberOf_[dxf::entityOfRef(g.value)].push_back(id);  // converted members
+          }
+        } else if (rec == "DICTIONARY" && !root_ && firstValue(id, 330) == "0") {
+          root_ = id;  // the named-object dictionary: its entries join the one libdxfrw writes
+        } else {
+          objects_.push_back(id);
+        }
+      }
     }
+    // Kept objects (layouts, dictionaries...) that this version can't hold.
+    for (EntityId id : objects_) {
+      if (r12_ || !replayable(ents_.at(id))) ++unwrittenObjects;
+    }
+    // The kept records that will be written under a handle references can name.
+    if (!r12_) {
+      for (const auto& [id, e] : ents_) {
+        if (e.type != "dxf_raw" || !parsed_.count(id) || !replayable(e)) continue;
+        const std::string sec = str(e, "section");
+        if (sec == "OBJECTS") {
+          if (id == root_ || str(e, "record") == "GROUP") continue;
+        } else {
+          const EntityId owner = refOf(e, "owner");
+          auto o = ents_.find(owner);
+          if (owner && (o == ents_.end() || o->second.type != "block")) continue;
+        }
+        recordCount_[str(e, "record")]++;
+        if (uint32_t h = dxf::parseHandle(str(e, "handle"))) targets_.emplace(h, id);
+      }
+      for (const auto& [id, e] : ents_) {
+        const uint32_t h = e.type == "dxf_raw" ? dxf::parseHandle(str(e, "handle")) : 0;
+        if (h && !targets_.count(h)) unwritten_.insert(h);
+      }
+      // Layout blocks whose LAYOUT is written.
+      for (const auto& [h, id] : targets_) {
+        if (str(ents_.at(id), "record") != "LAYOUT") continue;
+        for (const auto& g : parsed_.at(id)) {
+          if (g.code == 330) laidOut_.insert(dxf::entityOfRef(g.value));
+        }
+      }
+    }
+    // Paper space layouts other than the active one are blocks whose layout says what they are:
+    // without it (an AIO-CAD drawing, or a version that can't hold the layout) they're left out.
+    for (auto it = blocks_.begin(); it != blocks_.end();) {
+      if (dxf::istartsWith(ents_.at(*it).name, "*PAPER_SPACE") && !laidOut_.count(*it)) {
+        rep_.leftOut["paper space layout"]++;
+        it = blocks_.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  }
+
+  static bool isEntitySection(const std::string& s) { return s == "ENTITIES" || s == "BLOCKS"; }
+
+  std::string firstValue(EntityId id, int code) const {
+    for (const auto& g : parsed_.at(id)) {
+      if (g.code == code) return dxf::trimmed(g.value);
+    }
+    return {};
+  }
+
+  // CLASS records for the custom record types written: the kept ones, else libdxfrw's.
+  std::vector<DRW_Class> dxfClasses() const {
+    std::vector<DRW_Class> out;
+    if (r12_) return out;
+    std::set<std::string> recs, names;
+    auto upper = [](std::string x) {
+      for (auto& c : x) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+      return x;
+    };
+    auto add = [&](DRW_Class c, const std::string& rec, size_t n) {
+      c.recName = rec;
+      c.instanceCount = static_cast<int>(std::min<size_t>(n, INT32_MAX));
+      c.proxyFlag = std::clamp(c.proxyFlag, 0, 0xFFFF);
+      c.wasaProxyFlag = c.wasaProxyFlag ? 1 : 0;
+      c.entityFlag = c.entityFlag ? 1 : 0;
+      for (const std::string* t : {&c.recName, &c.className, &c.appName}) {
+        if (t->find_first_of(std::string("\r\n\0", 3)) != std::string::npos) return;
+      }
+      if (c.className.empty() || !recs.insert(upper(rec)).second || !names.insert(upper(c.className)).second) return;
+      out.push_back(std::move(c));
+    };
+    for (EntityId id : classes_) {
+      DRW_Class c;
+      std::string rec;
+      for (const auto& g : parsed_.at(id)) {
+        const std::string v = dxf::trimmed(g.value);
+        if (g.code == 1) rec = v;
+        if (g.code == 2) c.className = v;
+        if (g.code == 3) c.appName = v;
+        if (g.code == 90) c.proxyFlag = static_cast<int>(std::strtol(v.c_str(), nullptr, 10));
+        if (g.code == 280) c.wasaProxyFlag = v != "0";
+        if (g.code == 281) c.entityFlag = v != "0";
+      }
+      auto n = recordCount_.find(rec);
+      if (n != recordCount_.end()) add(c, rec, n->second);
+    }
+    for (const auto& [rec, n] : recordCount_) {
+      DRW_Class c;
+      if (!recs.count(upper(rec)) && dxfRW::dxfClassForRecordName(rec, c)) add(c, rec, n);
+    }
+    return out;
+  }
+
+  // A group's handle, reserved so that libdxfrw writes the group under it and its members'
+  // reactors can name it.
+  uint32_t groupHandle(EntityId id) {
+    auto [it, fresh] = out_.try_emplace(id, 0);
+    if (fresh) {
+      it->second = w->allocHandle();
+      w->reserveHandle(it->second);
+    }
+    return it->second;
+  }
+
+  // The handle a kept record is written under.
+  uint32_t handleFor(EntityId id) {
+    auto [it, fresh] = out_.try_emplace(id, 0);
+    if (fresh) it->second = w->allocHandle();
+    return it->second;
+  }
+
+  // A reference in kept data (dxf_common.h) as the handle its target was written under; "0"
+  // if the target isn't in the file.
+  std::string resolve(const std::string& v) {
+    if (v.empty() || v == "0") return "0";
+    if (r12_) return "0";
+    uint32_t h = 0;
+    if (v[0] != '~') {
+      if (uint32_t src = dxf::parseHandle(v)) {
+        if (auto it = targets_.find(src); it != targets_.end()) {
+          h = handleFor(it->second);
+        } else if (auto g = groupSources_.find(src); g != groupSources_.end()) {
+          h = groupHandle(g->second);
+        } else if (unwritten_.count(src)) {
+          return "0";  // kept data this version can't hold: the report already counts it
+        }
+      }
+    } else if (v.rfind(dxf::kRefLineType, 0) == 0) {
+      std::string n = v.substr(std::strlen(dxf::kRefLineType));
+      for (auto& c : n) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+      if (n == "BYBLOCK") h = 0x14;
+      if (n == "BYLAYER") h = 0x15;
+      if (n == "CONTINUOUS") h = 0x16;
+      for (const auto& [name, handle] : w->getWritingContext()->lineTypesMap) {
+        if (!h && name == n) h = handle;
+      }
+    } else if (v == dxf::kRefModelSpace) {
+      h = DRW::DxfModelSpaceBlockRecordHandle;
+    } else if (v == dxf::kRefRoot) {
+      h = 0xC;
+    } else if (v == dxf::kRefGroups) {
+      h = 0xD;
+    } else if (v.rfind(dxf::kRefStyle, 0) == 0) {
+      h = w->getTextStyleHandle(v.substr(std::strlen(dxf::kRefStyle)));
+      if (!h) h = w->getTextStyleHandle("Standard");
+    } else if (const EntityId id = dxf::entityOfRef(v)) {
+      if (auto it = ents_.find(id); it != ents_.end()) {
+        const Entity& t = it->second;
+        if (t.type == "layer") {
+          if (auto l = layerHandle_.find(id); l != layerHandle_.end()) h = l->second;
+        } else if (t.type == "block") {
+          h = id == paperBlock_ ? DRW::DxfPaperSpaceBlockRecordHandle : w->getBlockRecordHandleToWrite(t.name);
+        } else if (auto x = emitted_.find(id); x != emitted_.end()) {
+          h = x->second;
+        }
+      }
+    }
+    if (!h) {
+      ++cleared;
+      return "0";
+    }
+    return dxf::hexHandle(h);
   }
 
   dxfRW* w = nullptr;
@@ -204,23 +404,61 @@ class Writer final : public DRW_Interface {
       l.lineType = lineTypeName(str(e, "linetype"), "CONTINUOUS");
       const int64_t* lw = prop<int64_t>(e, "lineweight");
       l.lWeight = DRW_LW_Conv::dxfInt2lineWidth(lw ? static_cast<int>(*lw) : -3);
-      w->writeLayer(&l);
+      // libdxfrw mints the layer's handle and doesn't return it: it is the last one minted.
+      const uint32_t before = w->highWaterHandle();
+      if (!w->writeLayer(&l) || r12_) continue;
+      const uint32_t after = w->highWaterHandle();
+      if (l.name == "0" && after == before) {
+        layerHandle_[id] = 0x10;
+      } else if (after > before) {
+        layerHandle_[id] = after - 1;
+      }
     }
   }
 
-  void writeTextstyles() override {}
+  // Kept text styles (kept records name them), in the units of the file.
+  void writeTextstyles() override {
+    std::set<std::string> names;
+    for (EntityId id : styles_) {
+      const Entity& e = ents_.at(id);
+      const double f = unitScale(e);
+      if (f <= 0) continue;
+      DRW_Textstyle ts;
+      ts.name = e.name;
+      auto num = [](const std::string& v, double fallback) {
+        const double x = std::strtod(v.c_str(), nullptr);
+        return std::isfinite(x) && std::fabs(x) < 1e12 ? x : fallback;
+      };
+      for (const auto& g : parsed_.at(id)) {
+        const std::string v = dxf::trimmed(g.value);
+        switch (g.code) {
+          case 70: ts.flags = static_cast<int>(num(v, 0)) & 0x75; break;
+          case 40: ts.height = std::max(0.0, num(v, 0) * f); break;
+          case 41: ts.width = num(v, 1); break;
+          case 50: ts.oblique = num(v, 0); break;
+          case 71: ts.genFlag = static_cast<int>(num(v, 0)) & 0x06; break;
+          case 42: ts.lastHeight = std::max(0.0, num(v, 1) * f); break;
+          case 3: ts.font = g.value; break;
+          case 4: ts.bigFont = g.value; break;
+          case 1071: ts.fontFamily = static_cast<int>(num(v, 0)); break;
+          default: break;
+        }
+      }
+      std::string key = ts.name;
+      for (auto& c : key) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+      if (ts.name.empty() || !names.insert(key).second) continue;
+      w->writeTextstyle(&ts);
+    }
+  }
   void writeVports() override {}
   void writeDimstyles() override {}
   void writeAppId() override {
     if (r12_) return;
     std::set<std::string> apps;
     for (const auto& [id, e] : ents_) {
-      if (e.type != "dxf_raw" || !replayable(e)) continue;
-      try {
-        for (const auto& g : dxf::parse(str(e, "data"))) {
-          if (g.code == 1001 && !g.value.empty() && !dxf::iequals(g.value, "ACAD")) apps.insert(g.value);
-        }
-      } catch (const Error&) {
+      if (e.type != "dxf_raw" || !parsed_.count(id) || !replayable(e)) continue;
+      for (const auto& g : parsed_.at(id)) {
+        if (g.code == 1001 && !g.value.empty() && !dxf::iequals(g.value, "ACAD")) apps.insert(g.value);
       }
     }
     for (const auto& a : apps) {
@@ -244,7 +482,7 @@ class Writer final : public DRW_Interface {
       blk.name = e.name;
       const Point* base = prop<Point>(e, "base");
       blk.basePoint = coord(base ? *base : Point{});
-      if (!e.name.empty() && e.name[0] == '*') blk.flags = 1;  // anonymous
+      if (!e.name.empty() && e.name[0] == '*' && !dxf::istartsWith(e.name, "*PAPER_SPACE")) blk.flags = 1;  // anonymous
       if (!w->writeBlock(&blk)) continue;
       owner_ = e.name;
       writeMembers(b);
@@ -288,8 +526,59 @@ class Writer final : public DRW_Interface {
     }
   }
 
-  void writeEntities() override { writeMembers(doc::kNoEntity); }
-  void writeObjects() override {}
+  void writeEntities() override {
+    writeMembers(doc::kNoEntity);
+    if (paperBlock_) {
+      paper_ = true;
+      writeMembers(paperBlock_);
+      paper_ = false;
+    }
+    if (r12_) return;
+    // The OBJECTS section's dictionaries and groups, which libdxfrw writes: now that every
+    // entity has its handle.
+    std::vector<DRW_Group> groups;
+    for (EntityId id : groups_) {
+      DRW_Group g;
+      g.name = ents_.at(id).name;
+      g.handle = groupHandle(id);
+      for (const auto& x : parsed_.at(id)) {
+        const std::string v = dxf::trimmed(x.value);
+        if (x.code == 300) g.m_description = x.value;
+        if (x.code == 70) g.m_isUnnamed = v == "1";
+        if (x.code == 71) g.m_selectable = v != "0";
+        if (x.code != 340) continue;
+        const uint32_t h = dxf::parseHandle(resolve(x.value));
+        if (!h) continue;
+        g.m_entityHandles.push_back(h);
+        w->bindSourceEntityHandle(h, h);  // libdxfrw writes the members it knows
+      }
+      if (g.name.empty()) g.name = "*A" + std::to_string(groups.size() + 1);
+      groups.push_back(std::move(g));
+    }
+    w->setGroups(groups);
+    if (root_) {
+      std::vector<std::pair<std::string, std::string>> entries;
+      std::set<std::string> names{"ACAD_GROUP"};
+      std::string name;
+      for (const auto& g : parsed_.at(root_)) {
+        if (g.code == 3) name = g.value;
+        if ((g.code != 350 && g.code != 360) || name.empty()) continue;
+        if (g.value != dxf::kRefGroups && !names.count(name)) {
+          const std::string h = resolve(g.value);
+          if (h != "0") {
+            names.insert(name);
+            entries.emplace_back(name, h);
+          }
+        }
+        name.clear();
+      }
+      w->setRootDictEntries(entries);
+    }
+  }
+
+  void writeObjects() override {
+    for (EntityId id : objects_) replay(ents_.at(id));
+  }
 
   // --- reader side: unused
   void addHeader(const DRW_Header*) override {}
@@ -336,6 +625,16 @@ class Writer final : public DRW_Interface {
   void addPlotSettings(const DRW_PlotSettings*) override {}
 
   size_t written = 0, construction = 0, incompatible = 0;
+  size_t unwrittenObjects = 0;  // kept OBJECTS records this version can't hold
+  size_t cleared = 0;                  // references whose target isn't written
+  EntityId failed = doc::kNoEntity;    // a kept record libdxfrw refused
+
+  // An entity write's result, noting the handle libdxfrw gave the (first) entity written.
+  template <class D>
+  bool noted(bool ok, const D& d) {
+    if (ok && !lastHandle_) lastHandle_ = d.handle;
+    return ok;
+  }
 
  private:
   static bool findTypeIsDrawable(const Entity& e) {
@@ -378,7 +677,11 @@ class Writer final : public DRW_Interface {
     c.lWeight = DRW_LW_Conv::dxfInt2lineWidth(lw ? static_cast<int>(*lw) : -1);
     return c;
   }
-  static void copyCommon(const Common& c, DRW_Entity& e) {
+  void copyCommon(const Common& c, DRW_Entity& e) const {
+    e.space = paper_ ? DRW::PaperSpace : DRW::ModelSpace;
+    if (auto g = memberOf_.find(currentId_); currentId_ && !lastHandle_ && g != memberOf_.end() && !r12_) {
+      for (EntityId group : g->second) e.reactorHandles.push_back(const_cast<Writer*>(this)->groupHandle(group));
+    }
     e.layer = c.layer;
     e.color = c.color;
     e.color24 = c.color24;
@@ -396,7 +699,12 @@ class Writer final : public DRW_Interface {
         continue;
       }
       if (flag(e, "construction")) ++construction;
-      if (writeEntity(e)) {
+      lastHandle_ = 0;
+      currentId_ = id;
+      const bool ok = writeEntity(e);
+      currentId_ = doc::kNoEntity;
+      if (ok) {
+        if (lastHandle_) emitted_[id] = lastHandle_;
         ++written;
       } else {
         rep_.leftOut[e.type]++;
@@ -411,21 +719,21 @@ class Writer final : public DRW_Interface {
       DRW_Point p;
       copyCommon(c, p);
       p.basePoint = coord(*prop<Point>(e, "position"));
-      return w->writePoint(&p);
+      return noted(w->writePoint(&p), p);
     }
     if (t == "line") {
       DRW_Line l;
       copyCommon(c, l);
       l.basePoint = coord(*prop<Point>(e, "start"));
       l.secPoint = coord(*prop<Point>(e, "end"));
-      return w->writeLine(&l);
+      return noted(w->writeLine(&l), l);
     }
     if (t == "circle") {
       DRW_Circle k;
       copyCommon(c, k);
       k.basePoint = coord(*prop<Point>(e, "centre"));
       k.radious = num(e, "radius") * s_;
-      return w->writeCircle(&k);
+      return noted(w->writeCircle(&k), k);
     }
     if (t == "arc") {
       DRW_Arc a;
@@ -434,7 +742,7 @@ class Writer final : public DRW_Interface {
       a.radious = num(e, "radius") * s_;
       a.staangle = num(e, "start_angle") * kDegToRad;
       a.endangle = num(e, "end_angle") * kDegToRad;
-      return w->writeArc(&a);
+      return noted(w->writeArc(&a), a);
     }
     if (t == "ellipse" && !r12_) {
       DRW_Ellipse el;
@@ -448,7 +756,7 @@ class Writer final : public DRW_Interface {
         el.staparam = 0;
         el.endparam = 2 * geom2d::kPi;
       }
-      return w->writeEllipse(&el);
+      return noted(w->writeEllipse(&el), el);
     }
     if (t == "spline" && !r12_) {
       DRW_Spline sp;
@@ -469,7 +777,7 @@ class Writer final : public DRW_Interface {
       sp.ncontrol = static_cast<int>(sp.controllist.size());
       sp.nfit = static_cast<int>(sp.fitlist.size());
       sp.normalVec = DRW_Coord(0, 0, 1);
-      return w->writeSpline(&sp);
+      return noted(w->writeSpline(&sp), sp);
     }
     if (t == "ellipse" || t == "spline") {
       // R12 has neither: a polyline through the curve.
@@ -477,7 +785,7 @@ class Writer final : public DRW_Interface {
       DRW_Polyline pl;
       copyCommon(c, pl);
       for (const auto& p : pts) pl.addVertex(DRW_Vertex(p.x * s_, p.y * s_, 0, 0));
-      return w->writePolyline(&pl);
+      return noted(w->writePolyline(&pl), pl);
     }
     if (t == "polyline") {
       const Points& v = *prop<Points>(e, "vertices");
@@ -492,7 +800,7 @@ class Writer final : public DRW_Interface {
           vx.stawidth = vx.endwidth = width;
           pl.addVertex(vx);
         }
-        return w->writePolyline(&pl);
+        return noted(w->writePolyline(&pl), pl);
       }
       DRW_LWPolyline pl;
       copyCommon(c, pl);
@@ -500,7 +808,7 @@ class Writer final : public DRW_Interface {
       pl.vertexnum = static_cast<int>(pl.vertlist.size());
       pl.flags = flag(e, "closed") ? 1 : 0;
       pl.width = width;
-      return w->writeLWPolyline(&pl);
+      return noted(w->writeLWPolyline(&pl), pl);
     }
     if (t == "text") return writeText(e, c);
     if (t == "insert") {
@@ -514,7 +822,7 @@ class Writer final : public DRW_Interface {
       in.yscale = num(e, "scale_y", 1);
       in.zscale = 1;
       in.angle = num(e, "rotation") * kDegToRad;
-      return w->writeInsert(&in);
+      return noted(w->writeInsert(&in), in);
     }
     if (t == "dimension") return writeDimension(e, c);
     if (t == "hatch" && !r12_) return writeHatch(e, c);  // R12 has no HATCH
@@ -570,7 +878,7 @@ class Writer final : public DRW_Interface {
       }
       h.deflines = static_cast<int>(h.patternLines.size());
     }
-    return w->writeHatch(&h);
+    return noted(w->writeHatch(&h), h);
   }
 
   bool writeText(const Entity& e, const Common& c) {
@@ -590,7 +898,7 @@ class Writer final : public DRW_Interface {
       const int row = va == "middle" ? 1 : (va == "bottom" || va == "baseline") ? 2 : 0;
       m.textgen = row * 3 + col + 1;
       m.interlin = 1;
-      return w->writeMText(&m);
+      return noted(w->writeMText(&m), m);
     }
     // TEXT (one per line in R12).
     const double h = num(e, "height") * s_, rot = num(e, "rotation");
@@ -615,7 +923,7 @@ class Writer final : public DRW_Interface {
                    : va == "middle" ? DRW_Text::VMiddle
                    : va == "top"    ? DRW_Text::VTop
                                     : DRW_Text::VBaseLine;
-        ok = w->writeText(&t) && ok;
+        ok = noted(w->writeText(&t), t) && ok;
       }
       ++line;
       start = end + 1;
@@ -631,7 +939,7 @@ class Writer final : public DRW_Interface {
       in.basePoint = DRW_Coord(0, 0, 0);
       in.xscale = in.yscale = in.zscale = 1;
       in.angle = 0;
-      return w->writeInsert(&in);
+      return noted(w->writeInsert(&in), in);
     }
     const Points& p = *prop<Points>(e, "points");
     const std::string kind = str(e, "kind");
@@ -657,28 +965,28 @@ class Writer final : public DRW_Interface {
         d.setDef2Point(coord(p[1]));
         d.setDefPoint(coord(dimLinePoint(e)));
         d.setAngle(num(e, "rotation"));
-        return w->writeDimension(&d);
+        return noted(w->writeDimension(&d), d);
       }
       DRW_DimAligned d;
       fillCommon(d, 1);
       d.setDef1Point(coord(p[0]));
       d.setDef2Point(coord(p[1]));
       d.setDefPoint(coord(dimLinePoint(e)));
-      return w->writeDimension(&d);
+      return noted(w->writeDimension(&d), d);
     }
     if (kind == "radial") {
       DRW_DimRadial d;
       fillCommon(d, 4);
       d.setCenterPoint(coord(p[0]));
       d.setDiameterPoint(coord(p[1]));
-      return w->writeDimension(&d);
+      return noted(w->writeDimension(&d), d);
     }
     if (kind == "diameter") {
       DRW_DimDiametric d;
       fillCommon(d, 3);
       d.setDiameter2Point(coord(p[0]));
       d.setDiameter1Point(coord(p[1]));
-      return w->writeDimension(&d);
+      return noted(w->writeDimension(&d), d);
     }
     if (kind == "angular" && p.size() >= 4) {
       // The two-line form (type 2), both lines from the vertex: more readers draw it than the
@@ -690,7 +998,7 @@ class Writer final : public DRW_Interface {
       d.setSecondLine1(coord(p[0]));
       d.setSecondLine2(coord(p[2]));
       d.setDimPoint(coord(p[3]));
-      return w->writeDimension(&d);
+      return noted(w->writeDimension(&d), d);
     }
     return false;
   }
@@ -707,9 +1015,18 @@ class Writer final : public DRW_Interface {
   }
 
   // ---- dxf_raw
+  // Drawing units per unit of the kept data; 0 if its header is missing.
+  double unitScale(const Entity& e) const {
+    const std::string data = str(e, "data");
+    if (data.rfind("999\n", 0) != 0) return 0;
+    const size_t nl = data.find('\n', 4);
+    auto o = dxf::parseRawHeader(std::string_view(data).substr(4, nl == std::string::npos ? 0 : nl - 4));
+    return o ? o->mmPerUnit * s_ : 0;
+  }
+
   bool replayable(const Entity& e) const {
     const std::string section = str(e, "section");
-    if (section != "ENTITIES" && section != "BLOCKS") return false;
+    if (section != "ENTITIES" && section != "BLOCKS" && section != "OBJECTS") return false;
     const std::string data = str(e, "data");
     if (data.rfind("999\n", 0) != 0) return false;
     const size_t nl = data.find('\n', 4);
@@ -723,23 +1040,25 @@ class Writer final : public DRW_Interface {
 
   void replay(const Entity& e) {
     const std::string record = str(e, "record");
+    const bool object = str(e, "section") == "OBJECTS";
     if (!replayable(e)) {
       rep_.leftOut[record]++;
       ++incompatible;
       return;
     }
-    std::vector<dxf::Group> groups;
-    try {
-      groups = dxf::parse(str(e, "data"));
-    } catch (const Error&) {
+    auto parsed = parsed_.find(e.id);
+    if (parsed == parsed_.end()) {
       rep_.leftOut[record]++;
       return;
     }
+    std::vector<dxf::Group> groups = parsed->second;
     auto layer = ents_.find(refOf(e, "layer"));
     const std::string layerName = layer != ents_.end() ? layer->second.name : "0";
     const std::string ownerHex =
-        owner_.empty() ? w->toHexStrHandle(DRW::DxfModelSpaceBlockRecordHandle)
-                       : w->toHexStrHandle(w->getBlockRecordHandleToWrite(owner_));
+        paper_ ? w->toHexStrHandle(DRW::DxfPaperSpaceBlockRecordHandle)
+        : owner_.empty() ? w->toHexStrHandle(DRW::DxfModelSpaceBlockRecordHandle)
+                         : w->toHexStrHandle(w->getBlockRecordHandleToWrite(owner_));
+    const bool dictionary = object && (record == "DICTIONARY" || record == "ACDBDICTIONARYWDFLT");
     // Split into the record and its subrecords (a mesh's VERTEX and SEQEND records).
     std::vector<std::pair<std::string, std::vector<dxf::Group>>> recs{{record, {}}};
     for (auto& g : groups) {
@@ -758,14 +1077,41 @@ class Writer final : public DRW_Interface {
       obj.m_version = DRW::UNKNOWNV;
       obj.hasRawValues = true;
       std::vector<dxf::Group> gs;
-      const std::string handle = r12_ ? std::string() : w->toHexStrHandle(w->allocHandle());
+      const std::string handle = r12_ ? std::string() : dxf::hexHandle(i == 0 ? handleFor(e.id) : w->allocHandle());
       if (!r12_) {
         gs.push_back({5, handle});
-        gs.push_back({330, i == 0 ? ownerHex : parentHex});
+        if (!object) gs.push_back({330, i == 0 ? ownerHex : parentHex});
       }
+      int braces = 0;
+      size_t entryName = SIZE_MAX;  // a dictionary entry's name, left out with its handle
       for (auto& g : recs[i].second) {
         if (g.code == 5) continue;
-        if (g.code == 8) g.value = layerName;
+        if (g.code == 8 && !object) g.value = layerName;
+        if (g.code == 102) {
+          if (!g.value.empty() && g.value[0] == '{') {
+            ++braces;
+          } else if (braces > 0) {
+            --braces;
+            if (!gs.empty() && gs.back().code == 102 && !gs.back().value.empty() && gs.back().value[0] == '{') {
+              gs.pop_back();  // an application group with nothing left in it
+              continue;
+            }
+          }
+          gs.push_back(std::move(g));
+          continue;
+        }
+        if (dictionary && g.code == 3) entryName = gs.size();
+        if (dxf::valueType(g.code) == dxf::ValueType::Handle) {
+          g.value = resolve(g.value);
+          if (g.value == "0") {
+            if (braces > 0) continue;  // a reactor or extension dictionary that isn't written
+            if (dictionary && (g.code == 350 || g.code == 360) && entryName == gs.size() - 1) {
+              gs.pop_back();
+              entryName = SIZE_MAX;
+              continue;
+            }
+          }
+        }
         gs.push_back(std::move(g));
       }
       if (i == 0) parentHex = handle;
@@ -773,7 +1119,11 @@ class Writer final : public DRW_Interface {
         obj.groups.emplace_back(g.code, g.value);
         obj.rawValues.push_back(g.value);
       }
-      ok = w->writeRawDxfObject(&obj) && ok;
+      if (!w->writeRawDxfObject(&obj)) {
+        ok = false;
+        failed = e.id;  // libdxfrw stops the write: exportDxf writes again without it
+        break;
+      }
     }
     if (ok) {
       ++written;
@@ -791,7 +1141,21 @@ class Writer final : public DRW_Interface {
   int insunits_ = 4;
   double s_ = 1;  // drawing units per mm
   draw2d::DimStyle style_;
-  std::vector<EntityId> layers_, blocks_, customTypes_;
+  std::vector<EntityId> layers_, blocks_, customTypes_, styles_, classes_, groups_, objects_;
+  EntityId root_ = doc::kNoEntity, paperBlock_ = doc::kNoEntity;
+  std::map<EntityId, std::vector<dxf::Group>> parsed_;  // kept records' data
+  std::map<uint32_t, EntityId> targets_;   // kept records written, by their original handle
+  std::map<std::string, size_t> recordCount_;  // ... by record type
+  std::map<uint32_t, EntityId> groupSources_;  // kept groups, by original handle
+  std::map<EntityId, std::vector<EntityId>> memberOf_;  // converted entities' groups
+  EntityId currentId_ = doc::kNoEntity;      // the converted entity being written
+  std::set<uint32_t> unwritten_;             // kept records not written, by original handle
+  std::set<EntityId> laidOut_;               // paper space blocks whose LAYOUT is written
+  std::map<EntityId, uint32_t> out_;       // ... the handles they are written under
+  std::map<EntityId, uint32_t> emitted_;   // converted entities' handles
+  std::map<EntityId, uint32_t> layerHandle_;
+  uint32_t lastHandle_ = 0;
+  bool paper_ = false;  // writing the active paper space layout
   std::map<EntityId, std::vector<EntityId>> members_;  // owner block (0: model space) -> entities
   std::map<EntityId, std::string> dimBlock_;
   std::set<std::string> usedTypes_;
@@ -838,9 +1202,6 @@ std::filesystem::path asciiFolder(const std::filesystem::path& target) {
 
 DxfReport exportDxf(const doc::Document& d, const std::string& path, const std::string& version) {
   const DRW::Version v = versionOf(version);
-  DxfReport rep;
-  rep.version = version;
-  Writer wr(d, v, version, rep);
 
   // libdxfrw opens a narrow path, which Windows reads in the ANSI code page. So write a temporary
   // file in a folder whose path is ASCII, then publish its bytes to the UTF-8 path atomically.
@@ -858,27 +1219,53 @@ DxfReport exportDxf(const doc::Document& d, const std::string& path, const std::
       std::filesystem::remove(p, e);
     }
   } cleanup{tmp};
-  {
-    dxfRW rw(tmp.string().c_str());
-    wr.w = &rw;
-    if (!rw.write(&wr, v, false)) {
-      throw Error(ErrorKind::Io, "couldn't write the DXF file (libdxfrw error " +
-                                     std::to_string(static_cast<int>(rw.getError())) + ")");
+
+  // A kept record libdxfrw refuses stops the write: write again without it (it is reported).
+  std::set<EntityId> exclude;
+  for (;;) {
+    DxfReport rep;
+    rep.version = version;
+    Writer wr(d, v, version, rep, exclude);
+    bool ok;
+    DRW::error error;
+    {
+      dxfRW rw(tmp.string().c_str());
+      wr.w = &rw;
+      rw.setDxfClasses(wr.dxfClasses());
+      ok = rw.write(&wr, v, false);
+      error = rw.getError();
     }
+    if (!ok) {
+      if (wr.failed && exclude.size() < 64 && exclude.insert(wr.failed).second) continue;
+      throw Error(ErrorKind::Io,
+                  "couldn't write the DXF file (libdxfrw error " + std::to_string(static_cast<int>(error)) + ")");
+    }
+    const std::u8string tmp8 = tmp.u8string();
+    writeFileAtomically(path, readFile(std::string(tmp8.begin(), tmp8.end()), kMaxDxfBytes * 2));
+    rep.converted = wr.written;
+    if (wr.incompatible) {
+      rep.notes.push_back(dxf::counted(wr.incompatible, "item of DXF data kept from an imported file wasn't",
+                                       "items of DXF data kept from an imported file weren't") +
+                          " written: kept data can only be written in its file's DXF version (or a later one) and units.");
+    }
+    if (wr.unwrittenObjects) {
+      rep.notes.push_back(dxf::counted(wr.unwrittenObjects, "supporting record (layouts, dictionaries, styles...)",
+                                       "supporting records (layouts, dictionaries, styles...)") +
+                          " kept from an imported file can't be written in " +
+                          (version == "AC1009" ? std::string("R12") : "this DXF version") +
+                          ": the file's own version (or a later one) keeps them.");
+    }
+    if (wr.cleared) {
+      rep.notes.push_back(dxf::counted(wr.cleared, "reference in kept DXF data names something",
+                                       "references in kept DXF data name things") +
+                          " no longer in the drawing (or not written): written as none.");
+    }
+    if (wr.construction) {
+      rep.notes.push_back(dxf::counted(wr.construction, "construction entity was", "construction entities were") +
+                          " written as ordinary geometry.");
+    }
+    return rep;
   }
-  const std::u8string tmp8 = tmp.u8string();
-  writeFileAtomically(path, readFile(std::string(tmp8.begin(), tmp8.end()), kMaxDxfBytes * 2));
-  rep.converted = wr.written;
-  if (wr.incompatible) {
-    rep.notes.push_back(dxf::counted(wr.incompatible, "item of DXF data kept from an imported file wasn't",
-                                "items of DXF data kept from an imported file weren't") +
-                        " written: kept data can only be written in its file's DXF version (or a later one) and units.");
-  }
-  if (wr.construction) {
-    rep.notes.push_back(dxf::counted(wr.construction, "construction entity was", "construction entities were") +
-                        " written as ordinary geometry.");
-  }
-  return rep;
 }
 
 }  // namespace aiocad::io

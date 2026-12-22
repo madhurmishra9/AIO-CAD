@@ -347,8 +347,8 @@ AC_API int32_t ac_job_import_dxf(const char* path, ac_job_callback cb, void* use
 AC_API int32_t ac_job_import_dxf_bytes(const uint8_t* data, size_t size, ac_job_callback cb, void* user_data,
                                        ac_job** out);
 /**
- * Writes the committed state as DXF, replacing `path` atomically. `version` is "AC1027"
- * (R2013; NULL or "" means this), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
+ * Writes the committed state as DXF, replacing `path` atomically. `version` is "AC1032"
+ * (R2018), "AC1027" (R2013; NULL or "" means this), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
  * Doesn't change the dirty state. The report (ac_job_report) says what was written and left out.
  */
 AC_API int32_t ac_job_export_dxf(ac_document* doc, const char* path, const char* version, ac_job_callback cb,

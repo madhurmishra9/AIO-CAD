@@ -3,6 +3,7 @@ import 'dart:convert';
 
 /// The DXF versions export can write, newest first, with the names users know them by.
 const dxfVersions = <String, String>{
+  'AC1032': 'AutoCAD 2018',
   'AC1027': 'AutoCAD 2013',
   'AC1024': 'AutoCAD 2010',
   'AC1021': 'AutoCAD 2007',

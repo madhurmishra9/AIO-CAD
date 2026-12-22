@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 
 #include "document/document.h"
@@ -16,6 +17,7 @@
 #include "error.h"
 #include "io/atomic_file.h"
 #include "io/dxf.h"
+#include "io/dxf_common.h"
 #include "io/dxf_tokens.h"
 
 using namespace aiocad;
@@ -149,8 +151,26 @@ TEST(Dxf, ImportR2013) {
   EXPECT_EQ(r.report.kept.at("3DFACE"), 1u);
   EXPECT_EQ(r.report.kept.at("DIMENSION"), 1u);  // ordinate
   EXPECT_EQ(r.report.kept.at("ATTDEF"), 1u);
-  EXPECT_EQ(r.report.leftOut.at("IMAGE"), 1u);
-  EXPECT_EQ(r.report.leftOut.at("paper space (layouts)"), 1u);
+  EXPECT_EQ(r.report.kept.at("IMAGE"), 1u);  // with its IMAGEDEF, in OBJECTS
+  EXPECT_EQ(r.report.kept.at("paper space (layouts)"), 1u);
+  EXPECT_TRUE(r.report.leftOut.empty());
+  // Paper space is a block, *Paper_Space, holding the layout's entities.
+  const Entity* paper = named(blocks, "*Paper_Space");
+  ASSERT_TRUE(paper);
+  size_t inPaper = 0;
+  for (const auto& e : d.snapshot()) {
+    auto o = e.props.find("owner");
+    if (o != e.props.end() && std::get<doc::Ref>(o->second).id == paper->id) ++inPaper;
+  }
+  EXPECT_EQ(inPaper, 1u);
+  // The image's definition and the layouts are kept, with their references.
+  std::map<std::string, size_t> objects;
+  for (const auto& e : ofType(d, "dxf_raw")) {
+    if (p<std::string>(e, "section") == "OBJECTS") objects[p<std::string>(e, "record")]++;
+  }
+  EXPECT_EQ(objects["IMAGEDEF"], 1u);
+  EXPECT_EQ(objects["LAYOUT"], 2u);
+  EXPECT_EQ(objects["SORTENTSTABLE"], 0u);
   bool borderline = false;
   for (const auto& e : ofType(d, "dxf_raw")) borderline = borderline || e.name == "BORDERLINE";
   EXPECT_TRUE(borderline);
@@ -300,6 +320,13 @@ TEST(Dxf, RoundTrip) {
     std::printf("export %s: %s\n", version, rep.toJson().c_str());
     const auto b = io::importDxfFile(path);
     auto na = countTypes(*a.document), nb = countTypes(*b.document);
+    // Only the CLASS records written records need are written.
+    for (auto* n : {&na, &nb}) {
+      const Document& x = n == &na ? *a.document : *b.document;
+      for (const auto& e : ofType(x, "dxf_raw")) {
+        if (p<std::string>(e, "section") == "CLASSES") (*n)["dxf_raw"]--;
+      }
+    }
     if (std::string(version) == "AC1015") {
       // R2013 data is kept only for R2013 (or later) export.
       na.erase("dxf_raw");
@@ -326,4 +353,254 @@ TEST(Dxf, NonAsciiPaths) {
   const auto again = io::importDxfFile(path);
   EXPECT_EQ(again.report.converted, src.report.converted);
   std::filesystem::remove_all(std::filesystem::path(std::u8string(dir.begin(), dir.end())));
+}
+
+
+// ---- DXF content preserved in full (M3)
+
+namespace {
+
+struct Written {
+  io::dxf::Tokens tokens;
+  std::map<uint32_t, const io::dxf::Record*> byHandle;
+  std::vector<std::string> dangling;  // "TYPE code value"
+  size_t duplicates = 0;
+  std::vector<const io::dxf::Record*> of(const std::string& type) const {
+    std::vector<const io::dxf::Record*> out;
+    for (const auto& r : tokens.records) {
+      if (r.type == type) out.push_back(&r);
+    }
+    return out;
+  }
+  const io::dxf::Record* at(const std::string& value) const {
+    auto it = byHandle.find(io::dxf::parseHandle(io::dxf::trimmed(value)));
+    return it == byHandle.end() ? nullptr : it->second;
+  }
+  // The records a record's groups with this code point to.
+  std::vector<const io::dxf::Record*> refs(const io::dxf::Record& r, int code) const {
+    std::vector<const io::dxf::Record*> out;
+    for (const auto& g : r.groups) {
+      if (g.code == code) {
+        if (auto* t = at(g.value)) out.push_back(t);
+      }
+    }
+    return out;
+  }
+};
+
+// An exported file's records, checked: unique handles, every reference to a record in the file.
+Written readWritten(const std::string& path) {
+  Written w;
+  const std::vector<uint8_t> bytes = io::readFile(path, 1u << 30);
+  w.tokens = io::dxf::tokenize(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+  std::set<uint32_t> handles;
+  for (const auto& r : w.tokens.records) {
+    bool own = true;  // the next code 5 is a (sub)record's own handle
+    for (const auto& g : r.groups) {
+      if (g.code == 0) own = true;
+      if (own && (g.code == 5 || (g.code == 105 && r.type == "DIMSTYLE"))) {
+        own = false;
+        const uint32_t h = io::dxf::parseHandle(io::dxf::trimmed(g.value));
+        if (!handles.insert(h).second) ++w.duplicates;
+      }
+    }
+    if (r.handle) w.byHandle.emplace(r.handle, &r);
+  }
+  for (const auto& r : w.tokens.records) {
+    for (const auto& g : r.groups) {
+      if (io::dxf::valueType(g.code) != io::dxf::ValueType::Handle) continue;
+      if (r.type == "DIMSTYLE" && g.code == 105) continue;
+      const std::string v = io::dxf::trimmed(g.value);
+      if (v != "0" && !handles.count(io::dxf::parseHandle(v))) {
+        w.dangling.push_back(r.type + " " + std::to_string(g.code) + " " + v);
+      }
+    }
+  }
+  return w;
+}
+
+// A record's content without handles, references and (for entities) the layer.
+std::string content(const io::dxf::Record& r) {
+  std::string s = r.type;
+  for (const auto& g : r.groups) {
+    // Application groups go when nothing in them is written (a reactor on a group, say).
+    if (g.code == 5 || g.code == 8 || g.code == 102 || io::dxf::valueType(g.code) == io::dxf::ValueType::Handle) {
+      continue;
+    }
+    s += "|" + std::to_string(g.code) + "=" + g.value;
+  }
+  return s;
+}
+
+std::string valueOf(const io::dxf::Record& r, int code) {
+  for (const auto& g : r.groups) {
+    if (g.code == code) return io::dxf::trimmed(g.value);
+  }
+  return {};
+}
+
+}  // namespace
+
+TEST(Dxf, FullContent) {
+  const std::string src = kDir + "floorplan_r2013.dxf";
+  auto a = io::importDxfFile(src);
+  std::printf("import: %s\n", a.report.toJson().c_str());
+  Document& d = *a.document;
+  EXPECT_TRUE(a.report.leftOut.empty());
+  for (const char* t : {"IMAGE", "WIPEOUT", "MLINE", "MULTILEADER"}) EXPECT_EQ(a.report.kept.at(t), 1u) << t;
+  EXPECT_EQ(a.report.kept.at("paper space (layouts)"), 4u);  // 2 viewports and 2 texts
+
+  // Edit: rename a layer and change a dimension.
+  EntityId wall = 0, dim = 0;
+  for (const auto& e : d.snapshot()) {
+    if (e.type == "layer" && e.name == "A-WALL") wall = e.id;
+    if (e.type == "dimension") dim = e.id;
+  }
+  ASSERT_TRUE(wall && dim);
+  d.begin("edit");
+  d.rename(wall, "Walls (new)");
+  d.set(dim, "text", std::string("6 m"));
+  d.commit();
+
+  const std::string out = tmpPath("floorplan_AC1027.dxf");
+  const auto rep = io::exportDxf(d, out, "AC1027");
+  std::printf("export: %s\n", rep.toJson().c_str());
+  EXPECT_TRUE(rep.leftOut.empty());
+  EXPECT_TRUE(rep.notes.empty());
+  const Written w = readWritten(out);
+  EXPECT_EQ(w.duplicates, 0u);
+  for (const auto& x : w.dangling) ADD_FAILURE() << "dangling reference: " << x;
+
+  // Every kept record is written with its content.
+  std::set<std::string> keptHandles;
+  for (const auto& e : d.snapshot()) {
+    if (e.type == "dxf_raw") keptHandles.insert(p<std::string>(e, "handle"));
+  }
+  const Written source = readWritten(src);
+  std::multiset<std::string> before, after;
+  std::map<std::string, size_t> keptTypes;
+  for (const auto& r : source.tokens.records) {
+    if (r.section != "OBJECTS" && r.section != "ENTITIES" && r.section != "BLOCKS") continue;
+    if (!r.handle || !keptHandles.count(io::dxf::hexHandle(r.handle))) continue;
+    if (r.type == "GROUP" || (r.type == "DICTIONARY" && valueOf(r, 330) == "0")) continue;  // libdxfrw writes these
+    before.insert(content(r));
+    keptTypes[r.type]++;
+  }
+  for (const auto& r : w.tokens.records) {
+    if (keptTypes.count(r.type)) after.insert(content(r));
+  }
+  for (const auto& c : before) {
+    if (!after.count(c)) ADD_FAILURE() << "not written as it was: " << c.substr(0, 200);
+  }
+  for (const char* t : {"LAYOUT", "IMAGEDEF", "IMAGEDEF_REACTOR", "MLINESTYLE", "MLEADERSTYLE", "XRECORD", "VIEWPORT"}) {
+    EXPECT_GE(keptTypes[t], 1u) << t;
+  }
+
+  // References: layouts and their blocks, the image, styles, frozen layers, the group, XDATA.
+  std::map<std::string, std::string> layoutBlock;  // a LAYOUT's name is its last 1, its block its second 330
+  for (const auto* l : w.of("LAYOUT")) {
+    std::string name;
+    for (const auto& g : l->groups) {
+      if (g.code == 1) name = g.value;
+    }
+    const auto br = w.refs(*l, 330);
+    layoutBlock[name] = br.size() < 2 ? "" : br[1]->name;
+  }
+  EXPECT_EQ(layoutBlock["Model"], "*Model_Space");
+  EXPECT_TRUE(io::dxf::iequals(layoutBlock["Layout1"], "*Paper_Space"));
+  EXPECT_EQ(layoutBlock.size(), 4u);
+  std::set<std::string> layoutBlocks;
+  for (const auto& [k, v] : layoutBlock) layoutBlocks.insert(v);
+  EXPECT_EQ(layoutBlocks.size(), 4u);
+  ASSERT_EQ(w.of("IMAGE").size(), 1u);
+  ASSERT_EQ(w.refs(*w.of("IMAGE")[0], 340).size(), 1u);
+  EXPECT_EQ(w.refs(*w.of("IMAGE")[0], 340)[0]->type, "IMAGEDEF");
+  EXPECT_EQ(w.refs(*w.of("MLINE")[0], 340)[0]->type, "MLINESTYLE");
+  bool mleaderStyle = false;
+  for (const auto* t : w.refs(*w.of("MULTILEADER")[0], 340)) mleaderStyle = mleaderStyle || t->type == "MLEADERSTYLE";
+  EXPECT_TRUE(mleaderStyle);
+  // The multileader's leader line type (ByBlock).
+  bool leaderType = false;
+  for (const auto* t : w.refs(*w.of("MULTILEADER")[0], 341)) leaderType = leaderType || t->type == "LTYPE";
+  EXPECT_TRUE(leaderType);
+  // The multiline's extension dictionary and its XRECORD.
+  const auto xdict = w.refs(*w.of("MLINE")[0], 360);
+  ASSERT_EQ(xdict.size(), 1u);
+  const auto notes = w.refs(*xdict[0], 360).empty() ? w.refs(*xdict[0], 350) : w.refs(*xdict[0], 360);
+  ASSERT_EQ(notes.size(), 1u);
+  EXPECT_EQ(valueOf(*notes[0], 1), "kept with the multiline");
+  // The group, with a converted line and a kept wipeout.
+  ASSERT_EQ(w.of("GROUP").size(), 1u);
+  std::set<std::string> members;
+  for (const auto* m : w.refs(*w.of("GROUP")[0], 340)) members.insert(m->type);
+  EXPECT_EQ(members, (std::set<std::string>{"LINE", "WIPEOUT"}));
+  // Each member names the group among its reactors, as the group names it.
+  const io::dxf::Record& group = *w.of("GROUP")[0];
+  for (const auto* m : w.refs(group, 340)) {
+    bool reactor = false, inReactors = false;
+    for (const auto& g : m->groups) {
+      if (g.code == 102) inReactors = io::dxf::trimmed(g.value) == "{ACAD_REACTORS";
+      if (inReactors && g.code == 330) reactor = reactor || io::dxf::parseHandle(io::dxf::trimmed(g.value)) == group.handle;
+    }
+    EXPECT_TRUE(reactor) << m->type << " doesn't name its group as a reactor";
+  }
+  EXPECT_EQ(valueOf(*w.of("WIPEOUT")[0], 1001), "AIO_TEST");
+  bool app = false, style = false;
+  for (const auto* r : w.of("APPID")) app = app || r->name == "AIO_TEST";
+  for (const auto* r : w.of("STYLE")) style = style || r->name == "ROOMS";
+  EXPECT_TRUE(app);
+  EXPECT_TRUE(style);
+  // The edits.
+  bool renamed = false;
+  for (const auto* r : w.of("LAYER")) renamed = renamed || r->name == "Walls (new)";
+  EXPECT_TRUE(renamed);
+  EXPECT_EQ(valueOf(*w.of("MLINE")[0], 8), "Walls (new)");
+
+  // And again: the same content.
+  const auto b = io::importDxfFile(out);
+  auto ka = a.report.kept, kb = b.report.kept;
+  EXPECT_EQ(ka, kb);
+  const std::string again = tmpPath("floorplan_AC1027_again.dxf");
+  io::exportDxf(*b.document, again, "AC1027");
+  const Written w2 = readWritten(again);
+  EXPECT_TRUE(w2.dangling.empty());
+  std::map<std::string, size_t> n1, n2;
+  for (const auto& r : w.tokens.records) n1[r.section + "/" + r.type]++;
+  for (const auto& r : w2.tokens.records) n2[r.section + "/" + r.type]++;
+  EXPECT_EQ(n1, n2);
+}
+
+// A third-party R2018 file with tables (ezdxf's test data, MIT): kept with their styles and
+// blocks, and written back in R2018 with every reference resolved.
+TEST(Dxf, ThirdPartyTables) {
+  const std::string src = kDir + "ezdxf_acad_table_r2018.dxf";
+  const auto a = io::importDxfFile(src);
+  std::printf("import: %s\n", a.report.toJson().c_str());
+  EXPECT_EQ(a.report.version, "AC1032");
+  EXPECT_EQ(a.report.kept.at("ACAD_TABLE"), 1u);
+  const std::string out = tmpPath("tables_AC1032.dxf");
+  const auto rep = io::exportDxf(*a.document, out, "AC1032");
+  std::printf("export: %s\n", rep.toJson().c_str());
+  EXPECT_TRUE(rep.leftOut.empty());
+  const Written w = readWritten(out);
+  EXPECT_EQ(w.duplicates, 0u);
+  for (const auto& x : w.dangling) ADD_FAILURE() << "dangling reference: " << x;
+  const auto tables = w.of("ACAD_TABLE");
+  ASSERT_EQ(tables.size(), 1u);
+  for (const auto* t : tables) {
+    const auto style = w.refs(*t, 342);
+    ASSERT_EQ(style.size(), 1u);
+    EXPECT_EQ(style[0]->type, "TABLESTYLE");
+    const auto block = w.refs(*t, 343);
+    ASSERT_EQ(block.size(), 1u);
+    EXPECT_EQ(block[0]->type, "BLOCK_RECORD");
+    EXPECT_EQ(block[0]->name.substr(0, 2), "*T");
+  }
+  // An older version can't hold the R2018 records: they are reported, not written.
+  const auto old = io::exportDxf(*a.document, tmpPath("tables_AC1027.dxf"), "AC1027");
+  EXPECT_EQ(old.leftOut.at("ACAD_TABLE"), 1u);
+  bool noted = false;
+  for (const auto& n : old.notes) noted = noted || n.find("supporting records") != std::string::npos;
+  EXPECT_TRUE(noted) << old.toJson();
+  EXPECT_TRUE(readWritten(tmpPath("tables_AC1027.dxf")).dangling.empty());
 }

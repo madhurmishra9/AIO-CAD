@@ -32,6 +32,27 @@ struct RawOrigin {
 std::string rawHeader(const RawOrigin& o);
 std::optional<RawOrigin> parseRawHeader(std::string_view value);  // the 999 group's value
 
+// References in dxf_raw data (handle-valued groups: 320-369, 390-399, 480-481, 1005 and a
+// DIMSTYLE's 105) are one of:
+//   "0"            none
+//   "1A2F"         the record kept as the dxf_raw whose `handle` this is
+//   "~E42"         AIO-CAD entity 42: a layer, a block (its block record) or a converted entity
+//   "~MODEL"       the model space block record
+//   "~ROOT"        the named-object dictionary
+//   "~GROUPS"      the group dictionary
+//   "~STYLE:name"  a text style
+//   "~LTYPE:name"  a line type
+// Export writes each as the handle it got in the file, or as "0" if it isn't written.
+inline constexpr const char* kRefModelSpace = "~MODEL";
+inline constexpr const char* kRefRoot = "~ROOT";
+inline constexpr const char* kRefGroups = "~GROUPS";
+inline constexpr const char* kRefStyle = "~STYLE:";
+inline constexpr const char* kRefLineType = "~LTYPE:";
+inline std::string entityRef(uint64_t id) { return "~E" + std::to_string(id); }
+// The entity of an "~E<id>" reference, 0 if it isn't one.
+uint64_t entityOfRef(std::string_view v);
+std::string hexHandle(uint32_t h);  // "1A2F"
+
 // "1 item" / "3 items".
 inline std::string counted(size_t n, const char* one, const char* many) {
   return std::to_string(n) + " " + (n == 1 ? one : many);

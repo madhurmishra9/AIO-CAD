@@ -43,6 +43,8 @@ The manifest required by ADR-004. AIO-CAD itself is GPL-3.0-or-later (`LICENSE`)
 |---|---|---|
 | GoogleTest | BSD-3-Clause | C++ unit tests |
 | ezdxf 1.4.5 (Python) | MIT | `tools/gen_dxf_corpus.py` writes the DXF test files; `tools/ci/audit_dxf.py` checks exports in CI; `tools/gen_aci_table.py` took the AutoCAD colour index palette (RGB values, `core/src/io/dxf_aci.cpp`) from it |
+| ezdxf test file `acad_table_with_blk_ref.dxf` (from ezdxf 1.4.5's `integration_tests/data`) | MIT, © 2020 Manfred Moitzi (`tests/fixtures/dxf/ezdxf-LICENSE.txt`) | `tests/fixtures/dxf/ezdxf_acad_table_r2018.dxf`, unmodified: a third-party R2018 file with a table, for the DXF round-trip test |
+| LibreCAD 2.2 (Ubuntu package, GPL-2.0-or-later) | GPL-2.0-or-later | CI opens DXF exports with `librecad dxf2pdf` (`tools/ci/librecad_check.sh`) |
 | libFuzzer (LLVM) | Apache-2.0 WITH LLVM-exception | fuzz targets in `core/fuzz` |
 | ffigen | BSD-3-Clause | generating Dart bindings |
 | Filament `libfilamat` (host) | Apache-2.0 | `core/tools/matgen` material compiler |

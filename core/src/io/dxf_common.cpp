@@ -121,4 +121,20 @@ std::optional<RawOrigin> parseRawHeader(std::string_view v) {
   return o;
 }
 
+uint64_t entityOfRef(std::string_view v) {
+  if (v.size() < 3 || v.size() > 22 || v.substr(0, 2) != "~E") return 0;
+  uint64_t id = 0;
+  for (char c : v.substr(2)) {
+    if (c < '0' || c > '9' || id > (UINT64_MAX - 9) / 10) return 0;
+    id = id * 10 + static_cast<uint64_t>(c - '0');
+  }
+  return id;
+}
+
+std::string hexHandle(uint32_t h) {
+  char buf[12];
+  std::snprintf(buf, sizeof buf, "%X", static_cast<unsigned>(h));
+  return buf;
+}
+
 }  // namespace aiocad::io::dxf

@@ -226,7 +226,7 @@ TEST(JobCApi, DxfRejectsGarbageAndOtherJobs) {
   ac_document* d = sampleDoc();
   EXPECT_EQ(ac_job_export_dxf(d, "", nullptr, nullptr, nullptr, &job), AC_ERR_INVALID_ARGUMENT);
   const std::string out = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/capi_bad_version.dxf";
-  ASSERT_EQ(ac_job_export_dxf(d, out.c_str(), "AC1032", nullptr, nullptr, &job), AC_OK);
+  ASSERT_EQ(ac_job_export_dxf(d, out.c_str(), "AC1036", nullptr, nullptr, &job), AC_OK);
   ASSERT_EQ(ac_job_wait(job, 30000), AC_OK);
   EXPECT_EQ(ac_job_status(job, &status), AC_OK);
   EXPECT_EQ(status, AC_ERR_INVALID_ARGUMENT);
