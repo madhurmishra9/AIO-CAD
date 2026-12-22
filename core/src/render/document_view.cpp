@@ -20,6 +20,7 @@
 #include "geom/mesh.h"
 #include "plan/drawing.h"
 #include "plan/mesh.h"
+#include "plan/walk.h"
 
 namespace aiocad::render {
 
@@ -158,6 +159,10 @@ struct DocumentView::State {
   mutable bool indexDirty = true;
   std::vector<doc::EntityId> selection;
   doc::EntityId hover = doc::kNoEntity;
+  // Walking (under `mutex`): what blocks the walker, where a walk starts, and the walker.
+  plan::Obstacles obstacles;
+  geom2d::Vec2 walkStart;
+  DocumentView::Walk walk;
 
   bool busy() const { return syncQueued || !meshing.empty(); }
 
@@ -189,6 +194,8 @@ struct DocumentView::State {
     std::unordered_map<doc::EntityId, LayerState> layers;
     bool restyle = false;  // ltscale changed: every batch's pattern
     std::optional<plan::Model3D> model;  // the plan's 3D preview, when it changed
+    std::optional<plan::Obstacles> obstacles;  // with the model
+    geom2d::Vec2 walkStart;
     bool any() const { return full || restyle || !removed.empty() || !items.empty(); }
   };
 
@@ -300,6 +307,8 @@ struct DocumentView::State {
         if (auto it = document->props.find("slab_thickness"); it != document->props.end()) slab = std::get_if<double>(&it->second);
       }
       u.model = plan::model3d(in, built, plan::furnitureOf(s.scene2d), slab ? *slab : 0);
+      u.obstacles = plan::obstaclesOf(in, built);
+      u.walkStart = plan::walkStart(built);
       if ((replan || redrawAll || regen) && (!objects.empty() || replan)) {
         u.removed.push_back(doc::kDocumentEntity);  // the automatic dimensions, redrawn below
         plan::DrawOptions popt;
@@ -495,6 +504,10 @@ struct DocumentView::State {
       std::unique_lock lock(s->mutex);
       if (!s->viewport) return;
       std::optional<plan::Model3D> model = std::move(update.model);
+      if (update.obstacles) {
+        s->obstacles = std::move(*update.obstacles);
+        s->walkStart = update.walkStart;
+      }
       apply2d(*s, std::move(update));  // also layer visibility, which needs no redraw
       if (model) show3d(*s, std::move(*model));
       std::map<doc::EntityId, bool> present;
@@ -665,6 +678,42 @@ bool DocumentView::waitIdle(std::chrono::milliseconds timeout) {
   return state_->idle.wait_for(lock, timeout, [this] {
     return !state_->viewport || (!state_->busy() && state_->syncedRevision == state_->doc->revision());
   });
+}
+
+void DocumentView::walkBegin() {
+  std::lock_guard lock(state_->mutex);
+  State& s = *state_;
+  s.walk = {true, s.walkStart.x, s.walkStart.y, plan::kEyeHeight, 90, 0};
+  if (s.viewport) s.viewport->setWalkCamera(s.walk.x, s.walk.y, s.walk.z, s.walk.yaw, s.walk.pitch);
+}
+
+void DocumentView::walk(double forward, double right, double turnDeg, double lookDeg) {
+  if (!std::isfinite(forward) || !std::isfinite(right) || !std::isfinite(turnDeg) || !std::isfinite(lookDeg)) {
+    throw Error(ErrorKind::InvalidArgument, "walk steps must be finite");
+  }
+  std::lock_guard lock(state_->mutex);
+  State& s = *state_;
+  if (!s.walk.active) throw Error(ErrorKind::State, "not walking");
+  const double y = s.walk.yaw * doc::kDegToRad;
+  const geom2d::Vec2 ahead{std::cos(y), std::sin(y)}, rightward{std::sin(y), -std::cos(y)};
+  const geom2d::Vec2 p = plan::walkStep(s.obstacles, {s.walk.x, s.walk.y}, ahead * forward + rightward * right);
+  s.walk.x = p.x;
+  s.walk.y = p.y;
+  s.walk.yaw = std::fmod(s.walk.yaw + turnDeg, 360.0);
+  if (s.walk.yaw < 0) s.walk.yaw += 360;
+  s.walk.pitch = std::clamp(s.walk.pitch + lookDeg, -80.0, 80.0);
+  if (s.viewport) s.viewport->setWalkCamera(s.walk.x, s.walk.y, s.walk.z, s.walk.yaw, s.walk.pitch);
+}
+
+void DocumentView::walkEnd() {
+  std::lock_guard lock(state_->mutex);
+  state_->walk.active = false;
+  if (state_->viewport) state_->viewport->endWalk();
+}
+
+DocumentView::Walk DocumentView::walkState() const {
+  std::lock_guard lock(state_->mutex);
+  return state_->walk;
 }
 
 doc::EntityId DocumentView::pick(double x, double y, double tolerance) const {

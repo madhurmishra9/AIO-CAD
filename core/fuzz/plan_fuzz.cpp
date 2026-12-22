@@ -9,6 +9,7 @@
 #include "document/document.h"
 #include "plan/drawing.h"
 #include "plan/mesh.h"
+#include "plan/walk.h"
 #include "plan/plan.h"
 
 using namespace aiocad::plan;
@@ -122,6 +123,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     for (uint32_t i : mesh.indices) {
       if (size_t(i) * 3 >= mesh.positions.size()) __builtin_trap();
     }
+  }
+  // Walking: a few steps from the start in each direction stay finite.
+  const aiocad::plan::Obstacles obstacles = aiocad::plan::obstaclesOf(in, p);
+  aiocad::plan::Vec2 at = aiocad::plan::walkStart(p);
+  for (aiocad::plan::Vec2 step : {aiocad::plan::Vec2{3000, 0}, {0, 3000}, {-2500, -2500}, {1, 0}}) {
+    at = aiocad::plan::walkStep(obstacles, at, step);
+    if (!std::isfinite(at.x) || !std::isfinite(at.y)) __builtin_trap();
   }
   return 0;
 }

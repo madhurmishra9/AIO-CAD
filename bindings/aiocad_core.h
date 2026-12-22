@@ -464,6 +464,24 @@ AC_API int32_t ac_viewport_orbit(ac_viewport* vp, float yaw_deg, float pitch_deg
 /** Multiply camera distance by factor (>1 zooms out). Schedules a frame. [any thread] */
 AC_API int32_t ac_viewport_zoom(ac_viewport* vp, float factor);
 
+/* ---- Walking through the plan's 3D preview (M3). The walker is a 200 mm circle that slides
+ * along walls and columns and passes through doorways, with the eye 1600 mm above the floor.
+ * Needs a document (AC_ERR_STATE otherwise). [any thread] */
+typedef struct ac_walk {
+  int32_t active;           /* 1 while walking */
+  double x, y, z;           /* the eye, mm */
+  double yaw_deg;           /* the way it faces, from +X anticlockwise */
+  double pitch_deg;         /* up from level, within ±80 */
+} ac_walk;
+/** Start walking: inside the largest room (else 3 m in front of the building), facing +Y. */
+AC_API int32_t ac_viewport_walk_begin(ac_viewport* vp);
+/** Move forward_mm ahead and right_mm to the right of the way the walker faces, then turn by
+ * turn_deg (anticlockwise) and look up by look_deg. AC_ERR_STATE if not walking. */
+AC_API int32_t ac_viewport_walk(ac_viewport* vp, double forward_mm, double right_mm, double turn_deg, double look_deg);
+/** Stop walking: back to the orbit camera. */
+AC_API int32_t ac_viewport_walk_end(ac_viewport* vp);
+AC_API int32_t ac_viewport_get_walk(const ac_viewport* vp, ac_walk* out);
+
 /* ---- 2D plan view (Draft mode, M2). World coordinates are mm; pixel coordinates are the frame's
  * device pixels with y down from the top-left corner. [any thread] */
 

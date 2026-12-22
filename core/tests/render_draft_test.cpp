@@ -523,6 +523,38 @@ TEST_F(RenderDraft, PlanIn3D) {
   }
   EXPECT_GT(walls, int(W * H / 20));
   EXPECT_GT(glass, 50);
+  // Walking: from the middle of the room, facing +y (the north wall), into it, and turning
+  // to face the window.
+  ac_walk w{};
+  EXPECT_EQ(ac_viewport_walk(vp, 100, 0, 0, 0), AC_ERR_STATE);  // not walking yet
+  ASSERT_EQ(ac_viewport_walk_begin(vp), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_get_walk(vp, &w), AC_OK);
+  EXPECT_EQ(w.active, 1);
+  EXPECT_NEAR(w.x, 3000, 1e-6);
+  EXPECT_NEAR(w.y, 2000, 1e-2);
+  EXPECT_DOUBLE_EQ(w.z, 1600);
+  ASSERT_EQ(ac_viewport_walk(vp, 5000, 0, 0, 0), AC_OK);
+  ASSERT_EQ(ac_viewport_get_walk(vp, &w), AC_OK);
+  EXPECT_NEAR(w.y, 3885 - 200, 1e-6);  // stopped short of the north wall's face
+  ASSERT_EQ(ac_viewport_walk(vp, -1500, 0, 180, 5), AC_OK);
+  ASSERT_EQ(ac_viewport_get_walk(vp, &w), AC_OK);
+  EXPECT_NEAR(w.yaw_deg, 270, 1e-9);
+  EXPECT_NEAR(w.pitch_deg, 5, 1e-9);
+  frame("plan_walk");
+  int near = 0;  // the room is all round: wall pixels everywhere, glass ahead
+  glass = 0;
+  for (uint32_t y = 0; y < H; ++y) {
+    for (uint32_t x = 0; x < W; ++x) {
+      near += wallish(at2(x, y));
+      glass += bluish(at2(x, y));
+    }
+  }
+  EXPECT_GT(near, int(W * H / 4));
+  EXPECT_GT(glass, 200);
+  ASSERT_EQ(ac_viewport_walk_end(vp), AC_OK);
+  ASSERT_EQ(ac_viewport_get_walk(vp, &w), AC_OK);
+  EXPECT_EQ(w.active, 0);
+
   // In 2D the solids leave: only the drawing (lines on paper) is there.
   ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
   ASSERT_EQ(ac_viewport_fit_all(vp), AC_OK);

@@ -111,6 +111,10 @@ class Viewport {
   void setView2DListener(std::function<void(const View2D&)> fn);
 
   void orbit(float yawDeg, float pitchDeg);
+  // First-person camera (the plan's walk mode): the eye in mm, yaw from +X anticlockwise, pitch
+  // up from level, degrees. Orbiting and fitting don't move it; endWalk returns to the orbit.
+  void setWalkCamera(double x, double y, double z, double yawDeg, double pitchDeg);
+  void endWalk();
   void zoom(float factor);
   void resize(uint32_t w, uint32_t h);
   void setNativeWindow(void* window, bool appleCVPixelBuffer, uint32_t w, uint32_t h);  // blocking

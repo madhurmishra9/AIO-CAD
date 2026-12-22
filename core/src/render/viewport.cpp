@@ -213,6 +213,10 @@ struct Viewport::Impl {
   float3 target{0, 0, 0};
   float radius = 1.f;
   double yaw = -55.0, pitch = 28.0, distance = 3.0;
+  // Walk camera (plan preview).
+  bool walk = false;
+  double3 walkEye{0, 0, 0};
+  double walkYaw = 90, walkPitch = 0;
 
   std::vector<uint8_t> readback;
   // OpenGL returns the bottom row first; Vulkan (verified headless on lavapipe) returns the top
@@ -260,6 +264,14 @@ struct Viewport::Impl {
       camera->setProjection(Camera::Projection::ORTHO, -hw, hw, -hh, hh, 1.0, 2e4);
       updateGrid();
       if (owner) owner->publishView(*this);
+      return;
+    }
+    const double aspectW = double(width) / double(std::max(1u, height));
+    if (walk) {
+      const double wy = walkYaw * kPi / 180.0, wp = walkPitch * kPi / 180.0;
+      const double3 look{std::cos(wp) * std::cos(wy), std::cos(wp) * std::sin(wy), std::sin(wp)};
+      camera->lookAt(walkEye, walkEye + look, double3{0, 0, 1});
+      camera->setProjection(55.0, aspectW, 20.0, 5e5, Camera::Fov::VERTICAL);  // mm: 2 cm to 500 m
       return;
     }
     const double y = yaw * kPi / 180.0, p = pitch * kPi / 180.0;
@@ -984,6 +996,29 @@ size_t Viewport::itemCount() {
   size_t n = 0;
   postAndWait([&n](Impl& i) { n = i.items.size(); });
   return n;
+}
+
+void Viewport::setWalkCamera(double x, double y, double z, double yawDeg, double pitchDeg) {
+  if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(yawDeg) || !std::isfinite(pitchDeg)) {
+    throw Error(ErrorKind::InvalidArgument, "walk camera must be finite");
+  }
+  post([=](Impl& i) {
+    i.walk = true;
+    i.walkEye = double3{x, y, z};
+    i.walkYaw = yawDeg;
+    i.walkPitch = std::clamp(pitchDeg, -89.0, 89.0);
+    if (!i.mode2d) i.updateCamera();
+  });
+  requestFrame();
+}
+
+void Viewport::endWalk() {
+  post([](Impl& i) {
+    if (!i.walk) return;
+    i.walk = false;
+    if (!i.mode2d) i.updateCamera();
+  });
+  requestFrame();
 }
 
 void Viewport::orbit(float yawDeg, float pitchDeg) {

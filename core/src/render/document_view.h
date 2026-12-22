@@ -51,6 +51,19 @@ class DocumentView {
   // The object snap at the cursor (draw2d::snap over the entities drawn near it).
   draw2d::SnapResult snap(const draw2d::SnapQuery& q) const;
 
+  // --- Walking through the plan's 3D preview (eye in mm, yaw from +X anticlockwise, degrees).
+  struct Walk {
+    bool active = false;
+    double x = 0, y = 0, z = 0, yaw = 90, pitch = 0;
+  };
+  // Starts at plan::walkStart, at eye height, facing +y.
+  void walkBegin();
+  // Moves `forward` and `right` (mm, relative to the way the walker faces), sliding along walls,
+  // then turns by `turnDeg` (anticlockwise) and looks up by `lookDeg` (pitch within ±80°).
+  void walk(double forward, double right, double turnDeg, double lookDeg);
+  void walkEnd();
+  Walk walkState() const;
+
   struct State;  // shared with jobs
 
  private:

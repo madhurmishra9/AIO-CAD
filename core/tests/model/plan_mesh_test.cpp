@@ -6,6 +6,7 @@
 
 #include "document/geometry.h"
 #include "plan/mesh.h"
+#include "plan/walk.h"
 
 using namespace aiocad;
 using namespace aiocad::plan;
@@ -162,4 +163,57 @@ TEST(PlanMesh, FurnitureFromLibraryBlocks) {
   EXPECT_NEAR(bed.boundsMin[1], 250, 1e-3);
   EXPECT_NEAR(bed.boundsMax[1], 1750, 1e-3);
   EXPECT_TRUE(m[Surface::Slab].indices.empty());  // no walls, no slab
+}
+
+TEST(PlanWalk, SlidesAlongWallsAndPassesDoorways) {
+  // A 6 m x 4 m room (230 mm walls on centre lines): a door in the west wall at y 1550-2450,
+  // a window in the south wall, and a column.
+  Input in;
+  in.walls = {wall(1, {0, 0}, {6000, 0}), wall(2, {6000, 0}, {6000, 4000}), wall(3, {6000, 4000}, {0, 4000}),
+              wall(4, {0, 4000}, {0, 0})};
+  Opening door;
+  door.id = 5;
+  door.wall = 4;
+  door.offset = 2000;
+  Opening win;
+  win.id = 6;
+  win.wall = 1;
+  win.kind = "window";
+  win.offset = 3000;
+  win.width = 2000;
+  win.sill = 900;
+  in.openings = {door, win};
+  Column c;
+  c.id = 7;
+  c.centre = {4500, 3000};
+  in.columns = {c};
+  const Plan p = build(in);
+  const Obstacles o = obstaclesOf(in, p);
+
+  const Vec2 start = walkStart(p);
+  EXPECT_NEAR(start.x, 3000, 1e-6);
+  EXPECT_NEAR(start.y, 2000, 1e-2);
+  // Into the east wall: stops a radius short of its inner face (x 5885).
+  Vec2 q = walkStep(o, {3000, 2000}, {5000, 0});
+  EXPECT_NEAR(q.x, 5885 - kWalkRadius, 1e-6);
+  EXPECT_NEAR(q.y, 2000, 1e-6);
+  // At an angle: slides along it.
+  q = walkStep(o, {3000, 1000}, {5000, 1000});
+  EXPECT_NEAR(q.x, 5685, 1e-6);
+  EXPECT_NEAR(q.y, 2000, 1e-6);
+  // Out through the door, and on outside.
+  q = walkStep(o, {3000, 2000}, {-6000, 0});
+  EXPECT_NEAR(q.x, -3000, 1e-6);
+  // Not through the window: its sill is a wall.
+  q = walkStep(o, {3000, 2000}, {0, -5000});
+  EXPECT_NEAR(q.y, 115 + kWalkRadius, 1e-6);
+  // The column (300 x 300 at 4500, 3000) is in the way.
+  q = walkStep(o, {4500, 1000}, {0, 3000});
+  EXPECT_NEAR(q.y, 3000 - 150 - kWalkRadius, 1e-6);
+  // Started inside a wall (it was drawn under the walker): free to walk out.
+  q = walkStep(o, {6000, 2000}, {-1000, 0});
+  EXPECT_NEAR(q.x, 5000, 1e-6);
+  // With no plan, the start is the origin and nothing blocks.
+  EXPECT_NEAR(walkStart(build(Input{})).x, 0, 1e-9);
+  EXPECT_TRUE(obstaclesOf(Input{}, build(Input{})).empty());
 }

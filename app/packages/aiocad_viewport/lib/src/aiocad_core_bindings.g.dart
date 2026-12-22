@@ -2599,6 +2599,24 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ac_viewport>, ffi.Pointer<ac_view_2d>)
       >();
 
+  int ac_viewport_get_walk(
+    ffi.Pointer<ac_viewport> vp,
+    ffi.Pointer<ac_walk> out,
+  ) {
+    return _ac_viewport_get_walk(vp, out);
+  }
+
+  late final _ac_viewport_get_walkPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Pointer<ac_walk>)
+        >
+      >('ac_viewport_get_walk');
+  late final _ac_viewport_get_walk = _ac_viewport_get_walkPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_viewport>, ffi.Pointer<ac_walk>)
+      >();
+
   /// Orbit the camera by yaw/pitch in degrees. Schedules a frame. [any thread]
   int ac_viewport_orbit(
     ffi.Pointer<ac_viewport> vp,
@@ -3034,6 +3052,59 @@ class AiocadCoreBindings {
   late final _ac_viewport_wait_idle = _ac_viewport_wait_idlePtr
       .asFunction<int Function(ffi.Pointer<ac_viewport>, int)>();
 
+  /// Move forward_mm ahead and right_mm to the right of the way the walker faces, then turn by
+  /// turn_deg (anticlockwise) and look up by look_deg. AC_ERR_STATE if not walking.
+  int ac_viewport_walk(
+    ffi.Pointer<ac_viewport> vp,
+    double forward_mm,
+    double right_mm,
+    double turn_deg,
+    double look_deg,
+  ) {
+    return _ac_viewport_walk(vp, forward_mm, right_mm, turn_deg, look_deg);
+  }
+
+  late final _ac_viewport_walkPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+          )
+        >
+      >('ac_viewport_walk');
+  late final _ac_viewport_walk = _ac_viewport_walkPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_viewport>, double, double, double, double)
+      >();
+
+  /// Start walking: inside the largest room (else 3 m in front of the building), facing +Y.
+  int ac_viewport_walk_begin(ffi.Pointer<ac_viewport> vp) {
+    return _ac_viewport_walk_begin(vp);
+  }
+
+  late final _ac_viewport_walk_beginPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ac_viewport>)>>(
+        'ac_viewport_walk_begin',
+      );
+  late final _ac_viewport_walk_begin = _ac_viewport_walk_beginPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>)>();
+
+  /// Stop walking: back to the orbit camera.
+  int ac_viewport_walk_end(ffi.Pointer<ac_viewport> vp) {
+    return _ac_viewport_walk_end(vp);
+  }
+
+  late final _ac_viewport_walk_endPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ac_viewport>)>>(
+        'ac_viewport_walk_end',
+      );
+  late final _ac_viewport_walk_end = _ac_viewport_walk_endPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>)>();
+
   /// Multiply camera distance by factor (>1 zooms out). Schedules a frame. [any thread]
   int ac_viewport_zoom(ffi.Pointer<ac_viewport> vp, double factor) {
     return _ac_viewport_zoom(vp, factor);
@@ -3302,4 +3373,40 @@ final class ac_viewport_desc extends ffi.Struct {
     ..ref.height = height
     ..ref.on_frame = on_frame
     ..ref.user_data = user_data;
+}
+
+final class ac_walk extends ffi.Struct {
+  @ffi.Int32()
+  external int active;
+
+  @ffi.Double()
+  external double x;
+
+  @ffi.Double()
+  external double y;
+
+  @ffi.Double()
+  external double z;
+
+  @ffi.Double()
+  external double yaw_deg;
+
+  @ffi.Double()
+  external double pitch_deg;
+
+  static ffi.Pointer<ac_walk> $allocate(
+    ffi.Allocator $allocator, {
+    required int active,
+    required double x,
+    required double y,
+    required double z,
+    required double yaw_deg,
+    required double pitch_deg,
+  }) => $allocator<ac_walk>()
+    ..ref.active = active
+    ..ref.x = x
+    ..ref.y = y
+    ..ref.z = z
+    ..ref.yaw_deg = yaw_deg
+    ..ref.pitch_deg = pitch_deg;
 }

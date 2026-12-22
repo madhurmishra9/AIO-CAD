@@ -201,6 +201,34 @@ int32_t ac_viewport_set_view_2d(ac_viewport* vp, double cx, double cy, double mm
   return guarded([&] { vp->impl->setView2D(cx, cy, mmPerPixel); });
 }
 
+int32_t ac_viewport_walk_begin(ac_viewport* vp) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] { vp->view->walkBegin(); });
+}
+
+int32_t ac_viewport_walk(ac_viewport* vp, double forward_mm, double right_mm, double turn_deg, double look_deg) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] { vp->view->walk(forward_mm, right_mm, turn_deg, look_deg); });
+}
+
+int32_t ac_viewport_walk_end(ac_viewport* vp) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  if (!vp->view) return AC_OK;
+  return guarded([&] { vp->view->walkEnd(); });
+}
+
+int32_t ac_viewport_get_walk(const ac_viewport* vp, ac_walk* out) {
+  if (!vp || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  *out = ac_walk{};
+  if (!vp->view) return AC_OK;
+  return guarded([&] {
+    const auto w = vp->view->walkState();
+    *out = ac_walk{w.active ? 1 : 0, w.x, w.y, w.z, w.yaw, w.pitch};
+  });
+}
+
 int32_t ac_viewport_get_view_2d(const ac_viewport* vp, ac_view_2d* out) {
   if (!vp || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
   return guarded([&] {
@@ -342,6 +370,10 @@ int32_t ac_viewport_set_view_2d(ac_viewport*, double, double, double) {
   return fail(AC_ERR_RENDER, "built without rendering");
 }
 int32_t ac_viewport_get_view_2d(const ac_viewport*, ac_view_2d*) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_walk_begin(ac_viewport*) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_walk(ac_viewport*, double, double, double, double) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_walk_end(ac_viewport*) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_get_walk(const ac_viewport*, ac_walk*) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_set_grid(ac_viewport*, int32_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_set_pixel_ratio(ac_viewport*, float) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_pick(ac_viewport*, double, double, double, uint64_t*) {
