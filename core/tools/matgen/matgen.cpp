@@ -123,7 +123,11 @@ void materialVertex(inout MaterialVertexInputs material) {
     float hwpx = materialParams.halfWidth + 0.5;
     float hw = hwpx * wpp;
     material.worldPosition.xy += n * (mesh_custom0.z * hw) - dir * hw;
-    material.dash = vec4(mesh_custom0.w, wpp, mesh_custom0.z * hwpx, 0.0);
+    // The signed distance from the centreline, for coverage, needs one frame for the whole quad,
+    // but n flips at the far end (its direction is reversed). Orient by a strict order of the
+    // two endpoints as stored, which both ends see identically.
+    bool first = mesh_position.x < mesh_custom0.x || (mesh_position.x == mesh_custom0.x && mesh_position.y < mesh_custom0.y);
+    material.dash = vec4(mesh_custom0.w, wpp, mesh_custom0.z * hwpx * (first ? 1.0 : -1.0), 0.0);
 }
 )GLSL")
         .material(R"GLSL(
@@ -150,7 +154,13 @@ void material(inout MaterialInputs material) {
         if (!on) discard;
     }
     vec4 c = materialParams.color;
-    float alpha = c.a * clamp(materialParams.halfWidth + 0.5 - abs(variable_dash.z), 0.0, 1.0);
+    float coverage = clamp(materialParams.halfWidth + 0.5 - abs(variable_dash.z), 0.0, 1.0);
+    // Blending happens in linear light, where partial coverage of a dark line on light paper
+    // looks too pale and thin lines seem dotted. This curve (exponent 1.5) matches sRGB-space blending for
+    // dark-on-light closely (and errs bolder for light lines).
+    float u = 1.0 - coverage;
+    coverage = 1.0 - u * sqrt(u);
+    float alpha = c.a * coverage;
     material.baseColor = vec4(c.rgb * alpha, alpha);
 }
 )GLSL");

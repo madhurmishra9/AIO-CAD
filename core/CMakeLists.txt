@@ -220,6 +220,26 @@ if(AIOCAD_WITH_RENDER)
       message(FATAL_ERROR "Material ${_m} missing. Run: tools/build_materials.sh")
     endif()
   endforeach()
+  # Stale materials (matgen edited since they were compiled) would embed old shaders: compare
+  # the stamp tools/build_materials.sh writes with the hash of matgen's sources, and re-check
+  # whenever either changes.
+  set(_matgen_srcs "${CMAKE_CURRENT_LIST_DIR}/tools/matgen/matgen.cpp" "${CMAKE_CURRENT_LIST_DIR}/tools/matgen/CMakeLists.txt")
+  set(_matgen_text "")
+  foreach(_f IN LISTS _matgen_srcs)
+    file(READ "${_f}" _t)
+    string(APPEND _matgen_text "${_t}")
+  endforeach()
+  string(SHA256 _matgen_hash "${_matgen_text}")
+  string(SUBSTRING "${_matgen_hash}" 0 16 _matgen_hash)
+  set(_stamp "${AIOCAD_MATERIALS_DIR}/.stamp")
+  set(_stamp_hash "")
+  if(EXISTS "${_stamp}")
+    file(STRINGS "${_stamp}" _stamp_hash LIMIT_COUNT 1)
+  endif()
+  if(NOT _stamp_hash STREQUAL _matgen_hash)
+    message(FATAL_ERROR "Materials in ${AIOCAD_MATERIALS_DIR} are older than core/tools/matgen. Run: tools/build_materials.sh")
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_matgen_srcs} "${_stamp}")
   set(_gen "${CMAKE_CURRENT_BINARY_DIR}/generated")
   add_custom_command(
     OUTPUT "${_gen}/aiocad_materials.c" "${_gen}/aiocad_materials.h"
