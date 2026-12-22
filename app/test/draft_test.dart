@@ -2,6 +2,7 @@
 // Draft input: coordinate parsing, tracking, arc geometry, and the tools driven by typed input
 // (the engine document; no native viewport under `flutter test`, so no object snaps here).
 //   AIOCAD_CORE_LIB=$PWD/../build/core/libaiocad_core.so flutter test test/draft_test.dart
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:aio_cad/l10n/app_localizations.dart';
@@ -40,6 +41,11 @@ class _Host implements ToolHost {
 
   @override
   Future<String?> askName(String title, String initial) async => nextName;
+
+  LibraryPick? nextPick;
+
+  @override
+  Future<LibraryPick?> pickLibraryItem({required bool symbols}) async => nextPick;
 
   @override
   double pixelSize = 0.5;
@@ -645,6 +651,148 @@ void main() {
       expect(moved[4], closeTo(0, 1e-12));
       expect(moved.sublist(5), [2, 6, -2]);
       expect(AiocadCore.instance!.hatchPatterns().map((p) => p.name), containsAll(['ANSI31', 'BRICK', 'CONCRETE']));
+    });
+
+    test('the library: every item drawn inside its box, on a known layer', () {
+      final lib = Library.parse(File('assets/library/library.json').readAsStringSync());
+      final ids = lib.items.map((i) => i.id).toList();
+      expect(ids.toSet(), hasLength(ids.length));
+      for (final id in [
+        'bed_double', 'sofa_3', 'dining_4', 'wardrobe', 'counter', 'kitchen_sink', 'wc', 'basin', 'shower', //
+        'bathtub', 'floor_trap', 'socket', 'switch', 'light',
+      ]) {
+        expect(lib.byId(id), isNotNull, reason: id);
+      }
+      for (final i in lib.items) {
+        expect(lib.layerColours, contains(i.layer), reason: i.id);
+        expect(i.shapes, isNotEmpty, reason: i.id);
+        for (final o in i.shapes.expand((s) => s.outline())) {
+          for (final p in o) {
+            expect(p.x.abs(), lessThanOrEqualTo(i.width / 2 + 0.5), reason: '${i.id} x $p');
+            expect(p.y, inInclusiveRange(-0.5, i.depth + 0.5), reason: '${i.id} y $p');
+          }
+        }
+      }
+      expect(lib.items.where((i) => i.isSymbol).map((i) => i.layer).toSet(), containsAll(['P-PLUMB', 'E-POWR']));
+      expect(lib.byId('bed_double')!.matches('queen'), isTrue);
+      expect(lib.byId('bed_double')!.matches('sofa'), isFalse);
+    });
+
+    test('library items go against the wall, reuse their block, and Make block', () async {
+      final doc = s.document;
+      final lib = Library.parse(File('assets/library/library.json').readAsStringSync());
+      final bed = lib.byId('bed_double')!;
+      // A 200 mm wall along y = 0 (faces at y = ±100), seen from the room above it.
+      s.edit('wall', () {
+        final w = doc.createEntity('wall');
+        doc.setPoint(w, 'start', const Point2(0, 0));
+        doc.setPoint(w, 'end', const Point2(5000, 0));
+        doc.setNumber(w, 'thickness', 200);
+      });
+      final place = PlaceItemTool(host, LibraryPick.item(lib, bed));
+      expect(place.snaps, isFalse);
+      place.point(const Point2(1500, 900));
+      final first = all('insert').single;
+      expect(pt(first, 'position'), const Point2(1500, 100)); // on the face
+      expect(doc.getNumber(first, 'rotation'), closeTo(0, 1e-9)); // its depth points away from the wall
+      final block = doc.getRef(first, 'block').id;
+      expect(doc.getString(block, 'source'), 'library:bed_double');
+      expect(doc.entityName(block), 'Double bed');
+      final layer = doc.getRef(first, 'layer').id;
+      expect(doc.entityName(layer), 'A-FURN');
+      final parts = [
+        for (final t in ['line', 'polyline', 'circle', 'arc'])
+          for (final id in all(t))
+            if (doc.getRef(id, 'owner').id == block) id,
+      ];
+      expect(parts, hasLength(bed.shapes.length));
+      // From below the wall it faces down; Flip mirrors it; a second one reuses the block.
+      place.option('Flip');
+      place.point(const Point2(3000, -900));
+      final second = all('insert').last;
+      expect(pt(second, 'position'), const Point2(3000, -100));
+      expect(doc.getNumber(second, 'rotation'), closeTo(180, 1e-9));
+      expect(doc.getNumber(second, 'scale_x'), -1);
+      expect(doc.getRef(second, 'block').id, block);
+      expect(all('block'), hasLength(1));
+      expect(all('layer').where((id) => doc.entityName(id) == 'A-FURN'), hasLength(1));
+      // Away from walls it goes where clicked, turned by Rotate.
+      place.option('Rotate');
+      place.point(const Point2(2000, 5000));
+      expect(pt(all('insert').last, 'position'), const Point2(2000, 5000));
+      expect(doc.getNumber(all('insert').last, 'rotation'), closeTo(90, 1e-9));
+      expect(place.preview(const Point2(1500, 900)), hasLength(bed.shapes.length));
+      // A free-standing table takes normal snaps.
+      expect(PlaceItemTool(host, LibraryPick.item(lib, lib.byId('dining_4')!)).snaps, isTrue);
+      s.undo();
+      s.undo();
+      s.undo();
+      expect(all('insert'), isEmpty);
+      expect(all('block'), isEmpty); // the block came with the first placement
+
+      // Make block: two lines become block "Chair", replaced by an insert at the base point.
+      final a = s.edit('l', () {
+        final id = doc.createEntity('line');
+        doc.setPoint(id, 'start', const Point2(100, 100));
+        doc.setPoint(id, 'end', const Point2(200, 100));
+        return id;
+      });
+      final b = s.edit('l', () {
+        final id = doc.createEntity('line');
+        doc.setPoint(id, 'start', const Point2(100, 100));
+        doc.setPoint(id, 'end', const Point2(100, 200));
+        return id;
+      });
+      s.selection = [a, b];
+      host.nextName = 'Chair';
+      final make = MakeBlockTool(host);
+      expect(make.selecting, isFalse);
+      make.point(const Point2(100, 100));
+      await make.pending;
+      expect(make.done, isTrue);
+      final chair = all('block').single;
+      expect(doc.entityName(chair), 'Chair');
+      expect(doc.getRef(a, 'owner').id, chair);
+      expect(pt(a, 'start'), const Point2(0, 0));
+      expect(pt(b, 'end'), const Point2(0, 100));
+      final ins = all('insert').single;
+      expect(s.selection, [ins]);
+      expect(pt(ins, 'position'), const Point2(100, 100));
+      expect(userBlocks(doc), [chair]);
+      expect(blockOutlines(doc, chair), hasLength(2));
+      // A taken name is refused, and so are plan objects.
+      s.selection = [a];
+      final again = MakeBlockTool(host);
+      String? message;
+      again.onAsync = (m) => message = m;
+      again.point(Point2.zero);
+      await again.pending;
+      expect(message, 'There is already a block called Chair');
+      s.selection = [doc.list('wall').single];
+      expect(() => MakeBlockTool(host).point(Point2.zero), throwsA(isA<StateError>()));
+      s.undo();
+      expect(all('block'), isEmpty);
+      expect(doc.getRef(a, 'owner').id, 0);
+      expect(pt(a, 'start'), const Point2(100, 100));
+    });
+
+    test('library and symbols through the command line', () async {
+      final lib = Library.parse(File('assets/library/library.json').readAsStringSync());
+      host.nextPick = LibraryPick.item(lib, lib.byId('socket')!);
+      d.submit('sym');
+      expect(d.tool, isA<PickItemTool>());
+      await (d.tool! as PickItemTool).picked;
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool, isA<PlaceItemTool>());
+      expect(d.tool!.name, 'Socket');
+      d.submit('0,0');
+      expect(all('insert'), hasLength(1));
+      expect(s.document.entityName(s.document.getRef(all('insert').single, 'layer').id), 'E-POWR');
+      host.nextPick = null;
+      d.submit('lib');
+      await (d.tool! as PickItemTool).picked;
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool, isNull);
     });
   });
 }

@@ -79,6 +79,12 @@ const toolAliases = {
   'column': DraftToolKind.column,
   'rm': DraftToolKind.room,
   'room': DraftToolKind.room,
+  'lib': DraftToolKind.library,
+  'library': DraftToolKind.library,
+  'sym': DraftToolKind.symbols,
+  'symbols': DraftToolKind.symbols,
+  'b': DraftToolKind.makeBlock,
+  'block': DraftToolKind.makeBlock,
 };
 
 /// A selection box being dragged (world mm). Left to right selects what is inside (window);
@@ -157,8 +163,29 @@ class DraftController extends ChangeNotifier {
     hotGrip = null;
     // Erase with a selection finishes at once.
     _guard(() => _tool = makeTool(kind, host));
+    _attach(_tool);
     _settle();
     _update();
+  }
+
+  /// Lets a tool report the end of an asynchronous step (a dialog, the library sheet).
+  void _attach(DraftTool? t) {
+    if (t == null) return;
+    t.onAsync = (m) {
+      if (_tool != t) return;
+      if (m != null) message = m;
+      _settle();
+      if (_tool != null) _update();
+    };
+    if (t is PickItemTool) {
+      t.picked.then((pick) {
+        if (_tool != t) return;
+        _tool = pick == null ? null : PlaceItemTool(host, pick);
+        _attach(_tool);
+        _settle();
+        if (_tool != null) _update();
+      });
+    }
   }
 
   /// Ends the tool after Enter, Esc or completion.

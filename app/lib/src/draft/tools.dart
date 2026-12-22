@@ -7,6 +7,7 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
+import '../plan/furnish_tools.dart';
 import '../plan/plan_tools.dart';
 import 'annotate_tools.dart';
 import 'hatch_tool.dart';
@@ -15,6 +16,8 @@ import 'modify_tools.dart';
 export 'annotate_tools.dart';
 export 'hatch_tool.dart';
 export 'modify_tools.dart';
+export '../plan/furnish_tools.dart';
+export '../plan/library.dart';
 export '../plan/plan_tools.dart';
 
 /// Rubber-band shapes the overlay draws while a tool runs (world mm).
@@ -81,6 +84,10 @@ abstract interface class ToolHost {
   /// Asks for a name (a room's), starting from [initial]; null if cancelled or empty.
   Future<String?> askName(String title, String initial);
 
+  /// Shows the library sheet (furniture, or with [symbols] the plumbing and electrical
+  /// symbols) and the document's own blocks; null if dismissed.
+  Future<LibraryPick?> pickLibraryItem({required bool symbols});
+
   /// The size of a screen pixel in the drawing (mm): how closely curves need following.
   double get pixelSize;
 }
@@ -117,6 +124,10 @@ enum DraftToolKind {
   opening,
   column,
   room,
+  library,
+  symbols,
+  place,
+  makeBlock,
 }
 
 abstract class DraftTool {
@@ -136,6 +147,23 @@ abstract class DraftTool {
 
   /// The previous point: relative input, tracking, perpendicular and tangent snaps start here.
   Point2? get lastPoint;
+
+  /// Set by the controller: call after an asynchronous step (a dialog) changed the tool, with
+  /// the message to show if it failed.
+  void Function(String? message)? onAsync;
+
+  /// Runs an asynchronous step, then tells the controller (errors become the prompt message).
+  Future<void> runAsync(Future<void> Function() step) async {
+    String? message;
+    try {
+      await step();
+    } on StateError catch (e) {
+      message = e.message;
+    } on AiocadCoreException catch (e) {
+      message = e.message;
+    }
+    onAsync?.call(message);
+  }
 
   /// The tool has finished (the controller then drops it).
   bool get done => _done;
@@ -219,6 +247,10 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.door || DraftToolKind.window || DraftToolKind.opening => OpeningTool(host, kind),
   DraftToolKind.column => ColumnTool(host),
   DraftToolKind.room => RoomTool(host),
+  DraftToolKind.library => PickItemTool(host, symbols: false),
+  DraftToolKind.symbols => PickItemTool(host, symbols: true),
+  DraftToolKind.place => throw StateError('the Place tool starts from the library'),
+  DraftToolKind.makeBlock => MakeBlockTool(host),
 };
 
 /// Consecutive lines, each its own entity and transaction (as AutoCAD's LINE).

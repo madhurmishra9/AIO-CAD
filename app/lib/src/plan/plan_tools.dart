@@ -579,7 +579,8 @@ class RoomTool extends DraftTool {
     _asking = true;
     final existing = space.room;
     final initial = existing != 0 ? doc.entityName(existing) : nextRoomName(doc, l);
-    pending = host.askName(l.roomNameTitle, initial).then((name) {
+    pending = runAsync(() async {
+      final name = await host.askName(l.roomNameTitle, initial);
       _asking = false;
       if (name == null) return;
       if (existing != 0) {

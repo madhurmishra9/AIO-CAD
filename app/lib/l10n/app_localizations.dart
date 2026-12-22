@@ -2657,6 +2657,138 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Carpet {carpet} · built-up {builtUp} · floor built-up {floor}'**
   String scheduleTotalText(String carpet, String builtUp, String floor);
+
+  /// No description provided for @groupFurnish.
+  ///
+  /// In en, this message translates to:
+  /// **'Furnish'**
+  String get groupFurnish;
+
+  /// No description provided for @toolLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Library'**
+  String get toolLibrary;
+
+  /// No description provided for @toolLibraryTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Library (LIB): beds, sofas, tables, kitchen and bathroom fittings, and your own blocks'**
+  String get toolLibraryTip;
+
+  /// No description provided for @toolSymbols.
+  ///
+  /// In en, this message translates to:
+  /// **'Symbols'**
+  String get toolSymbols;
+
+  /// No description provided for @toolSymbolsTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Symbols (SYM): plumbing and electrical symbols, on their own layers'**
+  String get toolSymbolsTip;
+
+  /// No description provided for @toolMakeBlock.
+  ///
+  /// In en, this message translates to:
+  /// **'Make block'**
+  String get toolMakeBlock;
+
+  /// No description provided for @toolMakeBlockTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Make block (B): select objects, pick a base point and name the block; place it again from the Library'**
+  String get toolMakeBlockTip;
+
+  /// No description provided for @promptPickItem.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick an item from the library:'**
+  String get promptPickItem;
+
+  /// No description provided for @promptPlace.
+  ///
+  /// In en, this message translates to:
+  /// **'Click to place, type an angle, or:'**
+  String get promptPlace;
+
+  /// No description provided for @promptPlaceAgainstWall.
+  ///
+  /// In en, this message translates to:
+  /// **'Move against a wall and click to place, or:'**
+  String get promptPlaceAgainstWall;
+
+  /// No description provided for @optionRotate.
+  ///
+  /// In en, this message translates to:
+  /// **'Rotate'**
+  String get optionRotate;
+
+  /// No description provided for @placedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 placed} other{{n} placed}}'**
+  String placedCount(int n);
+
+  /// No description provided for @promptBlockBase.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify the block\'s base point:'**
+  String get promptBlockBase;
+
+  /// No description provided for @blockNoPlanObjects.
+  ///
+  /// In en, this message translates to:
+  /// **'Walls, openings, columns, rooms and other plan objects can\'t go in a block'**
+  String get blockNoPlanObjects;
+
+  /// No description provided for @blockDefaultName.
+  ///
+  /// In en, this message translates to:
+  /// **'Block {n}'**
+  String blockDefaultName(int n);
+
+  /// No description provided for @blockNameTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Block name'**
+  String get blockNameTitle;
+
+  /// No description provided for @blockNameStar.
+  ///
+  /// In en, this message translates to:
+  /// **'Block names can\'t start with *'**
+  String get blockNameStar;
+
+  /// No description provided for @blockNameTaken.
+  ///
+  /// In en, this message translates to:
+  /// **'There is already a block called {name}'**
+  String blockNameTaken(String name);
+
+  /// No description provided for @searchLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Search furniture and fittings'**
+  String get searchLibrary;
+
+  /// No description provided for @searchSymbols.
+  ///
+  /// In en, this message translates to:
+  /// **'Search symbols'**
+  String get searchSymbols;
+
+  /// No description provided for @yourBlocks.
+  ///
+  /// In en, this message translates to:
+  /// **'Your blocks'**
+  String get yourBlocks;
+
+  /// No description provided for @libraryNoMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing matches.'**
+  String get libraryNoMatch;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

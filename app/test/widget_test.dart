@@ -481,6 +481,25 @@ void main() {
     await tester.tap(find.byKey(const Key('propertiesTab')));
     await settle(tester);
 
+    // A double bed from the Library sheet, against the top wall's inside face.
+    await tester.tap(find.byKey(const Key('tool-library')));
+    await settle(tester);
+    expect(find.byKey(const Key('library-sofa_3')), findsOneWidget);
+    expect(find.byKey(const Key('library-socket')), findsNothing); // symbols have their own sheet
+    await tester.enterText(find.byKey(const Key('librarySearch')), 'queen');
+    await settle(tester);
+    expect(find.byKey(const Key('library-sofa_3')), findsNothing);
+    await tester.tap(find.byKey(const Key('library-bed_double')));
+    await settle(tester);
+    expect(find.text('Double bed: Move against a wall and click to place, or:'), findsOneWidget);
+    await type('1000,2500');
+    final bed = doc.list('insert').single;
+    expect(doc.getPoint(bed, 'position'), const Point2(1000, 2885));
+    expect(doc.getNumber(bed, 'rotation'), closeTo(180, 1e-9));
+    expect(doc.entityName(doc.getRef(bed, 'layer').id), 'A-FURN');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+
     // The door's properties.
     s.selection = [door];
     await settle(tester);

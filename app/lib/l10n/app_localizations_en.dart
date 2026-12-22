@@ -1424,4 +1424,78 @@ class AppLocalizationsEn extends AppLocalizations {
   String scheduleTotalText(String carpet, String builtUp, String floor) {
     return 'Carpet $carpet · built-up $builtUp · floor built-up $floor';
   }
+
+  @override
+  String get groupFurnish => 'Furnish';
+
+  @override
+  String get toolLibrary => 'Library';
+
+  @override
+  String get toolLibraryTip => 'Library (LIB): beds, sofas, tables, kitchen and bathroom fittings, and your own blocks';
+
+  @override
+  String get toolSymbols => 'Symbols';
+
+  @override
+  String get toolSymbolsTip => 'Symbols (SYM): plumbing and electrical symbols, on their own layers';
+
+  @override
+  String get toolMakeBlock => 'Make block';
+
+  @override
+  String get toolMakeBlockTip =>
+      'Make block (B): select objects, pick a base point and name the block; place it again from the Library';
+
+  @override
+  String get promptPickItem => 'Pick an item from the library:';
+
+  @override
+  String get promptPlace => 'Click to place, type an angle, or:';
+
+  @override
+  String get promptPlaceAgainstWall => 'Move against a wall and click to place, or:';
+
+  @override
+  String get optionRotate => 'Rotate';
+
+  @override
+  String placedCount(int n) {
+    String _temp0 = intl.Intl.pluralLogic(n, locale: localeName, other: '$n placed', one: '1 placed');
+    return '$_temp0';
+  }
+
+  @override
+  String get promptBlockBase => 'Specify the block\'s base point:';
+
+  @override
+  String get blockNoPlanObjects => 'Walls, openings, columns, rooms and other plan objects can\'t go in a block';
+
+  @override
+  String blockDefaultName(int n) {
+    return 'Block $n';
+  }
+
+  @override
+  String get blockNameTitle => 'Block name';
+
+  @override
+  String get blockNameStar => 'Block names can\'t start with *';
+
+  @override
+  String blockNameTaken(String name) {
+    return 'There is already a block called $name';
+  }
+
+  @override
+  String get searchLibrary => 'Search furniture and fittings';
+
+  @override
+  String get searchSymbols => 'Search symbols';
+
+  @override
+  String get yourBlocks => 'Your blocks';
+
+  @override
+  String get libraryNoMatch => 'Nothing matches.';
 }

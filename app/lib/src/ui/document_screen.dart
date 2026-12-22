@@ -13,6 +13,7 @@ import '../draft/tools.dart';
 import '../model/session.dart';
 import '../model/units.dart';
 import '../model/workspace.dart';
+import '../plan/library_sheet.dart';
 import 'about_screen.dart';
 import 'dialogs.dart';
 import 'dialogs.dart' as dialogs show askText;
@@ -70,6 +71,13 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
 
   @override
   Future<HatchFill?> askHatchFill(HatchFill current) => showHatchDialog(context, current);
+
+  @override
+  Future<LibraryPick?> pickLibraryItem({required bool symbols}) async {
+    final library = await Library.load();
+    if (!mounted) return null;
+    return showLibrarySheet(context, s, library, symbols: symbols);
+  }
 
   @override
   Future<String?> askName(String title, String initial) =>

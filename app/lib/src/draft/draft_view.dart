@@ -520,6 +520,7 @@ List<ToolEntry> buildTools(AppLocalizations l) => [
 /// Plan mode's groups: Build, then Draft's Modify, Annotate (dimensions and text) and Measure.
 List<(String, List<ToolEntry>)> planToolGroups(AppLocalizations l) => [
   (l.groupBuild, buildTools(l)),
+  (l.groupFurnish, furnishTools(l)),
   (
     l.groupModify,
     [
@@ -543,6 +544,13 @@ List<(String, List<ToolEntry>)> planToolGroups(AppLocalizations l) => [
     ],
   ),
   (l.groupMeasure, measureTools(l)),
+];
+
+/// Plan mode's Furnish tools (M3).
+List<ToolEntry> furnishTools(AppLocalizations l) => [
+  (kind: DraftToolKind.library, icon: Icons.chair_outlined, label: l.toolLibrary, tip: l.toolLibraryTip),
+  (kind: DraftToolKind.symbols, icon: Icons.electrical_services, label: l.toolSymbols, tip: l.toolSymbolsTip),
+  (kind: DraftToolKind.makeBlock, icon: Icons.widgets_outlined, label: l.toolMakeBlock, tip: l.toolMakeBlockTip),
 ];
 
 /// The Modify tools.
