@@ -14,11 +14,18 @@ runs:
         tag=$(grep '^OCCT_TAG=' third_party/versions.env | cut -d= -f2)
         recipe=$(tools/build_occt.sh --target "${{ inputs.target }}" --print-recipe | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16)
         echo "key=occt-${{ inputs.target }}-${tag}-${recipe}" >> "$GITHUB_OUTPUT"
+    # Restore and save are separate so that a fresh build (up to 70 min) is saved straight away,
+    # even if a later step of the job fails. actions/cache saves only when the whole job passes.
     - id: cache
-      uses: actions/cache@v4
+      uses: actions/cache/restore@v4
       with:
         path: .deps/occt/${{ inputs.target }}/install
         key: ${{ steps.key.outputs.key }}
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: tools/build_occt.sh --target ${{ inputs.target }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: .deps/occt/${{ inputs.target }}/install
+        key: ${{ steps.key.outputs.key }}
