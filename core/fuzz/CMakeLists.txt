@@ -25,6 +25,11 @@ target_link_libraries(aiocad_expr_fuzz PRIVATE aiocad_expr)
 target_compile_options(aiocad_expr_fuzz PRIVATE -fsanitize=fuzzer)
 target_link_options(aiocad_expr_fuzz PRIVATE -fsanitize=fuzzer)
 
+add_executable(aiocad_plan_fuzz plan_fuzz.cpp)
+target_link_libraries(aiocad_plan_fuzz PRIVATE aiocad_plan)
+target_compile_options(aiocad_plan_fuzz PRIVATE -fsanitize=fuzzer)
+target_link_options(aiocad_plan_fuzz PRIVATE -fsanitize=fuzzer)
+
 # Writes the seed corpus (valid files); its output is committed under corpus/.
 add_executable(aiocad_fuzz_seed seed.cpp)
 target_link_libraries(aiocad_fuzz_seed PRIVATE aiocad_io aiocad_document)

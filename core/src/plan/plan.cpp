@@ -89,6 +89,11 @@ void add(Input& in, const doc::Entity& e) {
     in.columns.push_back(c);
   } else if (e.type == "room") {
     in.rooms.push_back({e.id, e.name, pt(e, "label")});
+  } else if (e.type == "plot") {
+    if (const doc::Points* v = prop<doc::Points>(e, "vertices")) {
+      in.plot.clear();
+      for (const auto& q : *v) in.plot.push_back({q.x, q.y});
+    }
   }
 }
 
@@ -96,7 +101,7 @@ void add(Input& in, const doc::Entity& e) {
 
 Input inputFrom(const doc::Document& d) {
   Input in;
-  for (const char* t : {"wall", "opening", "column", "room"}) {
+  for (const char* t : {"wall", "opening", "column", "room", "plot"}) {
     for (EntityId id : d.list(t)) {
       if (auto e = d.get(id)) add(in, *e);
     }
@@ -175,17 +180,18 @@ Ring fromC(const C::Path64& p) {
   return r;
 }
 
-void collect(const C::PolyPath64& node, std::vector<Region>& out) {
+void collect(const C::PolyPath64& node, std::vector<Region>& out, int level = 0) {
   for (const auto& child : node) {
     // Children of the root and of holes are outer rings; their children are holes.
     Region r;
+    r.level = level;
     r.outer = fromC(child->Polygon());
     if (area(r.outer) < 0) std::reverse(r.outer.begin(), r.outer.end());
     for (const auto& hole : *child) {
       Ring h = fromC(hole->Polygon());
       if (area(h) > 0) std::reverse(h.begin(), h.end());
       r.holes.push_back(std::move(h));
-      collect(*hole, out);  // islands inside the hole
+      collect(*hole, out, level + 1);  // islands inside the hole
     }
     out.push_back(std::move(r));
   }
@@ -228,6 +234,167 @@ struct End {
   double angle;
   Vec2 point;  // the drawn end point
 };
+
+// ---- columns and spaces
+
+Ring outline(const Column& c) {
+  Ring r;
+  const double a = c.rotation * geom2d::kPi / 180;
+  const Vec2 u = geom2d::polar(a), v = perp(u);
+  if (c.round) {
+    // 64 sides, with the radius chosen so the polygon has the circle's area.
+    constexpr int kSides = 64;
+    const double k = std::sqrt(geom2d::kPi / (kSides / 2.0 * std::sin(geom2d::kTwoPi / kSides)));
+    for (int i = 0; i < kSides; ++i) r.push_back(c.centre + geom2d::polar(geom2d::kTwoPi * i / kSides, k * c.width / 2));
+  } else {
+    const Vec2 hu = u * (c.width / 2), hv = v * (c.depth / 2);
+    r = {c.centre - hu - hv, c.centre + hu - hv, c.centre + hu + hv, c.centre - hu + hv};
+  }
+  return r;
+}
+
+// The share of the wall behind each stretch of an enclosed space's boundary, and the ring that
+// results from pushing every stretch out by its share.
+Ring builtUpRing(const Ring& ring, const Input& in, const Plan& plan, const std::vector<const Ring*>& enclosed) {
+  constexpr double tol = 0.01;  // mm: Clipper2 rounds to 1 µm
+  struct Seg {
+    Vec2 a, b, d;  // offset ends, direction
+  };
+  std::vector<Seg> segs;
+  // Vertices of every ring of the mass, where what lies beyond a face can change.
+  std::vector<Vec2> marks;
+  for (const auto& r : plan.mass) {
+    marks.insert(marks.end(), r.outer.begin(), r.outer.end());
+    for (const auto& h : r.holes) marks.insert(marks.end(), h.begin(), h.end());
+  }
+  for (size_t i = 0, n = ring.size(); i < n; ++i) {
+    const Vec2 a = ring[i], b = ring[(i + 1) % n];
+    const double len = geom2d::dist(a, b);
+    if (len < tol) continue;
+    const Vec2 d = (b - a) / len;
+    const Vec2 out = -perp(d);  // the ring is anticlockwise: outside is on the right
+    // Walls with a face along this edge.
+    struct Face {
+      size_t wall;
+      double thickness, from, to;  // along the edge
+    };
+    std::vector<Face> faces;
+    double reach = 0;
+    for (size_t w = 0; w < plan.walls.size(); ++w) {
+      const WallGeometry& g = plan.walls[w];
+      if (g.length <= 0 || std::abs(cross(g.u, d)) > 1e-6) continue;
+      const double off = dot(a - in.walls[w].start, g.n);
+      if (std::abs(off - g.left) > tol && std::abs(off - g.right) > tol) continue;
+      if (std::abs(dot(b - in.walls[w].start, g.n) - off) > tol) continue;
+      double lo = 1e300, hi = -1e300;
+      for (Vec2 q : g.outline) {
+        const double t = dot(q - a, d);
+        lo = std::min(lo, t);
+        hi = std::max(hi, t);
+      }
+      if (hi < tol || lo > len - tol) continue;
+      faces.push_back({w, g.left - g.right, lo, hi});
+      reach = std::max(reach, g.left - g.right);
+    }
+    std::vector<double> cuts{0, len};
+    for (const Face& f : faces) cuts.push_back(f.from), cuts.push_back(f.to);
+    for (Vec2 q : marks) {
+      const double across = dot(q - a, out);
+      if (across > tol && across < reach + tol) cuts.push_back(dot(q - a, d));
+    }
+    std::sort(cuts.begin(), cuts.end());
+    double prev = 0;
+    for (double t : cuts) {
+      if (t <= prev + tol || t > len + tol) continue;
+      const double t1 = std::min(t, len);
+      const double mid = (prev + t1) / 2;
+      double share = 0;
+      for (const Face& f : faces) {
+        if (mid < f.from || mid > f.to) continue;
+        // Beyond the wall: another enclosed space (or this one) takes half of it.
+        const Vec2 probe = a + d * mid + out * (f.thickness + 1.0);
+        bool inside = false;
+        for (const Ring* r : enclosed) inside = inside || contains(*r, probe);
+        share = inside ? f.thickness / 2 : f.thickness;
+        break;
+      }
+      segs.push_back({a + d * prev + out * share, a + d * t1 + out * share, d});
+      prev = t1;
+    }
+  }
+  Ring r;
+  for (size_t i = 0, n = segs.size(); i < n; ++i) {
+    const Seg& s = segs[i];
+    const Seg& t = segs[(i + 1) % n];
+    if (std::abs(cross(s.d, t.d)) < 1e-9) {
+      r.push_back(s.b);
+      if (geom2d::dist(s.b, t.a) > tol) r.push_back(t.a);  // a step between different shares
+    } else if (auto p = intersect({s.a, s.d}, {t.a, t.d})) {
+      r.push_back(*p);
+    }
+  }
+  return r;
+}
+
+void spaces(const Input& in, Plan& plan) {
+  C::Paths64 solid = toC(plan.mass);
+  for (const auto& c : plan.columns) solid.push_back(toC(c));
+  auto space = [&](Ring ring, bool enclosed, const C::Paths64& subtract) {
+    Space s;
+    if (area(ring) < 0) std::reverse(ring.begin(), ring.end());
+    s.enclosed = enclosed;
+    s.carpet = regions(C::ClipType::Difference, {toC(ring)}, subtract);
+    for (const auto& c : s.carpet) s.carpetArea += area(c);
+    s.perimeter = perimeter(ring);
+    s.ring = std::move(ring);
+    plan.spaces.push_back(std::move(s));
+  };
+  // Enclosed: the holes in the wall mass.
+  for (const auto& r : plan.mass) {
+    for (const auto& h : r.holes) space(h, true, solid);
+  }
+  std::vector<const Ring*> enclosed;
+  for (const auto& s : plan.spaces) enclosed.push_back(&s.ring);
+  for (auto& s : plan.spaces) {
+    s.builtUp = builtUpRing(s.ring, in, plan, enclosed);
+    s.builtUpArea = std::abs(area(s.builtUp));
+  }
+  for (const auto& r : plan.mass) {
+    if (r.level == 0) plan.floorBuiltUpArea += std::abs(area(r.outer));
+  }
+  // Open: the plot less the building.
+  if (in.plot.size() >= 3) {
+    C::Paths64 building;
+    for (const auto& r : plan.mass) building.push_back(toC(r.outer));
+    for (const auto& c : plan.columns) building.push_back(toC(c));
+    Ring plot = in.plot;
+    if (area(plot) < 0) std::reverse(plot.begin(), plot.end());
+    for (const auto& r : regions(C::ClipType::Difference, {toC(plot)}, building)) {
+      space(r.outer, false, building);
+      Space& s = plan.spaces.back();
+      s.builtUp = s.ring;
+      s.builtUpArea = s.carpetArea;
+    }
+  }
+  // Rooms: the space their label is in. Enclosed spaces come first, so a label inside the
+  // building finds its room before the open space around it.
+  for (const Room& room : in.rooms) {
+    RoomGeometry g;
+    g.id = room.id;
+    for (size_t i = 0; i < plan.spaces.size(); ++i) {
+      if (!contains(plan.spaces[i].ring, room.label)) continue;
+      g.space = int(i);
+      if (plan.spaces[i].room == 0) {
+        plan.spaces[i].room = room.id;
+      } else {
+        g.problem = "another room's label is in the same space";
+      }
+      break;
+    }
+    if (g.space < 0) g.problem = "its label isn't inside a space";
+    plan.rooms.push_back(std::move(g));
+  }
+}
 
 }  // namespace
 
@@ -436,7 +603,32 @@ Plan build(const Input& in) {
     }
   }
   plan.drawn = cuts.empty() ? plan.mass : regions(C::ClipType::Difference, toC(plan.mass), cuts);
+
+  for (const Column& c : in.columns) plan.columns.push_back(outline(c));
+  spaces(in, plan);
   return plan;
+}
+
+Schedule schedule(const Plan& p) {
+  Schedule s;
+  s.floorBuiltUpArea = p.floorBuiltUpArea;
+  std::vector<bool> used(p.spaces.size());
+  for (const auto& r : p.rooms) {
+    if (r.space < 0 || used[size_t(r.space)]) continue;
+    used[size_t(r.space)] = true;
+    const Space& sp = p.spaces[size_t(r.space)];
+    s.rows.push_back({r.id, {}, sp.carpetArea, sp.builtUpArea, sp.perimeter});
+  }
+  for (size_t i = 0; i < p.spaces.size(); ++i) {
+    if (!used[i] && p.spaces[i].enclosed) {
+      s.rows.push_back({0, "Unnamed space", p.spaces[i].carpetArea, p.spaces[i].builtUpArea, p.spaces[i].perimeter});
+    }
+  }
+  for (const auto& r : s.rows) {
+    s.carpetArea += r.carpetArea;
+    s.builtUpArea += r.builtUpArea;
+  }
+  return s;
 }
 
 }  // namespace aiocad::plan

@@ -67,6 +67,7 @@ struct Input {
   std::vector<Opening> openings;
   std::vector<Column> columns;
   std::vector<Room> rooms;
+  std::vector<Vec2> plot;  // the plot boundary (straight edges), empty if none
 };
 
 Input inputFrom(const doc::Document& d);
@@ -78,6 +79,7 @@ using Ring = std::vector<Vec2>;  // a closed polygon, no repeated last point
 struct Region {                  // an outer ring (anticlockwise) with holes (clockwise)
   Ring outer;
   std::vector<Ring> holes;
+  int level = 0;  // 0: top level; 1: an island inside another region's hole; ...
 };
 
 struct WallGeometry {
@@ -101,13 +103,52 @@ struct OpeningGeometry {
   Ring cut;            // the rectangle taken out of the wall (when it fits)
 };
 
+// A space: the floor area bounded by wall faces (enclosed), or by walls and the plot boundary
+// (open: the land around the building). Areas follow Decision 4 of docs/plans/M3.md.
+struct Space {
+  Ring ring;                   // the carpet boundary, inside the wall faces (anticlockwise)
+  std::vector<Region> carpet;  // the ring less wall islands and columns inside it
+  bool enclosed = true;
+  double carpetArea = 0;       // area of `carpet`
+  double perimeter = 0;        // of `ring`
+  // The ring pushed out over each wall: half of a wall shared with another enclosed space, all
+  // of a wall with the outside. Open spaces get no share of the walls.
+  Ring builtUp;
+  double builtUpArea = 0;
+  EntityId room = 0;  // the room object whose label is inside, if any
+};
+
+struct RoomGeometry {
+  EntityId id = 0;
+  int space = -1;       // index into Plan::spaces, or -1
+  std::string problem;  // why it has no space, or shares one
+};
+
 struct Plan {
   std::vector<WallGeometry> walls;  // in input order
   std::vector<OpeningGeometry> openings;
+  std::vector<Ring> columns;     // in input order
   std::vector<Region> mass;      // all walls united, openings not cut: areas, rooms, 3D
   std::vector<Region> drawn;     // the mass with the fitting openings cut out: the plan view
+  std::vector<Space> spaces;     // enclosed spaces first, then open ones
+  std::vector<RoomGeometry> rooms;  // in input order
+  double floorBuiltUpArea = 0;   // inside the building's outer faces
   const WallGeometry* wall(EntityId id) const;
 };
+
+// The room schedule: one row per room object with a space, then one per enclosed space without
+// a room ("Unnamed space"). Areas in mm²; the UI converts to the document's units.
+struct ScheduleRow {
+  EntityId room = 0;
+  std::string name;
+  double carpetArea = 0, builtUpArea = 0, perimeter = 0;
+};
+struct Schedule {
+  std::vector<ScheduleRow> rows;
+  double carpetArea = 0, builtUpArea = 0;  // totals of the rows
+  double floorBuiltUpArea = 0;
+};
+Schedule schedule(const Plan& p);
 
 Plan build(const Input& in);
 

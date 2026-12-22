@@ -41,9 +41,11 @@ jobs:
           cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build/core
           ctest --test-dir build/core --output-on-failure
-      - name: 50k-entity draft benchmark (recorded in the job summary; lavapipe, a CPU rasteriser)
+      - name: Benchmarks, 50k-entity draft (lavapipe, a CPU rasteriser) and a 200-wall plan (recorded in the job summary)
         run: |
           build/core/tests/aiocad_core_tests --gtest_filter=RenderDraft.FiftyThousandEntities \
+            | grep '\[ benchmark \]' | tee -a "$GITHUB_STEP_SUMMARY"
+          build/core/tests/model/aiocad_model_tests --gtest_filter=PlanAreas.TwoHundredWallsBuildQuickly \
             | grep '\[ benchmark \]' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: DXF exports read back by an independent reader (ezdxf audit)
         run: |
@@ -155,14 +157,14 @@ jobs:
             -DAIOCAD_SANITIZE=thread
           cmake --build build/tsan
           ctest --test-dir build/tsan --output-on-failure
-      - name: Fuzz the .aiocad loader, JSON, expressions and DXF import (1 min each)
+      - name: Fuzz the .aiocad loader, JSON, expressions, DXF import and the plan engine (1 min each)
         env: { CC: clang, CXX: clang++ }
         run: |
           cmake -S core -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DAIOCAD_MODEL_ONLY=ON \
             -DAIOCAD_BUILD_TESTS=OFF -DAIOCAD_FUZZ=ON -DAIOCAD_SANITIZE=address,undefined
           cmake --build build/fuzz
           mkdir -p fuzz-out
-          for t in load json expr dxf; do
+          for t in load json expr dxf plan; do
             mkdir -p "fuzz-work/$t"
             seeds="core/fuzz/corpus/$t"; len=65536
             [ "$t" = dxf ] && { seeds=tests/fixtures/dxf; len=262144; }
