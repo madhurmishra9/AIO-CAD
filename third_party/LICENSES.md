@@ -21,6 +21,7 @@ The manifest required by ADR-004. AIO-CAD itself is GPL-3.0-or-later (`LICENSE`)
 | Other transitive Dart packages (`cross_file`, `plugin_platform_interface`, `win32`, `xdg_directories`, …) | see `app/pubspec.lock` | BSD-3-Clause / MIT | — | listed on the in-app licences page |
 | miniz | 3.0.2 | MIT | static (vendored, `third_party/miniz`) | `.aiocad` zip container |
 | nlohmann/json | 3.12.0 | MIT | header-only (vendored, `third_party/nlohmann_json`) | `.aiocad` JSON members |
+| libdxfrw (LibreCAD's in-tree fork, `libraries/libdxfrw`) | LibreCAD `947d616` (upstream base 89b762b) | GPL-2.0-or-later, used under GPL-3 | static, built from source (`tools/fetch_libdxfrw.sh`, checksum-pinned in `versions.env`) | DXF import and export (ADR-016). Unmodified |
 | LibreCAD stroke font `standard.lff` (ISO 3098-2, by Rallaz) | LibreCAD `947d616` | GPL-2.0-or-later | embedded in the core (vendored, `third_party/fonts`) | drawing text (ADR-007 amendment) |
 | LibreCAD stroke font `simplex.lff` (Roman Simplex) | LibreCAD `947d616` | public domain (Hershey) + GPL-2.0-or-later (latin 1 and extended A additions) | embedded in the core (vendored, `third_party/fonts`) | drawing text. The Hershey Fonts were originally created by Dr. A. V. Hershey while working at the U. S. National Bureau of Standards. The format of the font data in this distribution was originally created by James Hurt, Cognition, Inc. (`third_party/fonts/HERSHEY-NOTICE.txt`) |
 
@@ -39,6 +40,8 @@ The manifest required by ADR-004. AIO-CAD itself is GPL-3.0-or-later (`LICENSE`)
 | Component | Licence | Use |
 |---|---|---|
 | GoogleTest | BSD-3-Clause | C++ unit tests |
+| ezdxf 1.4.5 (Python) | MIT | `tools/gen_dxf_corpus.py` writes the DXF test files; `tools/ci/audit_dxf.py` checks exports in CI; `tools/gen_aci_table.py` took the AutoCAD colour index palette (RGB values, `core/src/io/dxf_aci.cpp`) from it |
+| libFuzzer (LLVM) | Apache-2.0 WITH LLVM-exception | fuzz targets in `core/fuzz` |
 | ffigen | BSD-3-Clause | generating Dart bindings |
 | Filament `libfilamat` (host) | Apache-2.0 | `core/tools/matgen` material compiler |
 | Mesa lavapipe | MIT | software Vulkan for headless render tests |

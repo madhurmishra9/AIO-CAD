@@ -310,6 +310,14 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 
 **Alternatives.** Writing our own DXF reader and writer gives narrower coverage of real files. ODA's libraries are proprietary and paid (ruled out by ADR-004). ezdxf is Python, so it isn't usable in the app.
 
+**Implementation notes (M2 step 11).**
+- **Raw records.** libdxfrw doesn't hand the importer the group codes of entities it parses, so a small tokenizer (`dxf_tokens.cpp`) reads the file once more and keeps each entity record's groups (with VERTEX/ATTRIB/SEQEND subrecords). A record the adapter didn't convert, or whose conversion failed validation, becomes `dxf_raw`: section, record type, layer and owner block, and the groups as text, prefixed by a header with the source version and units.
+  - Handles, owner (330) and reactor groups and pointers to OBJECTS are dropped; HATCH loses its associativity links, and dimensions and leaders point at the `Standard` style. Everything else is replayed as it was.
+  - On export a record is replayed only into its own version or a later one with the same units, with new handles and owners. Records that need OBJECTS data AIO-CAD doesn't keep (images, multileaders, tables, R2013 ACIS…) are left out instead of being written broken.
+- **Dimensions** are converted for the five kinds the document models (linear, aligned, angular, radius, diameter). Their `*D` graphics blocks are dropped on import and regenerated on export. Angular dimensions are written as the two-line form: LibreCAD 2.2 draws no three-point angular dimensions.
+- **Colours** use AutoCAD's ACI palette (from ezdxf; libdxfrw's own table differs), with true colour where no index matches.
+- **Validation in CI:** ezdxf's audit on every export (no errors allowed, every dimension measurable), and LibreCAD 2.2's `dxf2pdf -a` on Linux, whose page must not be blank. `dxf2pdf` without `-a` prints a blank page for any drawing with rays or construction lines, the ezdxf originals included.
+
 ## ADR-017 — 2D geometry model
 
 **Status:** Accepted (M2)

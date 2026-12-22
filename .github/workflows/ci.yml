@@ -41,6 +41,23 @@ jobs:
           cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build/core
           ctest --test-dir build/core --output-on-failure
+      - name: DXF exports read back by an independent reader (ezdxf audit)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ezdxf"
+          "$RUNNER_TEMP/ezdxf/bin/pip" install -q ezdxf==1.4.5
+          "$RUNNER_TEMP/ezdxf/bin/python" -I tools/ci/audit_dxf.py build/core/tests/model/roundtrip_*.dxf \
+            build/core/tests/capi_export_r12.dxf
+      - name: DXF exports open in LibreCAD (headless dxf2pdf, page must not be blank)
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends librecad poppler-utils
+          tools/ci/librecad_check.sh linux-dxf-evidence build/core/tests/model/roundtrip_*.dxf \
+            build/core/tests/capi_export_r12.dxf
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-dxf-evidence
+          path: linux-dxf-evidence/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -103,6 +120,13 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clang libclang-rt-18-dev ninja-build
+      - id: ver
+        run: echo "libdxfrw=$(grep '^LIBDXFRW_LIBRECAD_COMMIT=' third_party/versions.env | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: .deps/libdxfrw
+          key: libdxfrw-${{ steps.ver.outputs.libdxfrw }}
+      - run: tools/fetch_libdxfrw.sh
       - name: Model tests under ASan + UBSan
         env: { CC: clang, CXX: clang++ }
         run: |
@@ -117,17 +141,19 @@ jobs:
             -DAIOCAD_SANITIZE=thread
           cmake --build build/tsan
           ctest --test-dir build/tsan --output-on-failure
-      - name: Fuzz the .aiocad loader (2 min)
+      - name: Fuzz the .aiocad loader, JSON, expressions and DXF import (1 min each)
         env: { CC: clang, CXX: clang++ }
         run: |
           cmake -S core -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DAIOCAD_MODEL_ONLY=ON \
             -DAIOCAD_BUILD_TESTS=OFF -DAIOCAD_FUZZ=ON -DAIOCAD_SANITIZE=address,undefined
           cmake --build build/fuzz
           mkdir -p fuzz-out
-          for t in load json expr; do
+          for t in load json expr dxf; do
             mkdir -p "fuzz-work/$t"
-            build/fuzz/fuzz/aiocad_${t}_fuzz -max_total_time=60 -max_len=65536 -artifact_prefix="fuzz-out/$t-" \
-              "fuzz-work/$t" "core/fuzz/corpus/$t"
+            seeds="core/fuzz/corpus/$t"; len=65536
+            [ "$t" = dxf ] && { seeds=tests/fixtures/dxf; len=262144; }
+            build/fuzz/fuzz/aiocad_${t}_fuzz -max_total_time=60 -max_len=$len -artifact_prefix="fuzz-out/$t-" \
+              "fuzz-work/$t" "$seeds"
           done
       - uses: actions/upload-artifact@v4
         if: failure()
