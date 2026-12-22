@@ -236,8 +236,11 @@ jobs:
                      for d in devices[runtime] if d["name"].startswith("iPhone")))')"
           echo "simulator $udid"
           xcrun simctl bootstatus "$udid" -b
-          flutter test integration_test/document_flow_test.dart -d "$udid"
-          flutter test integration_test/cube_test.dart -d "$udid"
+          # flutter drive, not flutter test: on the simulator `flutter test` reports a passing
+          # integration test as "no tests ran" (exit 79).
+          for t in document_flow_test cube_test; do
+            flutter drive --driver=test_driver/integration_test.dart --target=integration_test/$t.dart -d "$udid"
+          done
       - name: Flutter macOS build with CocoaPods (fallback path)
         working-directory: app
         run: |

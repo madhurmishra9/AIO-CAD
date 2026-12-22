@@ -40,3 +40,4 @@ The manifest required by ADR-004. AIO-CAD itself is GPL-3.0-or-later (`LICENSE`)
 | ffigen | BSD-3-Clause | generating Dart bindings |
 | Filament `libfilamat` (host) | Apache-2.0 | `core/tools/matgen` material compiler |
 | Mesa lavapipe | MIT | software Vulkan for headless render tests |
+| Flutter `integration_test`, `flutter_driver` (SDK) | BSD-3-Clause | integration tests on devices, simulators and desktops |
