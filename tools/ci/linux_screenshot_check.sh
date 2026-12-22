@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # CI only: starts the Linux release bundle under Xvfb with a one-box document
 # (tests/fixtures/one_box.aiocad, passed on the command line), takes a screenshot before and after
-# an orbit drag, and fails unless both show the box (tools/ci/check_cube_png.py).
+# an orbit drag, and fails unless both show the box (tools/ci/check_cube_png.py). Then opens the
+# DXF fixture, which shows in Draft mode, and fails unless its line work is on screen
+# (tools/ci/check_drawing_png.py).
 # Needs: Xvfb, xdotool, xwd (x11-apps), xwdtopnm + pnmtopng (netpbm).
 # Usage: tools/ci/linux_screenshot_check.sh BUNDLE_DIR OUT_DIR
 set -u
@@ -37,4 +39,15 @@ if cmp -s "$OUT/linux-app-1.png" "$OUT/linux-app-2.png"; then
   rc=1
 fi
 kill -0 $APP 2>/dev/null || { echo "app exited early (see linux-app.log)"; rc=1; }
+kill $APP 2>/dev/null; wait $APP 2>/dev/null
+
+# A drawing (M2): the DXF fixture opens in Draft mode, framed; its line work must be on screen.
+WORK2="$(mktemp -d)"
+cp "$ROOT/tests/fixtures/dxf/full_r2013.dxf" "$WORK2/drawing.dxf"
+(cd "$BUNDLE" && HOME="$WORK2" exec ./aio_cad "$WORK2/drawing.dxf") > "$OUT/linux-drawing.log" 2>&1 &
+APP=$!
+sleep 10
+shot linux-drawing.png
+python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/linux-drawing.png" || rc=1
+kill -0 $APP 2>/dev/null || { echo "app exited early (see linux-drawing.log)"; rc=1; }
 exit $rc

@@ -93,7 +93,17 @@ jobs:
         run: |
           xvfb-run -a flutter test integration_test/document_flow_test.dart -d linux
           xvfb-run -a flutter test integration_test/document_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
-      - name: Linux app screenshot check (a box on screen, orbit changes it)
+      - name: Linux draft flow (desktop, phone, and no Vulkan driver)
+        working-directory: app
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          xvfb-run -a flutter test integration_test/draft_flow_test.dart -d linux
+          xvfb-run -a flutter test integration_test/draft_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
+          VK_ICD_FILENAMES=/nonexistent/icd.json VK_DRIVER_FILES=/nonexistent/icd.json \
+            xvfb-run -a flutter test integration_test/draft_flow_test.dart -d linux --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+      - name: Linux C++ runtime check (engine errors are reported, not fatal)
+        run: tools/ci/linux_runtime_check.sh app/build/linux/x64/release/bundle linux-evidence
+      - name: Linux app screenshot check (a box on screen, orbit changes it; a drawing on screen)
         run: tools/ci/linux_screenshot_check.sh app/build/linux/x64/release/bundle linux-evidence
       - name: Linux kill test (kill -9 after the autosave, restart, recover)
         run: tools/ci/linux_kill_test.sh app/build/linux/x64/release/bundle linux-evidence
@@ -260,6 +270,7 @@ jobs:
         run: |
           flutter test integration_test/cube_test.dart -d macos
           flutter test integration_test/document_flow_test.dart -d macos
+          flutter test integration_test/draft_flow_test.dart -d macos
       - name: Integration tests on the iOS simulator
         working-directory: app
         run: |
@@ -278,7 +289,7 @@ jobs:
           logger=$!
           rc=0
           # The viewport is unavailable in the simulator (KNOWN_GAPS G25): the tests expect that.
-          for t in document_flow_test cube_test; do
+          for t in document_flow_test draft_flow_test cube_test; do
             flutter drive --driver=test_driver/integration_test.dart --target=integration_test/$t.dart -d "$udid" \
               --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true \
               || { rc=1; echo "::error::$t failed on the iOS simulator"; }
@@ -338,3 +349,4 @@ jobs:
         run: |
           flutter test integration_test/cube_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
           flutter test integration_test/document_flow_test.dart -d windows
+          flutter test integration_test/draft_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true

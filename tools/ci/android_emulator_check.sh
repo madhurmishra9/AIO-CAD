@@ -47,6 +47,16 @@ for attempt in 1 2; do
   adb -s "$DEV" shell am force-stop "$APP_ID" || true
 done
 
+draft_rc=1
+for attempt in 1 2; do
+  echo "== draft flow test, attempt $attempt" | tee -a "$OUT/emulator-draft-test.log"
+  timeout -k 30 900 flutter test integration_test/draft_flow_test.dart -d "$DEV" --timeout 10m 2>&1 \
+    | tee -a "$OUT/emulator-draft-test.log"
+  draft_rc=${PIPESTATUS[0]}
+  [[ "$draft_rc" == 0 ]] && break
+  adb -s "$DEV" shell am force-stop "$APP_ID" || true
+done
+
 # Release build, installed once; the variants relaunch it with different debug properties.
 timeout -k 30 900 flutter run --release -d "$DEV" --no-resident > "$OUT/run-release.log" 2>&1 || true
 
@@ -131,6 +141,7 @@ kill_rc=$?
 {
   echo "integration test exit code: $test_rc"
   echo "document flow test exit code: $flow_rc"
+  echo "draft flow test exit code: $draft_rc"
   echo "kill test exit code: $kill_rc"
   for name in "${VARIANTS[@]}"; do
     python3 -I "$ROOT/tools/ci/check_cube_png.py" "$OUT/screen-$name.png"
@@ -140,4 +151,4 @@ kill_rc=$?
 } 2>&1 | tee "$OUT/summary.txt"
 default_rc=$(sed -n 's/^default: exit //p' "$OUT/summary.txt")
 
-[[ "$test_rc" == 0 && "$flow_rc" == 0 && "$kill_rc" == 0 && "$default_rc" == 0 ]]
+[[ "$test_rc" == 0 && "$flow_rc" == 0 && "$draft_rc" == 0 && "$kill_rc" == 0 && "$default_rc" == 0 ]]
