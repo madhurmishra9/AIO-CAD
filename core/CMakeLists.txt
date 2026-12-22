@@ -230,6 +230,7 @@ if(AIOCAD_WITH_RENDER)
     file(READ "${_f}" _t)
     string(APPEND _matgen_text "${_t}")
   endforeach()
+  string(REPLACE "\r" "" _matgen_text "${_matgen_text}")  # as tools/build_materials.sh: CRLF checkouts
   string(SHA256 _matgen_hash "${_matgen_text}")
   string(SUBSTRING "${_matgen_hash}" 0 16 _matgen_hash)
   set(_stamp "${AIOCAD_MATERIALS_DIR}/.stamp")
