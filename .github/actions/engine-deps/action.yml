@@ -1,0 +1,25 @@
+name: Engine dependencies
+description: Fetch Filament for the target and the host, and compile materials (cached).
+inputs:
+  filament-target:
+    description: linux | android | macos | ios | windows
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: ver
+      shell: bash
+      run: echo "filament=$(grep '^FILAMENT_VERSION=' third_party/versions.env | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v4
+      with:
+        path: |
+          .deps/filament-v*.tgz
+        key: filament-${{ runner.os }}-${{ inputs.filament-target }}-${{ steps.ver.outputs.filament }}
+    - shell: bash
+      run: |
+        case "$(uname -s)" in Linux) host=linux;; Darwin) host=macos;; *) host=windows;; esac
+        tools/fetch_filament.sh --target "$host" --print-sha
+        if [ "${{ inputs.filament-target }}" != "$host" ]; then
+          tools/fetch_filament.sh --target "${{ inputs.filament-target }}" --print-sha
+        fi
+        tools/build_materials.sh

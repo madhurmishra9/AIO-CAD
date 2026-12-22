@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# CI only: starts the Linux release bundle under Xvfb with a one-box document
+# (tests/fixtures/one_box.aiocad, passed on the command line), takes a screenshot before and after
+# an orbit drag, and fails unless both show the box (tools/ci/check_cube_png.py).
+# Needs: Xvfb, xdotool, xwd (x11-apps), xwdtopnm + pnmtopng (netpbm).
+# Usage: tools/ci/linux_screenshot_check.sh BUNDLE_DIR OUT_DIR
+set -u
+BUNDLE="$(cd "$1" && pwd)"
+OUT="$(mkdir -p "$2" && cd "$2" && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+DISPLAY_NUM=:97
+
+Xvfb "$DISPLAY_NUM" -screen 0 1280x720x24 >/dev/null 2>&1 &
+XVFB=$!
+trap 'kill $APP $XVFB 2>/dev/null || true' EXIT
+sleep 2
+export DISPLAY="$DISPLAY_NUM"
+# A copy, so autosave and recent files never touch the repository; a fresh HOME for app data.
+WORK="$(mktemp -d)"
+cp "$ROOT/tests/fixtures/one_box.aiocad" "$WORK/one_box.aiocad"
+(cd "$BUNDLE" && HOME="$WORK" exec ./aio_cad "$WORK/one_box.aiocad") > "$OUT/linux-app.log" 2>&1 &
+APP=$!
+sleep 10
+
+shot() { xwd -root -silent | xwdtopnm 2>/dev/null | pnmtopng > "$OUT/$1"; }
+shot linux-app-1.png
+xdotool mousemove 640 400 mousedown 1 mousemove 690 410 mousemove 740 420 mousemove 790 430 mouseup 1
+sleep 2
+shot linux-app-2.png
+
+rc=0
+python3 -I "$ROOT/tools/ci/check_cube_png.py" "$OUT/linux-app-1.png" || rc=1
+python3 -I "$ROOT/tools/ci/check_cube_png.py" "$OUT/linux-app-2.png" || rc=1
+if cmp -s "$OUT/linux-app-1.png" "$OUT/linux-app-2.png"; then
+  echo "orbit drag did not change the image"
+  rc=1
+fi
+kill -0 $APP 2>/dev/null || { echo "app exited early (see linux-app.log)"; rc=1; }
+exit $rc

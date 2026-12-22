@@ -1,0 +1,24 @@
+name: OCCT
+description: Restore or build OCCT for one target (tools/build_occt.sh), cached by the hash of its build recipe (--print-recipe).
+inputs:
+  target:
+    description: linux | android-arm64 | android-x86_64 | macos | ios | iossim | windows
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      run: |
+        # Keyed by the build inputs (pin, NDK, configure options), not by the script's bytes.
+        tag=$(grep '^OCCT_TAG=' third_party/versions.env | cut -d= -f2)
+        recipe=$(tools/build_occt.sh --target "${{ inputs.target }}" --print-recipe | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16)
+        echo "key=occt-${{ inputs.target }}-${tag}-${recipe}" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: .deps/occt/${{ inputs.target }}/install
+        key: ${{ steps.key.outputs.key }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: tools/build_occt.sh --target ${{ inputs.target }}

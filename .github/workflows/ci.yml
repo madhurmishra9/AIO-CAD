@@ -1,0 +1,285 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.50.3"
+
+jobs:
+  # ---------------------------------------------------------------- Linux: core + app
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clang ninja-build pkg-config \
+            libc++-dev libc++abi-dev libgtk-3-dev xvfb mesa-vulkan-drivers libvulkan-dev libegl-dev \
+            libgles-dev libx11-dev libclang-dev xdotool x11-apps netpbm
+      - uses: ./.github/actions/occt
+        with: { target: linux }
+      - uses: ./.github/actions/engine-deps
+        with: { filament-target: linux }
+      - name: Core build + tests (headless Vulkan via lavapipe)
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/core
+          ctest --test-dir build/core --output-on-failure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-render-test-output
+          path: build/core/tests/*.ppm
+          if-no-files-found: ignore
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
+      - name: Flutter analyze + unit and shell widget tests (with the built engine)
+        working-directory: app
+        env:
+          AIOCAD_CORE_LIB: ${{ github.workspace }}/build/core/libaiocad_core.so
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+      - name: Dart FFI tests against the built core (engine, document, jobs)
+        working-directory: app/packages/aiocad_viewport
+        env:
+          AIOCAD_CORE_LIB: ${{ github.workspace }}/build/core/libaiocad_core.so
+        run: flutter test
+      - name: Linux app build
+        working-directory: app
+        env: { CC: clang, CXX: clang++ }
+        run: flutter build linux --release
+      - name: Linux integration test (Xvfb)
+        working-directory: app
+        env: { CC: clang, CXX: clang++ }
+        run: xvfb-run -a flutter test integration_test/cube_test.dart -d linux
+      - name: Linux document flow (desktop layout, then phone layout with app storage)
+        working-directory: app
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          xvfb-run -a flutter test integration_test/document_flow_test.dart -d linux
+          xvfb-run -a flutter test integration_test/document_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
+      - name: Linux app screenshot check (a box on screen, orbit changes it)
+        run: tools/ci/linux_screenshot_check.sh app/build/linux/x64/release/bundle linux-evidence
+      - name: Linux kill test (kill -9 after the autosave, restart, recover)
+        run: tools/ci/linux_kill_test.sh app/build/linux/x64/release/bundle linux-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-app-evidence
+          path: linux-evidence/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aio-cad-linux-x64
+          path: app/build/linux/x64/release/bundle
+
+  # ---------------------------------------------------------------- Model: sanitizers + fuzzing
+  # Document model and file format only (no OCCT/Filament), so this job takes a few minutes.
+  model-sanitizers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clang libclang-rt-18-dev ninja-build
+      - name: Model tests under ASan + UBSan
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          cmake -S core -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DAIOCAD_MODEL_ONLY=ON \
+            -DAIOCAD_SANITIZE=address,undefined
+          cmake --build build/asan
+          ctest --test-dir build/asan --output-on-failure
+      - name: Model tests under TSan
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          cmake -S core -B build/tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DAIOCAD_MODEL_ONLY=ON \
+            -DAIOCAD_SANITIZE=thread
+          cmake --build build/tsan
+          ctest --test-dir build/tsan --output-on-failure
+      - name: Fuzz the .aiocad loader (2 min)
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          cmake -S core -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DAIOCAD_MODEL_ONLY=ON \
+            -DAIOCAD_BUILD_TESTS=OFF -DAIOCAD_FUZZ=ON -DAIOCAD_SANITIZE=address,undefined
+          cmake --build build/fuzz
+          mkdir -p fuzz-out
+          for t in load json; do
+            mkdir -p "fuzz-work/$t"
+            build/fuzz/fuzz/aiocad_${t}_fuzz -max_total_time=60 -max_len=65536 -artifact_prefix="fuzz-out/$t-" \
+              "fuzz-work/$t" "core/fuzz/corpus/$t"
+          done
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-crashes
+          path: fuzz-out/
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------- Android: APK + emulator
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clang ninja-build libc++-dev libc++abi-dev libx11-dev
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - name: Android NDK
+        run: |
+          ndk=$(grep '^ANDROID_NDK_VERSION=' third_party/versions.env | cut -d= -f2)
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" "cmake;3.22.1" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/occt
+        with: { target: android-arm64 }
+      - uses: ./.github/actions/occt
+        with: { target: android-x86_64 }
+      - uses: ./.github/actions/engine-deps
+        with: { filament-target: android }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
+      - name: Build APKs
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aio-cad-android-apks
+          path: app/build/app/outputs/flutter-apk/*.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Emulator integration test
+        timeout-minutes: 45
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          # GLES 3.0 translator. (swangle_indirect was too slow and lost adb on the runners.)
+          # Filament outputs a white frame here (KNOWN_GAPS G16); the script probes variants.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          # Integration test, screenshots with and without Impeller, logcat, and a pixel check
+          # that the cube is actually on screen (the frame counter alone doesn't prove that).
+          script: tools/ci/android_emulator_check.sh emulator-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-emulator-evidence
+          path: emulator-evidence/
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------- Apple: macOS + iOS build spike
+  apple:
+    runs-on: macos-15
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ninja
+      - uses: ./.github/actions/occt
+        with: { target: macos }
+      - uses: ./.github/actions/occt
+        with: { target: ios }
+      - uses: ./.github/actions/occt
+        with: { target: iossim }
+      - uses: ./.github/actions/engine-deps
+        with: { filament-target: ios }
+      - name: Core build + tests (macOS host)
+        run: |
+          cmake -S core -B build/core-macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+          cmake --build build/core-macos
+          ctest --test-dir build/core-macos --output-on-failure
+      - name: AIOCADCore.xcframework (macOS, iOS, iOS simulator)
+        run: tools/build_apple_framework.sh
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
+      - name: Flutter macOS + iOS builds (Swift Package Manager; no codesign)
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build macos --release
+          flutter build ios --release --no-codesign
+          flutter build ios --simulator
+      - name: Integration tests on macOS (Metal)
+        working-directory: app
+        run: |
+          flutter test integration_test/cube_test.dart -d macos
+          flutter test integration_test/document_flow_test.dart -d macos
+      - name: Integration tests on the iOS simulator
+        working-directory: app
+        run: |
+          udid="$(xcrun simctl list devices available --json | python3 -I -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime in sorted(devices, reverse=True) if "iOS" in runtime
+                     for d in devices[runtime] if d["name"].startswith("iPhone")))')"
+          echo "simulator $udid"
+          xcrun simctl bootstatus "$udid" -b
+          flutter test integration_test/document_flow_test.dart -d "$udid"
+          flutter test integration_test/cube_test.dart -d "$udid"
+      - name: Flutter macOS build with CocoaPods (fallback path)
+        working-directory: app
+        run: |
+          flutter config --no-enable-swift-package-manager
+          flutter build macos --release
+          flutter config --enable-swift-package-manager
+
+  # ---------------------------------------------------------------- Windows: core + app build
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 240
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ./.github/actions/occt
+        with: { target: windows }
+      - uses: ./.github/actions/engine-deps
+        with: { filament-target: windows }
+      - name: Core build + tests
+        run: |
+          cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+          cmake --build build/core
+          # The runner has no GPU driver (no Vulkan ICD, only GDI OpenGL 1.1), so the GPU render tests
+          # can't run here; they run on Linux (lavapipe) and macOS (Metal).
+          echo "Skipping Render* GPU tests on Windows: no GPU driver on the runner"
+          export PATH="$PWD/.deps/occt/windows/install/bin:$PWD/build/core:$PATH"
+          ctest --test-dir build/core --output-on-failure -E '^Render'
+          # Without Vulkan the viewport must fail with an error, not crash (KNOWN_GAPS G13).
+          AIOCAD_EXPECT_NO_VULKAN=1 build/core/tests/aiocad_core_tests.exe --gtest_filter=NoVulkan.ViewportFailsSoftly
+
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
+      - name: Flutter Windows build
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build windows --release
+      - name: Integration test on Windows (no GPU on the runner)
+        working-directory: app
+        # Debug build: also checks that a Debug app links the release-built engine (core/CMakeLists.txt).
+        run: |
+          flutter test integration_test/cube_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+          flutter test integration_test/document_flow_test.dart -d windows

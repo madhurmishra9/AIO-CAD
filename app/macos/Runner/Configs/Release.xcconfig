@@ -1,0 +1,7 @@
+#include "../../Flutter/Flutter-Release.xcconfig"
+#include "Warnings.xcconfig"
+
+// The engine (AIOCADCore.framework) is arm64 only: Filament publishes no Intel Mac
+// libraries (docs/KNOWN_GAPS.md G14).
+ARCHS = arm64
+EXCLUDED_ARCHS = x86_64

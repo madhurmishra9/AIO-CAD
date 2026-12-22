@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * aiocad_core.h — the only public interface of the AIO-CAD engine (ADR-002).
+ *
+ * Rules:
+ *  - Plain C99. No C++ types, no exceptions across this boundary, no enum-typed parameters.
+ *  - Functions return AC_OK (0) or a negative AC_ERR_* code; details via ac_last_error()
+ *    (thread-local, valid until the next failing call on the same thread).
+ *  - Opaque handles are created/destroyed only through this API.
+ *  - Functions marked [any thread] may be called from any thread; others say otherwise.
+ *
+ * Dart bindings are generated from this file by ffigen (bindings/ffigen.yaml).
+ */
+#ifndef AIOCAD_CORE_H
+#define AIOCAD_CORE_H
+
+#include <stdint.h>
+#include <stddef.h>
+
+#if defined(_WIN32)
+#  if defined(AIOCAD_CORE_BUILD)
+#    define AC_API __declspec(dllexport)
+#  else
+#    define AC_API __declspec(dllimport)
+#  endif
+#else
+#  define AC_API __attribute__((visibility("default")))
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ------------------------------------------------------------------ status */
+
+/* Status codes returned as int32_t. */
+enum {
+  AC_OK = 0,
+  AC_ERR_INVALID_ARGUMENT = -1,
+  AC_ERR_GEOMETRY = -2,
+  AC_ERR_RENDER = -3,
+  AC_ERR_IO = -4,
+  AC_ERR_NOT_FOUND = -5,  /* no such entity or property */
+  AC_ERR_STATE = -6,      /* not valid now, e.g. no open transaction, nothing to undo */
+  AC_ERR_FORMAT = -7,     /* malformed, unsupported or newer file */
+  AC_ERR_CANCELLED = -8,  /* job cancelled */
+  AC_ERR_INTERNAL = -100
+};
+
+/** Message for the last failure on the calling thread, or "" if none. [any thread] */
+AC_API const char* ac_last_error(void);
+
+/* ----------------------------------------------------------------- version */
+
+/** Engine version string, e.g. "0.0.1". Static storage. [any thread] */
+AC_API const char* ac_version(void);
+/** OCCT version string, e.g. "7.9.3". Static storage. [any thread] */
+AC_API const char* ac_occt_version(void);
+/** Filament version string, e.g. "1.82.0" (or "none" if built without rendering). [any thread] */
+AC_API const char* ac_renderer_version(void);
+
+/* ---------------------------------------------------------------- geometry */
+
+/** Volume (mm^3) of an OCCT box of the given size (mm). M0 smoke test of the kernel. [any thread] */
+AC_API int32_t ac_box_volume(double w, double h, double d, double* out_volume);
+
+/** Triangle and edge-segment counts of the meshed box. [any thread] */
+AC_API int32_t ac_box_mesh_stats(double w, double h, double d,
+                                 int32_t* out_triangles, int32_t* out_edge_segments);
+
+/* ---------------------------------------------------------------- document */
+/*
+ * A document holds entities with stable 64-bit ids. Every change happens inside a transaction
+ * (begin ... commit); each committed transaction is one undo step.
+ *
+ * Threading: one thread edits a document (the UI); getters may be called from any thread.
+ * Getters see the open transaction's pending state when one is open, so the editing thread can
+ * read back what it just changed.
+ *
+ * Strings out: the caller passes a buffer; at most capacity-1 bytes plus a NUL are written and
+ * *out_len receives the full length. If *out_len >= capacity, call again with a bigger buffer.
+ *
+ * Lengths are millimetres; angles are degrees.
+ */
+
+typedef struct ac_document ac_document;
+
+/* Property value kinds (ac_document_get_kind). */
+enum {
+  AC_VALUE_NUMBER = 0,
+  AC_VALUE_INT = 1,
+  AC_VALUE_BOOL = 2,
+  AC_VALUE_STRING = 3,
+  AC_VALUE_COLOUR = 4, /* uint32 0xRRGGBBAA; 0 = by layer */
+  AC_VALUE_REF = 5     /* entity id */
+};
+
+/* Ids of the entities every document has. */
+#define AC_ENTITY_DOCUMENT ((uint64_t)1) /* settings: "units", "current_layer" */
+#define AC_ENTITY_DEFAULT_LAYER ((uint64_t)2)
+
+/** New document with the settings entity and layer "0". [any thread] */
+AC_API int32_t ac_document_create(ac_document** out);
+/** Release a document. Viewports showing it keep their own reference. [any thread] */
+AC_API void ac_document_destroy(ac_document* doc);
+
+/** Increments on every commit, undo and redo. [any thread] */
+AC_API uint64_t ac_document_revision(const ac_document* doc);
+/** 1 if there are changes since the last save or load, else 0. [any thread] */
+AC_API int32_t ac_document_is_dirty(const ac_document* doc);
+/** Mark the current state as saved (the save job does this itself) or as unsaved (dirty=1). */
+AC_API void ac_document_set_dirty(ac_document* doc, int32_t dirty);
+
+AC_API int32_t ac_document_begin(ac_document* doc, const char* label);
+/** Validate and apply; on failure nothing changes, the transaction is discarded and an error is returned. */
+AC_API int32_t ac_document_commit(ac_document* doc);
+AC_API void ac_document_abort(ac_document* doc);
+
+/** Create an entity with default properties. name may be NULL or "" for an automatic name ("Box 3"). */
+AC_API int32_t ac_document_create_entity(ac_document* doc, const char* type, const char* name, uint64_t* out_id);
+AC_API int32_t ac_document_remove_entity(ac_document* doc, uint64_t id);
+AC_API int32_t ac_document_rename_entity(ac_document* doc, uint64_t id, const char* name);
+
+AC_API int32_t ac_document_set_number(ac_document* doc, uint64_t id, const char* prop, double value);
+AC_API int32_t ac_document_set_int(ac_document* doc, uint64_t id, const char* prop, int64_t value);
+AC_API int32_t ac_document_set_bool(ac_document* doc, uint64_t id, const char* prop, int32_t value);
+AC_API int32_t ac_document_set_string(ac_document* doc, uint64_t id, const char* prop, const char* value);
+AC_API int32_t ac_document_set_colour(ac_document* doc, uint64_t id, const char* prop, uint32_t rgba);
+AC_API int32_t ac_document_set_ref(ac_document* doc, uint64_t id, const char* prop, uint64_t target);
+
+/** Ids of all entities (type NULL or "") or of one type, ascending. Writes min(count, capacity). */
+AC_API int32_t ac_document_list(const ac_document* doc, const char* type, uint64_t* ids, size_t capacity,
+                                size_t* out_count);
+/** 1 if the entity exists. [any thread] */
+AC_API int32_t ac_document_exists(const ac_document* doc, uint64_t id);
+AC_API int32_t ac_document_entity_type(const ac_document* doc, uint64_t id, char* buf, size_t capacity,
+                                       size_t* out_len);
+AC_API int32_t ac_document_entity_name(const ac_document* doc, uint64_t id, char* buf, size_t capacity,
+                                       size_t* out_len);
+AC_API int32_t ac_document_get_kind(const ac_document* doc, uint64_t id, const char* prop, int32_t* out_kind);
+AC_API int32_t ac_document_get_number(const ac_document* doc, uint64_t id, const char* prop, double* out);
+AC_API int32_t ac_document_get_int(const ac_document* doc, uint64_t id, const char* prop, int64_t* out);
+AC_API int32_t ac_document_get_bool(const ac_document* doc, uint64_t id, const char* prop, int32_t* out);
+AC_API int32_t ac_document_get_string(const ac_document* doc, uint64_t id, const char* prop, char* buf,
+                                      size_t capacity, size_t* out_len);
+AC_API int32_t ac_document_get_colour(const ac_document* doc, uint64_t id, const char* prop, uint32_t* out);
+AC_API int32_t ac_document_get_ref(const ac_document* doc, uint64_t id, const char* prop, uint64_t* out);
+
+/** 1/0. [any thread] */
+AC_API int32_t ac_document_can_undo(const ac_document* doc);
+AC_API int32_t ac_document_can_redo(const ac_document* doc);
+AC_API int32_t ac_document_undo_label(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+AC_API int32_t ac_document_redo_label(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+AC_API int32_t ac_document_undo(ac_document* doc);
+AC_API int32_t ac_document_redo(ac_document* doc);
+
+/**
+ * Called after every commit, undo and redo, on the thread that made the change, after the
+ * document's locks are released. May call getters; must not edit the document.
+ */
+typedef void (*ac_document_callback)(void* user_data, uint64_t revision);
+AC_API int32_t ac_document_add_listener(ac_document* doc, ac_document_callback cb, void* user_data,
+                                        uint64_t* out_token);
+AC_API void ac_document_remove_listener(ac_document* doc, uint64_t token);
+/**
+ * Entities changed after `revision` (ascending ids, at most capacity written, *out_count = total).
+ * *out_complete = 0 if the change log no longer reaches back that far: treat everything as changed.
+ */
+AC_API int32_t ac_document_changed_since(const ac_document* doc, uint64_t revision, uint64_t* ids,
+                                         size_t capacity, size_t* out_count, int32_t* out_complete);
+
+/* ---------------------------------------------------------------- .aiocad files
+ * Synchronous and safe on any thread; the UI calls them through jobs (ac_job_*) so it never
+ * blocks. Files are untrusted: malformed, damaged or newer files give AC_ERR_FORMAT with a
+ * message for the user. */
+
+/** Highest .aiocad schema this build reads and the one it writes. */
+AC_API int32_t ac_file_schema_version(void);
+/**
+ * Crash-safe save to a local path: writes "<path>.tmp", flushes it, renames it over `path`.
+ * After a crash the file holds the old or the new document, never a mix. Marks the document
+ * saved (edits made while saving keep it dirty). AC_ERR_IO with the OS reason on failure.
+ */
+AC_API int32_t ac_document_save(ac_document* doc, const char* path);
+AC_API int32_t ac_document_load(const char* path, ac_document** out);
+AC_API int32_t ac_document_load_bytes(const uint8_t* data, size_t size, ac_document** out);
+
+/** An immutable byte buffer owned by the core. */
+typedef struct ac_bytes ac_bytes;
+AC_API const uint8_t* ac_bytes_data(const ac_bytes* bytes);
+AC_API size_t ac_bytes_size(const ac_bytes* bytes);
+AC_API void ac_bytes_destroy(ac_bytes* bytes);
+/**
+ * The document as .aiocad bytes, for destinations that aren't paths (Android SAF, iOS document
+ * URIs). Doesn't change the dirty state: once the bytes are safely written, pass
+ * *out_save_token to ac_document_mark_saved.
+ */
+AC_API int32_t ac_document_serialize(ac_document* doc, ac_bytes** out, uint64_t* out_save_token);
+AC_API void ac_document_mark_saved(ac_document* doc, uint64_t save_token);
+
+/* ---------------------------------------------------------------- jobs (ADR-009)
+ * Long operations run on the core's worker pool and never block the caller. The callback is
+ * called exactly once, from a worker thread, when the job has finished: done, failed or
+ * cancelled, with its final status. That also holds after ac_job_destroy, so keep user_data
+ * valid until the callback. In the callback, only record the status or hand it to another
+ * thread (Dart: NativeCallable.listener); don't call ac_job_wait on the same job there. */
+
+typedef struct ac_job ac_job;
+typedef void (*ac_job_callback)(void* user_data, int32_t status);
+
+/** Crash-safe save of the committed state (see ac_document_save). Can be cancelled until the
+ * file is written. */
+AC_API int32_t ac_job_save(ac_document* doc, const char* path, ac_job_callback cb, void* user_data,
+                           ac_job** out);
+/** Load; on success take the document with ac_job_take_document. */
+AC_API int32_t ac_job_load(const char* path, ac_job_callback cb, void* user_data, ac_job** out);
+/** As ac_job_load, from bytes (copied, so the caller may free them at once). */
+AC_API int32_t ac_job_load_bytes(const uint8_t* data, size_t size, ac_job_callback cb, void* user_data,
+                                 ac_job** out);
+/** ac_document_serialize as a job; take the result with ac_job_take_bytes. */
+AC_API int32_t ac_job_serialize(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
+
+/** Fraction done, 0..1. [any thread] */
+AC_API double ac_job_progress(const ac_job* job);
+/** Ask the job to stop; it then finishes with AC_ERR_CANCELLED unless it was past the point of no
+ * return (a save that is writing completes). [any thread] */
+AC_API void ac_job_cancel(ac_job* job);
+/** 1 once the job has finished and its callback has returned, else 0. */
+AC_API int32_t ac_job_is_finished(const ac_job* job);
+/** Block until finished (timeout_ms < 0: no limit). AC_OK when finished, AC_ERR_STATE on timeout. */
+AC_API int32_t ac_job_wait(ac_job* job, int32_t timeout_ms);
+/** The job's final status (AC_OK or an error) in *out_status. AC_ERR_STATE while still running. */
+AC_API int32_t ac_job_status(const ac_job* job, int32_t* out_status);
+/** The final error message ("" on success), per the string-out convention. */
+AC_API int32_t ac_job_error(const ac_job* job, char* buf, size_t capacity, size_t* out_len);
+/** A finished load job's document; ownership passes to the caller. Once only. */
+AC_API int32_t ac_job_take_document(ac_job* job, ac_document** out);
+/** A finished serialize job's bytes and save token (see ac_document_serialize). Once only. */
+AC_API int32_t ac_job_take_bytes(ac_job* job, ac_bytes** out, uint64_t* out_save_token);
+/** Release the handle. A running job is cancelled; its callback still fires. [any thread] */
+AC_API void ac_job_destroy(ac_job* job);
+
+/* ---------------------------------------------------------------- viewport */
+
+typedef struct ac_viewport ac_viewport;
+
+/* Rendering backends. Passed as int32_t (enum sizes are implementation-defined across FFI). */
+enum {
+  AC_BACKEND_DEFAULT = 0, /* platform default: GLES on Android, Metal on Apple, Vulkan elsewhere */
+  AC_BACKEND_OPENGL = 1,
+  AC_BACKEND_VULKAN = 2,
+  AC_BACKEND_METAL = 3
+};
+
+/** swapchain_flags: native_window is a CVPixelBufferRef (iOS/macOS). */
+#define AC_SWAPCHAIN_APPLE_CVPIXELBUFFER ((uint64_t)1 << 0)
+
+/**
+ * Called on the engine's render thread after a new frame is available:
+ *  - window/pixel-buffer mode: the frame was presented to native_window;
+ *  - offscreen mode: ac_viewport_copy_rgba() now returns the new frame.
+ * Must not call back into the viewport synchronously except ac_viewport_copy_rgba().
+ */
+typedef void (*ac_frame_callback)(void* user_data, uint64_t frame_number);
+
+typedef struct ac_viewport_desc {
+  int32_t backend; /* AC_BACKEND_* */
+  /** ANativeWindow* (Android), CVPixelBufferRef (Apple, with the flag below), or NULL for offscreen. */
+  void* native_window;
+  uint64_t swapchain_flags;
+  uint32_t width;   /* pixels */
+  uint32_t height;  /* pixels */
+  ac_frame_callback on_frame; /* may be NULL */
+  void* user_data;
+} ac_viewport_desc;
+
+/** Create a viewport with an empty scene (see ac_viewport_set_document). [any thread] */
+AC_API int32_t ac_viewport_create(const ac_viewport_desc* desc, ac_viewport** out);
+/** Destroy a viewport; blocks until the render thread has shut down. [any thread, not from on_frame] */
+AC_API void ac_viewport_destroy(ac_viewport* vp);
+
+/** Which backend was actually created (after fallbacks). [any thread] */
+AC_API int32_t ac_viewport_backend(const ac_viewport* vp);
+
+/** Replace the native window (e.g. Android surface recreated). NULL detaches. Blocks until done. [any thread] */
+AC_API int32_t ac_viewport_set_native_window(ac_viewport* vp, void* native_window,
+                                             uint64_t swapchain_flags, uint32_t width, uint32_t height);
+/** Resize (offscreen mode, or window mode after the platform resized the surface). [any thread] */
+AC_API int32_t ac_viewport_resize(ac_viewport* vp, uint32_t width, uint32_t height);
+
+/**
+ * Show a document: every box, coloured by its own or its layer's colour, hidden when its layer
+ * is hidden. Follows later edits, undo and redo by itself (meshing runs on the worker pool) and
+ * frames the scene once the first meshes are in. The viewport keeps its own reference to the
+ * document. doc = NULL clears the scene.
+ */
+AC_API int32_t ac_viewport_set_document(ac_viewport* vp, ac_document* doc);
+/** Frame all visible items ("zoom to fit"). */
+AC_API int32_t ac_viewport_fit_all(ac_viewport* vp);
+/** Block until the viewport shows the document's current committed state (timeout_ms < 0: no
+ * limit). AC_ERR_STATE on timeout; AC_OK at once with no document. Tests and screenshots. */
+AC_API int32_t ac_viewport_wait_idle(ac_viewport* vp, int32_t timeout_ms);
+/** Replace the scene with one box of the given size in mm (test scene; detaches any document). */
+AC_API int32_t ac_viewport_set_box(ac_viewport* vp, double w, double h, double d);
+
+/** Orbit the camera by yaw/pitch in degrees. Schedules a frame. [any thread] */
+AC_API int32_t ac_viewport_orbit(ac_viewport* vp, float yaw_deg, float pitch_deg);
+/** Multiply camera distance by factor (>1 zooms out). Schedules a frame. [any thread] */
+AC_API int32_t ac_viewport_zoom(ac_viewport* vp, float factor);
+
+/** Schedule a frame (no-op if one is pending). [any thread] */
+AC_API int32_t ac_viewport_request_frame(ac_viewport* vp);
+/** Render one frame and wait until it is available. For tests and first frames. [any thread] */
+AC_API int32_t ac_viewport_render_sync(ac_viewport* vp);
+
+/** Number of frames produced so far. [any thread] */
+AC_API uint64_t ac_viewport_frame_count(const ac_viewport* vp);
+
+/** Offscreen mode: size of the latest frame (0x0 if none yet). [any thread] */
+AC_API int32_t ac_viewport_frame_size(ac_viewport* vp, uint32_t* out_w, uint32_t* out_h);
+
+/**
+ * Offscreen mode: copy the latest frame as tightly packed RGBA8, top row first.
+ * dst_size must be >= width*height*4. Writes the frame size to out_w/out_h. [any thread]
+ */
+AC_API int32_t ac_viewport_copy_rgba(ac_viewport* vp, uint8_t* dst, size_t dst_size,
+                                     uint32_t* out_w, uint32_t* out_h);
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#endif /* AIOCAD_CORE_H */

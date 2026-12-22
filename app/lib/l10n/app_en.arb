@@ -1,0 +1,267 @@
+{
+  "@@locale": "en",
+  "appTitle": "AIO-CAD",
+  "about": "About",
+  "home": "Home",
+  "more": "More",
+  "backToDocument": "Back to the document",
+  "engineMissing": "The AIO-CAD engine could not be loaded on this device.",
+  "newDocument": "New",
+  "openDocument": "Open…",
+  "importDocument": "Import…",
+  "untitled": "Untitled {n}",
+  "@untitled": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "opening": "Opening…",
+  "saving": "Saving…",
+  "save": "Save",
+  "saveAs": "Save as…",
+  "saveTitle": "Save as",
+  "exportCopy": "Export a copy…",
+  "replaceTitle": "Replace document?",
+  "replaceMessage": "A document named “{name}” already exists on this device. Replace it?",
+  "@replaceMessage": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "replace": "Replace",
+  "cancel": "Cancel",
+  "discard": "Discard",
+  "dontSave": "Don’t save",
+  "unsavedTitle": "Save changes to “{title}”?",
+  "@unsavedTitle": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "unsavedMessage": "Your changes will be lost if you don’t save them.",
+  "recoverTitle": "Recover unsaved changes",
+  "recoverMessage": "AIO-CAD closed before these documents were saved. Their autosaved copies can be reopened.",
+  "recover": "Recover",
+  "autosavedAt": "Autosaved {when}",
+  "@autosavedAt": {
+    "placeholders": {
+      "when": {
+        "type": "DateTime",
+        "format": "d MMM y, HH:mm",
+        "isCustomDateFormat": "true"
+      }
+    }
+  },
+  "openDocuments": "Open documents",
+  "recentFiles": "Recent files",
+  "openedAt": "Opened {when}",
+  "@openedAt": {
+    "placeholders": {
+      "when": {
+        "type": "DateTime",
+        "format": "d MMM y, HH:mm",
+        "isCustomDateFormat": "true"
+      }
+    }
+  },
+  "onThisDevice": "On this device",
+  "switchDocument": "Switch document…",
+  "closeDocument": "Close",
+  "closeWhat": "Close {title}",
+  "@closeWhat": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "unitsTitle": "Units",
+  "unitsMenu": "Units: {units}",
+  "@unitsMenu": {
+    "placeholders": {
+      "units": {
+        "type": "String"
+      }
+    }
+  },
+  "fitView": "Fit view",
+  "undo": "Undo",
+  "redo": "Redo",
+  "undoWhat": "Undo {what}",
+  "@undoWhat": {
+    "placeholders": {
+      "what": {
+        "type": "String"
+      }
+    }
+  },
+  "redoWhat": "Redo {what}",
+  "@redoWhat": {
+    "placeholders": {
+      "what": {
+        "type": "String"
+      }
+    }
+  },
+  "modePart": "Part",
+  "modeDraft": "Draft",
+  "modePlan": "Plan",
+  "modeLater": "{mode} · {milestone}",
+  "@modeLater": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      },
+      "milestone": {
+        "type": "String"
+      }
+    }
+  },
+  "arrivesIn": "{mode} mode arrives in milestone {milestone}",
+  "@arrivesIn": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      },
+      "milestone": {
+        "type": "String"
+      }
+    }
+  },
+  "toolBox": "Box",
+  "toolBoxTip": "Add a box (M1 test primitive)",
+  "objects": "Objects",
+  "properties": "Properties",
+  "layers": "Layers",
+  "emptyHint": "Add a box with the Box tool.",
+  "nothingSelected": "Select an object to edit its properties.",
+  "noObjects": "No objects yet.",
+  "boxPrimitive": "Box (M1 test primitive)",
+  "boxName": "Box {n}",
+  "@boxName": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "propName": "Name",
+  "propWidth": "Width",
+  "propDepth": "Depth",
+  "propHeight": "Height",
+  "propX": "X",
+  "propY": "Y",
+  "propZ": "Z",
+  "propLayer": "Layer",
+  "propColour": "Colour",
+  "byLayer": "By layer",
+  "ownColour": "Own colour",
+  "colourTitle": "Colour",
+  "notALength": "“{input}” is not a length",
+  "@notALength": {
+    "placeholders": {
+      "input": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteWhat": "Delete {name}",
+  "@deleteWhat": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "addLayer": "Add layer",
+  "layerName": "Layer {n}",
+  "@layerName": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "renameLayer": "Rename layer",
+  "rename": "Rename",
+  "hideLayer": "Hide layer",
+  "showLayer": "Show layer",
+  "layerColour": "Layer colour",
+  "makeCurrentLayer": "Put new objects on this layer",
+  "currentLayer": "New objects go here",
+  "opAddBox": "Add box",
+  "opChange": "Change {property}",
+  "@opChange": {
+    "placeholders": {
+      "property": {
+        "type": "String"
+      }
+    }
+  },
+  "opRename": "Rename",
+  "opColour": "Change colour",
+  "opLayer": "Change layer",
+  "opDelete": "Delete {name}",
+  "@opDelete": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "opAddLayer": "Add layer",
+  "opShowLayer": "Show layer",
+  "opHideLayer": "Hide layer",
+  "opCurrentLayer": "Change current layer",
+  "opUnits": "Change units",
+  "jobPercent": "{percent} %",
+  "@jobPercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "jobCancelling": "Cancelling…",
+  "versionLine": "Version {version}",
+  "@versionLine": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "licenceNotice": "AIO-CAD is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3 or (at your option) any later version. It comes with ABSOLUTELY NO WARRANTY. The source code is available at:",
+  "copySourceLink": "Copy source link",
+  "openSourceLicences": "Open-source licences",
+  "diagnostics": "Diagnostics",
+  "kernelCheck": "Kernel check: 120×80×40 mm box = {volume} mm³ · 40×30×20 mesh {triangles} triangles, {edges} edge segments",
+  "@kernelCheck": {
+    "placeholders": {
+      "volume": {
+        "type": "String"
+      },
+      "triangles": {
+        "type": "int"
+      },
+      "edges": {
+        "type": "int"
+      }
+    }
+  },
+  "viewportBackend": "Viewport backend: {backend}",
+  "@viewportBackend": {
+    "placeholders": {
+      "backend": {
+        "type": "String"
+      }
+    }
+  },
+  "viewportStarting": "Viewport starting…"
+}

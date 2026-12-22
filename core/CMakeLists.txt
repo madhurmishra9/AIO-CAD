@@ -1,0 +1,215 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+cmake_minimum_required(VERSION 3.22)
+project(aiocad_core VERSION 0.0.1 LANGUAGES C CXX)
+
+# ---------------------------------------------------------------- options
+get_directory_property(_has_parent PARENT_DIRECTORY)
+if(_has_parent)
+  set(_top OFF)
+else()
+  set(_top ON)
+endif()
+option(AIOCAD_BUILD_TESTS "Build GoogleTest suite" ${_top})
+option(AIOCAD_WITH_RENDER "Build the Filament viewport" ON)
+# Document model + file format only (no OCCT, no Filament): fast sanitizer and fuzzing builds.
+option(AIOCAD_MODEL_ONLY "Build only the model libraries, their tests and fuzzers" OFF)
+option(AIOCAD_FUZZ "Build libFuzzer targets (clang, implies sanitizers)" OFF)
+set(AIOCAD_SANITIZE "" CACHE STRING "Sanitizers for every target, e.g. address,undefined or thread")
+set(AIOCAD_DEPS_DIR "${CMAKE_CURRENT_LIST_DIR}/../.deps" CACHE PATH "Prebuilt dependencies (tools/*.sh output)")
+get_filename_component(AIOCAD_DEPS_DIR "${AIOCAD_DEPS_DIR}" ABSOLUTE)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
+include(Versions)
+include(Platform)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+# Windows app builds (the Flutter plugin) may be Debug, but Filament and OCCT are release builds
+# with the release CRT (/MD). The core is a DLL with a C ABI, so it can always use /MD too.
+# The Flutter runner's CMake predates policy CMP0091, so rewrite the flags of this directory.
+if(MSVC AND NOT _top)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+  foreach(_v CMAKE_C_FLAGS_DEBUG CMAKE_CXX_FLAGS_DEBUG)
+    string(REPLACE "/MDd" "/MD" ${_v} "${${_v}}")
+    string(REPLACE "/RTC1" "" ${_v} "${${_v}}")
+  endforeach()
+endif()
+
+# Cross-platform floating point consistency (ADR-003).
+if(MSVC)
+  add_compile_options(/fp:precise /permissive- /utf-8)
+else()
+  add_compile_options(-ffp-contract=off)
+endif()
+
+if(AIOCAD_SANITIZE)
+  add_compile_options(-fsanitize=${AIOCAD_SANITIZE} -fno-omit-frame-pointer -fno-sanitize-recover=all)
+  add_link_options(-fsanitize=${AIOCAD_SANITIZE})
+endif()
+
+# Linux: clang + libc++ to match Filament's prebuilt libraries (ADR-006).
+if(AIOCAD_TARGET_ID STREQUAL "linux" AND NOT AIOCAD_MODEL_ONLY)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "Linux builds require clang (Filament prebuilts use libc++). Set CXX=clang++.")
+  endif()
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>)
+  add_link_options(-stdlib=libc++)
+endif()
+
+# ---------------------------------------------------------------- model (no OCCT, no Filament)
+add_library(aiocad_document STATIC
+  src/document/schema.cpp
+  src/document/document.cpp
+)
+target_include_directories(aiocad_document PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+
+# Vendored: miniz (zip) and nlohmann/json, see third_party/VENDORED.md.
+add_library(aiocad_miniz STATIC "${CMAKE_CURRENT_LIST_DIR}/../third_party/miniz/miniz.c")
+target_include_directories(aiocad_miniz SYSTEM PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../third_party/miniz")
+target_compile_definitions(aiocad_miniz PUBLIC MINIZ_NO_STDIO)
+if(NOT MSVC)
+  target_compile_options(aiocad_miniz PRIVATE -w)
+endif()
+
+add_library(aiocad_io STATIC
+  src/io/atomic_file.cpp
+  src/io/aiocad_file.cpp
+)
+target_include_directories(aiocad_io SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
+target_link_libraries(aiocad_io PUBLIC aiocad_document PRIVATE aiocad_miniz)
+target_compile_definitions(aiocad_io PRIVATE AIOCAD_VERSION="${PROJECT_VERSION}")
+
+add_library(aiocad_jobs STATIC src/jobs/job.cpp)
+target_include_directories(aiocad_jobs PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+find_package(Threads REQUIRED)
+target_link_libraries(aiocad_jobs PUBLIC Threads::Threads)
+
+set_target_properties(aiocad_document aiocad_io aiocad_miniz aiocad_jobs PROPERTIES
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON C_VISIBILITY_PRESET hidden)
+
+if(AIOCAD_MODEL_ONLY)
+  if(AIOCAD_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests/model)
+  endif()
+  if(AIOCAD_FUZZ)
+    add_subdirectory(fuzz)
+  endif()
+  return()
+endif()
+
+# ---------------------------------------------------------------- OCCT
+set(OCCT_PREFIX "${AIOCAD_DEPS_DIR}/occt/${AIOCAD_TARGET_ID}/install")
+if(NOT EXISTS "${OCCT_PREFIX}/lib/cmake/opencascade/OpenCASCADEConfig.cmake")
+  message(FATAL_ERROR "OCCT not found at ${OCCT_PREFIX}. Run: tools/build_occt.sh --target ${AIOCAD_TARGET_ID}")
+endif()
+set(OpenCASCADE_DIR "${OCCT_PREFIX}/lib/cmake/opencascade")
+find_package(OpenCASCADE CONFIG REQUIRED NO_DEFAULT_PATH PATHS "${OpenCASCADE_DIR}" NO_CMAKE_FIND_ROOT_PATH)
+set(AIOCAD_OCCT_LIBS TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo TKPrim TKBO TKMesh
+                      TKShHealing TKXSBase TKDE TKDESTEP)
+set(AIOCAD_OCCT_LIB_DIR "${OCCT_PREFIX}/lib" CACHE INTERNAL "")
+set(AIOCAD_OCCT_BIN_DIR "${OCCT_PREFIX}/bin" CACHE INTERNAL "")  # Windows DLLs
+
+# ---------------------------------------------------------------- geometry (static, unit-tested directly)
+add_library(aiocad_geom STATIC
+  src/geom/mesh.cpp
+  src/geom/step_io.cpp
+)
+target_include_directories(aiocad_geom PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+target_include_directories(aiocad_geom SYSTEM PUBLIC "${OpenCASCADE_INCLUDE_DIR}")
+target_link_libraries(aiocad_geom PUBLIC ${AIOCAD_OCCT_LIBS})
+set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+
+# ---------------------------------------------------------------- core library (the C ABI)
+add_library(aiocad_core SHARED
+  src/capi/aiocad_capi.cpp
+  src/capi/document_capi.cpp
+  src/capi/job_capi.cpp
+)
+target_include_directories(aiocad_core
+  PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../bindings"
+  PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src")
+target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_io aiocad_jobs ${CMAKE_DL_LIBS})
+target_compile_definitions(aiocad_core PRIVATE AIOCAD_CORE_BUILD AIOCAD_VERSION="${PROJECT_VERSION}")
+set_target_properties(aiocad_core PROPERTIES
+  CXX_VISIBILITY_PRESET hidden
+  VISIBILITY_INLINES_HIDDEN ON
+  INSTALL_RPATH "\$ORIGIN")
+# Standalone builds (tests) find OCCT in .deps; app builds bundle everything next to the core,
+# so only $ORIGIN is embedded (no build-machine paths in shipped binaries).
+if(APPLE)
+  set_target_properties(aiocad_core PROPERTIES INSTALL_RPATH "@loader_path")
+endif()
+if(_top)
+  # CMake adds the OCCT library dir to the build RPATH by itself.
+  if(APPLE)
+    set_target_properties(aiocad_core PROPERTIES BUILD_RPATH "@loader_path")
+  else()
+    set_target_properties(aiocad_core PROPERTIES BUILD_RPATH "\$ORIGIN")
+  endif()
+else()
+  # Use only the install RPATH, even in the build tree: CMake would otherwise add the
+  # directories of every linked shared library.
+  set_target_properties(aiocad_core PROPERTIES BUILD_WITH_INSTALL_RPATH ON)
+  if(NOT APPLE AND NOT WIN32)
+    # Executables linking the core still need to resolve its OCCT dependencies at link time.
+    target_link_options(aiocad_core INTERFACE "-Wl,-rpath-link,${OCCT_PREFIX}/lib")
+  endif()
+endif()
+if(AIOCAD_TARGET_ID STREQUAL "linux" OR ANDROID)
+  target_link_options(aiocad_core PRIVATE -Wl,--no-undefined)
+endif()
+if(APPLE)
+  # OCCT is static on Apple (tools/build_occt.sh): export only the C ABI and drop unused code.
+  # Header padding lets tools/build_apple_framework.sh rewrite the install name.
+  set(_exports "${CMAKE_CURRENT_BINARY_DIR}/aiocad_core.exports")
+  file(WRITE "${_exports}" "_ac_*\n")
+  target_link_options(aiocad_core PRIVATE "LINKER:-exported_symbols_list,${_exports}" "LINKER:-dead_strip"
+                      "LINKER:-headerpad_max_install_names")
+  set_target_properties(aiocad_core PROPERTIES LINK_DEPENDS "${_exports}")
+endif()
+
+if(AIOCAD_WITH_RENDER)
+  include(Filament)
+  set(AIOCAD_MATERIALS_DIR "${AIOCAD_DEPS_DIR}/materials/${FILAMENT_VERSION}" CACHE PATH "Compiled .filamat")
+  set(_mats "${AIOCAD_MATERIALS_DIR}/cad_lit.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge.filamat")
+  foreach(_m IN LISTS _mats)
+    if(NOT EXISTS "${_m}")
+      message(FATAL_ERROR "Material ${_m} missing. Run: tools/build_materials.sh")
+    endif()
+  endforeach()
+  set(_gen "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  add_custom_command(
+    OUTPUT "${_gen}/aiocad_materials.c" "${_gen}/aiocad_materials.h"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${_gen}"
+    COMMAND ${CMAKE_COMMAND} "-DINPUTS=${_mats}" "-DNAMES=AIOCAD_MAT_CAD_LIT;AIOCAD_MAT_CAD_EDGE"
+            "-DOUT_C=${_gen}/aiocad_materials.c" "-DOUT_H=${_gen}/aiocad_materials.h"
+            "-DEXTRA_H=#define AIOCAD_FILAMENT_VERSION \"${FILAMENT_VERSION}\""
+            -P "${CMAKE_CURRENT_LIST_DIR}/cmake/bin2c.cmake"
+    DEPENDS ${_mats} "${CMAKE_CURRENT_LIST_DIR}/cmake/bin2c.cmake"
+    COMMENT "Embedding Filament materials"
+    VERBATIM)
+  target_sources(aiocad_core PRIVATE src/render/viewport.cpp src/render/document_view.cpp src/render/vulkan_probe.cpp
+    "${_gen}/aiocad_materials.c")
+  if(ANDROID)
+    target_sources(aiocad_core PRIVATE src/platform/android_jni.cpp)
+  endif()
+  target_include_directories(aiocad_core PRIVATE "${_gen}")
+  target_link_libraries(aiocad_core PRIVATE aiocad::filament)
+  target_compile_definitions(aiocad_core PRIVATE AIOCAD_WITH_RENDER=1)
+else()
+  target_compile_definitions(aiocad_core PRIVATE AIOCAD_WITH_RENDER=0)
+endif()
+
+# ---------------------------------------------------------------- tests
+if(AIOCAD_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests/model)
+  add_subdirectory(tests)
+endif()
+if(AIOCAD_FUZZ)
+  add_subdirectory(fuzz)
+endif()

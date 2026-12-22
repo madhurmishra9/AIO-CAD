@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+import 'dart:ffi';
+import 'dart:typed_data';
+
+import 'package:ffi/ffi.dart';
+
+import 'aiocad_core_bindings.g.dart';
+import 'core.dart';
+import 'job.dart';
+
+export 'aiocad_core_bindings.g.dart'
+    show
+        AC_ENTITY_DOCUMENT,
+        AC_ENTITY_DEFAULT_LAYER,
+        AC_ERR_CANCELLED,
+        AC_ERR_FORMAT,
+        AC_ERR_INVALID_ARGUMENT,
+        AC_ERR_IO,
+        AC_ERR_NOT_FOUND,
+        AC_ERR_STATE;
+
+/// An RGBA colour as stored in documents (0xRRGGBBAA). `0` means "by layer".
+final class RgbaColour {
+  const RgbaColour(this.rgba);
+  static const byLayer = RgbaColour(0);
+  final int rgba;
+  bool get isByLayer => rgba == 0;
+  @override
+  bool operator ==(Object other) => other is RgbaColour && other.rgba == rgba;
+  @override
+  int get hashCode => rgba.hashCode;
+  @override
+  String toString() => 'RgbaColour(0x${rgba.toRadixString(16).padLeft(8, '0')})';
+}
+
+/// A reference to another entity (`0`: none).
+final class EntityRef {
+  const EntityRef(this.id);
+  static const none = EntityRef(0);
+  final int id;
+  @override
+  bool operator ==(Object other) => other is EntityRef && other.id == id;
+  @override
+  int get hashCode => id.hashCode;
+  @override
+  String toString() => 'EntityRef($id)';
+}
+
+/// Kinds of property values (`AC_VALUE_*`).
+enum ValueKind { number, integer, boolean, string, colour, ref }
+
+/// The result of [AiocadDocument.serialize]: the file bytes and the token that marks the
+/// document saved once they are safely written ([AiocadDocument.markSaved]).
+typedef SerializedDocument = ({Uint8List bytes, int saveToken});
+
+/// A document in the engine (ADR-013). All calls are cheap and synchronous except [save],
+/// [load], [loadBytes] and [serialize], which run as [AiocadJob]s.
+///
+/// Edits happen inside a transaction ([edit], or [begin]/[commit]); each commit is one undo
+/// step. Reads see the pending state while a transaction is open.
+class AiocadDocument implements Finalizable {
+  AiocadDocument._(this._core, Pointer<ac_document> ptr) : _ptr = ptr {
+    _finalizerFor(_core).attach(this, ptr.cast(), detach: this);
+  }
+
+  /// A new document with the settings entity and layer "0".
+  factory AiocadDocument.create(AiocadCore core) {
+    return using((arena) {
+      final out = arena<Pointer<ac_document>>();
+      core.check(core.raw.ac_document_create(out));
+      return AiocadDocument._(core, out.value);
+    });
+  }
+
+  /// Loads a `.aiocad` file on the worker pool.
+  static AiocadJob<AiocadDocument> load(AiocadCore core, String path) {
+    final cPath = path.toNativeUtf8();
+    try {
+      return AiocadJob.start(core, (cb, out) => core.raw.ac_job_load(cPath.cast(), cb, nullptr, out), _takeDocument);
+    } finally {
+      calloc.free(cPath);
+    }
+  }
+
+  /// Loads `.aiocad` bytes (e.g. read from an Android SAF or iOS document URI).
+  static AiocadJob<AiocadDocument> loadBytes(AiocadCore core, Uint8List bytes) {
+    final buf = calloc<Uint8>(bytes.isEmpty ? 1 : bytes.length);
+    try {
+      buf.asTypedList(bytes.length).setAll(0, bytes);
+      return AiocadJob.start(
+          core, (cb, out) => core.raw.ac_job_load_bytes(buf, bytes.length, cb, nullptr, out), _takeDocument);
+    } finally {
+      calloc.free(buf); // the engine copied the bytes
+    }
+  }
+
+  static AiocadDocument _takeDocument(AiocadCore core, Pointer<ac_job> job) {
+    return using((arena) {
+      final out = arena<Pointer<ac_document>>();
+      core.check(core.raw.ac_job_take_document(job, out));
+      return AiocadDocument._(core, out.value);
+    });
+  }
+
+  static final Map<AiocadCore, NativeFinalizer> _finalizers = {};
+  static NativeFinalizer _finalizerFor(AiocadCore core) => _finalizers.putIfAbsent(
+      core,
+      () => NativeFinalizer(
+          core.library.lookup<NativeFunction<Void Function(Pointer<Void>)>>('ac_document_destroy')));
+
+  final AiocadCore _core;
+  Pointer<ac_document> _ptr;
+  NativeCallable<ac_document_callbackFunction>? _listener;
+  int _listenerToken = 0;
+  StreamController<int>? _changes;
+
+  AiocadCoreBindings get _raw => _core.raw;
+
+  Pointer<ac_document> get _p {
+    if (_ptr == nullptr) throw StateError('document disposed');
+    return _ptr;
+  }
+
+  /// The native handle, for other engine objects (e.g. a viewport showing this document).
+  Pointer<ac_document> get handle => _p;
+
+  /// Releases the document now instead of when it is garbage collected. Running jobs keep
+  /// their own reference.
+  void dispose() {
+    if (_ptr == nullptr) return;
+    _stopListening();
+    _changes?.close();
+    _finalizerFor(_core).detach(this);
+    _raw.ac_document_destroy(_ptr);
+    _ptr = nullptr;
+  }
+
+  bool get isDisposed => _ptr == nullptr;
+
+  // ------------------------------------------------------------------ files
+
+  /// Crash-safe save to a local path. Marks the document saved when the file is written.
+  AiocadJob<void> save(String path) {
+    final cPath = path.toNativeUtf8();
+    try {
+      return AiocadJob.start(core, (cb, out) => _raw.ac_job_save(_p, cPath.cast(), cb, nullptr, out), (_, _) {});
+    } finally {
+      calloc.free(cPath);
+    }
+  }
+
+  /// The document as `.aiocad` bytes, for destinations that aren't paths. Call [markSaved]
+  /// with the token once the bytes are safely stored.
+  AiocadJob<SerializedDocument> serialize() {
+    return AiocadJob.start(core, (cb, out) => _raw.ac_job_serialize(_p, cb, nullptr, out), (core, job) {
+      return using((arena) {
+        final bytes = arena<Pointer<ac_bytes>>();
+        final token = arena<Uint64>();
+        core.check(core.raw.ac_job_take_bytes(job, bytes, token));
+        try {
+          final data = core.raw.ac_bytes_data(bytes.value);
+          final size = core.raw.ac_bytes_size(bytes.value);
+          return (bytes: Uint8List.fromList(data.asTypedList(size)), saveToken: token.value);
+        } finally {
+          core.raw.ac_bytes_destroy(bytes.value);
+        }
+      });
+    });
+  }
+
+  void markSaved(int saveToken) => _raw.ac_document_mark_saved(_p, saveToken);
+
+  AiocadCore get core => _core;
+
+  // ------------------------------------------------------------------ state
+
+  /// Increments on every commit, undo and redo.
+  int get revision => _raw.ac_document_revision(_p);
+
+  /// Changes since the last save or load.
+  bool get isDirty => _raw.ac_document_is_dirty(_p) != 0;
+  set isDirty(bool dirty) => _raw.ac_document_set_dirty(_p, dirty ? 1 : 0);
+
+  /// Revisions after each commit, undo and redo. Events arrive asynchronously.
+  Stream<int> get changes {
+    _changes ??= StreamController<int>.broadcast(onListen: _startListening, onCancel: _stopListening);
+    return _changes!.stream;
+  }
+
+  void _startListening() {
+    if (_listener != null) return;
+    final listener = NativeCallable<ac_document_callbackFunction>.listener((Pointer<Void> _, int revision) {
+      _changes?.add(revision);
+    });
+    using((arena) {
+      final token = arena<Uint64>();
+      final status = _raw.ac_document_add_listener(_p, listener.nativeFunction, nullptr, token);
+      if (status != AC_OK) {
+        listener.close();
+        throw AiocadCoreException(status, _core.lastError);
+      }
+      _listenerToken = token.value;
+    });
+    _listener = listener;
+  }
+
+  void _stopListening() {
+    final listener = _listener;
+    if (listener == null) return;
+    // After remove_listener returns the engine never calls it again, so closing is safe.
+    if (_ptr != nullptr) _raw.ac_document_remove_listener(_ptr, _listenerToken);
+    listener.close();
+    _listener = null;
+  }
+
+  /// Entities changed after [revision], or null if the engine's change log no longer reaches
+  /// back that far (treat everything as changed).
+  List<int>? changedSince(int revision) {
+    return using((arena) {
+      final count = arena<Size>();
+      final complete = arena<Int32>();
+      _core.check(_raw.ac_document_changed_since(_p, revision, nullptr, 0, count, complete));
+      if (complete.value == 0) return null;
+      final n = count.value;
+      final ids = arena<Uint64>(n == 0 ? 1 : n);
+      _core.check(_raw.ac_document_changed_since(_p, revision, ids, n, count, complete));
+      return List<int>.generate(count.value < n ? count.value : n, (i) => ids[i]);
+    });
+  }
+
+  // ------------------------------------------------------------------ transactions
+
+  void begin(String label) => _withString(label, (s) => _core.check(_raw.ac_document_begin(_p, s)));
+
+  /// Validates and applies the open transaction. On failure nothing changes, the
+  /// transaction is discarded and an [AiocadCoreException] is thrown.
+  void commit() => _core.check(_raw.ac_document_commit(_p));
+  void abort() => _raw.ac_document_abort(_p);
+
+  /// Runs [body] in a transaction named [label] and commits it; aborts if [body] throws.
+  R edit<R>(String label, R Function() body) {
+    begin(label);
+    final R result;
+    try {
+      result = body();
+    } catch (_) {
+      abort();
+      rethrow;
+    }
+    commit();
+    return result;
+  }
+
+  int createEntity(String type, {String? name}) {
+    return using((arena) {
+      final cType = type.toNativeUtf8(allocator: arena);
+      final cName = name == null ? nullptr : name.toNativeUtf8(allocator: arena);
+      final out = arena<Uint64>();
+      _core.check(_raw.ac_document_create_entity(_p, cType.cast(), cName.cast(), out));
+      return out.value;
+    });
+  }
+
+  void removeEntity(int id) => _core.check(_raw.ac_document_remove_entity(_p, id));
+  void renameEntity(int id, String name) =>
+      _withString(name, (s) => _core.check(_raw.ac_document_rename_entity(_p, id, s)));
+
+  void setNumber(int id, String prop, double v) =>
+      _withString(prop, (p) => _core.check(_raw.ac_document_set_number(_p, id, p, v)));
+  void setInt(int id, String prop, int v) =>
+      _withString(prop, (p) => _core.check(_raw.ac_document_set_int(_p, id, p, v)));
+  void setBool(int id, String prop, bool v) =>
+      _withString(prop, (p) => _core.check(_raw.ac_document_set_bool(_p, id, p, v ? 1 : 0)));
+  void setString(int id, String prop, String v) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final s = v.toNativeUtf8(allocator: arena).cast<Char>();
+        _core.check(_raw.ac_document_set_string(_p, id, p, s));
+      });
+  void setColour(int id, String prop, RgbaColour v) =>
+      _withString(prop, (p) => _core.check(_raw.ac_document_set_colour(_p, id, p, v.rgba)));
+  void setRef(int id, String prop, EntityRef v) =>
+      _withString(prop, (p) => _core.check(_raw.ac_document_set_ref(_p, id, p, v.id)));
+
+  /// Sets a property from a Dart value of the property's kind.
+  void setValue(int id, String prop, Object value) {
+    switch (value) {
+      case double v:
+        setNumber(id, prop, v);
+      case int v when kindOf(id, prop) == ValueKind.number:
+        setNumber(id, prop, v.toDouble());
+      case int v:
+        setInt(id, prop, v);
+      case bool v:
+        setBool(id, prop, v);
+      case String v:
+        setString(id, prop, v);
+      case RgbaColour v:
+        setColour(id, prop, v);
+      case EntityRef v:
+        setRef(id, prop, v);
+      default:
+        throw ArgumentError.value(value, 'value', 'unsupported property value type');
+    }
+  }
+
+  // ------------------------------------------------------------------ queries
+
+  /// Ids of all entities, or of one [type], ascending.
+  List<int> list([String? type]) {
+    return using((arena) {
+      final cType = type == null ? nullptr : type.toNativeUtf8(allocator: arena).cast<Char>();
+      final count = arena<Size>();
+      _core.check(_raw.ac_document_list(_p, cType, nullptr, 0, count));
+      final n = count.value;
+      final ids = arena<Uint64>(n == 0 ? 1 : n);
+      _core.check(_raw.ac_document_list(_p, cType, ids, n, count));
+      return List<int>.generate(count.value < n ? count.value : n, (i) => ids[i]);
+    });
+  }
+
+  bool exists(int id) => _raw.ac_document_exists(_p, id) != 0;
+  String entityType(int id) => _core.readString((b, c, l) => _raw.ac_document_entity_type(_p, id, b, c, l));
+  String entityName(int id) => _core.readString((b, c, l) => _raw.ac_document_entity_name(_p, id, b, c, l));
+
+  ValueKind kindOf(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final out = arena<Int32>();
+        _core.check(_raw.ac_document_get_kind(_p, id, p, out));
+        return ValueKind.values[out.value];
+      });
+
+  double getNumber(int id, String prop) => using((arena) {
+        final out = arena<Double>();
+        _core.check(_raw.ac_document_get_number(_p, id, prop.toNativeUtf8(allocator: arena).cast(), out));
+        return out.value;
+      });
+  int getInt(int id, String prop) => using((arena) {
+        final out = arena<Int64>();
+        _core.check(_raw.ac_document_get_int(_p, id, prop.toNativeUtf8(allocator: arena).cast(), out));
+        return out.value;
+      });
+  bool getBool(int id, String prop) => using((arena) {
+        final out = arena<Int32>();
+        _core.check(_raw.ac_document_get_bool(_p, id, prop.toNativeUtf8(allocator: arena).cast(), out));
+        return out.value != 0;
+      });
+  String getString(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        return _core.readString((b, c, l) => _raw.ac_document_get_string(_p, id, p, b, c, l));
+      });
+  RgbaColour getColour(int id, String prop) => using((arena) {
+        final out = arena<Uint32>();
+        _core.check(_raw.ac_document_get_colour(_p, id, prop.toNativeUtf8(allocator: arena).cast(), out));
+        return RgbaColour(out.value);
+      });
+  EntityRef getRef(int id, String prop) => using((arena) {
+        final out = arena<Uint64>();
+        _core.check(_raw.ac_document_get_ref(_p, id, prop.toNativeUtf8(allocator: arena).cast(), out));
+        return EntityRef(out.value);
+      });
+
+  /// The value of any property as double, int, bool, String, [RgbaColour] or [EntityRef].
+  Object getValue(int id, String prop) => switch (kindOf(id, prop)) {
+        ValueKind.number => getNumber(id, prop),
+        ValueKind.integer => getInt(id, prop),
+        ValueKind.boolean => getBool(id, prop),
+        ValueKind.string => getString(id, prop),
+        ValueKind.colour => getColour(id, prop),
+        ValueKind.ref => getRef(id, prop),
+      };
+
+  // ------------------------------------------------------------------ undo
+
+  bool get canUndo => _raw.ac_document_can_undo(_p) != 0;
+  bool get canRedo => _raw.ac_document_can_redo(_p) != 0;
+  String get undoLabel => _core.readString((b, c, l) => _raw.ac_document_undo_label(_p, b, c, l));
+  String get redoLabel => _core.readString((b, c, l) => _raw.ac_document_redo_label(_p, b, c, l));
+  void undo() => _core.check(_raw.ac_document_undo(_p));
+  void redo() => _core.check(_raw.ac_document_redo(_p));
+
+  void _withString(String s, void Function(Pointer<Char>) f) => using((arena) {
+        f(s.toNativeUtf8(allocator: arena).cast());
+      });
+}

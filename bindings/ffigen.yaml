@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ffigen config: generates the Dart FFI bindings for aiocad_core.h (ADR-002).
+# Regenerate after any change to aiocad_core.h:
+#   cd app/packages/aiocad_viewport && dart run ffigen --config ../../../bindings/ffigen.yaml
+# The output is committed so app builds don't need libclang.
+name: AiocadCoreBindings
+description: 'Generated from bindings/aiocad_core.h by ffigen. Do not edit by hand.'
+output: '../app/packages/aiocad_viewport/lib/src/aiocad_core_bindings.g.dart'
+headers:
+  entry-points:
+    - 'aiocad_core.h'
+  include-directives:
+    - '**aiocad_core.h'
+functions:
+  include:
+    - 'ac_.*'
+structs:
+  include:
+    - 'ac_.*'
+unnamed-enums:
+  include:
+    - 'AC_.*'
+macros:
+  include:
+    - 'AC_SWAPCHAIN_.*'
+    - 'AC_ENTITY_.*'
+llvm-path:
+  - '/usr/lib/llvm-18'
+preamble: |
+  // SPDX-License-Identifier: GPL-3.0-or-later
+  // ignore_for_file: type=lint
