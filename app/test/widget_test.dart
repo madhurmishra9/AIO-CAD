@@ -900,6 +900,19 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('planPreview')), findsNothing);
 
+    // A small window (macOS CI's is about this size): beside the preview the drawing's column
+    // is under 200 px, and its command bar still fits, without the cursor readout.
+    tester.view.physicalSize = const Size(800, 600);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('toggle3d')));
+    await settle(tester);
+    expect(find.byKey(const Key('planPreview')), findsOneWidget);
+    expect(tester.getSize(find.byKey(const Key('commandBar'))).width, lessThan(250));
+    expect(find.byKey(const Key('commandField')), findsOneWidget);
+    expect(find.byKey(const Key('cursorReadout')), findsNothing);
+    await tester.tap(find.byKey(const Key('toggle3d')));
+    await settle(tester);
+
     // A phone: the preview takes the drawing's place, and Close brings it back.
     tester.view.physicalSize = const Size(390, 844);
     await settle(tester);

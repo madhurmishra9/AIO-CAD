@@ -92,7 +92,7 @@ add_library(aiocad_io STATIC
   src/io/aiocad_file.cpp
   src/io/thumbnail.cpp)
 target_include_directories(aiocad_io SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
-target_link_libraries(aiocad_io PUBLIC aiocad_document PRIVATE aiocad_miniz aiocad_draw2d)
+target_link_libraries(aiocad_io PUBLIC aiocad_document PRIVATE aiocad_miniz aiocad_draw2d aiocad_plan)  # plan: thumbnails of plans
 target_compile_definitions(aiocad_io PRIVATE AIOCAD_VERSION="${PROJECT_VERSION}")
 
 # Stroke fonts for drawing text, embedded as byte arrays (third_party/fonts; ADR-007 amendment).

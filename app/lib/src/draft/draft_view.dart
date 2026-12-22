@@ -2,6 +2,7 @@
 // The Draft-mode workspace widgets: the drawing with its input and overlay, the command bar
 // (prompt, options, typed input, toggles, cursor readout) and the Draw tool buttons.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton;
@@ -355,86 +356,109 @@ class _CommandBarState extends State<CommandBar> {
                     ],
                   ],
                 ),
-                Row(
-                  children: [
-                    if (showField)
-                      Expanded(
-                        child: TextField(
-                          key: const Key('commandField'),
-                          controller: _text,
-                          focusNode: widget.focus,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          textInputAction: TextInputAction.done,
-                          decoration: InputDecoration(
-                            isDense: true,
-                            hintText: l.commandBarHint,
-                            semanticCounterText: l.commandBar,
-                            prefixText: '› ',
+                // In a narrow column (a small window, or beside the 3D preview) the field keeps at
+                // least 120 px: the cursor readout goes first, then the toggles scroll sideways.
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final toggles = [
+                      _Toggle(
+                        keyName: 'osnap',
+                        icon: Icons.my_location,
+                        tooltip: l.snapToggle,
+                        on: d.osnap,
+                        onChanged: (v) => d.toggle(osnap: v),
+                      ),
+                      _Toggle(
+                        keyName: 'ortho',
+                        icon: Icons.square_foot,
+                        tooltip: l.orthoToggle,
+                        on: d.ortho,
+                        onChanged: (v) => d.toggle(ortho: v),
+                      ),
+                      _Toggle(
+                        keyName: 'polar',
+                        icon: Icons.track_changes,
+                        tooltip: l.polarToggle,
+                        on: d.polar,
+                        onChanged: (v) => d.toggle(polar: v),
+                      ),
+                      _Toggle(
+                        keyName: 'gridSnap',
+                        icon: Icons.grid_4x4,
+                        tooltip: l.gridSnapToggle,
+                        on: d.gridSnap,
+                        onChanged: (v) => d.toggle(gridSnap: v),
+                      ),
+                    ];
+                    final fixed = (widget.compact ? 48.0 : 0.0) + toggles.length * 40.0;
+                    final readout = showField && !widget.compact && box.maxWidth - fixed - 170 >= 120;
+                    final scroll = box.maxWidth - fixed < 120;
+                    return Row(
+                      children: [
+                        if (showField)
+                          Expanded(
+                            child: TextField(
+                              key: const Key('commandField'),
+                              controller: _text,
+                              focusNode: widget.focus,
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              textInputAction: TextInputAction.done,
+                              decoration: InputDecoration(
+                                isDense: true,
+                                hintText: l.commandBarHint,
+                                semanticCounterText: l.commandBar,
+                                prefixText: '› ',
+                              ),
+                              onSubmitted: _submit,
+                            ),
+                          )
+                        else
+                          Expanded(
+                            child: Text(
+                              l.cursorAt(formatLength(at.x, widget.units), formatLength(at.y, widget.units)),
+                              key: const Key('cursorReadout'),
+                              style: theme.textTheme.bodySmall,
+                            ),
                           ),
-                          onSubmitted: _submit,
-                        ),
-                      )
-                    else
-                      Expanded(
-                        child: Text(
-                          l.cursorAt(formatLength(at.x, widget.units), formatLength(at.y, widget.units)),
-                          key: const Key('cursorReadout'),
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ),
-                    if (widget.compact)
-                      IconButton(
-                        key: const Key('keyboardToggle'),
-                        tooltip: l.keyboard,
-                        isSelected: _keyboard,
-                        icon: const Icon(Icons.keyboard_outlined),
-                        onPressed: () {
-                          setState(() => _keyboard = !_keyboard);
-                          if (_keyboard) {
-                            WidgetsBinding.instance.addPostFrameCallback((_) => widget.focus.requestFocus());
-                          }
-                        },
-                      ),
-                    _Toggle(
-                      keyName: 'osnap',
-                      icon: Icons.my_location,
-                      tooltip: l.snapToggle,
-                      on: d.osnap,
-                      onChanged: (v) => d.toggle(osnap: v),
-                    ),
-                    _Toggle(
-                      keyName: 'ortho',
-                      icon: Icons.square_foot,
-                      tooltip: l.orthoToggle,
-                      on: d.ortho,
-                      onChanged: (v) => d.toggle(ortho: v),
-                    ),
-                    _Toggle(
-                      keyName: 'polar',
-                      icon: Icons.track_changes,
-                      tooltip: l.polarToggle,
-                      on: d.polar,
-                      onChanged: (v) => d.toggle(polar: v),
-                    ),
-                    _Toggle(
-                      keyName: 'gridSnap',
-                      icon: Icons.grid_4x4,
-                      tooltip: l.gridSnapToggle,
-                      on: d.gridSnap,
-                      onChanged: (v) => d.toggle(gridSnap: v),
-                    ),
-                    if (showField && !widget.compact)
-                      SizedBox(
-                        width: 170,
-                        child: Text(
-                          l.cursorAt(formatLength(at.x, widget.units), formatLength(at.y, widget.units)),
-                          key: const Key('cursorReadout'),
-                          textAlign: TextAlign.end,
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ),
-                  ],
+                        if (widget.compact)
+                          IconButton(
+                            key: const Key('keyboardToggle'),
+                            tooltip: l.keyboard,
+                            isSelected: _keyboard,
+                            icon: const Icon(Icons.keyboard_outlined),
+                            onPressed: () {
+                              setState(() => _keyboard = !_keyboard);
+                              if (_keyboard) {
+                                WidgetsBinding.instance.addPostFrameCallback((_) => widget.focus.requestFocus());
+                              }
+                            },
+                          ),
+                        if (scroll)
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: math.max(0, box.maxWidth - 120 - (widget.compact ? 48 : 0)),
+                            ),
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(mainAxisSize: MainAxisSize.min, children: toggles),
+                            ),
+                          )
+                        else
+                          ...toggles,
+                        if (readout)
+                          SizedBox(
+                            width: 170,
+                            child: Text(
+                              l.cursorAt(formatLength(at.x, widget.units), formatLength(at.y, widget.units)),
+                              key: const Key('cursorReadout'),
+                              textAlign: TextAlign.end,
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
               ],
             ),

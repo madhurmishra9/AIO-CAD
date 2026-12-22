@@ -13,8 +13,10 @@ least --min-fraction of the region's pixels, spread over at least --min-columns 
 so a blank view, a frame drawn wrongly as one flat colour, or a stray label doesn't pass.
 
 --region gives the region as fractions of the screen (default 0.25,0.3,0.75,0.8). --shaded checks
-for a 3D view instead: shaded surfaces, pixels that differ from the background by 61 to 250, not
-line work, so a plan's 2D drawing (thin lines, a little poché) doesn't pass for its 3D preview.
+for a 3D view instead: surfaces, every pixel that differs from the background by more than 60 (in
+a light or a dark theme), which a 3D view covers much more of than line work does. With
+--min-fraction 0.15 a plan's 2D drawing (about 0.1: thin lines, a little poché) fails, its 3D
+preview (about 0.28) passes.
 """
 import collections
 import importlib.util
@@ -68,7 +70,7 @@ def main(argv):
     for row in region:
         for x, p in enumerate(row):
             diff = abs(p[0] - bg[0]) + abs(p[1] - bg[1]) + abs(p[2] - bg[2])
-            if (60 < diff <= 250) if shaded else diff > 250:
+            if diff > (60 if shaded else 250):
                 ink += 1
                 columns.add(x)
     total = (x1 - x0) * (y1 - y0)

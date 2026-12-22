@@ -34,9 +34,10 @@ const expectNoViewport = bool.fromEnvironment('AIOCAD_EXPECT_NO_VIEWPORT');
 /// is how tests/fixtures/plan/house_20x30.aiocad, which the screenshot checks open, is made.
 const savePlanTo = String.fromEnvironment('AIOCAD_SAVE_PLAN_TO');
 
-/// --dart-define=AIOCAD_SCREENSHOTS=true: prints `AIOCAD_SHOT <name>` and holds the screen still
-/// for a few seconds at the 2D plan and at the 3D preview, for a script watching the output to
-/// take a screenshot (tools/ci/android_emulator_check.sh).
+/// --dart-define=AIOCAD_SCREENSHOTS=true: at the 2D plan and at the 3D preview, writes the view's
+/// name to a file `aiocad_shot` in the test's folder and holds the screen still until a watcher
+/// deletes it, after taking a screenshot (tools/ci/android_emulator_check.sh; at most 20 s). A
+/// file, not printed output: on Android `flutter test` relays what the test prints only at the end.
 const screenshots = bool.fromEnvironment('AIOCAD_SCREENSHOTS');
 
 const inch = 25.4;
@@ -277,11 +278,15 @@ void main() {
 
     Future<void> holdForScreenshot(String name) async {
       if (!screenshots) return;
-      // ignore: avoid_print
-      print('AIOCAD_SHOT $name');
-      for (var i = 0; i < 40; i++) {
+      final marker = File(p.join(root.path, 'aiocad_shot'))..writeAsStringSync(name, flush: true);
+      for (var i = 0; i < 200 && marker.existsSync(); i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
         await tester.pump();
+      }
+      if (marker.existsSync()) {
+        marker.deleteSync();
+        // ignore: avoid_print
+        print('AIOCAD_SHOT $name: nobody took the screenshot');
       }
     }
 
