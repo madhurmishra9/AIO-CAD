@@ -7,34 +7,47 @@ import '../model/session.dart';
 import '../model/units.dart';
 import '../model/workspace.dart';
 import 'dialogs.dart';
+import 'draft_panels.dart';
 
-/// Tablet and desktop side panel: Properties, Objects, Layers.
+/// Tablet and desktop side panel: Properties, Objects, Layers, and in Draft, Variables.
 class SidePanels extends StatelessWidget {
-  const SidePanels({super.key, required this.session, required this.workspace});
+  const SidePanels({super.key, required this.session, required this.workspace, this.drafting = false});
 
   final DocumentSession session;
   final Workspace workspace;
+  final bool drafting;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return DefaultTabController(
-      length: 3,
+      key: ValueKey(drafting),
+      length: drafting ? 4 : 3,
       child: Column(
         children: [
           TabBar(
+            // Four tabs share 300–340 px in Draft: tight padding, labels shrink to fit.
+            labelPadding: drafting ? const EdgeInsets.symmetric(horizontal: 4) : null,
             tabs: [
-              Tab(text: l.properties),
-              Tab(text: l.objects),
-              Tab(text: l.layers),
+              for (final (key, label) in [
+                ('propertiesTab', l.properties),
+                ('objectsTab', l.objects),
+                ('layersTab', l.layers),
+                if (drafting) ('variablesTab', l.variables),
+              ])
+                Tab(
+                  key: Key(key),
+                  child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
+                ),
             ],
           ),
           Expanded(
             child: TabBarView(
               children: [
-                PropertiesPanel(session: session),
-                ObjectsPanel(session: session),
+                if (drafting) DraftPropertiesPanel(session: session) else PropertiesPanel(session: session),
+                if (drafting) DraftObjectsPanel(session: session) else ObjectsPanel(session: session),
                 LayersPanel(session: session),
+                if (drafting) VariablesPanel(session: session),
               ],
             ),
           ),
@@ -81,7 +94,7 @@ class PropertiesPanel extends StatelessWidget {
       children: [
         Text(l.boxPrimitive, style: Theme.of(context).textTheme.labelMedium),
         const SizedBox(height: 8),
-        _TextValueField(
+        ValueField(
           key: Key('prop-name-$id'),
           label: l.propName,
           value: s.nameOf(id),
@@ -143,7 +156,7 @@ class LengthField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return _TextValueField(
+    return ValueField(
       label: label,
       value: formatLength(mm, unit),
       suffix: unitSuffix(unit),
@@ -157,29 +170,36 @@ class LengthField extends StatelessWidget {
   }
 }
 
-class _TextValueField extends StatefulWidget {
-  const _TextValueField({
+/// A text field that commits on Enter or when focus leaves, and shows why a commit failed.
+class ValueField extends StatefulWidget {
+  const ValueField({
     super.key,
     required this.label,
     required this.value,
     required this.onCommit,
     this.suffix,
     this.numeric = false,
+    this.multiline = false,
+    this.helper,
   });
 
   final String label;
   final String value;
   final String? suffix;
   final bool numeric;
+  final bool multiline;
+
+  /// Shown under the field (an expression's current value).
+  final String? helper;
 
   /// Throws to reject the text; the message is shown under the field.
   final void Function(String text) onCommit;
 
   @override
-  State<_TextValueField> createState() => _TextValueFieldState();
+  State<ValueField> createState() => ValueFieldState();
 }
 
-class _TextValueFieldState extends State<_TextValueField> {
+class ValueFieldState extends State<ValueField> {
   late final TextEditingController _text = TextEditingController(text: widget.value);
   final _focus = FocusNode();
   String? _error;
@@ -193,8 +213,8 @@ class _TextValueFieldState extends State<_TextValueField> {
   }
 
   @override
-  void didUpdateWidget(_TextValueField old) {
-    super.didUpdateWidget(old);
+  void didUpdateWidget(ValueField oldWidget) {
+    super.didUpdateWidget(oldWidget);
     // Undo, redo or another panel changed the value: show it unless the user is typing.
     if (!_focus.hasFocus && widget.value != _text.text) {
       _text.text = widget.value;
@@ -223,6 +243,8 @@ class _TextValueFieldState extends State<_TextValueField> {
       setState(() => _error = e.message);
     } on FormatException catch (e) {
       setState(() => _error = e.message);
+    } on ExpressionError catch (e) {
+      setState(() => _error = e.message);
     }
   }
 
@@ -236,11 +258,14 @@ class _TextValueFieldState extends State<_TextValueField> {
         keyboardType: widget.numeric
             ? const TextInputType.numberWithOptions(decimal: true, signed: true)
             : TextInputType.text,
-        textInputAction: TextInputAction.done,
+        textInputAction: widget.multiline ? TextInputAction.newline : TextInputAction.done,
+        minLines: 1,
+        maxLines: widget.multiline ? 6 : 1,
         decoration: InputDecoration(
           labelText: widget.label,
           suffixText: widget.suffix,
           errorText: _error,
+          helperText: widget.helper,
           isDense: true,
         ),
         onSubmitted: (_) => _commit(),
@@ -317,14 +342,33 @@ class LayersPanel extends StatelessWidget {
               },
             ),
             title: Text(s.nameOf(id)),
-            subtitle: id == current ? Text(l.currentLayer) : null,
-            onTap: () async {
-              final name = await askText(context, title: l.renameLayer, initial: s.nameOf(id), action: l.rename);
-              if (name != null && context.mounted) _guard(context, () => s.rename(l.opRename, id, name));
-            },
+            subtitle: Text([if (id == current) l.currentLayer, s.document.getString(id, 'linetype')].join(' · ')),
+            onTap: () => layerDialog(context, s, id),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                IconButton(
+                  key: Key('layer-lock-$id'),
+                  tooltip: s.document.getBool(id, 'locked') ? l.unlockLayer : l.lockLayer,
+                  icon: Icon(s.document.getBool(id, 'locked') ? Icons.lock_outline : Icons.lock_open_outlined),
+                  onPressed: () {
+                    final locked = !s.document.getBool(id, 'locked');
+                    _guard(
+                      context,
+                      () => s.edit(
+                        locked ? l.opLockLayer : l.opUnlockLayer,
+                        () => s.document.setBool(id, 'locked', locked),
+                      ),
+                    );
+                    // Locked objects can't be edited: drop them from the selection.
+                    if (locked) {
+                      s.selection = [
+                        for (final e in s.selection)
+                          if (s.document.getRef(e, 'layer').id != id) e,
+                      ];
+                    }
+                  },
+                ),
                 IconButton(
                   tooltip: l.layerColour,
                   icon: CircleAvatar(radius: 10, backgroundColor: colourOf(s.document.getColour(id, 'colour'))),

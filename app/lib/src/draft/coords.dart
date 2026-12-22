@@ -23,7 +23,8 @@ final class RelativePoint extends PointInput {
   final Point2 delta;
 }
 
-/// A distance (mm) along the direction from the last point to the cursor.
+/// One value: a distance (mm) along the direction from the last point to the cursor, or what
+/// the tool asks for (an angle, a factor).
 final class DistanceInput extends PointInput {
   const DistanceInput(this.distance);
   final double distance;
@@ -38,7 +39,7 @@ Evaluate engineEvaluator(AiocadCore core, AiocadDocument document) =>
 
 /// Parses [text] as point input, or returns null if it isn't one (a command or tool option,
 /// say). Throws [ExpressionError] when it is point input with a bad expression.
-PointInput? parsePointInput(String text, Evaluate evaluate) {
+PointInput? parsePointInput(String text, Evaluate evaluate, {ExprExpect single = ExprExpect.length}) {
   var t = text.trim();
   if (t.isEmpty) return null;
   // Starting with a letter: an alias or option ("L", "close"), unless it parses as a number
@@ -62,7 +63,7 @@ PointInput? parsePointInput(String text, Evaluate evaluate) {
   }
   if (relative) throw const ExpressionError('after @ give dx,dy or distance<angle', -1);
   if (RegExp(r'^[A-Za-z_]+$').hasMatch(t)) return null; // a word: command or option
-  return DistanceInput(evaluate(t, ExprExpect.length));
+  return DistanceInput(evaluate(t, single));
 }
 
 /// Splits at [sep] outside parentheses.

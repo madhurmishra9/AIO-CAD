@@ -15,6 +15,7 @@ import '../model/units.dart';
 import '../model/workspace.dart';
 import 'about_screen.dart';
 import 'dialogs.dart';
+import 'draft_panels.dart';
 import 'panels.dart';
 import 'start_screen.dart';
 
@@ -90,10 +91,25 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     super.dispose();
   }
 
+  List<int> _shownSelection = const [];
+
   void _rebuild() {
     if (!mounted) return;
     _viewport.mode2d = _drafting;
+    final sel = _drafting ? s.selection : const <int>[];
+    if (!_sameIds(sel, _shownSelection)) {
+      _shownSelection = sel;
+      _viewport.setSelection(sel);
+    }
     setState(() {});
+  }
+
+  static bool _sameIds(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; ++i) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   void _setMode(WorkMode m) {
@@ -115,7 +131,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       builder: (context) => SafeArea(
         child: Wrap(
           children: [
-            for (final t in drawTools(l))
+            for (final t in [...drawTools(l), ...modifyTools(l)])
               SizedBox(
                 width: 96,
                 child: _ToolButton(
@@ -149,6 +165,15 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   KeyEventResult _draftKey(FocusNode node, KeyEvent e) {
     if (!_drafting) return KeyEventResult.ignored;
     if (draftToggleKey(_draft, e) == KeyEventResult.handled) return KeyEventResult.handled;
+    // Delete erases the selection when the command line is empty (it keeps focus on desktop).
+    if (e is KeyDownEvent &&
+        e.logicalKey == LogicalKeyboardKey.delete &&
+        _draft.tool == null &&
+        s.selection.isNotEmpty &&
+        (!_CommandAction._editingText() || (_commandFocus.hasFocus && _commandText.text.isEmpty))) {
+      _deleteSelected();
+      return KeyEventResult.handled;
+    }
     if (_CommandAction._editingText()) {
       if (_commandFocus.hasFocus && e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape) {
         _commandText.clear();
@@ -172,6 +197,16 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   }
 
   void _deleteSelected() {
+    if (_drafting) {
+      final sel = s.selection;
+      if (sel.isEmpty) return;
+      try {
+        s.erase(AppLocalizations.of(context).toolErase, sel);
+      } on Object catch (e) {
+        showError(context, e);
+      }
+      return;
+    }
     final id = s.selected;
     if (id == null) return;
     try {
@@ -335,7 +370,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                       width: panelWidth,
                       child: Material(
                         elevation: 1,
-                        child: SidePanels(session: s, workspace: ws),
+                        child: SidePanels(session: s, workspace: ws, drafting: _drafting),
                       ),
                     ),
                 ],
@@ -442,9 +477,13 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           offsetCursor: _offsetCursor,
                           onOffsetCursor: () => setState(() => _offsetCursor = !_offsetCursor),
                           onBox: _addBox,
-                          onObjects: () => _showSheet((_) => ObjectsPanel(session: s)),
-                          onProperties: () => _showSheet((_) => PropertiesPanel(session: s)),
-                          onLayers: () => _showSheet((_) => LayersPanel(session: s)),
+                          onObjects: () =>
+                              _showSheet((_) => _drafting ? DraftObjectsPanel(session: s) : ObjectsPanel(session: s)),
+                          onProperties: () => _showSheet(
+                            (_) => _drafting ? DraftPropertiesPanel(session: s) : PropertiesPanel(session: s),
+                          ),
+                          onLayers: () =>
+                              _showSheet((_) => _drafting ? LayersAndVariables(session: s) : LayersPanel(session: s)),
                         )
                       : null,
                 ),
@@ -775,40 +814,75 @@ class _DraftRail extends StatelessWidget {
   final DraftController draft;
   final ValueChanged<DraftToolKind> onTool;
 
+  /// Height of the labelled single column: tools at 62 px plus the two group headings.
+  static double _columnHeight(int tools) => tools * 64.0 + 2 * 36;
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surfaceContainerLow,
-      child: SizedBox(
-        width: 72,
-        child: ListenableBuilder(
-          listenable: draft,
-          builder: (context, _) => ListView(
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 8, bottom: 4),
-                child: Text(l.groupDraw, textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelSmall),
-              ),
-              for (final t in drawTools(l))
-                Container(
-                  decoration: draft.tool?.kind == t.kind
-                      ? BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(12))
-                      : null,
-                  margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                  child: _ToolButton(
-                    key: Key('tool-${t.kind.name}'),
-                    icon: t.icon,
-                    label: t.label,
-                    tooltip: t.tip,
-                    onPressed: () => onTool(t.kind),
-                  ),
-                ),
-            ],
+    final text = Theme.of(context).textTheme.labelSmall;
+    final groups = [(l.groupDraw, drawTools(l)), (l.groupModify, modifyTools(l))];
+    final count = groups.fold(0, (n, g) => n + g.$2.length);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Too short for one labelled column: two columns of icons, names in tooltips.
+        final twoColumns = constraints.maxHeight < _columnHeight(count);
+        return Material(
+          color: scheme.surfaceContainerLow,
+          child: SizedBox(
+            width: twoColumns ? 104 : 72,
+            child: ListenableBuilder(
+              listenable: draft,
+              builder: (context, _) {
+                BoxDecoration? active(ToolEntry t) => draft.tool?.kind == t.kind
+                    ? BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(12))
+                    : null;
+                return ListView(
+                  children: [
+                    for (final (name, tools) in groups) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10, bottom: 4),
+                        child: Text(name, textAlign: TextAlign.center, style: text),
+                      ),
+                      if (twoColumns)
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          children: [
+                            for (final t in tools)
+                              Container(
+                                decoration: active(t),
+                                margin: const EdgeInsets.all(1),
+                                child: IconButton(
+                                  key: Key('tool-${t.kind.name}'),
+                                  tooltip: t.tip,
+                                  icon: Icon(t.icon),
+                                  onPressed: () => onTool(t.kind),
+                                ),
+                              ),
+                          ],
+                        )
+                      else
+                        for (final t in tools)
+                          Container(
+                            decoration: active(t),
+                            margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                            child: _ToolButton(
+                              key: Key('tool-${t.kind.name}'),
+                              icon: t.icon,
+                              label: t.label,
+                              tooltip: t.tip,
+                              onPressed: () => onTool(t.kind),
+                            ),
+                          ),
+                    ],
+                  ],
+                );
+              },
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

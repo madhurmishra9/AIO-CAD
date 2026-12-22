@@ -21,6 +21,39 @@ class DraftOverlayPainter extends CustomPainter {
   final bool crosshair;
 
   static const snapColour = Color(0xFF00B050);
+  static const gripColour = Color(0xFF2F6FED);
+  static const hotGripColour = Color(0xFFE0402A);
+  static const windowColour = Color(0xFF2F6FED);
+  static const crossingColour = Color(0xFF1F9D55);
+
+  /// Window (left to right): solid blue. Crossing (right to left): dashed green.
+  void _box(Canvas canvas, SelectionBox b) {
+    final r = Rect.fromPoints(_s(b.from), _s(b.to));
+    final colour = b.crossing ? crossingColour : windowColour;
+    canvas.drawRect(r, Paint()..color = colour.withValues(alpha: 0.12));
+    final edge = Paint()
+      ..color = colour
+      ..strokeWidth = 1;
+    if (!b.crossing) {
+      canvas.drawRect(r, edge..style = PaintingStyle.stroke);
+      return;
+    }
+    void dashed(Offset a, Offset c) {
+      final d = c - a;
+      final len = d.distance;
+      if (len == 0) return;
+      final u = d / len;
+      for (var t = 0.0; t < len; t += 8) {
+        canvas.drawLine(a + u * t, a + u * math.min(t + 4, len), edge);
+      }
+    }
+
+    dashed(r.topLeft, r.topRight);
+    dashed(r.topRight, r.bottomRight);
+    dashed(r.bottomRight, r.bottomLeft);
+    dashed(r.bottomLeft, r.topLeft);
+  }
+
   static const trackColour = Color(0xFF2F80ED);
 
   Offset _s(Point2 p) => view.worldToScreen(p);
@@ -41,6 +74,26 @@ class DraftOverlayPainter extends CustomPainter {
       if (from != null && draft.snap == null && (draft.ortho || draft.polar) && at != draft.cursor) {
         _trackLine(canvas, size, from, at);
       }
+    }
+    final hot = draft.hotGrip;
+    if (hot != null) {
+      for (final p in hot.preview(at)) {
+        _preview(canvas, p, band);
+      }
+    }
+    final b = draft.box;
+    if (b != null) _box(canvas, b);
+    for (final g in draft.grips) {
+      final c = _s(g.at);
+      final r = Rect.fromCenter(center: c, width: 9, height: 9);
+      canvas.drawRect(r, Paint()..color = identical(g, hot) ? hotGripColour : gripColour);
+      canvas.drawRect(
+        r,
+        Paint()
+          ..color = const Color(0xFFFFFFFF)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
     }
     final snap = draft.snap;
     if (snap?.kind != null) _marker(canvas, _s(snap!.point), snap.kind!);
@@ -170,8 +223,8 @@ class DraftOverlayPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(DraftOverlayPainter old) =>
-      old.view != view || old.colour != colour || old.crosshair != crosshair || old.draft != draft;
+  // The controller is mutable (cursor, snap, grips): it is cheap to paint, so always repaint.
+  bool shouldRepaint(DraftOverlayPainter old) => true;
 }
 
 /// Angle (degrees, counter-clockwise from +x) and length from `a` to `b`, for the readout.

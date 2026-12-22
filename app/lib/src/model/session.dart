@@ -37,7 +37,7 @@ class DocumentSession extends ChangeNotifier {
   int autosavedRevision = -1;
 
   late final StreamSubscription<int> _changes;
-  int? _selected;
+  List<int> _selection = const [];
   WorkMode? _mode;
 
   /// Draft for documents with drawing entities and no boxes, Part otherwise, until changed.
@@ -62,15 +62,25 @@ class DocumentSession extends ChangeNotifier {
 
   // ------------------------------------------------------------------ queries
 
-  int? get selected {
-    final id = _selected;
-    return id != null && document.exists(id) ? id : null;
-  }
-
-  set selected(int? id) {
-    _selected = id;
+  /// The selected entities, in the order they were picked (deleted ones drop out).
+  List<int> get selection => [
+    for (final id in _selection)
+      if (document.exists(id)) id,
+  ];
+  set selection(List<int> ids) {
+    final next = List<int>.unmodifiable(ids.toSet());
+    if (listEquals(next, _selection)) return;
+    _selection = next;
     _changed();
   }
+
+  /// The one selected entity, or null for none or several.
+  int? get selected {
+    final sel = selection;
+    return sel.length == 1 ? sel.first : null;
+  }
+
+  set selected(int? id) => selection = id == null ? const [] : [id];
 
   List<int> get boxes => document.list('box');
   List<int> get layers => document.list('layer');
@@ -113,7 +123,26 @@ class DocumentSession extends ChangeNotifier {
 
   void remove(String label, int id) {
     _edit(label, () => document.removeEntity(id));
-    if (_selected == id) selected = null;
+    if (_selection.contains(id)) {
+      selection = [
+        for (final s in _selection)
+          if (s != id) s,
+      ];
+    }
+  }
+
+  /// Erases entities in one transaction.
+  void erase(String label, List<int> ids) {
+    if (ids.isEmpty) return;
+    _edit(label, () {
+      for (final id in ids) {
+        if (document.exists(id)) document.removeEntity(id);
+      }
+    });
+    selection = [
+      for (final s in _selection)
+        if (!ids.contains(s)) s,
+    ];
   }
 
   int addLayer(String label, String name) => _edit(label, () => document.createEntity('layer', name: name));

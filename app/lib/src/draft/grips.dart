@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Grips: the handles on selected entities. Dragging one stretches a point or moves the entity,
+// in one transaction (M2 plan, "Draft UI part 2").
+import 'dart:math' as math;
+
+import 'package:aiocad_viewport/aiocad_viewport.dart';
+
+import 'tools.dart';
+
+final class Grip {
+  Grip(this.id, this.at, this.preview, this.apply);
+
+  /// The entity it belongs to.
+  final int id;
+  final Point2 at;
+
+  /// The rubber band while dragged to `to`.
+  final List<Preview> Function(Point2 to) preview;
+
+  /// Applies the drag (inside the caller's transaction).
+  final void Function(AiocadDocument doc, Point2 to) apply;
+}
+
+double _dist(Point2 a, Point2 b) => math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
+double _rad(double deg) => deg * math.pi / 180;
+double _deg(double rad) => rad * 180 / math.pi;
+Point2 _polar(Point2 c, double r, double a) => Point2(c.x + r * math.cos(a), c.y + r * math.sin(a));
+
+/// Moves the whole entity: its grip goes to `to`.
+Grip _mover(int id, Point2 at, List<Preview> Function(Point2 delta) ghost) =>
+    Grip(id, at, (to) => [PreviewLine(at, to), ...ghost(to - at)], (doc, to) => doc.move([id], to - at));
+
+/// The grips of entity `id`, or none for types without any.
+List<Grip> gripsOf(AiocadDocument doc, int id) {
+  switch (doc.entityType(id)) {
+    case 'line':
+      final a = doc.getPoint(id, 'start'), b = doc.getPoint(id, 'end');
+      final mid = Point2((a.x + b.x) / 2, (a.y + b.y) / 2);
+      return [
+        Grip(id, a, (to) => [PreviewLine(to, b)], (d, to) => d.setPoint(id, 'start', to)),
+        Grip(id, b, (to) => [PreviewLine(a, to)], (d, to) => d.setPoint(id, 'end', to)),
+        _mover(id, mid, (v) => [PreviewLine(a + v, b + v)]),
+      ];
+    case 'circle':
+      final c = doc.getPoint(id, 'centre');
+      final r = doc.getNumber(id, 'radius');
+      return [
+        _mover(id, c, (v) => [PreviewCircle(c + v, r)]),
+        for (var k = 0; k < 4; ++k)
+          Grip(
+            id,
+            _polar(c, r, k * math.pi / 2),
+            (to) => [PreviewCircle(c, _dist(c, to))],
+            (d, to) => d.setNumber(id, 'radius', _dist(c, to)),
+          ),
+      ];
+    case 'arc':
+      final c = doc.getPoint(id, 'centre');
+      final r = doc.getNumber(id, 'radius');
+      final s = _rad(doc.getNumber(id, 'start_angle')), e = _rad(doc.getNumber(id, 'end_angle'));
+      var sweep = e - s;
+      while (sweep <= 0) {
+        sweep += 2 * math.pi;
+      }
+      double angleTo(Point2 p) => math.atan2(p.y - c.y, p.x - c.x);
+      return [
+        _mover(id, c, (v) => [PreviewArc(c + v, r, s, sweep)]),
+        Grip(id, _polar(c, r, s), (to) {
+          var sw = e - angleTo(to);
+          while (sw <= 0) {
+            sw += 2 * math.pi;
+          }
+          return [PreviewArc(c, r, angleTo(to), sw)];
+        }, (d, to) => d.setNumber(id, 'start_angle', _deg(angleTo(to)))),
+        Grip(id, _polar(c, r, e), (to) {
+          var sw = angleTo(to) - s;
+          while (sw <= 0) {
+            sw += 2 * math.pi;
+          }
+          return [PreviewArc(c, r, s, sw)];
+        }, (d, to) => d.setNumber(id, 'end_angle', _deg(angleTo(to)))),
+        Grip(
+          id,
+          _polar(c, r, s + sweep / 2),
+          (to) => [PreviewArc(c, _dist(c, to), s, sweep)],
+          (d, to) => d.setNumber(id, 'radius', _dist(c, to)),
+        ),
+      ];
+    case 'polyline':
+      final v = doc.getPoints(id, 'vertices');
+      final closed = doc.getBool(id, 'closed');
+      return [
+        for (var i = 0; i < v.length; ++i)
+          Grip(
+            id,
+            Point2(v[i].x, v[i].y),
+            (to) {
+              final pts = [for (var k = 0; k < v.length; ++k) k == i ? to : Point2(v[k].x, v[k].y)];
+              return [PreviewPolyline(pts, closed: closed)];
+            },
+            (d, to) => d.setPoints(id, 'vertices', [
+              for (var k = 0; k < v.length; ++k) k == i ? PointW(to.x, to.y, v[k].w) : v[k],
+            ]),
+          ),
+      ];
+    case 'point':
+    case 'text':
+    case 'insert':
+      final p = doc.getPoint(id, 'position');
+      return [_mover(id, p, (_) => const [])];
+    case 'ellipse':
+      final c = doc.getPoint(id, 'centre');
+      return [_mover(id, c, (_) => const [])];
+    case 'dimension':
+      final pts = doc.getPoints(id, 'points');
+      return [
+        for (var i = 0; i < pts.length; ++i)
+          Grip(
+            id,
+            Point2(pts[i].x, pts[i].y),
+            (to) => [PreviewLine(Point2(pts[i].x, pts[i].y), to)],
+            (d, to) => d.setPoints(id, 'points', [
+              for (var k = 0; k < pts.length; ++k) k == i ? PointW(to.x, to.y, pts[k].w) : pts[k],
+            ]),
+          ),
+      ];
+    default:
+      return const [];
+  }
+}

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Draft-mode workspace widgets: the drawing with its input and overlay, the command bar
 // (prompt, options, typed input, toggles, cursor readout) and the Draw tool buttons.
+import 'dart:async';
+
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton;
 import 'package:flutter/services.dart';
@@ -46,66 +48,148 @@ class _DraftViewportState extends State<DraftViewport> {
   Offset? _aimAt;
   bool _mouseInside = false;
 
+  /// Mouse: a left-button press that may become a grip drag or a selection box.
+  bool _mouseDragging = false;
+  Offset? _mouseDownAt;
+
+  /// Touch with no point to place: a tap picks, a drag pans, a long press starts a box, and a
+  /// press on a grip drags it.
+  int? _touch;
+  Offset? _touchDownAt;
+  bool _touchDragging = false;
+  bool _touchMoved = false;
+  Timer? _longPress;
+
   DraftController get d => widget.draft;
 
   Offset _aimPoint(Offset finger) => widget.offsetCursor ? finger + _offset : finger;
+
+  bool get _shift => HardwareKeyboard.instance.isShiftPressed;
 
   void _down(PointerDownEvent e) {
     widget.onPointerDown?.call();
     if (e.kind == PointerDeviceKind.mouse) {
       d.aperture = 12;
-      if (e.buttons == kPrimaryButton && d.tool != null) d.click(e.localPosition);
+      if (e.buttons != kPrimaryButton) return;
+      if (d.placesPoints) {
+        d.click(e.localPosition);
+      } else {
+        _mouseDownAt = e.localPosition;
+        _mouseDragging = d.beginDrag(e.localPosition);
+        if (!_mouseDragging) d.click(e.localPosition, shift: _shift);
+      }
+      setState(() {});
       return;
     }
     d.aperture = 20;
     _touches[e.pointer] = e.localPosition;
-    if (_touches.length == 1 && d.tool != null) {
+    if (_touches.length > 1) {
+      // Two fingers: pan and zoom; whatever one finger began is dropped.
+      _aiming = null;
+      _endTouch(cancel: true);
+      setState(() {});
+      return;
+    }
+    if (d.placesPoints) {
       _aiming = e.pointer;
       _aimAt = _aimPoint(e.localPosition);
       d.hover(_aimAt!);
     } else {
-      _aiming = null; // two fingers: pan and zoom
+      _touch = e.pointer;
+      _touchDownAt = e.localPosition;
+      _touchMoved = false;
+      _touchDragging = d.gripAt(e.localPosition) != null && d.beginDrag(e.localPosition);
+      if (!_touchDragging) {
+        _longPress = Timer(const Duration(milliseconds: 450), () {
+          if (_touch != null && !_touchMoved && mounted) {
+            setState(() => _touchDragging = d.beginDrag(_touchDownAt!, forceBox: true));
+          }
+        });
+      }
     }
     setState(() {});
   }
 
   void _move(PointerMoveEvent e) {
     if (e.kind == PointerDeviceKind.mouse) {
-      d.hover(e.localPosition);
+      if (_mouseDragging) {
+        d.dragTo(e.localPosition);
+      } else {
+        d.hover(e.localPosition);
+      }
       return;
     }
     _touches[e.pointer] = e.localPosition;
     if (_aiming == e.pointer) {
       setState(() => _aimAt = _aimPoint(e.localPosition));
       d.hover(_aimAt!);
+    } else if (_touch == e.pointer) {
+      if ((e.localPosition - _touchDownAt!).distance > 10) _touchMoved = true;
+      if (_touchDragging) d.dragTo(e.localPosition);
     }
   }
 
   void _up(PointerUpEvent e) {
-    if (e.kind == PointerDeviceKind.mouse) return;
+    if (e.kind == PointerDeviceKind.mouse) {
+      if (_mouseDragging) {
+        _mouseDragging = false;
+        // A press on nothing that didn't move: a click there (clears the selection).
+        if (!d.endDrag(e.localPosition, shift: _shift)) d.click(_mouseDownAt ?? e.localPosition, shift: _shift);
+        setState(() {});
+      }
+      return;
+    }
     _touches.remove(e.pointer);
     if (_aiming == e.pointer) {
       _aiming = null;
       d.click(_aimPoint(e.localPosition));
+    } else if (_touch == e.pointer) {
+      final moved = _touchMoved;
+      if (_touchDragging) {
+        if (!d.endDrag(e.localPosition)) d.click(e.localPosition);
+      } else if (!moved) {
+        d.click(e.localPosition);
+      }
+      _endTouch();
     }
     setState(() {});
+  }
+
+  void _endTouch({bool cancel = false}) {
+    _longPress?.cancel();
+    _longPress = null;
+    if (cancel && _touchDragging) d.escapeDrag();
+    _touch = null;
+    _touchDragging = false;
   }
 
   void _cancel(PointerCancelEvent e) {
     _touches.remove(e.pointer);
     if (_aiming == e.pointer) _aiming = null;
+    if (_touch == e.pointer) _endTouch(cancel: true);
+    if (_mouseDragging) {
+      _mouseDragging = false;
+      d.escapeDrag();
+    }
     setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _longPress?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final fg = Theme.of(context).colorScheme.onSurface;
     return ListenableBuilder(
-      listenable: Listenable.merge([d, widget.viewport.view2d]),
+      // The session too: the selection's grips move with undo and panel edits.
+      listenable: Listenable.merge([d, widget.viewport.view2d, d.host.session]),
       builder: (context, _) {
         final aimAt = _aiming == null ? null : _aimAt;
         return MouseRegion(
-          cursor: d.tool != null ? SystemMouseCursors.precise : MouseCursor.defer,
+          cursor: d.placesPoints || d.hotGrip != null ? SystemMouseCursors.precise : MouseCursor.defer,
           onEnter: (_) => setState(() => _mouseInside = true),
           onExit: (_) => setState(() => _mouseInside = false),
           onHover: (e) => d.hover(e.localPosition),
@@ -117,14 +201,18 @@ class _DraftViewportState extends State<DraftViewport> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                AiocadViewport(key: const Key('viewport'), controller: widget.viewport, oneFingerPans: d.tool == null),
+                AiocadViewport(
+                  key: const Key('viewport'),
+                  controller: widget.viewport,
+                  oneFingerPans: !d.placesPoints && !_touchDragging && !_mouseDragging,
+                ),
                 IgnorePointer(
                   child: CustomPaint(
                     painter: DraftOverlayPainter(
                       draft: d,
                       view: widget.viewport.view2d.value,
                       colour: fg,
-                      crosshair: _mouseInside && d.tool != null,
+                      crosshair: _mouseInside && (d.placesPoints || d.hotGrip != null),
                     ),
                   ),
                 ),
@@ -184,7 +272,14 @@ class _CommandBarState extends State<CommandBar> {
   TextEditingController get _text => widget.text;
 
   void _submit(String value) {
-    if (d.submit(value)) _text.clear();
+    if (d.submit(value)) {
+      _text.clear();
+    } else {
+      // Kept for correcting, selected so that typing something else replaces it.
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _text.selection = TextSelection(baseOffset: 0, extentOffset: _text.text.length),
+      );
+    }
     widget.focus.requestFocus();
   }
 
@@ -361,8 +456,10 @@ class _Toggle extends StatelessWidget {
   );
 }
 
+typedef ToolEntry = ({DraftToolKind kind, IconData icon, String label, String tip});
+
 /// The Draw tools, with labels and tooltips naming their aliases.
-List<({DraftToolKind kind, IconData icon, String label, String tip})> drawTools(AppLocalizations l) => [
+List<ToolEntry> drawTools(AppLocalizations l) => [
   (kind: DraftToolKind.line, icon: Icons.horizontal_rule, label: l.toolLine, tip: l.toolLineTip),
   (kind: DraftToolKind.polyline, icon: Icons.polyline_outlined, label: l.toolPolyline, tip: l.toolPolylineTip),
   (kind: DraftToolKind.circle, icon: Icons.circle_outlined, label: l.toolCircle, tip: l.toolCircleTip),
@@ -370,6 +467,20 @@ List<({DraftToolKind kind, IconData icon, String label, String tip})> drawTools(
   (kind: DraftToolKind.rectangle, icon: Icons.rectangle_outlined, label: l.toolRectangle, tip: l.toolRectangleTip),
   (kind: DraftToolKind.point, icon: Icons.scatter_plot_outlined, label: l.toolPoint, tip: l.toolPointTip),
   (kind: DraftToolKind.text, icon: Icons.text_fields, label: l.toolText, tip: l.toolTextTip),
+];
+
+/// The Modify tools.
+List<ToolEntry> modifyTools(AppLocalizations l) => [
+  (kind: DraftToolKind.move, icon: Icons.open_with, label: l.toolMove, tip: l.toolMoveTip),
+  (kind: DraftToolKind.copy, icon: Icons.copy_all_outlined, label: l.toolCopy, tip: l.toolCopyTip),
+  (kind: DraftToolKind.rotate, icon: Icons.rotate_right, label: l.toolRotate, tip: l.toolRotateTip),
+  (kind: DraftToolKind.scale, icon: Icons.open_in_full, label: l.toolScale, tip: l.toolScaleTip),
+  (kind: DraftToolKind.mirror, icon: Icons.flip, label: l.toolMirror, tip: l.toolMirrorTip),
+  (kind: DraftToolKind.offset, icon: Icons.layers_outlined, label: l.toolOffset, tip: l.toolOffsetTip),
+  (kind: DraftToolKind.trim, icon: Icons.content_cut, label: l.toolTrim, tip: l.toolTrimTip),
+  (kind: DraftToolKind.extend, icon: Icons.east, label: l.toolExtend, tip: l.toolExtendTip),
+  (kind: DraftToolKind.fillet, icon: Icons.rounded_corner, label: l.toolFillet, tip: l.toolFilletTip),
+  (kind: DraftToolKind.erase, icon: Icons.delete_outline, label: l.toolErase, tip: l.toolEraseTip),
 ];
 
 /// The toggle keys, which work whatever has focus (they type nothing): F3 object snap, F8

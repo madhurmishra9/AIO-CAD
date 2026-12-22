@@ -7,6 +7,9 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
+import 'modify_tools.dart';
+
+export 'modify_tools.dart';
 
 /// Rubber-band shapes the overlay draws while a tool runs (world mm).
 sealed class Preview {
@@ -58,7 +61,25 @@ abstract interface class ToolHost {
   Future<({String text, double height})?> askText(double defaultHeight);
 }
 
-enum DraftToolKind { line, polyline, circle, arc, rectangle, point, text }
+enum DraftToolKind {
+  line,
+  polyline,
+  circle,
+  arc,
+  rectangle,
+  point,
+  text,
+  erase,
+  move,
+  copy,
+  rotate,
+  scale,
+  mirror,
+  offset,
+  trim,
+  extend,
+  fillet,
+}
 
 abstract class DraftTool {
   DraftTool(this.host);
@@ -95,6 +116,20 @@ abstract class DraftTool {
   /// A typed option; false if the tool has none like it.
   bool option(String text) => false;
 
+  /// "Select objects": clicks and boxes add to the session's selection until Enter, which
+  /// calls [enter].
+  bool get selecting => false;
+
+  /// How a typed single number is read: a length by default (a distance from the last point,
+  /// a radius); Rotate reads an angle and Scale a factor.
+  ExprExpect get valueExpect => ExprExpect.length;
+
+  /// The next click picks one entity ([pickEntity]) rather than a point.
+  bool get picksEntity => false;
+
+  /// The entity under a click, and where it was picked.
+  void pickEntity(int id, Point2 at) {}
+
   /// Enter or right-click: finish what's there.
   void enter() => finish();
 
@@ -119,6 +154,16 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.rectangle => RectangleTool(host),
   DraftToolKind.point => PointTool(host),
   DraftToolKind.text => TextTool(host),
+  DraftToolKind.erase => EraseTool(host),
+  DraftToolKind.move => TransformTool(host, TransformKind.move),
+  DraftToolKind.copy => TransformTool(host, TransformKind.copy),
+  DraftToolKind.rotate => TransformTool(host, TransformKind.rotate),
+  DraftToolKind.scale => TransformTool(host, TransformKind.scale),
+  DraftToolKind.mirror => MirrorTool(host),
+  DraftToolKind.offset => OffsetTool(host),
+  DraftToolKind.trim => TrimExtendTool(host, extend: false),
+  DraftToolKind.extend => TrimExtendTool(host, extend: true),
+  DraftToolKind.fillet => FilletTool(host),
 };
 
 /// Consecutive lines, each its own entity and transaction (as AutoCAD's LINE).

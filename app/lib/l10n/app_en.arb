@@ -336,5 +336,165 @@
     }
   },
   "draftEmptyHint": "Pick a Draw tool, or type L for a line.",
-  "toolCursor": "Cursor"
+  "toolCursor": "Cursor",
+  "groupModify": "Modify",
+  "toolErase": "Erase",
+  "toolMove": "Move",
+  "toolCopy": "Copy",
+  "toolRotate": "Rotate",
+  "toolScale": "Scale",
+  "toolMirror": "Mirror",
+  "toolOffset": "Offset",
+  "toolTrim": "Trim",
+  "toolExtend": "Extend",
+  "toolFillet": "Fillet",
+  "toolEraseTip": "Erase (E)",
+  "toolMoveTip": "Move (M): base point, then where to",
+  "toolCopyTip": "Copy (CO): base point, then each copy",
+  "toolRotateTip": "Rotate (RO): base point, then an angle",
+  "toolScaleTip": "Scale (SC): base point, then a factor",
+  "toolMirrorTip": "Mirror (MI): two points on the mirror line",
+  "toolOffsetTip": "Offset (O): distance, object, side",
+  "toolTrimTip": "Trim (TR): pick the pieces to cut away",
+  "toolExtendTip": "Extend (EX): pick the ends to lengthen",
+  "toolFilletTip": "Fillet (F): round or join two objects",
+  "promptSelectObjects": "Select objects, then press Enter:",
+  "promptBasePoint": "Specify base point:",
+  "promptSecondPoint": "Specify second point:",
+  "promptRotation": "Specify rotation angle:",
+  "promptScaleFactor": "Specify scale factor:",
+  "promptMirrorFirst": "Specify first point of mirror line:",
+  "promptMirrorSecond": "Specify second point of mirror line:",
+  "promptEraseSource": "Erase source objects? [Yes/No] <No>:",
+  "promptOffsetDistance": "Specify offset distance:",
+  "promptOffsetObject": "Select object to offset, or press Enter to finish:",
+  "promptOffsetSide": "Specify point on side to offset:",
+  "promptTrimObject": "Select object to trim (all objects cut), or press Enter to finish:",
+  "promptExtendObject": "Select object to extend (all objects are boundaries), or press Enter to finish:",
+  "promptFilletSecond": "Select second object:",
+  "promptFilletRadius": "Specify fillet radius:",
+  "optionYes": "Yes",
+  "optionNo": "No",
+  "optionRadius": "Radius",
+  "draftScalePositive": "The scale factor must be more than zero",
+  "draftDistancePositive": "The distance must be more than zero",
+  "draftRadiusNotNegative": "The radius can't be negative",
+  "draftNothingToExtendTo": "Nothing in that direction to extend to",
+  "draftNoObject": "No object there",
+  "opStretch": "Stretch",
+  "promptOffsetDistanceLast": "Specify offset distance <{distance}>:",
+  "@promptOffsetDistanceLast": {
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      }
+    }
+  },
+  "promptFilletFirst": "Select first object or [Radius] (radius {radius}):",
+  "@promptFilletFirst": {
+    "placeholders": {
+      "radius": {
+        "type": "String"
+      }
+    }
+  },
+  "draftNothingSelected": "Select objects to edit their properties.",
+  "objectsSelected": "{n} objects selected",
+  "@objectsSelected": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "propStart": "Start",
+  "propEnd": "End",
+  "propCentre": "Centre",
+  "propRadius": "Radius",
+  "propStartAngle": "Start angle",
+  "propEndAngle": "End angle",
+  "propPosition": "Position",
+  "propMajor": "Major axis end",
+  "propRatio": "Axis ratio",
+  "propClosed": "Closed",
+  "propPolylineWidth": "Width",
+  "propText": "Text",
+  "propTextHeight": "Height",
+  "propRotation": "Rotation",
+  "propHAlign": "Horizontal alignment",
+  "propVAlign": "Vertical alignment",
+  "propScaleX": "Scale X",
+  "propScaleY": "Scale Y",
+  "propLength": "Length",
+  "propAngle": "Angle",
+  "propLineType": "Line type",
+  "propLineWeight": "Line weight",
+  "propConstruction": "Construction geometry",
+  "byLayerOption": "By layer",
+  "defaultWeight": "Default",
+  "propDimText": "Text override",
+  "variables": "Variables",
+  "addVariable": "Add variable",
+  "variableName": "Name",
+  "variableExpression": "Value",
+  "noVariables": "No variables yet. Any field can use them, as in wall/2 or 3*gap.",
+  "opAddVariable": "Add variable",
+  "layerProperties": "Layer",
+  "lockLayer": "Lock the layer",
+  "unlockLayer": "Unlock the layer",
+  "opLockLayer": "Lock layer",
+  "opUnlockLayer": "Unlock layer",
+  "opLineType": "Change line type",
+  "opLineWeight": "Change line weight",
+  "opProperty": "Change property",
+  "typeEllipse": "Ellipse",
+  "typeSpline": "Spline",
+  "typeDimension": "Dimension",
+  "typeInsert": "Block reference",
+  "selectAll": "Select all",
+  "draftNoObjects": "Nothing drawn yet.",
+  "close": "Close",
+  "propVertices": "{n} vertices",
+  "@propVertices": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "coordinateLabel": "{name} {axis}",
+  "@coordinateLabel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "axis": {
+        "type": "String"
+      }
+    }
+  },
+  "expressionValue": "= {value}",
+  "@expressionValue": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "opChangeVariable": "Change {name}",
+  "@opChangeVariable": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "badExpression": "Not a valid value: {message}",
+  "@badExpression": {
+    "placeholders": {
+      "message": {
+        "type": "String"
+      }
+    }
+  }
 }

@@ -340,6 +340,109 @@ void main() {
     expect(find.byKey(const Key('commandBar')), findsNothing);
   }, skip: engineSkip);
 
+  testWidgets('Draft panels: properties with expressions, variables, layer lock, Delete', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    final field = find.byKey(const Key('commandField'));
+    Future<void> type(String t) async {
+      await tester.enterText(field, t);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+
+    await type('c');
+    await type('0,0');
+    await type('10');
+    final c = s.document.list('circle').single;
+    expect(find.byKey(const Key('nothingSelected')), findsOneWidget);
+    expect(find.byKey(const Key('variablesTab')), findsOneWidget);
+
+    // A variable, then the radius bound to it.
+    await tester.tap(find.byKey(const Key('variablesTab')));
+    await tabs(tester);
+    await tester.tap(find.byKey(const Key('addVariable')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('variableName')), 'r');
+    await tester.enterText(find.byKey(const Key('variableExpression')), '15');
+    await tester.tap(find.byKey(const Key('variableOk')));
+    await settle(tester);
+    final r = s.document.list('variable').single;
+    expect(s.document.getNumber(r, 'value'), 15);
+
+    await tester.tap(find.byKey(const Key('propertiesTab')));
+    await tabs(tester);
+    s.selection = [c];
+    await settle(tester);
+    expect(find.text('Circle'), findsWidgets);
+    final radius = find.byKey(Key('prop-radius-$c'));
+    await tester.enterText(find.descendant(of: radius, matching: find.byType(EditableText)), 'r*2');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.getNumber(c, 'radius'), 30);
+    expect(s.document.getExpression(c, 'radius'), 'r*2');
+    expect(find.text('= 30'), findsOneWidget);
+    // A bad one is shown, not applied.
+    await tester.enterText(find.descendant(of: radius, matching: find.byType(EditableText)), 'nope+1');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.getNumber(c, 'radius'), 30);
+    // Changing the variable moves the circle's radius.
+    s.edit('r', () => s.document.setString(r, 'expression', '5'));
+    await settle(tester);
+    expect(s.document.getNumber(c, 'radius'), 10);
+    // A typed centre in the current units.
+    final cx = find.byKey(Key('prop-centre-X-$c'));
+    await tester.enterText(find.descendant(of: cx, matching: find.byType(EditableText)), '2*r');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.getPoint(c, 'centre').x, 10);
+
+    expect(s.selection, [c]);
+
+    // A locked layer drops its objects from the selection; Delete erases the rest.
+    await type('l');
+    await type('0,0');
+    await type('@10,0');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    final line = s.document.list('line').single;
+    s.selection = [c, line];
+    await settle(tester);
+    expect(find.text('2 objects selected'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('layersTab')));
+    await tabs(tester);
+    final layer = s.layers.single;
+    await tester.tap(find.byKey(Key('layer-lock-$layer')));
+    await settle(tester);
+    expect(s.document.getBool(layer, 'locked'), isTrue);
+    expect(s.selection, isEmpty);
+    await tester.tap(find.byKey(Key('layer-lock-$layer')));
+    await settle(tester);
+    s.selection = [line];
+    await settle(tester);
+    expect(fieldWithText(''), findsWidgets);
+    await tester.tap(field);
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await settle(tester);
+    expect(s.document.exists(line), isFalse);
+    expect(s.document.exists(c), isTrue);
+
+    // Modify by command with the selection made first.
+    s.selection = [c];
+    await type('m');
+    await type('0,0');
+    await type('@5,0');
+    expect(s.document.getPoint(c, 'centre').x, 15);
+    // Esc with no tool clears the selection.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(s.selection, isEmpty);
+  }, skip: engineSkip);
+
   testWidgets('Draft mode on a phone: Draw sheet, keyboard toggle', (tester) async {
     final app = await start(tester, size: const Size(390, 844));
     await tester.tap(find.byKey(const Key('newDocument')));
@@ -370,6 +473,14 @@ void main() {
 Finder fieldWithText(String text) => find.byWidgetPredicate((w) => w is EditableText && w.controller.text == text);
 
 /// Lets engine jobs and native callbacks (real threads) finish, then rebuilds.
+/// A tab change animates for longer than [settle] pumps.
+Future<void> tabs(WidgetTester tester) async {
+  for (var i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+  await settle(tester);
+}
+
 Future<void> settle(WidgetTester tester) async {
   for (var i = 0; i < 5; i++) {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));

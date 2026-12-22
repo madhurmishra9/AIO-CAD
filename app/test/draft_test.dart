@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:aio_cad/l10n/app_localizations.dart';
 import 'package:aio_cad/src/draft/coords.dart';
 import 'package:aio_cad/src/draft/draft_controller.dart';
+import 'package:aio_cad/src/draft/grips.dart';
 import 'package:aio_cad/src/draft/tools.dart';
 import 'package:aio_cad/src/model/session.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
@@ -235,6 +236,162 @@ void main() {
       expect(pt(all('line').single, 'end'), const Point2(50, 0));
       d.submit('@10,10');
       expect(pt(all('line')[1], 'end'), const Point2(60, 10));
+    });
+
+    int line(double x0, double y0, double x1, double y1) => s.edit('line', () {
+      final id = s.document.createEntity('line');
+      s.document.setPoint(id, 'start', Point2(x0, y0));
+      s.document.setPoint(id, 'end', Point2(x1, y1));
+      return id;
+    });
+
+    void near(Point2 p, Point2 q) {
+      expect(p.x, closeTo(q.x, 1e-9), reason: '$p vs $q');
+      expect(p.y, closeTo(q.y, 1e-9), reason: '$p vs $q');
+    }
+
+    test('Move noun-verb and verb-noun; Copy repeats; Erase and undo', () {
+      final a = line(0, 0, 10, 0);
+      s.selection = [a];
+      d.submit('m');
+      expect(d.tool!.selecting, isFalse); // the selection was made first
+      d.submit('0,0');
+      d.submit('@5,5');
+      expect(d.tool, isNull);
+      near(pt(a, 'start'), const Point2(5, 5));
+      expect(s.selection, [a]);
+
+      s.selection = const [];
+      d.submit('move');
+      expect(d.tool!.selecting, isTrue);
+      expect(d.tool!.prompt, host.strings.promptSelectObjects);
+      s.selection = [a]; // what clicks and boxes would do
+      d.enter();
+      expect(d.tool!.selecting, isFalse);
+      d.submit('5,5');
+      d.submit('0,0');
+      near(pt(a, 'start'), const Point2(0, 0));
+
+      d.submit('co');
+      d.submit('0,0');
+      d.submit('@0,10');
+      d.submit('@0,20');
+      d.enter();
+      expect(all('line'), hasLength(3));
+      expect(s.selection, [a]);
+
+      d.submit('e');
+      expect(d.tool, isNull);
+      expect(s.document.exists(a), isFalse);
+      expect(s.selection, isEmpty);
+      d.submit('u');
+      expect(s.document.exists(a), isTrue);
+    });
+
+    test('Rotate reads degrees, Scale a plain factor whatever the units; Mirror keeps or erases', () {
+      s.setUnits('Units', 'in');
+      final a = line(0, 0, 25.4, 0);
+      s.selection = [a];
+      d.submit('ro');
+      d.submit('0,0');
+      d.submit('90');
+      near(pt(a, 'end'), const Point2(0, 25.4));
+      d.submit('sc');
+      d.submit('0,0');
+      d.submit('2');
+      near(pt(a, 'end'), const Point2(0, 50.8));
+      expect(d.submit('sc'), isTrue);
+      d.submit('0,0');
+      expect(d.submit('0'), isFalse);
+      expect(d.message, host.strings.draftScalePositive);
+      d.escape();
+
+      d.submit('mi');
+      d.submit('-1,0');
+      d.submit('-1,10');
+      expect(d.tool!.options.map((o) => o.keyword), ['Yes', 'No']);
+      d.enter(); // <No>: keep the source
+      expect(all('line'), hasLength(2));
+      final copy = s.selection.single;
+      expect(copy, isNot(a));
+      near(pt(copy, 'end'), const Point2(-50.8, 50.8)); // typed points are in inches too
+      s.selection = [copy];
+      d.submit('mi');
+      d.submit('0,-1');
+      d.submit('10,-1');
+      d.submit('y'); // erase the source: mirrored in place, same entity
+      expect(all('line'), hasLength(2));
+      near(pt(copy, 'end'), const Point2(-50.8, -101.6));
+    });
+
+    test('Offset, Trim, Extend and Fillet through entity picks', () {
+      final h = line(0, 0, 100, 0);
+      final v = line(50, -50, 50, 50);
+      d.submit('o');
+      d.submit('10');
+      expect(d.tool!.picksEntity, isTrue);
+      (d.tool as OffsetTool).pickEntity(h, const Point2(20, 0));
+      expect(d.tool!.picksEntity, isFalse);
+      d.submit('20,30'); // the side
+      expect(all('line'), hasLength(3));
+      final off = all('line').last;
+      near(pt(off, 'start'), const Point2(0, 10));
+      d.enter();
+      // The next Offset offers the last distance.
+      d.submit('o');
+      expect(d.tool!.prompt, host.strings.promptOffsetDistanceLast('10'));
+      d.escape();
+
+      d.submit('tr');
+      (d.tool as TrimExtendTool).pickEntity(h, const Point2(80, 0));
+      near(pt(h, 'end'), const Point2(50, 0));
+      d.enter();
+
+      final short = line(0, 30, 30, 30);
+      d.submit('ex');
+      (d.tool as TrimExtendTool).pickEntity(short, const Point2(28, 30));
+      near(pt(short, 'end'), const Point2(50, 30));
+      final far = line(60, 100, 70, 100);
+      d.submit('ex');
+      expect(() => (d.tool as TrimExtendTool).pickEntity(far, const Point2(69, 100)), throwsStateError);
+      d.escape();
+
+      final a = line(0, -20, 40, -20);
+      final b = line(45, -60, 45, -25);
+      d.submit('f');
+      expect(d.submit('r'), isTrue);
+      d.submit('5');
+      (d.tool as FilletTool).pickEntity(a, const Point2(10, -20));
+      final arcsBefore = all('arc').length;
+      (d.tool as FilletTool).pickEntity(b, const Point2(45, -50));
+      expect(all('arc'), hasLength(arcsBefore + 1));
+      expect(s.document.getNumber(all('arc').last, 'radius'), closeTo(5, 1e-9));
+      expect(d.tool!.done, isTrue);
+      expect(v, isNonZero);
+    });
+
+    test('grips stretch ends, move, and set radii', () {
+      final a = line(0, 0, 10, 0);
+      final g = gripsOf(s.document, a);
+      expect(g, hasLength(3));
+      s.edit('Stretch', () => g[1].apply(s.document, const Point2(10, 10)));
+      near(pt(a, 'end'), const Point2(10, 10));
+      s.edit('Stretch', () => gripsOf(s.document, a)[2].apply(s.document, const Point2(15, 15))); // midpoint (5,5)
+      near(pt(a, 'start'), const Point2(10, 10));
+      final c = s.edit('c', () {
+        final id = s.document.createEntity('circle');
+        s.document.setNumber(id, 'radius', 10);
+        return id;
+      });
+      final cg = gripsOf(s.document, c);
+      expect(cg, hasLength(5));
+      s.edit('Stretch', () => cg[1].apply(s.document, const Point2(0, 25)));
+      expect(s.document.getNumber(c, 'radius'), closeTo(25, 1e-9));
+      // Grips show for a selection, not while a tool runs.
+      s.selection = [a, c];
+      expect(d.grips, hasLength(8));
+      d.submit('l');
+      expect(d.grips, isEmpty);
     });
   });
 }

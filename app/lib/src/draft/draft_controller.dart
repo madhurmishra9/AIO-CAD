@@ -7,6 +7,7 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/foundation.dart';
 
 import 'coords.dart';
+import 'grips.dart';
 import 'tools.dart';
 
 /// Command-line aliases (as AutoCAD's defaults).
@@ -28,7 +29,39 @@ const toolAliases = {
   't': DraftToolKind.text,
   'dt': DraftToolKind.text,
   'text': DraftToolKind.text,
+  'e': DraftToolKind.erase,
+  'erase': DraftToolKind.erase,
+  'm': DraftToolKind.move,
+  'move': DraftToolKind.move,
+  'co': DraftToolKind.copy,
+  'cp': DraftToolKind.copy,
+  'copy': DraftToolKind.copy,
+  'ro': DraftToolKind.rotate,
+  'rotate': DraftToolKind.rotate,
+  'sc': DraftToolKind.scale,
+  'scale': DraftToolKind.scale,
+  'mi': DraftToolKind.mirror,
+  'mirror': DraftToolKind.mirror,
+  'o': DraftToolKind.offset,
+  'offset': DraftToolKind.offset,
+  'tr': DraftToolKind.trim,
+  'trim': DraftToolKind.trim,
+  'ex': DraftToolKind.extend,
+  'extend': DraftToolKind.extend,
+  'f': DraftToolKind.fillet,
+  'fillet': DraftToolKind.fillet,
 };
+
+/// A selection box being dragged (world mm). Left to right selects what is inside (window);
+/// right to left also what it crosses (crossing).
+final class SelectionBox {
+  const SelectionBox(this.from, this.to);
+  final Point2 from, to;
+  bool get crossing => to.x < from.x;
+}
+
+/// Grips show on at most this many selected entities (they would hide the drawing).
+const maxGripEntities = 50;
 
 class DraftController extends ChangeNotifier {
   DraftController({required this.host, required this.viewport, required this.evaluate});
@@ -62,13 +95,41 @@ class DraftController extends ChangeNotifier {
   /// Bumped when a typed point lands, so the overlay can flash it (tests read it too).
   int placed = 0;
 
+  /// The entity under the mouse (highlighted) when the next click would pick or select.
+  int hovered = 0;
+
+  SelectionBox? box;
+  Grip? hotGrip;
+
+  /// The grips of the selected entities, when no tool runs.
+  List<Grip> get grips {
+    if (_tool != null) return const [];
+    final sel = host.session.selection;
+    if (sel.isEmpty || sel.length > maxGripEntities) return const [];
+    final doc = host.session.document;
+    return [for (final id in sel) ...gripsOf(doc, id)];
+  }
+
+  /// Whether a click places a point (a drawing tool, or a modify tool's point step).
+  bool get placesPoints {
+    final t = _tool;
+    return t != null && !t.selecting && !t.picksEntity;
+  }
+
+  /// Picking and selecting take the entity under the cursor; [hover] keeps it highlighted.
+  bool get _picking => _tool == null || _tool!.selecting || _tool!.picksEntity;
+
   // ------------------------------------------------------------------ tools
 
   void start(DraftToolKind kind) {
     _tool?.cancel();
-    _tool = makeTool(kind, host);
     message = null;
-    notifyListeners();
+    box = null;
+    hotGrip = null;
+    // Erase with a selection finishes at once.
+    _guard(() => _tool = makeTool(kind, host));
+    _settle();
+    _update();
   }
 
   /// Ends the tool after Enter, Esc or completion.
@@ -86,7 +147,13 @@ class DraftController extends ChangeNotifier {
 
   void escape() {
     final t = _tool;
-    if (t == null) return;
+    box = null;
+    hotGrip = null;
+    if (t == null) {
+      host.session.selection = const [];
+      notifyListeners();
+      return;
+    }
     t.cancel();
     _tool = null;
     message = null;
@@ -98,6 +165,13 @@ class DraftController extends ChangeNotifier {
   /// The pointer moved to `screen` (logical pixels in the viewport).
   void hover(Offset screen) {
     cursor = viewport.view2d.value.screenToWorld(screen);
+    final b = box;
+    if (b != null) box = SelectionBox(b.from, cursor);
+    final pick = _picking && box == null && hotGrip == null ? viewport.pickAt(screen, radius: aperture / 2) : 0;
+    if (pick != hovered) {
+      hovered = pick;
+      viewport.setHover(pick);
+    }
     _update();
   }
 
@@ -108,7 +182,14 @@ class DraftController extends ChangeNotifier {
   }
 
   void _update() {
-    final from = _tool?.lastPoint;
+    if (!placesPoints && hotGrip == null) {
+      // Selecting and picking work on the raw cursor.
+      snap = null;
+      _tracked = null;
+      notifyListeners();
+      return;
+    }
+    final from = hotGrip?.at ?? _tool?.lastPoint;
     final kinds = {if (osnap) ...snapKinds, if (gridSnap) SnapKind.grid};
     snap = kinds.isEmpty
         ? null
@@ -127,15 +208,118 @@ class DraftController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// A click or a lifted finger at `screen`: the tool takes the effective point.
-  void click(Offset screen) {
+  /// A click or a tap at `screen`. A tool placing points takes the effective point; otherwise
+  /// the entity there is picked for the tool, or added to the selection (with `shift`, taken
+  /// out). A tap on nothing clears the selection when no tool runs.
+  void click(Offset screen, {bool shift = false}) {
     hover(screen);
     final t = _tool;
-    if (t == null) return;
-    final p = effective;
-    _guard(() => t.point(p));
+    message = null;
+    if (t != null && placesPoints) {
+      final p = effective;
+      _guard(() => t.point(p));
+    } else {
+      final id = viewport.pickAt(screen, radius: aperture / 2);
+      if (t != null && t.picksEntity) {
+        if (id == 0) {
+          message = host.strings.draftNoObject;
+        } else {
+          final at = cursor;
+          _guard(() => t.pickEntity(id, at));
+        }
+      } else if (id != 0) {
+        _select([id], remove: shift);
+      } else if (t == null && !shift) {
+        host.session.selection = const [];
+      }
+    }
     _settle();
     _update();
+  }
+
+  void _select(List<int> ids, {bool remove = false}) {
+    final sel = host.session.selection;
+    host.session.selection = remove
+        ? [
+            for (final s in sel)
+              if (!ids.contains(s)) s,
+          ]
+        : [...sel, ...ids];
+  }
+
+  /// The grip within reach of `screen`, if grips show.
+  Grip? gripAt(Offset screen) {
+    final v = viewport.view2d.value;
+    Grip? best;
+    var bestD = aperture * aperture;
+    for (final g in grips) {
+      final d = (v.worldToScreen(g.at) - screen).distanceSquared;
+      if (d <= bestD) {
+        bestD = d;
+        best = g;
+      }
+    }
+    return best;
+  }
+
+  /// A press that may become a drag: a grip (no tool), or a selection box when it starts on
+  /// nothing (`box`: also on an entity, as a touch long-press does). True if a drag began.
+  bool beginDrag(Offset screen, {bool forceBox = false}) {
+    if (placesPoints) return false;
+    cursor = viewport.view2d.value.screenToWorld(screen);
+    final g = _tool == null ? gripAt(screen) : null;
+    if (g != null) {
+      hotGrip = g;
+      _update();
+      return true;
+    }
+    if (_tool != null && _tool!.picksEntity) return false;
+    if (forceBox || viewport.pickAt(screen, radius: aperture / 2) == 0) {
+      box = SelectionBox(cursor, cursor);
+      notifyListeners();
+      return true;
+    }
+    return false;
+  }
+
+  void dragTo(Offset screen) => hover(screen);
+
+  /// Drops a grip drag or box without applying it.
+  void escapeDrag() {
+    hotGrip = null;
+    box = null;
+    _update();
+  }
+
+  /// Ends a drag at `screen`. Returns false if it barely moved (the caller treats it as a
+  /// click).
+  bool endDrag(Offset screen, {bool shift = false}) {
+    hover(screen);
+    final g = hotGrip;
+    final b = box;
+    hotGrip = null;
+    box = null;
+    final v = viewport.view2d.value;
+    if (g != null) {
+      final to = effective;
+      if ((v.worldToScreen(to) - v.worldToScreen(g.at)).distance < 2) {
+        _update();
+        return false;
+      }
+      _guard(() => host.session.edit(host.strings.opStretch, () => g.apply(host.session.document, to)));
+      _update();
+      return true;
+    }
+    if (b != null) {
+      if ((v.worldToScreen(b.to) - v.worldToScreen(b.from)).distance < 4) {
+        notifyListeners();
+        return false;
+      }
+      _select(viewport.pickBox(b.from, b.to, crossing: b.crossing), remove: shift);
+      notifyListeners();
+      return true;
+    }
+    return false;
   }
 
   // ------------------------------------------------------------------ typing
@@ -153,7 +337,7 @@ class DraftController extends ChangeNotifier {
     final lower = t.toLowerCase();
     final tool = _tool;
     PointInput? input;
-    if (tool != null && !_guard(() => input = parsePointInput(t, evaluate))) {
+    if (tool != null && !_guard(() => input = parsePointInput(t, evaluate, single: tool.valueExpect))) {
       notifyListeners();
       return false;
     }
@@ -193,7 +377,7 @@ class DraftController extends ChangeNotifier {
           tool.value(distance, effective);
         case null:
           // A word: neither option nor alias; maybe a variable, as a distance.
-          tool.value(evaluate(t, ExprExpect.length), effective);
+          tool.value(evaluate(t, tool.valueExpect), effective);
       }
     });
     if (ok) ++placed;

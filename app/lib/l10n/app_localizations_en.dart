@@ -536,4 +536,323 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get toolCursor => 'Cursor';
+
+  @override
+  String get groupModify => 'Modify';
+
+  @override
+  String get toolErase => 'Erase';
+
+  @override
+  String get toolMove => 'Move';
+
+  @override
+  String get toolCopy => 'Copy';
+
+  @override
+  String get toolRotate => 'Rotate';
+
+  @override
+  String get toolScale => 'Scale';
+
+  @override
+  String get toolMirror => 'Mirror';
+
+  @override
+  String get toolOffset => 'Offset';
+
+  @override
+  String get toolTrim => 'Trim';
+
+  @override
+  String get toolExtend => 'Extend';
+
+  @override
+  String get toolFillet => 'Fillet';
+
+  @override
+  String get toolEraseTip => 'Erase (E)';
+
+  @override
+  String get toolMoveTip => 'Move (M): base point, then where to';
+
+  @override
+  String get toolCopyTip => 'Copy (CO): base point, then each copy';
+
+  @override
+  String get toolRotateTip => 'Rotate (RO): base point, then an angle';
+
+  @override
+  String get toolScaleTip => 'Scale (SC): base point, then a factor';
+
+  @override
+  String get toolMirrorTip => 'Mirror (MI): two points on the mirror line';
+
+  @override
+  String get toolOffsetTip => 'Offset (O): distance, object, side';
+
+  @override
+  String get toolTrimTip => 'Trim (TR): pick the pieces to cut away';
+
+  @override
+  String get toolExtendTip => 'Extend (EX): pick the ends to lengthen';
+
+  @override
+  String get toolFilletTip => 'Fillet (F): round or join two objects';
+
+  @override
+  String get promptSelectObjects => 'Select objects, then press Enter:';
+
+  @override
+  String get promptBasePoint => 'Specify base point:';
+
+  @override
+  String get promptSecondPoint => 'Specify second point:';
+
+  @override
+  String get promptRotation => 'Specify rotation angle:';
+
+  @override
+  String get promptScaleFactor => 'Specify scale factor:';
+
+  @override
+  String get promptMirrorFirst => 'Specify first point of mirror line:';
+
+  @override
+  String get promptMirrorSecond => 'Specify second point of mirror line:';
+
+  @override
+  String get promptEraseSource => 'Erase source objects? [Yes/No] <No>:';
+
+  @override
+  String get promptOffsetDistance => 'Specify offset distance:';
+
+  @override
+  String get promptOffsetObject => 'Select object to offset, or press Enter to finish:';
+
+  @override
+  String get promptOffsetSide => 'Specify point on side to offset:';
+
+  @override
+  String get promptTrimObject => 'Select object to trim (all objects cut), or press Enter to finish:';
+
+  @override
+  String get promptExtendObject => 'Select object to extend (all objects are boundaries), or press Enter to finish:';
+
+  @override
+  String get promptFilletSecond => 'Select second object:';
+
+  @override
+  String get promptFilletRadius => 'Specify fillet radius:';
+
+  @override
+  String get optionYes => 'Yes';
+
+  @override
+  String get optionNo => 'No';
+
+  @override
+  String get optionRadius => 'Radius';
+
+  @override
+  String get draftScalePositive => 'The scale factor must be more than zero';
+
+  @override
+  String get draftDistancePositive => 'The distance must be more than zero';
+
+  @override
+  String get draftRadiusNotNegative => 'The radius can\'t be negative';
+
+  @override
+  String get draftNothingToExtendTo => 'Nothing in that direction to extend to';
+
+  @override
+  String get draftNoObject => 'No object there';
+
+  @override
+  String get opStretch => 'Stretch';
+
+  @override
+  String promptOffsetDistanceLast(String distance) {
+    return 'Specify offset distance <$distance>:';
+  }
+
+  @override
+  String promptFilletFirst(String radius) {
+    return 'Select first object or [Radius] (radius $radius):';
+  }
+
+  @override
+  String get draftNothingSelected => 'Select objects to edit their properties.';
+
+  @override
+  String objectsSelected(int n) {
+    return '$n objects selected';
+  }
+
+  @override
+  String get propStart => 'Start';
+
+  @override
+  String get propEnd => 'End';
+
+  @override
+  String get propCentre => 'Centre';
+
+  @override
+  String get propRadius => 'Radius';
+
+  @override
+  String get propStartAngle => 'Start angle';
+
+  @override
+  String get propEndAngle => 'End angle';
+
+  @override
+  String get propPosition => 'Position';
+
+  @override
+  String get propMajor => 'Major axis end';
+
+  @override
+  String get propRatio => 'Axis ratio';
+
+  @override
+  String get propClosed => 'Closed';
+
+  @override
+  String get propPolylineWidth => 'Width';
+
+  @override
+  String get propText => 'Text';
+
+  @override
+  String get propTextHeight => 'Height';
+
+  @override
+  String get propRotation => 'Rotation';
+
+  @override
+  String get propHAlign => 'Horizontal alignment';
+
+  @override
+  String get propVAlign => 'Vertical alignment';
+
+  @override
+  String get propScaleX => 'Scale X';
+
+  @override
+  String get propScaleY => 'Scale Y';
+
+  @override
+  String get propLength => 'Length';
+
+  @override
+  String get propAngle => 'Angle';
+
+  @override
+  String get propLineType => 'Line type';
+
+  @override
+  String get propLineWeight => 'Line weight';
+
+  @override
+  String get propConstruction => 'Construction geometry';
+
+  @override
+  String get byLayerOption => 'By layer';
+
+  @override
+  String get defaultWeight => 'Default';
+
+  @override
+  String get propDimText => 'Text override';
+
+  @override
+  String get variables => 'Variables';
+
+  @override
+  String get addVariable => 'Add variable';
+
+  @override
+  String get variableName => 'Name';
+
+  @override
+  String get variableExpression => 'Value';
+
+  @override
+  String get noVariables => 'No variables yet. Any field can use them, as in wall/2 or 3*gap.';
+
+  @override
+  String get opAddVariable => 'Add variable';
+
+  @override
+  String get layerProperties => 'Layer';
+
+  @override
+  String get lockLayer => 'Lock the layer';
+
+  @override
+  String get unlockLayer => 'Unlock the layer';
+
+  @override
+  String get opLockLayer => 'Lock layer';
+
+  @override
+  String get opUnlockLayer => 'Unlock layer';
+
+  @override
+  String get opLineType => 'Change line type';
+
+  @override
+  String get opLineWeight => 'Change line weight';
+
+  @override
+  String get opProperty => 'Change property';
+
+  @override
+  String get typeEllipse => 'Ellipse';
+
+  @override
+  String get typeSpline => 'Spline';
+
+  @override
+  String get typeDimension => 'Dimension';
+
+  @override
+  String get typeInsert => 'Block reference';
+
+  @override
+  String get selectAll => 'Select all';
+
+  @override
+  String get draftNoObjects => 'Nothing drawn yet.';
+
+  @override
+  String get close => 'Close';
+
+  @override
+  String propVertices(int n) {
+    return '$n vertices';
+  }
+
+  @override
+  String coordinateLabel(String name, String axis) {
+    return '$name $axis';
+  }
+
+  @override
+  String expressionValue(String value) {
+    return '= $value';
+  }
+
+  @override
+  String opChangeVariable(String name) {
+    return 'Change $name';
+  }
+
+  @override
+  String badExpression(String message) {
+    return 'Not a valid value: $message';
+  }
 }
