@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 
 #include "error.h"
@@ -66,6 +67,55 @@ void flushFd(int fd) {
   if (fsync(fd) != 0) throw errno;
 }
 
+struct WriteResult {
+  int err = 0;          // 0 or an errno
+  bool opened = false;  // false: the file couldn't be opened or created
+};
+
+// Writes `bytes` to `file` and flushes it to disk. On an error the file is removed if
+// `removeOnError`.
+WriteResult writeNew(const std::string& file, const std::vector<uint8_t>& bytes, int flags, bool removeOnError) {
+  const int fd = ::open(file.c_str(), O_WRONLY | O_CLOEXEC | flags, 0644);
+  if (fd < 0) return {errno, false};
+  int err = 0;
+  try {
+    size_t done = 0;
+    while (done < bytes.size()) {
+      const ssize_t n = ::write(fd, bytes.data() + done, bytes.size() - done);
+      if (n < 0) {
+        if (errno == EINTR) continue;
+        throw errno;
+      }
+      done += size_t(n);
+    }
+    flushFd(fd);
+  } catch (int e) {
+    err = e;
+  }
+  if (::close(fd) != 0 && err == 0) err = errno;
+  if (err != 0 && removeOnError) ::unlink(file.c_str());
+  return {err, true};
+}
+
+// Makes a rename into `path`'s folder durable.
+void syncDir(const std::string& path) {
+  const int dfd = ::open(parentDir(path).c_str(), O_RDONLY | O_CLOEXEC);
+  if (dfd >= 0) {
+    (void)::fsync(dfd);  // best effort: some file systems refuse fsync on directories
+    ::close(dfd);
+  }
+}
+
+std::string userTempDir() {
+#if defined(__APPLE__)
+  char buf[1024];
+  const size_t n = confstr(_CS_DARWIN_USER_TEMP_DIR, buf, sizeof buf);
+  if (n > 0 && n <= sizeof buf) return std::string(buf, n - 1);
+#endif
+  const char* t = std::getenv("TMPDIR");
+  return t && *t ? std::string(t) : std::string("/tmp");
+}
+
 #endif
 
 }  // namespace
@@ -104,40 +154,33 @@ void writeFileAtomically(const std::string& path, const std::vector<uint8_t>& by
     ioError("Can't replace", path, reason);
   }
 #else
-  const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-  if (fd < 0) ioError("Can't create", tmp, errnoText());
-  try {
-    size_t done = 0;
-    while (done < bytes.size()) {
-      const ssize_t n = ::write(fd, bytes.data() + done, bytes.size() - done);
-      if (n < 0) {
-        if (errno == EINTR) continue;
-        throw errno;
+  const WriteResult w = writeNew(tmp, bytes, O_CREAT | O_TRUNC, true);
+  if (!w.opened && (w.err == EACCES || w.err == EPERM)) {
+    // No permission to create a file beside the target: the macOS sandbox grants the file the
+    // user chose and nothing else in its folder. Write the copy in the user's temporary folder
+    // and rename it over the target (the sandbox allows a rename onto a granted path), as
+    // NSDocument does; if that is refused too, overwrite the file in place.
+    std::string spare = userTempDir() + "/aiocad-save-XXXXXX";
+    const int sfd = ::mkstemp(spare.data());
+    if (sfd >= 0) {
+      ::close(sfd);
+      if (writeNew(spare, bytes, O_TRUNC, true).err == 0 && ::rename(spare.c_str(), path.c_str()) == 0) {
+        syncDir(path);
+        return;
       }
-      done += size_t(n);
+      ::unlink(spare.c_str());
     }
-    flushFd(fd);
-  } catch (int err) {
-    ::close(fd);
-    ::unlink(tmp.c_str());
-    ioError("Can't write", tmp, std::strerror(err));
+    const WriteResult inPlace = writeNew(path, bytes, O_CREAT | O_TRUNC, false);  // never remove the user's file
+    if (inPlace.err != 0) ioError(inPlace.opened ? "Can't write" : "Can't create", path, std::strerror(inPlace.err));
+    return;
   }
-  if (::close(fd) != 0) {
-    const std::string reason = errnoText();
-    ::unlink(tmp.c_str());
-    ioError("Can't write", tmp, reason);
-  }
+  if (w.err != 0) ioError(w.opened ? "Can't write" : "Can't create", tmp, std::strerror(w.err));
   if (::rename(tmp.c_str(), path.c_str()) != 0) {
     const std::string reason = errnoText();
     ::unlink(tmp.c_str());
     ioError("Can't replace", path, reason);
   }
-  // Make the rename itself durable.
-  const int dfd = ::open(parentDir(path).c_str(), O_RDONLY | O_CLOEXEC);
-  if (dfd >= 0) {
-    (void)::fsync(dfd);  // best effort: some file systems refuse fsync on directories
-    ::close(dfd);
-  }
+  syncDir(path);
 #endif
 }
 

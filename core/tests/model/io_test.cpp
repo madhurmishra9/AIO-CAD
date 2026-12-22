@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <gtest/gtest.h>
 
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -146,6 +150,25 @@ TEST(AtomicFile, FailuresLeaveTheOldFileAlone) {
   EXPECT_EQ(errorOf([&] { io::readFile((dir / "missing").string(), 100); }), ErrorKind::Io);
   EXPECT_EQ(errorOf([&] { io::readFile(dir.string(), 100); }), ErrorKind::Io);
 }
+
+#if !defined(_WIN32)
+// The macOS sandbox lets the app write the file the user chose but create nothing else in its
+// folder. A folder the user can't write to, holding a file they can, behaves the same way.
+TEST(AtomicFile, SavesWhenOnlyTheFileIsWritable) {
+  if (::geteuid() == 0) GTEST_SKIP() << "root ignores permissions";
+  const fs::path dir = tempDir() / "locked";
+  fs::create_directories(dir);
+  const std::string path = (dir / "chosen.aiocad").string();
+  io::writeFileAtomically(path, {1, 2, 3});
+  fs::permissions(dir, fs::perms::owner_read | fs::perms::owner_exec);
+  io::writeFileAtomically(path, {4, 5, 6, 7});
+  EXPECT_EQ(io::readFile(path, 100), (std::vector<uint8_t>{4, 5, 6, 7}));
+  EXPECT_FALSE(fs::exists(dir / "chosen.aiocad.tmp"));
+  // A new file still can't be created there.
+  EXPECT_EQ(errorOf([&] { io::writeFileAtomically((dir / "new.aiocad").string(), {9}); }), ErrorKind::Io);
+  fs::permissions(dir, fs::perms::owner_all);
+}
+#endif
 
 TEST(AiocadFile, RejectsNonArchives) {
   const std::vector<uint8_t> empty;

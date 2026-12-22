@@ -135,6 +135,26 @@ class Workspace extends ChangeNotifier {
     );
   }
 
+  /// A file the OS asked the app to open ([OpenedFiles]). A private copy (Android, iOS) opens
+  /// like Import…, as a document with no path, and is deleted once read; a file opened in place
+  /// (macOS) opens like Open….
+  Future<DocumentSession> openFromOs(OpenedFile f, String loadingLabel) async {
+    final path = f.path;
+    if (path == null) throw FileSystemException(f.error ?? 'no data', f.name);
+    if (!f.isCopy) return openPath(path, loadingLabel);
+    try {
+      if (isDxfName(f.name)) return await importDxf(f.name, loadingLabel, path: path);
+      final doc = await presentJob(AiocadDocument.load(core, p.absolute(path)), loadingLabel);
+      return _add(DocumentSession(document: doc, title: p.basenameWithoutExtension(f.name)));
+    } finally {
+      // The copy is alone in a folder of its own: remove both, but never more than that.
+      try {
+        await File(path).delete();
+        await Directory(p.dirname(path)).delete();
+      } on FileSystemException catch (_) {}
+    }
+  }
+
   /// "Export as DXF": the core writes a temporary file, the platform dialog saves its bytes.
   /// Null if the user cancelled the dialog.
   Future<DxfReport?> exportDxf(DocumentSession s, String version, String savingLabel) async {

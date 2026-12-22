@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
+import 'dart:io' show FileSystemException;
 import 'dart:ui' show AppExitResponse;
 
+import 'package:aiocad_viewport/aiocad_viewport.dart' show OpenedFiles;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
@@ -65,6 +67,15 @@ class AiocadAppState extends State<AiocadApp> {
         _messenger.currentState?.showSnackBar(SnackBar(content: Text('$path: $e')));
       }
     }
+    // "Open with" on Android, document types on iOS and macOS.
+    await OpenedFiles.listen((f) async {
+      try {
+        await workspace.openFromOs(f, l.opening);
+      } on Object catch (e) {
+        final reason = e is FileSystemException ? e.message : '$e';
+        _messenger.currentState?.showSnackBar(SnackBar(content: Text('${f.name}: $reason')));
+      }
+    });
   }
 
   /// Desktop window close / app quit with unsaved changes.

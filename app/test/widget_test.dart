@@ -9,7 +9,7 @@ import 'package:aio_cad/src/model/session.dart';
 import 'package:aio_cad/src/model/units.dart';
 import 'package:aio_cad/src/services/file_dialogs.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey, TextInputAction;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel, TextInputAction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -278,6 +278,38 @@ void main() {
     expect(again!.report.version, 'AC1009');
     expect(again.document.list('circle'), hasLength(2));
     again.document.dispose();
+  }, skip: engineSkip);
+
+  testWidgets('files opened from other apps: a copy opens unsaved and is deleted', (tester) async {
+    const channel = MethodChannel('io.github.madhurmishra9.aiocad/opened_files');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    // As Android's OpenedFiles.kt hands them over: each copy alone in a folder of its own.
+    final copies = Directory(p.join(root.path, 'cache', 'opened'));
+    final dxfCopy = File(p.join(copies.path, 'a', 'site plan.dxf'))..createSync(recursive: true);
+    File('../tests/fixtures/dxf/full_r2013.dxf').copySync(dxfCopy.path);
+    final waiting = <Object?>[
+      {'path': dxfCopy.path, 'name': 'site plan.dxf', 'copy': true},
+      {'name': 'broken.aiocad', 'error': 'permission denied'},
+    ];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      final out = List.of(waiting);
+      waiting.clear();
+      return out;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final app = await start(tester);
+    await settleUntil(tester, () => app.workspace.active != null, 'the opened file');
+    final s = app.workspace.active!;
+    expect(s.title, 'site plan');
+    expect(s.path, isNull); // a copy: saving keeps it in the app, never in the other app's file
+    await settleUntil(
+      tester,
+      () => find.textContaining('broken.aiocad: permission denied').evaluate().isNotEmpty,
+      'the error',
+    );
+    expect(dxfCopy.existsSync(), isFalse);
+    expect(Directory(p.join(copies.path, 'a')).existsSync(), isFalse);
+    expect(copies.existsSync(), isTrue); // only the copy's own folder is removed
   }, skip: engineSkip);
 
   testWidgets('an autosaved document is offered for recovery after a crash', (tester) async {
