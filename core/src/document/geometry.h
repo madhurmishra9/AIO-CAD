@@ -3,6 +3,8 @@
 // radians.
 #pragma once
 
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "document/value.h"
@@ -26,5 +28,15 @@ std::vector<geom2d::Curve> curvesOf(const Entity& e);
 
 // Is this a 2D drawing entity with its own geometry (line, circle, arc, ellipse, spline, polyline)?
 bool isCurveType(std::string_view type);
+
+// The other way: the entity type and geometry properties for a kernel curve or polyline (other
+// properties, such as the layer, aren't included). A spline's fit points are cleared.
+using GeometryProps = std::vector<std::pair<std::string, Value>>;
+std::string curveTypeOf(const geom2d::Curve& c);
+GeometryProps propsOf(const geom2d::Curve& c);
+GeometryProps propsOf(const geom2d::Polyline& pl);
+
+// Properties every drawing entity has (layer, colour, line type and weight, construction, owner).
+const std::vector<std::string>& commonDrawingProps();
 
 }  // namespace aiocad::doc

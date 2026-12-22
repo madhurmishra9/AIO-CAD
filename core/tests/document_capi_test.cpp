@@ -262,3 +262,45 @@ TEST(DocumentCApi, Schema2ValuesAndExpressions) {
   EXPECT_EQ(ac_expr_valid_variable_name("wall_t"), 1);
   EXPECT_EQ(ac_expr_valid_variable_name("mm"), 0);
 }
+
+TEST(DocumentCApi, Edits) {
+  Doc doc;
+  uint64_t h = 0, v = 0;
+  ASSERT_EQ(ac_document_begin(doc.d, "L"), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "line", nullptr, &h), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "line", nullptr, &v), AC_OK);
+  ASSERT_EQ(ac_document_set_point(doc.d, v, "end", 0, 100), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc.d), AC_OK);
+
+  uint64_t arc = 0;
+  ASSERT_EQ(ac_edit_fillet(doc.d, h, 50, 0, v, 0, 50, 10, &arc), AC_OK) << ac_last_error();
+  EXPECT_NE(arc, 0u);
+  double x = 0, y = 0;
+  ASSERT_EQ(ac_document_get_point(doc.d, h, "start", &x, &y), AC_OK);
+  EXPECT_NEAR(x, 10, 1e-9);
+
+  uint64_t ids[2] = {h, v}, out[2] = {};
+  size_t n = 0;
+  ASSERT_EQ(ac_edit_transform(doc.d, ids, 2, 1, 0, 0, 1, 5, 5, 1, nullptr, out, 2, &n), AC_OK);
+  EXPECT_EQ(n, 2u);
+  EXPECT_GT(out[0], arc);
+  size_t len = 0;
+  char label[32];
+  ASSERT_EQ(ac_document_undo_label(doc.d, label, sizeof label, &len), AC_OK);
+  EXPECT_STREQ(label, "Copy");
+  EXPECT_EQ(ac_edit_transform(doc.d, ids, 2, 2, 0, 0, 1, 0, 0, 0, "Stretch", out, 2, &n), AC_ERR_INVALID_ARGUMENT);
+
+  uint64_t o = 0;
+  ASSERT_EQ(ac_edit_offset(doc.d, h, 30, 50, 40, &o), AC_OK);  // y = 30, from x = 10 (the fillet)
+  ASSERT_EQ(ac_document_get_point(doc.d, o, "start", &x, &y), AC_OK);
+  EXPECT_NEAR(y, 30, 1e-9);
+  int32_t extended = -1;
+  ASSERT_EQ(ac_edit_extend(doc.d, o, &v, 1, 15, 30, &extended), AC_OK);
+  EXPECT_EQ(extended, 1);
+  ASSERT_EQ(ac_document_get_point(doc.d, o, "start", &x, &y), AC_OK);
+  EXPECT_NEAR(x, 0, 1e-9);
+  ASSERT_EQ(ac_edit_trim(doc.d, o, &out[1], 1, 2, 30, nullptr, 0, &n), AC_OK) << ac_last_error();
+  EXPECT_EQ(n, 1u);  // the copy at x = 5 cuts it
+  ASSERT_EQ(ac_document_get_point(doc.d, o, "start", &x, &y), AC_OK);
+  EXPECT_NEAR(x, 5, 1e-9);
+}

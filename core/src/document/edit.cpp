@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "document/edit.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "document/geometry.h"
+#include "error.h"
+#include "geom2d/edit.h"
+
+namespace aiocad::doc::edit {
+
+namespace {
+
+using geom2d::Affine;
+using geom2d::Vec2;
+
+constexpr double kRadToDeg = 180.0 / geom2d::kPi;
+
+[[noreturn]] void bad(const std::string& what) { throw Error(ErrorKind::InvalidArgument, what); }
+
+template <class F>
+auto inTransaction(Document& d, const std::string& label, F&& f) {
+  if (d.inTransaction()) return f();
+  d.begin(label);
+  try {
+    auto r = f();
+    d.commit();
+    return r;
+  } catch (...) {
+    d.abort();
+    throw;
+  }
+}
+
+Entity current(const Document& d, EntityId id) {
+  auto e = d.getPending(id);
+  if (!e) throw Error(ErrorKind::NotFound, "no entity #" + std::to_string(id));
+  return *e;
+}
+
+// Sets a property only if it changes, so unchanged properties keep their expression bindings.
+void put(Document& d, EntityId id, const Entity& e, const std::string& prop, Value v) {
+  auto it = e.props.find(prop);
+  if (it != e.props.end() && it->second == v) return;
+  d.set(id, prop, std::move(v));
+}
+
+void putAll(Document& d, EntityId id, const GeometryProps& props) {
+  const Entity e = current(d, id);
+  for (const auto& [k, v] : props) put(d, id, e, k, v);
+}
+
+// A new entity of `type` with the common drawing properties of `like` and the geometry `props`.
+EntityId createLike(Document& d, const Entity& like, const std::string& type, const GeometryProps& props) {
+  const EntityId id = d.create(type);
+  for (const auto& k : commonDrawingProps()) {
+    auto it = like.props.find(k);
+    if (it != like.props.end()) d.set(id, k, it->second);
+  }
+  for (const auto& [k, v] : props) d.set(id, k, v);
+  return id;
+}
+
+// Writes a curve into `e` if the types match, else replaces `e` by a new entity. Returns the id.
+EntityId writeCurve(Document& d, const Entity& e, const geom2d::Curve& c) {
+  const std::string type = curveTypeOf(c);
+  if (type == e.type) {
+    putAll(d, e.id, propsOf(c));
+    return e.id;
+  }
+  const EntityId id = createLike(d, e, type, propsOf(c));
+  d.remove(e.id);
+  return id;
+}
+
+bool isDrawing(const Entity& e) {
+  const TypeSpec* t = findType(e.type);
+  return t && t->drawable2d;
+}
+
+double rotationOf(const Affine& m) { return std::atan2(m.c, m.a); }  // the image of +X
+
+Point apply(const Affine& m, const Point& p) { return pointOf(m.apply(vec(p))); }
+
+// Transforms one entity's geometry in place.
+void transformEntity(Document& d, const Entity& e, const Affine& m) {
+  const double s = m.scaleFactor();
+  const bool mirrored = m.det() < 0;
+  const double rot = rotationOf(m);  // radians
+  auto num = [&](const char* k) { return std::get<double>(e.props.at(k)); };
+  auto pt = [&](const char* k) { return std::get<Point>(e.props.at(k)); };
+  if (e.type == "polyline") {
+    geom2d::Polyline pl = geom2d::transform(toPolyline(e), m);
+    putAll(d, e.id, propsOf(pl));
+    put(d, e.id, e, "width", num("width") * s);
+    return;
+  }
+  if (e.type == "spline") {
+    putAll(d, e.id, {{"poles", [&] {
+                        Points p = std::get<Points>(e.props.at("poles"));
+                        for (auto& q : p) {
+                          const Vec2 v = m.apply({q.x, q.y});
+                          q.x = v.x;
+                          q.y = v.y;
+                        }
+                        return p;
+                      }()},
+                     {"fit", [&] {
+                        Points p = std::get<Points>(e.props.at("fit"));
+                        for (auto& q : p) {
+                          const Vec2 v = m.apply({q.x, q.y});
+                          q.x = v.x;
+                          q.y = v.y;
+                        }
+                        return p;
+                      }()}});
+    return;
+  }
+  if (isCurveType(e.type)) {
+    putAll(d, e.id, propsOf(geom2d::transform(toCurve(e), m)));
+    return;
+  }
+  if (e.type == "point") {
+    put(d, e.id, e, "position", apply(m, pt("position")));
+    return;
+  }
+  if (e.type == "text") {
+    // Mirrored text stays readable (AutoCAD's MIRRTEXT = 0): only its position and direction move.
+    const double th = num("rotation") * kDegToRad;
+    double r = geom2d::angleOf(m.applyVector({std::cos(th), std::sin(th)}));
+    if (mirrored && std::cos(r) < -1e-9) r += geom2d::kPi;
+    put(d, e.id, e, "position", apply(m, pt("position")));
+    put(d, e.id, e, "rotation", geom2d::normAngle(r) * kRadToDeg);
+    put(d, e.id, e, "height", num("height") * s);
+    put(d, e.id, e, "width", num("width") * s);
+    return;
+  }
+  if (e.type == "dimension") {
+    Points p = std::get<Points>(e.props.at("points"));
+    for (auto& q : p) {
+      const Vec2 v = m.apply({q.x, q.y});
+      q.x = v.x;
+      q.y = v.y;
+    }
+    put(d, e.id, e, "points", p);
+    const double th = num("rotation") * kDegToRad;
+    const double r = geom2d::angleOf(m.applyVector({std::cos(th), std::sin(th)}));
+    put(d, e.id, e, "rotation", std::fmod(geom2d::normAngle(r) * kRadToDeg, 180.0));  // a direction
+    return;
+  }
+  if (e.type == "insert") {
+    // M·R(θ)·S = s·R(β ± θ)·diag(sx, ±sy) (see the ADR-017 notes on mirrored blocks).
+    const double th = num("rotation") * kDegToRad;
+    const double r = mirrored ? rot - th : rot + th;
+    put(d, e.id, e, "position", apply(m, pt("position")));
+    put(d, e.id, e, "rotation", geom2d::normAngle(r) * kRadToDeg);
+    put(d, e.id, e, "scale_x", num("scale_x") * s);
+    put(d, e.id, e, "scale_y", num("scale_y") * s * (mirrored ? -1 : 1));
+    return;
+  }
+  bad(e.type + " can't be transformed");
+}
+
+EntityId copyEntity(Document& d, const Entity& e) {
+  const EntityId id = d.create(e.type);
+  for (const auto& [k, v] : e.props) d.set(id, k, v);
+  for (const auto& [k, x] : e.exprs) d.setExpression(id, k, x);
+  return id;
+}
+
+bool layerVisible(const Document& d, const Entity& e) {
+  auto it = e.props.find("layer");
+  if (it == e.props.end()) return true;
+  auto l = d.getPending(std::get<Ref>(it->second).id);
+  return !l || std::get<bool>(l->props.at("visible"));
+}
+
+const Entity requireCurve(const Document& d, EntityId id) {
+  Entity e = current(d, id);
+  if (!isCurveType(e.type)) bad(e.type + " has no curve to edit");
+  return e;
+}
+
+}  // namespace
+
+std::vector<geom2d::Curve> edges(const Document& d, const std::vector<EntityId>& ids, EntityId exclude) {
+  std::vector<geom2d::Curve> out;
+  auto add = [&](const Entity& e) {
+    for (auto& c : curvesOf(e)) out.push_back(std::move(c));
+  };
+  if (!ids.empty()) {
+    for (EntityId id : ids) {
+      if (id != exclude) add(current(d, id));
+    }
+    return out;
+  }
+  for (EntityId id : d.list()) {
+    if (id == exclude) continue;
+    auto e = d.getPending(id);
+    if (!e || !isCurveType(e->type)) continue;
+    if (std::get<Ref>(e->props.at("owner")).id != kNoEntity || !layerVisible(d, *e)) continue;
+    add(*e);
+  }
+  return out;
+}
+
+std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, const Affine& m, bool copy,
+                                const std::string& label) {
+  if (!m.similarity(1e-9)) bad("only moves, rotations, uniform scales and mirrors are supported");
+  if (!(m.scaleFactor() > 0) || !std::isfinite(m.scaleFactor())) bad("the scale must be > 0");
+  return inTransaction(d, label, [&] {
+    std::vector<EntityId> out;
+    for (EntityId id : ids) {
+      const Entity e = current(d, id);
+      if (!isDrawing(e)) bad(e.type + " can't be transformed");
+      const EntityId target = copy ? copyEntity(d, e) : id;
+      transformEntity(d, current(d, target), m);
+      out.push_back(target);
+    }
+    return out;
+  });
+}
+
+std::vector<EntityId> trim(Document& d, EntityId target, const std::vector<EntityId>& cutters, Point pick,
+                           const std::string& label) {
+  return inTransaction(d, label, [&] {
+    const Entity e = requireCurve(d, target);
+    auto cuts = edges(d, cutters, target);
+    // Only cutting edges near the target matter.
+    geom2d::Box2 box;
+    for (const auto& c : curvesOf(e)) box.add(geom2d::bounds(c));
+    box = box.inflated(box.diagonal() * 1e-9 + 1e-9);
+    cuts.erase(std::remove_if(cuts.begin(), cuts.end(),
+                              [&](const geom2d::Curve& c) { return !geom2d::bounds(c).overlaps(box); }),
+               cuts.end());
+    std::vector<EntityId> out;
+    if (e.type == "polyline") {
+      const auto pieces = geom2d::trim(toPolyline(e), cuts, vec(pick));
+      if (pieces.empty()) {
+        d.remove(target);
+        return out;
+      }
+      putAll(d, target, propsOf(pieces[0]));
+      out.push_back(target);
+      for (size_t i = 1; i < pieces.size(); ++i) out.push_back(createLike(d, e, "polyline", propsOf(pieces[i])));
+      return out;
+    }
+    const auto pieces = geom2d::trim(toCurve(e), cuts, vec(pick));
+    if (pieces.empty()) {
+      d.remove(target);
+      return out;
+    }
+    out.push_back(writeCurve(d, e, pieces[0]));
+    for (size_t i = 1; i < pieces.size(); ++i) {
+      out.push_back(createLike(d, e, curveTypeOf(pieces[i]), propsOf(pieces[i])));
+    }
+    return out;
+  });
+}
+
+bool extend(Document& d, EntityId target, const std::vector<EntityId>& boundaries, Point pick,
+            const std::string& label) {
+  return inTransaction(d, label, [&] {
+    const Entity e = requireCurve(d, target);
+    const auto bounds = edges(d, boundaries, target);
+    if (e.type == "polyline") {
+      auto pl = geom2d::extend(toPolyline(e), bounds, vec(pick));
+      if (!pl) return false;
+      putAll(d, target, propsOf(*pl));
+      return true;
+    }
+    auto c = geom2d::extend(toCurve(e), bounds, vec(pick));
+    if (!c) return false;
+    writeCurve(d, e, *c);
+    return true;
+  });
+}
+
+EntityId offset(Document& d, EntityId source, double distance, Point side, const std::string& label) {
+  if (!std::isfinite(distance) || !(distance > 0)) bad("the offset distance must be > 0");
+  return inTransaction(d, label, [&] {
+    const Entity e = requireCurve(d, source);
+    if (e.type == "polyline") {
+      const auto pl = toPolyline(e);
+      const auto o = geom2d::offset(pl, distance * geom2d::offsetSide(pl, vec(side)));
+      const EntityId id = createLike(d, e, "polyline", propsOf(o));
+      d.set(id, "width", e.props.at("width"));
+      return id;
+    }
+    const auto c = toCurve(e);
+    const auto o = geom2d::offset(c, distance * geom2d::offsetSide(c, vec(side)));
+    return createLike(d, e, curveTypeOf(o), propsOf(o));
+  });
+}
+
+EntityId fillet(Document& d, EntityId a, Point pickA, EntityId b, Point pickB, double r, const std::string& label) {
+  if (a == b) bad("pick two different curves");
+  return inTransaction(d, label, [&] {
+    const Entity ea = current(d, a), eb = current(d, b);
+    for (const Entity* e : {&ea, &eb}) {
+      if (e->type != "line" && e->type != "arc" && e->type != "circle") bad("fillet works on lines, arcs and circles");
+    }
+    const auto f = geom2d::fillet(toCurve(ea), vec(pickA), toCurve(eb), vec(pickB), r);
+    if (f.a) writeCurve(d, ea, *f.a);
+    if (f.b) writeCurve(d, eb, *f.b);
+    if (!f.arc) return kNoEntity;
+    // The arc goes on the curves' layer if they share one, else on the current layer.
+    if (ea.props.at("layer") == eb.props.at("layer")) return createLike(d, ea, "arc", propsOf(*f.arc));
+    const EntityId id = d.create("arc");
+    for (const auto& [k, v] : propsOf(*f.arc)) d.set(id, k, v);
+    return id;
+  });
+}
+
+}  // namespace aiocad::doc::edit

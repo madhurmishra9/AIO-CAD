@@ -15,6 +15,8 @@ add_executable(aiocad_model_tests
   drawing_test.cpp
   expr_test.cpp
   geom2d_test.cpp
+  geom2d_edit_test.cpp
+  edit_test.cpp
   io_test.cpp
   jobs_test.cpp
 )

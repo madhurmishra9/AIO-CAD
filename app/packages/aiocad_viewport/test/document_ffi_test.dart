@@ -2,6 +2,7 @@
 // Document model and jobs through dart:ffi. Needs a built core:
 //   AIOCAD_CORE_LIB=$PWD/../../../build/core/libaiocad_core.so flutter test test/document_ffi_test.dart
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -173,6 +174,36 @@ void main() {
       );
       expect(core.isValidVariableName('wall_t'), isTrue);
       expect(core.isValidVariableName('mm'), isFalse);
+      doc.dispose();
+    });
+
+    test('2D edits', () {
+      final doc = AiocadDocument.create(core);
+      late int h, v;
+      doc.edit('L', () {
+        h = doc.createEntity('line');
+        v = doc.createEntity('line');
+        doc.setPoint(v, 'end', const Point2(0, 100));
+      });
+      final arc = doc.fillet(h, const Point2(50, 0), v, const Point2(0, 50), 10);
+      expect(doc.entityType(arc), 'arc');
+      expect(doc.getPoint(h, 'start').x, closeTo(10, 1e-9));
+      final copies = doc.move([h], const Point2(0, 20), copy: true);
+      expect(copies, hasLength(1));
+      expect(doc.undoLabel, 'Copy');
+      final rotated = doc.rotate([copies[0]], math.pi / 2, Point2.zero);
+      expect(doc.getPoint(rotated[0], 'end').x, closeTo(-20, 1e-9));
+      final m = Affine2.mirror(Point2.zero, const Point2(0, 1));
+      expect(m.apply(const Point2(3, 4)).x, closeTo(-3, 1e-12));
+      expect(Affine2.rotate(math.pi / 2, const Point2(1, 1)).apply(const Point2(2, 1)).y, closeTo(2, 1e-12));
+      final o = doc.offset(h, 30, const Point2(50, 40));
+      expect(doc.extend(o, const Point2(15, 30), boundaries: [v]), isTrue);
+      expect(doc.getPoint(o, 'start').x, closeTo(0, 1e-9));
+      final cutter = doc.move([v], const Point2(50, 0), copy: true).single; // x = 50
+      expect(doc.trim(o, const Point2(90, 30), cutters: [cutter]), [o]);
+      expect(doc.getPoint(o, 'end').x, closeTo(50, 1e-9));
+      expect(doc.trim(rotated[0], const Point2(-20, 50), cutters: [o]), isEmpty); // nothing crosses it
+      expect(() => doc.scale([v], 0, Point2.zero), throwsA(isA<AiocadCoreException>()));
       doc.dispose();
     });
   }, skip: skip);

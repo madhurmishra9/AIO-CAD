@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// C ABI for 2D edits (document/edit.h).
+#include <string>
+#include <vector>
+
+#include "aiocad_core.h"
+#include "capi/guard.h"
+#include "capi/handles.h"
+#include "document/edit.h"
+
+namespace doc = aiocad::doc;
+using aiocad::capi::fail;
+using aiocad::capi::guarded;
+
+namespace {
+
+template <typename F>
+int32_t withDoc(ac_document* d, F&& f) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  return guarded(std::forward<F>(f));
+}
+
+std::vector<doc::EntityId> idsOf(const uint64_t* ids, size_t count) {
+  return ids ? std::vector<doc::EntityId>(ids, ids + count) : std::vector<doc::EntityId>{};
+}
+
+void writeIds(const std::vector<doc::EntityId>& ids, uint64_t* out, size_t capacity, size_t* out_count) {
+  if (out_count) *out_count = ids.size();
+  for (size_t i = 0; out && i < ids.size() && i < capacity; ++i) out[i] = ids[i];
+}
+
+}  // namespace
+
+int32_t ac_edit_transform(ac_document* d, const uint64_t* ids, size_t count, double a, double b, double c, double dd,
+                          double tx, double ty, int32_t copy, const char* label, uint64_t* out_ids, size_t capacity,
+                          size_t* out_count) {
+  if (!ids && count) return fail(AC_ERR_INVALID_ARGUMENT, "ids is null");
+  return withDoc(d, [&] {
+    const auto out = doc::edit::transform(*d->impl, idsOf(ids, count), aiocad::geom2d::Affine{a, b, c, dd, tx, ty},
+                                          copy != 0, label && *label ? label : (copy ? "Copy" : "Transform"));
+    writeIds(out, out_ids, capacity, out_count);
+  });
+}
+
+int32_t ac_edit_trim(ac_document* d, uint64_t target, const uint64_t* cutters, size_t count, double px, double py,
+                     uint64_t* out_ids, size_t capacity, size_t* out_count) {
+  if (!cutters && count) return fail(AC_ERR_INVALID_ARGUMENT, "cutters is null");
+  return withDoc(d, [&] {
+    writeIds(doc::edit::trim(*d->impl, target, idsOf(cutters, count), {px, py}), out_ids, capacity, out_count);
+  });
+}
+
+int32_t ac_edit_extend(ac_document* d, uint64_t target, const uint64_t* boundaries, size_t count, double px, double py,
+                       int32_t* out_extended) {
+  if (!boundaries && count) return fail(AC_ERR_INVALID_ARGUMENT, "boundaries is null");
+  return withDoc(d, [&] {
+    const bool done = doc::edit::extend(*d->impl, target, idsOf(boundaries, count), {px, py});
+    if (out_extended) *out_extended = done ? 1 : 0;
+  });
+}
+
+int32_t ac_edit_offset(ac_document* d, uint64_t source, double distance, double sx, double sy, uint64_t* out_id) {
+  return withDoc(d, [&] {
+    const auto id = doc::edit::offset(*d->impl, source, distance, {sx, sy});
+    if (out_id) *out_id = id;
+  });
+}
+
+int32_t ac_edit_fillet(ac_document* d, uint64_t a, double ax, double ay, uint64_t b, double bx, double by,
+                       double radius, uint64_t* out_arc) {
+  return withDoc(d, [&] {
+    const auto id = doc::edit::fillet(*d->impl, a, {ax, ay}, b, {bx, by}, radius);
+    if (out_arc) *out_arc = id;
+  });
+}

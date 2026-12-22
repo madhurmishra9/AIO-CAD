@@ -196,6 +196,38 @@ AC_API void ac_document_remove_listener(ac_document* doc, uint64_t token);
 AC_API int32_t ac_document_changed_since(const ac_document* doc, uint64_t revision, uint64_t* ids,
                                          size_t capacity, size_t* out_count, int32_t* out_complete);
 
+/* ---------------------------------------------------------------- 2D edits (M2) */
+/*
+ * Each edit is one undo step, or part of the open transaction. Points are document mm. Entities
+ * on locked layers can't be edited (AC_ERR_INVALID_ARGUMENT). Id lists out: min(count, capacity)
+ * ids are written to out_ids (may be NULL) and *out_count is the count.
+ */
+
+/**
+ * Move, rotate, uniformly scale or mirror entities by x' = a·x + b·y + tx, y' = c·x + d·y + ty,
+ * which must be a similarity; or transformed copies when copy != 0. label (may be NULL) names the
+ * undo step. Writes the transformed (or new) entity ids, in order.
+ */
+AC_API int32_t ac_edit_transform(ac_document* doc, const uint64_t* ids, size_t count, double a, double b, double c,
+                                 double d, double tx, double ty, int32_t copy, const char* label, uint64_t* out_ids,
+                                 size_t capacity, size_t* out_count);
+/**
+ * Cut away the piece of target under the pick, between its crossings with the cutting edges
+ * (count 0: every drawing in model space on a visible layer). Writes what remains; 0 ids if the
+ * whole entity went. A circle that's cut becomes an arc with a new id.
+ */
+AC_API int32_t ac_edit_trim(ac_document* doc, uint64_t target, const uint64_t* cutters, size_t count, double pick_x,
+                            double pick_y, uint64_t* out_ids, size_t capacity, size_t* out_count);
+/** Lengthen the end of target nearest the pick to the first boundary; *out_extended = 0 if none. */
+AC_API int32_t ac_edit_extend(ac_document* doc, uint64_t target, const uint64_t* boundaries, size_t count,
+                              double pick_x, double pick_y, int32_t* out_extended);
+/** A new entity offset from source by distance (> 0) towards the side point. */
+AC_API int32_t ac_edit_offset(ac_document* doc, uint64_t source, double distance, double side_x, double side_y,
+                              uint64_t* out_id);
+/** Fillet two lines, arcs or circles (radius >= 0; 0 makes a sharp corner and *out_arc = 0). */
+AC_API int32_t ac_edit_fillet(ac_document* doc, uint64_t a, double pick_ax, double pick_ay, uint64_t b, double pick_bx,
+                              double pick_by, double radius, uint64_t* out_arc);
+
 /* ---------------------------------------------------------------- expressions (ADR-018) */
 
 /* What a field holds (ac_expr_eval `expect`). */

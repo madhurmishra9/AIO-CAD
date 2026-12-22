@@ -239,6 +239,7 @@ std::optional<Entity> Document::getPending(EntityId id) const {
 
 Entity& Document::touch(EntityId id) {
   if (!pending_) throw Error(ErrorKind::State, "no open transaction");
+  pending_->edited.insert(id);
   auto it = pending_->touched.find(id);
   if (it != pending_->touched.end()) {
     if (!it->second) throw Error(ErrorKind::NotFound, "entity #" + std::to_string(id) + " was removed");
@@ -458,6 +459,28 @@ void Document::validate(const Pending& p) const {
     auto c = entities_.find(id);
     return c == entities_.end() ? nullptr : &c->second;
   };
+
+  // Entities on a locked layer can't be changed or removed, unless this transaction locked it.
+  // Expression updates (variables changing) still reach them.
+  for (EntityId id : p.edited) {
+    auto c = entities_.find(id);
+    if (c == entities_.end()) continue;  // created in this transaction
+    auto l = c->second.props.find("layer");
+    if (l == c->second.props.end() || c->second.type == "dxf_raw") continue;
+    const EntityId layerId = std::get<Ref>(l->second).id;
+    auto committedLayer = entities_.find(layerId);
+    const Entity* layer = find(layerId);
+    if (committedLayer == entities_.end() || !layer || !std::get<bool>(committedLayer->second.props.at("locked")) ||
+        !std::get<bool>(layer->props.at("locked"))) {
+      continue;
+    }
+    auto pe = p.touched.find(id);
+    if (pe != p.touched.end() && pe->second && pe->second->props == c->second.props &&
+        pe->second->name == c->second.name && pe->second->exprs == c->second.exprs) {
+      continue;  // touched but unchanged
+    }
+    invalid(describe(c->second) + " is on locked layer '" + layer->name + "'");
+  }
 
   bool removedAny = false;
   bool layersTouched = false;

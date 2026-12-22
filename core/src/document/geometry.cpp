@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "document/geometry.h"
 
+#include <type_traits>
+
 #include "error.h"
 
 namespace aiocad::doc {
@@ -71,6 +73,54 @@ std::vector<geom2d::Curve> curvesOf(const Entity& e) {
     out.push_back(toCurve(e));
   }
   return out;
+}
+
+std::string curveTypeOf(const geom2d::Curve& c) {
+  static const char* names[] = {"line", "circle", "arc", "ellipse", "spline"};
+  return names[c.index()];
+}
+
+GeometryProps propsOf(const geom2d::Curve& c) {
+  using namespace geom2d;
+  constexpr double kRadToDeg = 180.0 / kPi;
+  auto deg = [&](double a) { return normAngle(a) * kRadToDeg; };
+  return std::visit(
+      [&](const auto& k) -> GeometryProps {
+        using T = std::decay_t<decltype(k)>;
+        if constexpr (std::is_same_v<T, Line>) {
+          return {{"start", pointOf(k.a)}, {"end", pointOf(k.b)}};
+        } else if constexpr (std::is_same_v<T, Circle>) {
+          return {{"centre", pointOf(k.c)}, {"radius", k.r}};
+        } else if constexpr (std::is_same_v<T, Arc>) {
+          return {{"centre", pointOf(k.c)}, {"radius", k.r}, {"start_angle", deg(k.start)}, {"end_angle", deg(k.end)}};
+        } else if constexpr (std::is_same_v<T, Ellipse>) {
+          const double sw = sweep(k.t0, k.t1);
+          const double t0 = sw >= kTwoPi ? 0.0 : deg(k.t0);
+          return {{"centre", pointOf(k.c)},
+                  {"major", pointOf(k.major)},
+                  {"ratio", k.ratio},
+                  {"start_param", t0},
+                  {"end_param", t0 + sw * kRadToDeg}};
+        } else {
+          Points poles;
+          for (size_t i = 0; i < k.poles.size(); ++i) {
+            poles.push_back({k.poles[i].x, k.poles[i].y, k.weights.empty() ? 1.0 : k.weights[i]});
+          }
+          return {{"degree", int64_t{k.degree}}, {"poles", poles}, {"knots", k.knots}, {"fit", Points{}}};
+        }
+      },
+      c);
+}
+
+GeometryProps propsOf(const geom2d::Polyline& pl) {
+  Points v;
+  for (const auto& x : pl.vertices) v.push_back({x.p.x, x.p.y, x.bulge});
+  return {{"vertices", v}, {"closed", pl.closed}};
+}
+
+const std::vector<std::string>& commonDrawingProps() {
+  static const std::vector<std::string> p{"layer", "colour", "linetype", "lineweight", "construction", "owner"};
+  return p;
 }
 
 }  // namespace aiocad::doc

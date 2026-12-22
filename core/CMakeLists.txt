@@ -63,13 +63,13 @@ endif()
 add_library(aiocad_expr STATIC src/expr/expr.cpp)
 target_include_directories(aiocad_expr PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 
-add_library(aiocad_geom2d STATIC src/geom2d/geom2d.cpp)
+add_library(aiocad_geom2d STATIC src/geom2d/geom2d.cpp src/geom2d/edit.cpp)
 target_include_directories(aiocad_geom2d PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 
 add_library(aiocad_document STATIC
   src/document/schema.cpp
   src/document/document.cpp
-  src/document/geometry.cpp
+  src/document/geometry.cpp src/document/edit.cpp
 )
 target_link_libraries(aiocad_document PUBLIC aiocad_geom2d aiocad_expr)
 target_include_directories(aiocad_document PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
@@ -135,6 +135,7 @@ set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBI
 add_library(aiocad_core SHARED
   src/capi/aiocad_capi.cpp
   src/capi/document_capi.cpp
+  src/capi/edit_capi.cpp
   src/capi/job_capi.cpp
 )
 target_include_directories(aiocad_core

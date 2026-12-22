@@ -17,6 +17,7 @@
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -112,6 +113,7 @@ class Document {
   struct Pending {
     std::string label;
     std::map<EntityId, std::optional<Entity>> touched;  // pending state of each touched entity
+    std::set<EntityId> edited;  // touched through the public API (not by expression updates)
   };
 
   const Entity* lookup(EntityId id) const;       // pending state if touched, else committed

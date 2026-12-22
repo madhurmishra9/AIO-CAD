@@ -1363,6 +1363,283 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Lengthen the end of target nearest the pick to the first boundary; *out_extended = 0 if none.
+  int ac_edit_extend(
+    ffi.Pointer<ac_document> doc,
+    int target,
+    ffi.Pointer<ffi.Uint64> boundaries,
+    int count,
+    double pick_x,
+    double pick_y,
+    ffi.Pointer<ffi.Int32> out_extended,
+  ) {
+    return _ac_edit_extend(
+      doc,
+      target,
+      boundaries,
+      count,
+      pick_x,
+      pick_y,
+      out_extended,
+    );
+  }
+
+  late final _ac_edit_extendPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Int32>,
+          )
+        >
+      >('ac_edit_extend');
+  late final _ac_edit_extend = _ac_edit_extendPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          double,
+          double,
+          ffi.Pointer<ffi.Int32>,
+        )
+      >();
+
+  /// Fillet two lines, arcs or circles (radius >= 0; 0 makes a sharp corner and *out_arc = 0).
+  int ac_edit_fillet(
+    ffi.Pointer<ac_document> doc,
+    int a,
+    double pick_ax,
+    double pick_ay,
+    int b,
+    double pick_bx,
+    double pick_by,
+    double radius,
+    ffi.Pointer<ffi.Uint64> out_arc,
+  ) {
+    return _ac_edit_fillet(
+      doc,
+      a,
+      pick_ax,
+      pick_ay,
+      b,
+      pick_bx,
+      pick_by,
+      radius,
+      out_arc,
+    );
+  }
+
+  late final _ac_edit_filletPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_edit_fillet');
+  late final _ac_edit_fillet = _ac_edit_filletPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          int,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// A new entity offset from source by distance (> 0) towards the side point.
+  int ac_edit_offset(
+    ffi.Pointer<ac_document> doc,
+    int source,
+    double distance,
+    double side_x,
+    double side_y,
+    ffi.Pointer<ffi.Uint64> out_id,
+  ) {
+    return _ac_edit_offset(doc, source, distance, side_x, side_y, out_id);
+  }
+
+  late final _ac_edit_offsetPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_edit_offset');
+  late final _ac_edit_offset = _ac_edit_offsetPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// Move, rotate, uniformly scale or mirror entities by x' = a·x + b·y + tx, y' = c·x + d·y + ty,
+  /// which must be a similarity; or transformed copies when copy != 0. label (may be NULL) names the
+  /// undo step. Writes the transformed (or new) entity ids, in order.
+  int ac_edit_transform(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    double a,
+    double b,
+    double c,
+    double d,
+    double tx,
+    double ty,
+    int copy,
+    ffi.Pointer<ffi.Char> label,
+    ffi.Pointer<ffi.Uint64> out_ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_edit_transform(
+      doc,
+      ids,
+      count,
+      a,
+      b,
+      c,
+      d,
+      tx,
+      ty,
+      copy,
+      label,
+      out_ids,
+      capacity,
+      out_count,
+    );
+  }
+
+  late final _ac_edit_transformPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Int32,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_edit_transform');
+  late final _ac_edit_transform = _ac_edit_transformPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          double,
+          double,
+          double,
+          double,
+          double,
+          double,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// Cut away the piece of target under the pick, between its crossings with the cutting edges
+  /// (count 0: every drawing in model space on a visible layer). Writes what remains; 0 ids if the
+  /// whole entity went. A circle that's cut becomes an arc with a new id.
+  int ac_edit_trim(
+    ffi.Pointer<ac_document> doc,
+    int target,
+    ffi.Pointer<ffi.Uint64> cutters,
+    int count,
+    double pick_x,
+    double pick_y,
+    ffi.Pointer<ffi.Uint64> out_ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_edit_trim(
+      doc,
+      target,
+      cutters,
+      count,
+      pick_x,
+      pick_y,
+      out_ids,
+      capacity,
+      out_count,
+    );
+  }
+
+  late final _ac_edit_trimPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_edit_trim');
+  late final _ac_edit_trim = _ac_edit_trimPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// Evaluate text typed into a field: "1200/2 + 15", "4' 6-1/2\"", "2*wall_t". doc (may be NULL: mm
   /// and no variables) gives the units and the variables. Writes the value (mm, degrees or the
   /// number) and its dimension (length and angle exponents; NULL to skip). On an error returns
