@@ -77,7 +77,7 @@ class Workspace extends ChangeNotifier {
       deviceDocuments = !dir.existsSync()
           ? const []
           : (dir.listSync().whereType<File>().where((f) => p.extension(f.path) == '.$aiocadExtension').toList()
-            ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync())));
+              ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync())));
     }
     _notify();
   }
@@ -118,7 +118,7 @@ class Workspace extends ChangeNotifier {
 
   Future<DocumentSession> recover(RecoveryEntry e, String loadingLabel) async {
     final doc = await presentJob(AiocadDocument.load(core, e.file.path), loadingLabel);
-    doc.isDirty = true;  // the recovered changes are not in the document's own file yet
+    doc.isDirty = true; // the recovered changes are not in the document's own file yet
     final s = DocumentSession(document: doc, title: e.title, path: e.originalPath, recoveryKey: e.key);
     recoveries = recoveries.where((r) => r.key != e.key).toList();
     return _add(s);
@@ -170,7 +170,7 @@ class Workspace extends ChangeNotifier {
 
   /// Closes without asking; the UI asks about unsaved changes first.
   Future<void> close(DocumentSession s) async {
-    await _autosaving;  // so it can't write this session's recovery file after it is removed
+    await _autosaving; // so it can't write this session's recovery file after it is removed
     final i = sessions.indexOf(s);
     if (i < 0) return;
     sessions.removeAt(i);
@@ -194,7 +194,7 @@ class Workspace extends ChangeNotifier {
       if (revision == s.autosavedRevision) continue;
       try {
         final data = await s.document.serialize().result;
-        if (!sessions.contains(s)) continue;  // closed meanwhile: its recovery file is gone
+        if (!sessions.contains(s)) continue; // closed meanwhile: its recovery file is gone
         await services.recovery.write(s.recoveryKey, data.bytes, title: s.title, originalPath: s.path);
         s.autosavedRevision = revision;
       } on Object catch (e) {

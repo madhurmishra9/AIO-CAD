@@ -22,8 +22,13 @@ void main() {
   setUp(() => root = Directory.systemTemp.createTempSync('aiocad_shell'));
   tearDown(() => root.deleteSync(recursive: true));
 
-  Future<AiocadAppState> start(WidgetTester tester,
-      {FakeFileDialogs? dialogs, bool useCore = true, bool resetPreferences = true, Size size = const Size(1280, 800)}) async {
+  Future<AiocadAppState> start(
+    WidgetTester tester, {
+    FakeFileDialogs? dialogs,
+    bool useCore = true,
+    bool resetPreferences = true,
+    Size size = const Size(1280, 800),
+  }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -32,7 +37,7 @@ void main() {
     );
     await tester.pumpWidget(AiocadApp(services: services!));
     final state = tester.state<AiocadAppState>(find.byType(AiocadApp));
-    state.workspace.presentJob = <T>(job, label) => job.result;  // no progress dialogs here
+    state.workspace.presentJob = <T>(job, label) => job.result; // no progress dialogs here
     // File I/O started from initState doesn't finish inside the test's fake-async zone.
     await tester.runAsync(state.workspace.refreshLists);
     await settle(tester);
@@ -62,7 +67,10 @@ void main() {
     expect(find.byKey(Key('prop-width-$box')), findsOneWidget);
     expect(find.text('Untitled 1 •'), findsWidgets);
 
-    await tester.enterText(find.descendant(of: find.byKey(Key('prop-width-$box')), matching: find.byType(EditableText)), '55.5');
+    await tester.enterText(
+      find.descendant(of: find.byKey(Key('prop-width-$box')), matching: find.byType(EditableText)),
+      '55.5',
+    );
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await settle(tester);
     expect(s.document.getNumber(box, 'width'), 55.5);
@@ -76,7 +84,10 @@ void main() {
     expect(s.document.getNumber(box, 'width'), 55.5);
 
     // The engine rejects a zero width; the field shows why and nothing changes.
-    await tester.enterText(find.descendant(of: find.byKey(Key('prop-width-$box')), matching: find.byType(EditableText)), '0');
+    await tester.enterText(
+      find.descendant(of: find.byKey(Key('prop-width-$box')), matching: find.byType(EditableText)),
+      '0',
+    );
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await settle(tester);
     expect(s.document.getNumber(box, 'width'), 55.5);
@@ -87,25 +98,39 @@ void main() {
     final app = await start(tester, size: const Size(390, 844), dialogs: FakeFileDialogs(savesInAppStorage: true));
     await tester.tap(find.byKey(const Key('newDocument')));
     await settle(tester);
-    expect(find.text('Draft'), findsOneWidget);  // compact mode switcher
+    expect(find.text('Draft'), findsOneWidget); // compact mode switcher
     await tester.tap(find.byKey(const Key('addBox')));
     await settle(tester);
     final s = app.workspace.active!;
     final box = s.boxes.single;
     await tester.tap(find.byKey(const Key('propertiesSheet')));
-    await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 2));
+    await tester.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 2),
+    );
     expect(find.byKey(Key('prop-height-$box')), findsOneWidget);
-    await tester.enterText(find.descendant(of: find.byKey(Key('prop-height-$box')), matching: find.byType(EditableText)), '7');
+    await tester.enterText(
+      find.descendant(of: find.byKey(Key('prop-height-$box')), matching: find.byType(EditableText)),
+      '7',
+    );
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await settle(tester);
     expect(s.document.getNumber(box, 'height'), 7);
 
     // Saving on a phone goes into the app's own storage, under a name the user gives.
-    await tester.tapAt(const Offset(195, 60));  // dismiss the sheet
-    await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 2));
+    await tester.tapAt(const Offset(195, 60)); // dismiss the sheet
+    await tester.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 2),
+    );
     await tester.tap(find.byKey(const Key('save')));
     await settle(tester);
-    await tester.enterText(find.descendant(of: find.byKey(const Key('askText')), matching: find.byType(EditableText)), 'bracket');
+    await tester.enterText(
+      find.descendant(of: find.byKey(const Key('askText')), matching: find.byType(EditableText)),
+      'bracket',
+    );
     await tester.tap(find.byKey(const Key('askTextOk')));
     await settle(tester);
     expect(s.isDirty, isFalse);
@@ -156,11 +181,11 @@ void main() {
     final s = app.workspace.active!;
     s.setUnits('Change units', 'cm');
     await settle(tester);
-    expect(fieldWithText('12'), findsOneWidget);  // width 120 mm
+    expect(fieldWithText('12'), findsOneWidget); // width 120 mm
 
     await tester.tap(find.text('Layers'));
     for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 100));  // tab switch animation
+      await tester.pump(const Duration(milliseconds: 100)); // tab switch animation
     }
     await settle(tester);
     await tester.tap(find.byKey(const Key('addLayer')));
@@ -241,8 +266,7 @@ void main() {
   });
 }
 
-Finder fieldWithText(String text) =>
-    find.byWidgetPredicate((w) => w is EditableText && w.controller.text == text);
+Finder fieldWithText(String text) => find.byWidgetPredicate((w) => w is EditableText && w.controller.text == text);
 
 /// Lets engine jobs and native callbacks (real threads) finish, then rebuilds.
 Future<void> settle(WidgetTester tester) async {

@@ -14,8 +14,15 @@ void showError(BuildContext context, Object error) {
 }
 
 /// Asks for a short text (a name). Null if cancelled or empty.
-Future<String?> askText(BuildContext context, {required String title, required String initial, required String action}) =>
-    showDialog<String>(context: context, builder: (_) => _AskTextDialog(title: title, initial: initial, action: action));
+Future<String?> askText(
+  BuildContext context, {
+  required String title,
+  required String initial,
+  required String action,
+}) => showDialog<String>(
+  context: context,
+  builder: (_) => _AskTextDialog(title: title, initial: initial, action: action),
+);
 
 /// Owns its text controller: the dialog route still builds during its exit animation, after
 /// showDialog's future has completed, so the caller can't dispose it.
@@ -49,7 +56,12 @@ class _AskTextDialogState extends State<_AskTextDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(widget.title),
-      content: TextField(key: const Key('askText'), controller: _controller, autofocus: true, onSubmitted: (_) => _submit()),
+      content: TextField(
+        key: const Key('askText'),
+        controller: _controller,
+        autofocus: true,
+        onSubmitted: (_) => _submit(),
+      ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(AppLocalizations.of(context).cancel)),
         FilledButton(key: const Key('askTextOk'), onPressed: _submit, child: Text(widget.action)),
@@ -58,7 +70,12 @@ class _AskTextDialogState extends State<_AskTextDialog> {
   }
 }
 
-Future<bool> confirm(BuildContext context, {required String title, required String message, required String action}) async {
+Future<bool> confirm(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String action,
+}) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
@@ -110,7 +127,11 @@ Future<bool> closeSession(BuildContext context, Workspace ws, DocumentSession s)
         content: Text(l.unsavedMessage),
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop('cancel'), child: Text(l.cancel)),
-          TextButton(key: const Key('discardChanges'), onPressed: () => Navigator.of(context).pop('discard'), child: Text(l.dontSave)),
+          TextButton(
+            key: const Key('discardChanges'),
+            onPressed: () => Navigator.of(context).pop('discard'),
+            child: Text(l.dontSave),
+          ),
           FilledButton(onPressed: () => Navigator.of(context).pop('save'), child: Text(l.save)),
         ],
       ),
@@ -124,8 +145,18 @@ Future<bool> closeSession(BuildContext context, Workspace ws, DocumentSession s)
 
 /// Swatches for layer and box colours (RGBA). Free colour entry arrives with M2's styles.
 const colourSwatches = [
-  0x5B7FB5FF, 0x2F6FB0FF, 0x3F9C6BFF, 0x7CB342FF, 0xE0A526FF, 0xE07B26FF,
-  0xD9534FFF, 0xB0479DFF, 0x7A5CC2FF, 0x8D6E63FF, 0x9E9E9EFF, 0x37474FFF,
+  0x5B7FB5FF,
+  0x2F6FB0FF,
+  0x3F9C6BFF,
+  0x7CB342FF,
+  0xE0A526FF,
+  0xE07B26FF,
+  0xD9534FFF,
+  0xB0479DFF,
+  0x7A5CC2FF,
+  0x8D6E63FF,
+  0x9E9E9EFF,
+  0x37474FFF,
 ];
 
 Color colourOf(RgbaColour c) {

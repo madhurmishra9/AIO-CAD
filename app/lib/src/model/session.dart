@@ -13,7 +13,7 @@ const boxLengthProps = ['width', 'depth', 'height', 'x', 'y', 'z'];
 /// selection, autosave state). Every edit method is one undoable transaction.
 class DocumentSession extends ChangeNotifier {
   DocumentSession({required this.document, required this.title, this.path, String? recoveryKey})
-      : recoveryKey = recoveryKey ?? RecoveryStore.newKey() {
+    : recoveryKey = recoveryKey ?? RecoveryStore.newKey() {
     _changes = document.changes.listen((_) => _changed());
   }
 
@@ -84,8 +84,7 @@ class DocumentSession extends ChangeNotifier {
     return id;
   }
 
-  void setLength(String label, int id, String prop, double mm) =>
-      _edit(label, () => document.setNumber(id, prop, mm));
+  void setLength(String label, int id, String prop, double mm) => _edit(label, () => document.setNumber(id, prop, mm));
 
   void rename(String label, int id, String name) => _edit(label, () => document.renameEntity(id, name));
 

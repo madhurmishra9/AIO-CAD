@@ -35,7 +35,11 @@ class AboutScreen extends StatelessWidget {
           const SizedBox(height: 16),
           Text(l.licenceNotice),
           const SizedBox(height: 8),
-          SelectableText(sourceUrl, key: const Key('sourceUrl'), style: TextStyle(color: theme.colorScheme.primary)),
+          SelectableText(
+            sourceUrl,
+            key: const Key('sourceUrl'),
+            style: TextStyle(color: theme.colorScheme.primary),
+          ),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -46,7 +50,8 @@ class AboutScreen extends StatelessWidget {
               ),
               FilledButton(
                 key: const Key('licences'),
-                onPressed: () => showLicensePage(context: context, applicationName: l.appTitle, applicationVersion: appVersion),
+                onPressed: () =>
+                    showLicensePage(context: context, applicationName: l.appTitle, applicationVersion: appVersion),
                 child: Text(l.openSourceLicences),
               ),
             ],

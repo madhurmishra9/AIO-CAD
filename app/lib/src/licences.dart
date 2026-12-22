@@ -8,10 +8,9 @@ void registerNativeLicences() {
   LicenseRegistry.addLicense(() async* {
     Future<String> text(String name) => rootBundle.loadString('assets/licenses/$name');
     yield LicenseEntryWithLineBreaks(['AIO-CAD'], await text('aio-cad-gpl-3.0.txt'));
-    yield LicenseEntryWithLineBreaks(
-      ['Open CASCADE Technology'],
-      '${await text('occt-lgpl-2.1.txt')}\n\n${await text('occt-exception.txt')}',
-    );
+    yield LicenseEntryWithLineBreaks([
+      'Open CASCADE Technology',
+    ], '${await text('occt-lgpl-2.1.txt')}\n\n${await text('occt-exception.txt')}');
     yield LicenseEntryWithLineBreaks(['Filament'], await text('filament-apache-2.0.txt'));
     yield LicenseEntryWithLineBreaks(['LLVM libc++'], await text('llvm-libcxx.txt'));
     yield LicenseEntryWithLineBreaks(['miniz'], await text('miniz.txt'));

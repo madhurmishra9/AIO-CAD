@@ -84,7 +84,7 @@ class RecoveryStore {
       if (original != null) {
         final f = File(original);
         if (await f.exists() && !(await f.lastModified()).isBefore(entry.savedAt)) {
-          await remove(key);  // the document was saved after this copy
+          await remove(key); // the document was saved after this copy
           continue;
         }
       }

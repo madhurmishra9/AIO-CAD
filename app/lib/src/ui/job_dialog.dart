@@ -70,10 +70,7 @@ class _JobDialogState extends State<_JobDialog> {
           ],
         ),
         actions: [
-          TextButton(
-            onPressed: job.cancelRequested ? null : () => setState(job.cancel),
-            child: Text(l.cancel),
-          ),
+          TextButton(onPressed: job.cancelRequested ? null : () => setState(job.cancel), child: Text(l.cancel)),
         ],
       ),
     );

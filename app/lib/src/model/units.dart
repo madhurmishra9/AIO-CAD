@@ -28,7 +28,12 @@ String formatLength(double mm, String unit) {
     return feet == 0 ? '$sign${_trim(rest, 3)}"' : '$sign$feet\' ${_trim(rest, 3)}"';
   }
   final per = _mmPer[unit] ?? 1.0;
-  final decimals = switch (unit) { 'mm' => 3, 'cm' => 4, 'in' => 4, _ => 6 };
+  final decimals = switch (unit) {
+    'mm' => 3,
+    'cm' => 4,
+    'in' => 4,
+    _ => 6,
+  };
   return _trim(mm / per, decimals);
 }
 

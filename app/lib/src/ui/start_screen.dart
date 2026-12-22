@@ -37,7 +37,8 @@ class StartScreen extends StatelessWidget {
           IconButton(
             tooltip: l.about,
             icon: const Icon(Icons.info_outline),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AboutScreen(workspace: ws))),
+            onPressed: () =>
+                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AboutScreen(workspace: ws))),
           ),
         ],
       ),

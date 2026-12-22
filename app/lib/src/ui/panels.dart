@@ -22,7 +22,13 @@ class SidePanels extends StatelessWidget {
       length: 3,
       child: Column(
         children: [
-          TabBar(tabs: [Tab(text: l.properties), Tab(text: l.objects), Tab(text: l.layers)]),
+          TabBar(
+            tabs: [
+              Tab(text: l.properties),
+              Tab(text: l.objects),
+              Tab(text: l.layers),
+            ],
+          ),
           Expanded(
             child: TabBarView(
               children: [
@@ -39,14 +45,14 @@ class SidePanels extends StatelessWidget {
 }
 
 String _propLabel(AppLocalizations l, String prop) => switch (prop) {
-      'width' => l.propWidth,
-      'depth' => l.propDepth,
-      'height' => l.propHeight,
-      'x' => l.propX,
-      'y' => l.propY,
-      'z' => l.propZ,
-      _ => prop,
-    };
+  'width' => l.propWidth,
+  'depth' => l.propDepth,
+  'height' => l.propHeight,
+  'x' => l.propX,
+  'y' => l.propY,
+  'z' => l.propZ,
+  _ => prop,
+};
 
 /// The selected object's properties. Each committed field is one undoable edit.
 class PropertiesPanel extends StatelessWidget {
@@ -152,7 +158,14 @@ class LengthField extends StatelessWidget {
 }
 
 class _TextValueField extends StatefulWidget {
-  const _TextValueField({super.key, required this.label, required this.value, required this.onCommit, this.suffix, this.numeric = false});
+  const _TextValueField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onCommit,
+    this.suffix,
+    this.numeric = false,
+  });
 
   final String label;
   final String value;
@@ -220,9 +233,16 @@ class _TextValueFieldState extends State<_TextValueField> {
       child: TextField(
         controller: _text,
         focusNode: _focus,
-        keyboardType: widget.numeric ? const TextInputType.numberWithOptions(decimal: true, signed: true) : TextInputType.text,
+        keyboardType: widget.numeric
+            ? const TextInputType.numberWithOptions(decimal: true, signed: true)
+            : TextInputType.text,
         textInputAction: TextInputAction.done,
-        decoration: InputDecoration(labelText: widget.label, suffixText: widget.suffix, errorText: _error, isDense: true),
+        decoration: InputDecoration(
+          labelText: widget.label,
+          suffixText: widget.suffix,
+          errorText: _error,
+          isDense: true,
+        ),
         onSubmitted: (_) => _commit(),
       ),
     );
@@ -317,7 +337,9 @@ class LayersPanel extends StatelessWidget {
                 IconButton(
                   tooltip: l.makeCurrentLayer,
                   icon: Icon(id == current ? Icons.radio_button_checked : Icons.radio_button_unchecked),
-                  onPressed: id == current ? null : () => _guard(context, () => s.setCurrentLayer(l.opCurrentLayer, id)),
+                  onPressed: id == current
+                      ? null
+                      : () => _guard(context, () => s.setCurrentLayer(l.opCurrentLayer, id)),
                 ),
               ],
             ),

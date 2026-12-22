@@ -15,9 +15,9 @@ import 'ui/start_screen.dart';
 const _seed = Color(0xFF2F6FB0);
 
 ThemeData _theme(Brightness b) => ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: _seed, brightness: b),
-      visualDensity: VisualDensity.adaptivePlatformDensity,
-    );
+  colorScheme: ColorScheme.fromSeed(seedColor: _seed, brightness: b),
+  visualDensity: VisualDensity.adaptivePlatformDensity,
+);
 
 /// The app: start screen, open documents, autosave and recovery.
 class AiocadApp extends StatefulWidget {
