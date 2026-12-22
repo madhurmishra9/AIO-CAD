@@ -3053,6 +3053,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hide auto dimensions'**
   String get opAutoDimensionsOff;
+
+  /// No description provided for @previewShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the 3D preview'**
+  String get previewShow;
+
+  /// No description provided for @previewHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide the 3D preview'**
+  String get previewHide;
+
+  /// No description provided for @previewOrbit.
+  ///
+  /// In en, this message translates to:
+  /// **'Orbit'**
+  String get previewOrbit;
+
+  /// No description provided for @previewOrbitTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Orbit: drag to turn the model, pinch or scroll to zoom'**
+  String get previewOrbitTip;
+
+  /// No description provided for @previewWalk.
+  ///
+  /// In en, this message translates to:
+  /// **'Walk'**
+  String get previewWalk;
+
+  /// No description provided for @previewWalkTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Walk through at eye height'**
+  String get previewWalkTip;
+
+  /// No description provided for @previewWalkHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Stick or WASD to move · drag to look · Esc to stop'**
+  String get previewWalkHint;
+
+  /// No description provided for @previewClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to the plan'**
+  String get previewClose;
+
+  /// No description provided for @previewJoystick.
+  ///
+  /// In en, this message translates to:
+  /// **'Move: drag the stick'**
+  String get previewJoystick;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

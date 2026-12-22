@@ -286,6 +286,55 @@ class AiocadViewportController extends ChangeNotifier {
     AiocadCore.instance!.raw.ac_viewport_orbit(_vp, -delta.dx * 0.4, delta.dy * 0.4);
   }
 
+  bool _walking = false;
+
+  /// Walking through the plan's 3D preview: the eye at 1.6 m, sliding along
+  /// walls. While walking, a one-finger drag looks around.
+  bool get walking => _walking;
+
+  /// Starts walking in the largest room (or in front of the building).
+  void beginWalk() {
+    if (_vp == nullptr || _document == null || _walking) return;
+    AiocadCore.instance!
+        .check(AiocadCore.instance!.raw.ac_viewport_walk_begin(_vp));
+    _walking = true;
+    notifyListeners();
+  }
+
+  /// Moves [forward] and [right] mm relative to the way the walker faces,
+  /// then turns by [turn] degrees (anticlockwise) and looks up by [look].
+  void walk(double forward, double right, {double turn = 0, double look = 0}) {
+    if (_vp == nullptr || !_walking) return;
+    if (!forward.isFinite || !right.isFinite || !turn.isFinite) return;
+    if (!look.isFinite) return;
+    AiocadCore.instance!.check(AiocadCore.instance!.raw
+        .ac_viewport_walk(_vp, forward, right, turn, look));
+  }
+
+  /// Back to orbiting.
+  void endWalk() {
+    if (!_walking) return;
+    _walking = false;
+    if (_vp != nullptr) {
+      AiocadCore.instance!
+          .check(AiocadCore.instance!.raw.ac_viewport_walk_end(_vp));
+    }
+    notifyListeners();
+  }
+
+  /// Where the walker is (null when not walking).
+  WalkState? get walkState {
+    if (_vp == nullptr || !_walking) return null;
+    final core = AiocadCore.instance!;
+    return using((arena) {
+      final w = arena<ac_walk>();
+      core.check(core.raw.ac_viewport_get_walk(_vp, w));
+      if (w.ref.active == 0) return null;
+      return WalkState(Point2(w.ref.x, w.ref.y), w.ref.z, w.ref.yaw_deg,
+          w.ref.pitch_deg);
+    });
+  }
+
   /// factor > 1 moves the camera away.
   void zoomBy(double factor) {
     if (_vp == nullptr || !factor.isFinite || factor <= 0) return;
@@ -299,6 +348,7 @@ class AiocadViewportController extends ChangeNotifier {
   AiocadDocument? get document => _document;
   set document(AiocadDocument? doc) {
     if (identical(doc, _document)) return;
+    if (_walking) endWalk();
     _document = doc;
     if (_vp != nullptr) _applyDocument();
   }
@@ -336,6 +386,14 @@ class AiocadViewportController extends ChangeNotifier {
     }
     super.dispose();
   }
+}
+
+/// The walker in the plan's 3D preview: eye position (mm), the way it faces
+/// (degrees from +X, anticlockwise) and how far it looks up.
+class WalkState {
+  const WalkState(this.position, this.eyeHeight, this.yaw, this.pitch);
+  final Point2 position;
+  final double eyeHeight, yaw, pitch;
 }
 
 /// Shows the engine's viewport. 3D: one-finger drag orbits, pinch or mouse wheel zooms.
@@ -420,7 +478,13 @@ class _AiocadViewportState extends State<AiocadViewport> {
           onPointerSignal: (event) {
             if (event is PointerScrollEvent) {
               final f = math.exp(event.scrollDelta.dy * 0.0015);
-              flat ? _controller.zoomAt(f, event.localPosition) : _controller.zoomBy(f);
+              if (flat) {
+                _controller.zoomAt(f, event.localPosition);
+              } else if (_controller.walking) {
+                _controller.walk(-event.scrollDelta.dy * 2, 0); // wheel steps
+              } else {
+                _controller.zoomBy(f);
+              }
             }
           },
           onPointerMove: (event) {
@@ -438,6 +502,11 @@ class _AiocadViewportState extends State<AiocadViewport> {
                   _lastScale = d.scale;
                 }
                 if (d.pointerCount >= 2 || widget.oneFingerPans) _controller.pan(d.focalPointDelta);
+              } else if (_controller.walking) {
+                // Drag to look: a drag to the right turns right, up looks up.
+                _controller.walk(0, 0,
+                    turn: -d.focalPointDelta.dx * 0.25,
+                    look: -d.focalPointDelta.dy * 0.25);
               } else if (d.pointerCount >= 2) {
                 if (d.scale > 0) _controller.zoomBy(_lastScale / d.scale);
                 _lastScale = d.scale;

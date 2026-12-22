@@ -784,5 +784,14 @@
   "toolAutoDimensions": "Auto dimensions",
   "toolAutoDimensionsTip": "Auto dimensions (AD): show or hide the wall dimension strings outside the building",
   "opAutoDimensionsOn": "Show auto dimensions",
-  "opAutoDimensionsOff": "Hide auto dimensions"
+  "opAutoDimensionsOff": "Hide auto dimensions",
+  "previewShow": "Show the 3D preview",
+  "previewHide": "Hide the 3D preview",
+  "previewOrbit": "Orbit",
+  "previewOrbitTip": "Orbit: drag to turn the model, pinch or scroll to zoom",
+  "previewWalk": "Walk",
+  "previewWalkTip": "Walk through at eye height",
+  "previewWalkHint": "Stick or WASD to move · drag to look · Esc to stop",
+  "previewClose": "Back to the plan",
+  "previewJoystick": "Move: drag the stick"
 }

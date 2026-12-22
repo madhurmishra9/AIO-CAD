@@ -352,7 +352,12 @@ struct Viewport::Impl {
     l.mi->setParameter("dashB", float4{st.pattern[4], st.pattern[5], float(total > 0 ? n : 0), total});
     auto& rm = engine->getRenderableManager();
     rm.setPriority(rm.getInstance(l.entity), std::min<uint8_t>(st.priority, 7));
-    const bool show = st.visible;
+    l.style = st;
+    placeLines(l);
+  }
+  // Drawing lines and fills show in the 2D view only (in 3D they'd lie flat on the floor).
+  void placeLines(Lines& l) {
+    const bool show = l.style.visible && mode2d;
     if (show != l.inScene) {
       if (show) {
         scene->addEntity(l.entity);
@@ -360,6 +365,17 @@ struct Viewport::Impl {
         scene->remove(l.entity);
       }
       l.inScene = show;
+    }
+  }
+  void placeFills(Fills& f) {
+    const bool show = f.style.visible && mode2d;
+    if (show != f.inScene) {
+      if (show) {
+        scene->addEntity(f.entity);
+      } else {
+        scene->remove(f.entity);
+      }
+      f.inScene = show;
     }
   }
 
@@ -436,14 +452,8 @@ struct Viewport::Impl {
     f.mi->setParameter("color", float4{srgbToLinear(r), srgbToLinear(g), srgbToLinear(b), std::clamp(st.rgba[3], 0.f, 1.f)});
     auto& rm = engine->getRenderableManager();
     rm.setPriority(rm.getInstance(f.entity), std::min<uint8_t>(st.priority, 7));
-    if (st.visible != f.inScene) {
-      if (st.visible) {
-        scene->addEntity(f.entity);
-      } else {
-        scene->remove(f.entity);
-      }
-      f.inScene = st.visible;
-    }
+    f.style = st;
+    placeFills(f);
   }
 
   void destroyFills(Fills& f) {
@@ -691,7 +701,10 @@ struct Viewport::Impl {
     }
     target = (lo + hi) * 0.5f;
     radius = std::max(1e-3f, length(hi - lo) * 0.5f);
-    distance = radius / std::sin(35.0 * kPi / 360.0) * 1.15;
+    // The narrower of the two fields of view (35° vertical) decides: tall, narrow panes too.
+    const double aspect = double(width) / double(std::max(1u, height));
+    const double half = std::min(35.0 * kPi / 360.0, std::atan(std::tan(35.0 * kPi / 360.0) * aspect));
+    distance = radius / std::sin(half) * 1.15;
     updateCamera();
   }
 
@@ -894,6 +907,8 @@ void Viewport::setMode2D(bool on) {
     if (i.mode2d == on) return;
     i.mode2d = on;
     for (auto& [k, it] : i.items) i.placeItem(it);
+    for (auto& [k, l] : i.lines) i.placeLines(l);
+    for (auto& [k, f] : i.fills) i.placeFills(f);
     if (!on) i.updateGrid();  // hides it
     i.updateCamera();
     if (!on) i.owner->publishView(i);

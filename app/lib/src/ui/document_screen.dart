@@ -13,6 +13,7 @@ import '../draft/tools.dart';
 import '../model/session.dart';
 import '../model/units.dart';
 import '../model/workspace.dart';
+import '../plan/preview_3d.dart';
 import '../plan/library_sheet.dart';
 import 'about_screen.dart';
 import 'dialogs.dart';
@@ -337,6 +338,33 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     };
   }
 
+  /// Plan mode's 3D preview is open (beside the drawing, or in its place on phones).
+  bool _show3d = false;
+  bool get _preview => _show3d && s.mode == WorkMode.plan;
+
+  Widget _draftColumn(bool phone) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Expanded(
+        child: _DraftPane(
+          draft: _draft,
+          controller: _viewport,
+          session: s,
+          offsetCursor: _offsetCursor,
+          onPointerDown: _focusCommandLine,
+        ),
+      ),
+      CommandBar(
+        key: const Key('commandBar'),
+        draft: _draft,
+        units: s.units,
+        focus: _commandFocus,
+        text: _commandText,
+        compact: phone,
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -369,30 +397,26 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                         ? _DraftRail(draft: _draft, groups: _groups(l), onTool: _startTool)
                         : _ToolRail(onBox: _addBox),
                   Expanded(
-                    child: _drafting
-                        ? Column(
+                    child: !_drafting
+                        ? _ViewportPane(controller: _viewport, session: s)
+                        : _preview && phone
+                        ? PlanPreview(
+                            key: const Key('planPreview'),
+                            session: s,
+                            onClose: () => setState(() => _show3d = false),
+                          )
+                        : _preview
+                        ? Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              Expanded(child: _draftColumn(phone)),
+                              const VerticalDivider(width: 1),
                               Expanded(
-                                child: _DraftPane(
-                                  draft: _draft,
-                                  controller: _viewport,
-                                  session: s,
-                                  offsetCursor: _offsetCursor,
-                                  onPointerDown: _focusCommandLine,
-                                ),
-                              ),
-                              CommandBar(
-                                key: const Key('commandBar'),
-                                draft: _draft,
-                                units: s.units,
-                                focus: _commandFocus,
-                                text: _commandText,
-                                compact: phone,
+                                child: PlanPreview(key: const Key('planPreview'), session: s),
                               ),
                             ],
                           )
-                        : _ViewportPane(controller: _viewport, session: s),
+                        : _draftColumn(phone),
                   ),
                   if (!phone)
                     SizedBox(
@@ -436,6 +460,15 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           child: ModeSwitcher(mode: s.mode, onChanged: _setMode),
+                        ),
+                      if (s.mode == WorkMode.plan)
+                        IconButton(
+                          key: const Key('toggle3d'),
+                          tooltip: _show3d ? l.previewHide : l.previewShow,
+                          isSelected: _show3d,
+                          icon: const Icon(Icons.view_in_ar_outlined),
+                          selectedIcon: const Icon(Icons.view_in_ar),
+                          onPressed: () => setState(() => _show3d = !_show3d),
                         ),
                       IconButton(
                         key: const Key('undo'),

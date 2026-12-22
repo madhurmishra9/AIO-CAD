@@ -1638,4 +1638,31 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get opAutoDimensionsOff => 'Hide auto dimensions';
+
+  @override
+  String get previewShow => 'Show the 3D preview';
+
+  @override
+  String get previewHide => 'Hide the 3D preview';
+
+  @override
+  String get previewOrbit => 'Orbit';
+
+  @override
+  String get previewOrbitTip => 'Orbit: drag to turn the model, pinch or scroll to zoom';
+
+  @override
+  String get previewWalk => 'Walk';
+
+  @override
+  String get previewWalkTip => 'Walk through at eye height';
+
+  @override
+  String get previewWalkHint => 'Stick or WASD to move · drag to look · Esc to stop';
+
+  @override
+  String get previewClose => 'Back to the plan';
+
+  @override
+  String get previewJoystick => 'Move: drag the stick';
 }

@@ -8,6 +8,8 @@ import 'package:aio_cad/main.dart';
 import 'package:aio_cad/src/model/session.dart';
 import 'package:aio_cad/src/model/units.dart';
 import 'package:aio_cad/src/plan/plan_tools.dart' show variableNamed;
+import 'package:aio_cad/src/plan/preview_3d.dart';
+import 'package:aio_cad/l10n/app_localizations.dart';
 import 'package:aio_cad/src/services/file_dialogs.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel, TextInputAction;
@@ -754,6 +756,74 @@ void main() {
     s.undo();
     expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height'), 250);
   }, skip: engineSkip);
+
+  testWidgets('Plan mode: the 3D preview beside the drawing, or in its place on a phone', (tester) async {
+    await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    expect(find.byKey(const Key('toggle3d')), findsNothing); // Plan mode only
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('toggle3d')));
+    await settle(tester);
+    // Beside the drawing: both viewports and the command bar.
+    expect(find.byKey(const Key('planPreview')), findsOneWidget);
+    expect(find.byKey(const Key('commandBar')), findsOneWidget);
+    expect(find.byKey(const Key('preview-close')), findsNothing);
+    expect(find.byKey(const Key('preview-fit')), findsOneWidget);
+    expect(find.text('Orbit'), findsOneWidget);
+    expect(find.text('Walk'), findsOneWidget);
+    // Without a native viewport (widget tests) walking can't start: Orbit stays selected.
+    await tester.tap(find.text('Walk'));
+    await settle(tester);
+    expect(tester.state<PlanPreviewState>(find.byType(PlanPreview)).walking, isFalse);
+    // Draft mode has no preview; back in Plan it is still open.
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    expect(find.byKey(const Key('planPreview')), findsNothing);
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    expect(find.byKey(const Key('planPreview')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('toggle3d')));
+    await settle(tester);
+    expect(find.byKey(const Key('planPreview')), findsNothing);
+
+    // A phone: the preview takes the drawing's place, and Close brings it back.
+    tester.view.physicalSize = const Size(390, 844);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('toggle3d')));
+    await settle(tester);
+    expect(find.byKey(const Key('planPreview')), findsOneWidget);
+    expect(find.byKey(const Key('commandBar')), findsNothing);
+    await tester.tap(find.byKey(const Key('preview-close')));
+    await settle(tester);
+    expect(find.byKey(const Key('planPreview')), findsNothing);
+    expect(find.byKey(const Key('commandBar')), findsOneWidget);
+  }, skip: engineSkip);
+
+  testWidgets('the walk joystick reports where its knob is, and zero when let go', (tester) async {
+    final seen = <Offset>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: Joystick(onChanged: seen.add),
+          ),
+        ),
+      ),
+    );
+    final gesture = await tester.startGesture(const Offset(56, 56));
+    await gesture.moveBy(const Offset(0, -30));
+    await gesture.moveBy(const Offset(0, -100)); // past the ring: held at its edge
+    await tester.pump();
+    expect(seen.last.dx, closeTo(0, 1e-9));
+    expect(seen.last.dy, closeTo(-1, 1e-9));
+    await gesture.up();
+    await tester.pump();
+    expect(seen.last, Offset.zero);
+  });
 
   testWidgets('Draft mode on a phone: Draw sheet, keyboard toggle', (tester) async {
     final app = await start(tester, size: const Size(390, 844));
