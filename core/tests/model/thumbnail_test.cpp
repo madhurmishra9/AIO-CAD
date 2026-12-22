@@ -60,6 +60,26 @@ TEST(Thumbnail, DrawingFitsTheImage) {
   EXPECT_TRUE(dark(rgb, 5, bottomRow));  // the lines span the width
 }
 
+TEST(Thumbnail, APlanIsDrawnAsItsDrawing) {
+  Document d;
+  d.begin("walls");
+  const doc::Point pts[] = {{0, 0}, {4000, 0}, {4000, 3000}, {0, 3000}};
+  for (int i = 0; i < 4; ++i) {
+    const auto w = d.create("wall");
+    d.set(w, "start", pts[i]);
+    d.set(w, "end", pts[(i + 1) % 4]);
+  }
+  d.commit();
+  const auto rgb = io::thumbnailRgb(d.snapshotForSave().entities, kN);
+  ASSERT_EQ(rgb.size(), size_t(kN) * kN * 3);
+  // The walls' faces frame the image: dark at the middle of each side, white in the middle.
+  EXPECT_GT(darkPixels(rgb), 4 * 40);
+  EXPECT_FALSE(dark(rgb, kN / 2, kN / 2));
+  int left = 0;
+  for (int x = 0; x < kN / 4; ++x) left += dark(rgb, x, kN / 2);
+  EXPECT_GE(left, 1);
+}
+
 TEST(Thumbnail, HiddenLayersAndBlockContentsAreLeftOut) {
   Document d;
   d.begin("setup");

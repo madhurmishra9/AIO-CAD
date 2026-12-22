@@ -13,6 +13,7 @@
 #include "document/schema.h"
 #include "draw2d/drawing.h"
 #include "error.h"
+#include "plan/to_drawing.h"
 
 namespace aiocad::io {
 namespace {
@@ -168,6 +169,13 @@ geom2d::Box2 extent(const std::vector<Line>& lines) {
 
 std::vector<uint8_t> thumbnailRgb(const std::vector<doc::Entity>& entities, int size) {
   if (size < 16 || size > 2048) throw Error(ErrorKind::InvalidArgument, "thumbnail size out of range");
+  // A plan is drawn as its drawing (Plan to Draft), as PDF and DXF export draw it.
+  if (plan::hasPlanObjects(entities)) {
+    doc::EntityId next = 1;
+    for (const doc::Entity& e : entities) next = std::max(next, e.id + 1);
+    std::vector<doc::Entity> drawing = plan::asDrawing(entities, next).document->snapshot();
+    if (!plan::hasPlanObjects(drawing)) return thumbnailRgb(drawing, size);
+  }
   draw2d::Scene scene;
   std::map<doc::EntityId, bool> layerVisible;
   std::map<doc::EntityId, const doc::Entity*> layers;

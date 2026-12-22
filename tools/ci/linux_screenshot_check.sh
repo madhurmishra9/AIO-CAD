@@ -4,7 +4,9 @@
 # (tests/fixtures/one_box.aiocad, passed on the command line), takes a screenshot before and after
 # an orbit drag, and fails unless both show the box (tools/ci/check_cube_png.py). Then opens the
 # DXF fixture, which shows in Draft mode, and fails unless its line work is on screen
-# (tools/ci/check_drawing_png.py).
+# (tools/ci/check_drawing_png.py). Then opens the 20 ft x 30 ft house of the plan flow test
+# (tests/fixtures/plan), which shows in Plan mode: its drawing must be on screen, and once the
+# 3D preview is opened (the app bar's 3D button), shaded walls beside it.
 # Needs: Xvfb, xdotool, xwd (x11-apps), xwdtopnm + pnmtopng (netpbm).
 # Usage: tools/ci/linux_screenshot_check.sh BUNDLE_DIR OUT_DIR
 set -u
@@ -52,4 +54,20 @@ shot linux-drawing.png
 # spans about a quarter of the view's width.
 python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/linux-drawing.png" --min-columns 0.2 || rc=1
 kill -0 $APP 2>/dev/null || { echo "app exited early (see linux-drawing.log)"; rc=1; }
+kill $APP 2>/dev/null; wait $APP 2>/dev/null
+# A plan (M3), in 2D and then with the 3D preview beside it.
+WORK3="$(mktemp -d)"
+cp "$ROOT/tests/fixtures/plan/house_20x30.aiocad" "$WORK3/house.aiocad"
+(cd "$BUNDLE" && HOME="$WORK3" exec ./aio_cad "$WORK3/house.aiocad") > "$OUT/linux-plan.log" 2>&1 &
+APP=$!
+sleep 10
+shot linux-plan-2d.png
+python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/linux-plan-2d.png" || rc=1
+xdotool mousemove 1100 28 click 1  # the 3D preview button, left of Undo, at 1280 x 720
+sleep 8
+shot linux-plan-3d.png
+# The preview takes the middle of the window, between the drawing and the panels.
+python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/linux-plan-3d.png" \
+  --region 0.42,0.2,0.72,0.9 --shaded --min-fraction 0.15 --min-columns 0.5 || rc=1
+kill -0 $APP 2>/dev/null || { echo "app exited early (see linux-plan.log)"; rc=1; }
 exit $rc
