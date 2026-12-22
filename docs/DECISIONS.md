@@ -375,7 +375,7 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 **Context.** Plan mode (M3, ADR-015) needs walls that join, openings hosted in walls, rooms found from the walls, and a 3D preview, all inside the document, undo history and file format that Draft uses.
 
 **Decision.**
-- **Semantic objects.** The document stores what the user chose: `wall` (start, end, thickness, height, justification, fill), `opening` (host wall, kind, offset, width, height, sill, hinge, swing, frame), `room` (name, label point), `column`, `plot` (boundary, setbacks) and `north_arrow`. Plan settings are document properties: north angle, plot facing, default wall height and thickness, slab thickness, automatic dimensions.
+- **Semantic objects.** The document stores what the user chose: `wall` (start, end, thickness, height, justification, fill), `opening` (host wall, kind, offset, width, height, sill, hinge, swing, frame), `room` (name, label point), `column`, `plot` (boundary, setbacks) and `north_arrow`. Plan settings are document properties: north angle, default wall height and thickness, slab thickness, automatic dimensions. A plot's facing isn't stored: it follows from north and the plot's first (front) edge, and choosing a facing sets north.
 - **Derived geometry is never stored.** Wall outlines, joins, room polygons, areas, plan symbols, dimension strings and 3D meshes are computed by the core's `plan/` engine from change events, for the connected group of walls that changed. Undo stays a diff of what was edited, files stay small, and old files get new geometry when the engine improves.
 - **Joins are found, not stored.** Two wall ends within 1 mm form a node; a wall end on another wall's face or centre line forms a T. Dragging a node moves every wall end at it, in one transaction.
 - **Outlines:** each wall's rectangle, lengthened at its joined ends, is united with Clipper2 (Boost Software License) in integer coordinates of 1 µm. The union is the wall mass; openings are cut from it for the plan view.
@@ -405,7 +405,7 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
     - `upgrade(1 → 2)` adds the new document and layer properties with their defaults.
     - It is the last format change made without asking the owner (brief §1.5: after M2, format changes need approval).
   - **Schema 3 (M3, approved by the owner 2026-12-22):**
-    - It adds the ADR-019 plan types (`wall`, `opening`, `room`, `column`, `plot`, `north_arrow`), `hatch`, `dwg_raw`, and the value kind `loops` (closed paths of x, y, bulge; the first is the outer boundary).
+    - It adds the ADR-019 plan types (`wall`, `opening`, `room`, `column`, `plot`, `north_arrow`), `hatch` and `dwg_raw`. No new value kinds: a hatch's closed loops are one `points` list (x, y, bulge) plus `loops`, a `numbers` list of vertex counts per loop, the first being the outer boundary.
     - `dxf_raw` gains `handle` (its original handle, in hex), and keeps handle references in its data, so OBJECTS-dependent records survive a round trip (brief §4.3).
     - Blocks gain `source` (`library:<id>`), and the document gains the plan settings.
     - `upgrade(2 → 3)` adds the new properties with their defaults.

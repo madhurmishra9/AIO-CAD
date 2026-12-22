@@ -96,6 +96,36 @@ void transformEntity(Document& d, const Entity& e, const Affine& m) {
     put(d, e.id, e, "width", num("width") * s);
     return;
   }
+  if (e.type == "hatch") {
+    // Each loop transforms like a closed polyline (a mirror flips its bulges). A direction at angle
+    // a goes to rot + a, or rot - a through a mirror.
+    auto direction = [&](double deg) { return (mirrored ? -deg : deg) + rot / kDegToRad; };
+    const Points& v = std::get<Points>(e.props.at("vertices"));
+    Points out;
+    size_t at = 0;
+    for (double n : std::get<Numbers>(e.props.at("loops"))) {
+      geom2d::Polyline pl;
+      for (size_t i = at; i < at + size_t(n); ++i) pl.vertices.push_back({{v[i].x, v[i].y}, v[i].w});
+      pl.closed = true;
+      for (const auto& q : geom2d::transform(pl, m).vertices) out.push_back({q.p.x, q.p.y, q.bulge});
+      at += size_t(n);
+    }
+    Numbers lines = std::get<Numbers>(e.props.at("pattern_lines"));
+    for (size_t i = 0; i + 6 <= lines.size(); i += 6 + size_t(lines[i + 5])) {
+      lines[i] = direction(lines[i]);
+      const Vec2 base = m.apply({lines[i + 1], lines[i + 2]});
+      const Vec2 o = m.applyVector({lines[i + 3], lines[i + 4]});
+      lines[i + 1] = base.x;
+      lines[i + 2] = base.y;
+      lines[i + 3] = o.x;
+      lines[i + 4] = o.y;
+      for (size_t k = 0; k < size_t(lines[i + 5]); ++k) lines[i + 6 + k] *= s;
+    }
+    putAll(d, e.id, {{"vertices", out}, {"pattern_lines", lines}});
+    put(d, e.id, e, "scale", num("scale") * s);
+    put(d, e.id, e, "angle", direction(num("angle")));
+    return;
+  }
   if (e.type == "spline") {
     putAll(d, e.id, {{"poles", [&] {
                         Points p = std::get<Points>(e.props.at("poles"));

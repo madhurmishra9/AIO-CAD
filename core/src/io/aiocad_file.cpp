@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "io/aiocad_file.h"
 
+#include <algorithm>
 #include <cinttypes>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
+#include <string_view>
 
 #include <miniz.h>
 #include <nlohmann/json.hpp>
@@ -51,7 +54,27 @@ void upgrade1to2(json& d) {
   }
 }
 
-constexpr Upgrade kUpgrades[] = {upgrade1to2};
+// Gives entities of these types the properties they lack, with their defaults.
+void addDefaults(json& d, std::initializer_list<std::string_view> types) {
+  if (!d.is_object() || !d.contains("entities") || !d["entities"].is_array()) return;  // reported later
+  for (json& e : d["entities"]) {
+    if (!e.is_object() || !e.contains("type") || !e["type"].is_string() || !e.contains("props") ||
+        !e["props"].is_object()) {
+      continue;
+    }
+    const std::string type = e["type"].get<std::string>();
+    if (std::find(types.begin(), types.end(), type) == types.end()) continue;
+    for (const auto& ps : doc::findType(type)->props) {
+      if (!e["props"].contains(ps.name)) e["props"][ps.name] = encodeValue(ps.def);
+    }
+  }
+}
+
+// 2 → 3 (M3, ADR-019): plan settings on the document, the original handle on raw DXF records
+// (empty: M2 didn't keep it) and the library source on blocks. New entity types need nothing.
+void upgrade2to3(json& d) { addDefaults(d, {"document", "dxf_raw", "block"}); }
+
+constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3};
 static_assert(std::size(kUpgrades) == kSchemaVersion - 1);
 
 json encodeValue(const doc::Value& v) {

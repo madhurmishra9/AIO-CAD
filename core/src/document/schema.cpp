@@ -109,7 +109,57 @@ TypeSpec drawable(std::string name, std::string display, std::vector<PropSpec> o
   return t;
 }
 
+// Plan mode objects (ADR-019, schema 3): semantic; the plan engine derives their geometry.
+TypeSpec planObject(std::string name, std::string display, std::vector<PropSpec> own, void (*check)(const Entity&)) {
+  own.push_back(ref("layer", "layer", false));  // Ref{0}: the current layer, filled in on create
+  own.push_back(colour("colour", 0));           // 0: by layer
+  TypeSpec t{std::move(name), std::move(display), false, std::move(own)};
+  t.check = check;
+  t.plan = true;
+  return t;
+}
+
 bool samePoint(const PointW& a, const PointW& b) { return a.x == b.x && a.y == b.y; }
+
+void checkWall(const Entity& e) {
+  if (std::get<Point>(e.props.at("start")) == std::get<Point>(e.props.at("end"))) {
+    bad("its start and end are the same point");
+  }
+}
+
+void checkPlot(const Entity& e) {
+  const Points& v = std::get<Points>(e.props.at("vertices"));
+  if (v.size() < 3) bad("a plot boundary needs at least 3 corners");
+  const Numbers& s = std::get<Numbers>(e.props.at("setbacks"));
+  if (!s.empty() && s.size() != v.size()) bad("it needs one setback per boundary edge, or none");
+  for (double x : s) {
+    if (!(x >= 0) || x > kMaxLength) bad("a setback is out of range");
+  }
+}
+
+void checkHatch(const Entity& e) {
+  const Points& v = std::get<Points>(e.props.at("vertices"));
+  const Numbers& loops = std::get<Numbers>(e.props.at("loops"));
+  if (loops.empty()) bad("a hatch needs a boundary");
+  if (loops.size() > 100000) bad("a hatch has too many boundary loops");
+  double total = 0;
+  for (double n : loops) {
+    if (!(n >= 1) || n != std::floor(n) || n > double(kMaxListItems)) bad("a boundary loop's vertex count is invalid");
+    total += n;
+  }
+  if (total != double(v.size())) bad("its boundary loops don't add up to its vertices");
+  for (const auto& p : v) {
+    if (std::abs(p.w) > 1e6) bad("a bulge is out of range");
+  }
+  // DXF pattern line families: angle, base x, base y, offset x, offset y, dash count, dashes...
+  const Numbers& lines = std::get<Numbers>(e.props.at("pattern_lines"));
+  for (size_t i = 0; i < lines.size();) {
+    if (lines.size() - i < 6) bad("its pattern lines are incomplete");
+    const double n = lines[i + 5];
+    if (!(n >= 0) || n != std::floor(n) || n > 64 || lines.size() - i - 6 < n) bad("its pattern lines are invalid");
+    i += 6 + size_t(n);
+  }
+}
 
 void checkLine(const Entity& e) {
   if (std::get<Point>(e.props.at("start")) == std::get<Point>(e.props.at("end"))) {
@@ -177,6 +227,12 @@ std::vector<TypeSpec> makeTypes() {
                    nonNegativeLength("dim_ext_beyond", 1.25),
                    nonNegativeLength("dim_text_gap", 0.625),
                    integer("dim_precision", 2, 0, 8),
+                   // schema 3: Plan mode (ADR-019)
+                   angle("north_angle", 90),  // the direction of north, from +X anticlockwise
+                   length("wall_height", 3000, true),
+                   length("wall_thickness", 230, true),
+                   nonNegativeLength("slab_thickness", 150),
+                   boolean("auto_dimensions", true),
                }});
   t.push_back({"layer",
                "Layer",
@@ -243,7 +299,11 @@ std::vector<TypeSpec> makeTypes() {
                         number("scale_y", 1, -1e6, 1e6), angle("rotation", 0)},
                        checkInsert));
   // A block definition: its entities have owner = the block. The entity name is the block name.
-  t.push_back({"block", "Block", false, {point("base", {0, 0})}});
+  t.push_back({"block",
+               "Block",
+               false,
+               {point("base", {0, 0}),
+                string("source", "", {}, 128)}});  // schema 3: "library:<id>" for library blocks
   // DXF content AIO-CAD doesn't model, kept verbatim for export (ADR-016).
   t.push_back({"dxf_raw",
                "DXF data",
@@ -255,7 +315,57 @@ std::vector<TypeSpec> makeTypes() {
                    string("data", "", {}, kMaxStringBytes),  // group code / value lines
                    ref("layer", "layer", true),
                    ref("owner", "block", true),
+                   string("handle", "", {}, 16),  // schema 3: the original handle (hex); "" if none
                }});
+  // DWG content AIO-CAD doesn't model, kept DWG-encoded for a DWG export of the same version
+  // (schema 3, ADR-005 revision).
+  t.push_back({"dwg_raw",
+               "DWG data",
+               false,
+               {
+                   string("record", "", {}, 255),
+                   string("version", "", {}, 16),            // e.g. "AC1027"
+                   string("data", "", {}, kMaxStringBytes),  // base64
+                   ref("layer", "layer", true),
+                   ref("owner", "block", true),
+               }});
+  // ---- schema 3: hatches (ADR-007 amendment) and Plan mode objects (ADR-019)
+  t.push_back(drawable("hatch", "Hatch",
+                       {points("vertices", {{0, 0, 0}, {100, 0, 0}, {100, 100, 0}, {0, 100, 0}}),  // w: bulge
+                        numbers("loops", {4}),  // vertex count of each closed loop; the first is the outside
+                        string("pattern", "SOLID", {}, 64), number("scale", 1, {}, 1e6), angle("angle", 0),
+                        numbers("pattern_lines", {})},  // a DXF hatch's own pattern; empty: by name
+                       checkHatch));
+  t.push_back(planObject("wall", "Wall",
+                         {point("start", {0, 0}), point("end", {3000, 0}), length("thickness", 230, true),
+                          length("height", 3000, true), string("justification", "centre", {"centre", "left", "right"}),
+                          string("fill", "solid", {}, 64)},  // "none", "solid" or a hatch pattern name
+                         checkWall));
+  t.push_back(planObject("opening", "Opening",
+                         {ref("wall", "wall", false),
+                          string("kind", "door",
+                                 {"door", "double_door", "sliding_door", "opening", "window", "sliding_window",
+                                  "fixed_window", "ventilator"}),
+                          nonNegativeLength("offset", 1000),  // from the wall's start to the opening's centre
+                          length("width", 900, true), length("height", 2100, true), nonNegativeLength("sill", 0),
+                          string("hinge", "start", {"start", "end"}),  // the end of the opening the leaf turns on
+                          string("side", "left", {"left", "right"}),   // the side of the wall it opens to
+                          nonNegativeLength("frame", 50)},
+                         nullptr));
+  // A named space; the entity name is the room name. Its polygon is the enclosed space that
+  // contains `label`.
+  t.push_back(planObject("room", "Room", {point("label", {0, 0}), string("finish", "", {}, 256)}, nullptr));
+  t.push_back(planObject("column", "Column",
+                         {point("centre", {0, 0}), string("shape", "rectangle", {"rectangle", "round"}),
+                          length("width", 300, true), length("depth", 300, true), angle("rotation", 0),
+                          length("height", 3000, true)},
+                         nullptr));
+  t.push_back(planObject("plot", "Plot",
+                         {points("vertices", {{0, 0, 0}, {10000, 0, 0}, {10000, 15000, 0}, {0, 15000, 0}}),
+                          numbers("setbacks", {})},  // per edge, from vertex i to i+1; the first edge is the front
+                         checkPlot));
+  t.push_back(planObject("north_arrow", "North arrow", {point("position", {0, 0}), length("size", 1000, true)},
+                         nullptr));
   // A named value for expressions (ADR-018). The entity name is the variable name.
   t.push_back({"variable",
                "Variable",

@@ -35,6 +35,7 @@ struct TypeSpec {
   // control points...). Throws Error(InvalidArgument) with a message without the entity's name.
   void (*check)(const Entity&) = nullptr;
   bool drawable2d = false;  // a 2D drawing entity: has layer, colour, linetype, lineweight, block
+  bool plan = false;        // a Plan mode object (ADR-019): has layer and colour; geometry is derived
 
   const PropSpec* prop(std::string_view n) const;
 };

@@ -73,10 +73,17 @@ std::unique_ptr<Document> everything() {
 
 TEST(Drawing, EveryTypeIsValidByDefault) {
   for (const auto& t : allTypes()) {
-    if (t.singleton || t.name == "insert") continue;  // an insert needs a block
+    if (t.singleton) continue;
     Document d;
     d.begin("create");
-    d.create(t.name, t.name == "variable" ? "x" : "");
+    // An insert needs a block, an opening a wall.
+    if (t.name == "insert" || t.name == "opening") {
+      const bool insert = t.name == "insert";
+      const EntityId host = d.create(insert ? "block" : "wall", insert ? "B" : "");
+      d.set(d.create(t.name, ""), insert ? "block" : "wall", Ref{host});
+    } else {
+      d.create(t.name, t.name == "variable" ? "x" : "");
+    }
     EXPECT_NO_THROW(d.commit()) << t.name;
   }
 }

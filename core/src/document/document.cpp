@@ -261,9 +261,10 @@ EntityId Document::create(std::string_view type, std::string name) {
 
   std::shared_lock lock(mutex_);
   const EntityId id = nextId_;
-  if (name.empty() && !t->drawable2d) {
+  if (name.empty() && !t->drawable2d && !t->plan) {
     // "Box 3": the first number not used by an entity of the same type. Drawing entities stay
-    // unnamed, as in DXF (a drawing has tens of thousands; the UI labels them by type and id).
+    // unnamed, as in DXF (a drawing has tens of thousands; the UI labels them by type and id), and
+    // so do plan objects (a room is named by the user).
     std::set<std::string> used;
     for (const auto& [eid, e] : entities_) {
       if (const Entity* m = lookup(eid); m && m->type == t->name) used.insert(m->name);
