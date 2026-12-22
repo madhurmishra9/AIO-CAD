@@ -322,9 +322,10 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
   - `dxf_raw` and `variable`.
 - **Tools create plain entities:** rectangles, polygons and slots become closed polylines, as in DXF.
 - **Common properties:** layer, colour (0 = by layer), line type, line weight and a construction flag.
-- **Geometry code** lives in `core/src/geom2d/`, with no OCCT types in its interface.
+- **Geometry code** lives in `core/src/geom2d/` and is plain C++ with no OCCT. The model, DXF and fuzz builds can therefore use it under sanitizers, without OCCT.
   - Line, arc and circle operations are analytic.
-  - Ellipse and spline operations use OCCT `Geom2d`, behind the same interface.
+  - Ellipses and splines (rational, any knot vector, degree up to 10) use sampling plus Newton or golden-section refinement.
+  - Property tests (`core/tests/geom2d_occt_test.cpp`) check point evaluation, closest points and intersections against OCCT's `Geom2d` on random curves.
 - **Spatial index:** a uniform grid hash, updated from document change events. It serves picking, snapping and culling.
 - **Undo:** every edit tool is one transaction, so undo works unchanged (ADR-013's diff-based transactions).
 
