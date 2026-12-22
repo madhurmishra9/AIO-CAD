@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The CPU half of the 2D renderer: fonts, styles, entity strokes and wide-line meshes.
+#include <gtest/gtest.h>
+
+#include <cmath>
+
+#include "document/document.h"
+#include "draw2d/drawing.h"
+#include "draw2d/linetypes.h"
+#include "error.h"
+
+using namespace aiocad;
+using namespace aiocad::draw2d;
+using doc::Document;
+
+namespace {
+
+Scene sceneOf(const Document& d) {
+  Scene s;
+  for (const auto& e : d.snapshot()) s.put(e);
+  return s;
+}
+
+geom2d::Box2 boxOf(const std::vector<Stroke>& strokes) {
+  geom2d::Box2 b;
+  for (const auto& s : strokes) {
+    for (auto p : s) b.add(p);
+  }
+  return b;
+}
+
+}  // namespace
+
+TEST(Draw2d, Utf8) {
+  EXPECT_EQ(utf32("m²"), (std::u32string{U'm', U'²'}));
+  EXPECT_EQ(utf32("⌀5"), (std::u32string{U'⌀', U'5'}));
+  EXPECT_EQ(utf32("a\xff" "b"), (std::u32string{U'a', 0xFFFD, U'b'}));
+  EXPECT_EQ(utf32("\xe2\x8c"), (std::u32string{0xFFFD, 0xFFFD}));  // truncated
+}
+
+TEST(Draw2d, StrokeFonts) {
+  const StrokeFont& std_ = StrokeFont::named("standard");
+  const StrokeFont& simplex = StrokeFont::named("simplex");
+  EXPECT_GT(std_.glyphCount(), 200u);
+  EXPECT_GT(simplex.glyphCount(), 150u);
+  EXPECT_EQ(&StrokeFont::named("nonsense"), &std_);
+  for (char32_t c : {U'A', U'z', U'0', U'°', U'±', U'²', U'⌀'}) EXPECT_TRUE(std_.has(c)) << static_cast<int>(c);
+  // "A" is 6 wide; letter spacing 3 between glyphs, none after the last.
+  EXPECT_DOUBLE_EQ(std_.lineWidth(U"A"), 6);
+  EXPECT_DOUBLE_EQ(std_.lineWidth(U"AA"), 15);
+  std::vector<Stroke> s;
+  std_.layoutLine(U"Å", 0.01, &s);  // a composite: A plus the ring
+  const auto b = boxOf(s);
+  EXPECT_NEAR(b.max.y, 11.75 + 1.25, 0.02);  // the ring's top
+  EXPECT_NEAR(b.min.y, 0, 1e-12);
+  // Parsing errors are reported.
+  EXPECT_THROW(StrokeFont("[0041] A\n1,2;x,3\n"), Error);
+  EXPECT_THROW(StrokeFont("1,2;3,4\n"), Error);
+}
+
+TEST(Draw2d, TextLayout) {
+  Document d;
+  d.begin("t");
+  const auto t = d.create("text");
+  d.set(t, "text", std::string("AA"));
+  d.set(t, "height", 9.0);  // 1 font unit = 1 mm
+  d.set(t, "position", doc::Point{100, 50});
+  d.commit();
+  auto b = boxOf(textStrokes(*d.get(t), 0.01));
+  EXPECT_NEAR(b.min.x, 100, 1e-9);
+  EXPECT_NEAR(b.max.x, 115, 1e-9);
+  EXPECT_NEAR(b.min.y, 50, 1e-9);
+  EXPECT_NEAR(b.max.y, 59, 1e-9);
+  d.begin("align");
+  d.set(t, "halign", std::string("center"));
+  d.set(t, "valign", std::string("top"));
+  d.set(t, "rotation", 90.0);
+  d.commit();
+  b = boxOf(textStrokes(*d.get(t), 0.01));
+  // Rotated 90°: x' = -y, y' = x. Top-centre at the insertion point.
+  EXPECT_NEAR(b.min.x, 100, 1e-9);
+  EXPECT_NEAR(b.max.x, 109, 1e-9);
+  EXPECT_NEAR(b.min.y, 42.5, 1e-9);
+  EXPECT_NEAR(b.max.y, 57.5, 1e-9);
+  d.begin("lines");
+  d.set(t, "rotation", 0.0);
+  d.set(t, "halign", std::string("left"));
+  d.set(t, "valign", std::string("baseline"));
+  d.set(t, "text", std::string("A\\PA"));
+  d.set(t, "multiline", true);
+  d.commit();
+  b = boxOf(textStrokes(*d.get(t), 0.01));
+  EXPECT_NEAR(b.min.y, 50 - 15, 1e-9);  // the second line, 5/3 × 9 below
+}
+
+TEST(Draw2d, StylesResolveThroughLayers) {
+  Document d;
+  d.begin("setup");
+  const auto red = d.create("layer", "red");
+  d.set(red, "colour", doc::Colour{0xFF0000FF});
+  d.set(red, "lineweight", int64_t{50});
+  d.set(red, "linetype", std::string("dashed"));
+  const auto l = d.create("line");
+  d.set(l, "layer", doc::Ref{red});
+  const auto l2 = d.create("line");
+  d.set(l2, "layer", doc::Ref{red});
+  d.set(l2, "colour", doc::Colour{0x00FF00FF});
+  d.set(l2, "lineweight", int64_t{13});
+  d.set(l2, "linetype", std::string("center"));
+  const auto c = d.create("circle");
+  d.set(c, "construction", true);
+  d.commit();
+  const Scene s = sceneOf(d);
+  Style st = styleOf(s, *d.get(l));
+  EXPECT_EQ(st.rgba, 0xFF0000FFu);
+  EXPECT_FLOAT_EQ(st.weight, 0.5f);
+  EXPECT_EQ(st.lineType, lineTypeIndex("dashed"));
+  st = styleOf(s, *d.get(l2));
+  EXPECT_EQ(st.rgba, 0x00FF00FFu);
+  EXPECT_FLOAT_EQ(st.weight, 0.13f);
+  EXPECT_EQ(st.lineType, lineTypeIndex("center"));
+  st = styleOf(s, *d.get(c));
+  EXPECT_EQ(st.lineType, constructionLineType());
+  EXPECT_EQ(st.rgba & 0xFF, 0x99u);
+  EXPECT_FLOAT_EQ(st.weight, kDefaultWeightMm);  // layer 0 says -3: the default
+  EXPECT_EQ(lineTypeIndex("no such type"), 0);
+}
+
+TEST(Draw2d, EntitiesAndInserts) {
+  Document d;
+  d.begin("setup");
+  const auto c = d.create("circle");  // r 50 at the origin
+  const auto pl = d.create("polyline");
+  d.set(pl, "vertices", doc::Points{{0, 0, 0}, {10, 0, 1}, {10, 10, 0}});
+  const auto pt = d.create("point");
+  const auto blue = d.create("layer", "blue");
+  d.set(blue, "colour", doc::Colour{0x0000FFFF});
+  const auto blk = d.create("block", "mark");
+  d.set(blk, "base", doc::Point{5, 0});
+  const auto m = d.create("line");  // (0,0)-(100,0) on layer 0, in the block
+  d.set(m, "owner", doc::Ref{blk});
+  const auto ins = d.create("insert");
+  d.set(ins, "block", doc::Ref{blk});
+  d.set(ins, "layer", doc::Ref{blue});
+  d.set(ins, "position", doc::Point{1000, 0});
+  d.set(ins, "rotation", 90.0);
+  d.set(ins, "scale_x", 2.0);
+  d.set(ins, "scale_y", 2.0);
+  const auto outer = d.create("block", "outer");
+  const auto nested = d.create("insert");
+  d.set(nested, "owner", doc::Ref{outer});
+  d.set(nested, "block", doc::Ref{blk});
+  const auto ins2 = d.create("insert");
+  d.set(ins2, "block", doc::Ref{outer});
+  d.set(ins2, "position", doc::Point{0, 500});
+  d.commit();
+  const Scene s = sceneOf(d);
+  EXPECT_EQ(s.members(blk), (std::vector<doc::EntityId>{m}));
+
+  DrawOptions opt;
+  opt.tolerance = 0.01;
+  const Item ci = draw(s, *d.get(c), opt);
+  ASSERT_EQ(ci.parts.size(), 1u);
+  ASSERT_EQ(ci.parts[0].strokes.size(), 1u);
+  const auto& st = ci.parts[0].strokes[0];
+  for (auto p : st) EXPECT_NEAR(geom2d::norm(p), 50, 1e-9);
+  // Chordal error within tolerance: the sagitta of each chord.
+  for (size_t i = 0; i + 1 < st.size(); ++i) {
+    const double half = geom2d::dist(st[i], st[i + 1]) / 2;
+    EXPECT_LE(50 - std::sqrt(50 * 50 - half * half), 0.01 + 1e-12);
+  }
+  EXPECT_NEAR(ci.bounds.max.x, 50, 1e-9);
+
+  const Item pi = draw(s, *d.get(pl), opt);
+  ASSERT_EQ(pi.parts[0].strokes.size(), 1u);  // one continuous stroke
+  EXPECT_EQ(pi.parts[0].strokes[0].front(), (geom2d::Vec2{0, 0}));
+  EXPECT_NEAR(pi.parts[0].strokes[0].back().y, 10, 1e-12);
+  EXPECT_NEAR(pi.bounds.max.x, 15, 0.01);  // the half circle bulges out to x = 15 (chords within 0.01)
+
+  EXPECT_EQ(draw(s, *d.get(pt), opt).parts[0].strokes.size(), 2u);
+
+  // The block's line, base (5,0) → origin, scaled 2, rotated 90°, at (1000,0): y from -10 to 190.
+  const Item ii = draw(s, *d.get(ins), opt);
+  ASSERT_EQ(ii.parts.size(), 1u);
+  EXPECT_EQ(ii.parts[0].layer, blue);              // layer 0 members take the insert's layer
+  EXPECT_EQ(ii.parts[0].style.rgba, 0x0000FFFFu);  // ...and its colour
+  EXPECT_NEAR(ii.bounds.min.y, -10, 1e-9);
+  EXPECT_NEAR(ii.bounds.max.y, 190, 1e-9);
+  EXPECT_NEAR(ii.bounds.min.x, 1000, 1e-9);
+  const Item ni = draw(s, *d.get(ins2), opt);
+  EXPECT_NEAR(ni.bounds.min.x, -5, 1e-9);  // nested: outer at (0,500), mark at its origin
+  EXPECT_NEAR(ni.bounds.max.y, 500, 1e-9);
+  // Blocks themselves draw nothing.
+  EXPECT_TRUE(draw(s, *d.get(blk), opt).parts.empty());
+}
+
+TEST(Draw2d, LineMeshesAndBatches) {
+  LineMesh mesh;
+  mesh.origin = {100, 100};
+  mesh.append({{100, 100}, {110, 100}, {110, 120}});
+  ASSERT_EQ(mesh.segments(), 2u);
+  ASSERT_EQ(mesh.vertices.size(), 8u);
+  EXPECT_EQ(mesh.vertices[0].x, 0);
+  EXPECT_EQ(mesh.vertices[0].ox, 10);
+  EXPECT_EQ(mesh.vertices[2].along, 10);
+  EXPECT_EQ(mesh.vertices[6].along, 30);  // the second segment's end
+  EXPECT_EQ(mesh.vertices[0].side, 1);
+  EXPECT_EQ(mesh.vertices[2].side, -1);
+  EXPECT_EQ(mesh.bounds.max.y, 120);
+  mesh.append({{0, 0}});  // a dot still makes a quad
+  EXPECT_EQ(mesh.segments(), 3u);
+  EXPECT_NE(mesh.vertices.back().x, mesh.vertices.back().ox);
+
+  Item a, b;
+  a.parts.push_back({1, Style{0xFF0000FF}, {{{0, 0}, {1, 0}}}});
+  b.parts.push_back({1, Style{0xFF0000FF}, {{{0, 1}, {1, 1}}}});
+  b.parts.push_back({2, Style{0xFF0000FF}, {{{0, 2}, {1, 2}}}});
+  const auto batches = batch({&a, &b}, {0, 0});
+  ASSERT_EQ(batches.size(), 2u);
+  EXPECT_EQ(batches.begin()->second.segments(), 2u);
+}

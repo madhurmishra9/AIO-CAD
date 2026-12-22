@@ -21,6 +21,8 @@ The manifest required by ADR-004. AIO-CAD itself is GPL-3.0-or-later (`LICENSE`)
 | Other transitive Dart packages (`cross_file`, `plugin_platform_interface`, `win32`, `xdg_directories`, …) | see `app/pubspec.lock` | BSD-3-Clause / MIT | — | listed on the in-app licences page |
 | miniz | 3.0.2 | MIT | static (vendored, `third_party/miniz`) | `.aiocad` zip container |
 | nlohmann/json | 3.12.0 | MIT | header-only (vendored, `third_party/nlohmann_json`) | `.aiocad` JSON members |
+| LibreCAD stroke font `standard.lff` (ISO 3098-2, by Rallaz) | LibreCAD `947d616` | GPL-2.0-or-later | embedded in the core (vendored, `third_party/fonts`) | drawing text (ADR-007 amendment) |
+| LibreCAD stroke font `simplex.lff` (Roman Simplex) | LibreCAD `947d616` | public domain (Hershey) + GPL-2.0-or-later (latin 1 and extended A additions) | embedded in the core (vendored, `third_party/fonts`) | drawing text. The Hershey Fonts were originally created by Dr. A. V. Hershey while working at the U. S. National Bureau of Standards. The format of the font data in this distribution was originally created by James Hurt, Cognition, Inc. (`third_party/fonts/HERSHEY-NOTICE.txt`) |
 
 ## Planned (not yet included)
 
@@ -28,9 +30,9 @@ The manifest required by ADR-004. AIO-CAD itself is GPL-3.0-or-later (`LICENSE`)
 |---|---|---|
 | PlaneGCS (FreeCAD), or SolveSpace libslvs (GPL-3.0-or-later), compared in the M4 plan | LGPL-2.1+ (shared) | M4 |
 | Eigen | MPL-2.0 (header-only) | with PlaneGCS |
-| Clipper2 | BSL-1.0 | M2 |
+| Clipper2 | BSL-1.0 | M3 (hatches) |
 | LibreDWG | GPL-3.0-or-later (built from source, all targets; left out of iOS App Store builds) | after M2 (ADR-005) |
-| msdfgen / FreeType / HarfBuzz | MIT / FTL / MIT | M2 |
+| FreeType / HarfBuzz (TrueType text, KNOWN_GAPS G22) | FTL / MIT | M6 |
 
 ## Build and test only (never shipped)
 

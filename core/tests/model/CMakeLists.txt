@@ -17,10 +17,11 @@ add_executable(aiocad_model_tests
   geom2d_test.cpp
   geom2d_edit_test.cpp
   edit_test.cpp
+  draw2d_test.cpp
   io_test.cpp
   jobs_test.cpp
 )
-target_link_libraries(aiocad_model_tests PRIVATE aiocad_io aiocad_jobs aiocad_document aiocad_expr aiocad_geom2d aiocad_miniz GTest::gtest_main)
+target_link_libraries(aiocad_model_tests PRIVATE aiocad_draw2d aiocad_io aiocad_jobs aiocad_document aiocad_expr aiocad_geom2d aiocad_miniz GTest::gtest_main)
 target_include_directories(aiocad_model_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../src")
 target_compile_definitions(aiocad_model_tests PRIVATE AIOCAD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}"
   AIOCAD_FUZZ_CORPUS_DIR="${CMAKE_CURRENT_LIST_DIR}/../../fuzz/corpus"
