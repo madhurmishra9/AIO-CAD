@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The 2D plan view (M2 step 6): wide lines in layer colours, dash patterns, line weights, layer
+// visibility, picking, window and crossing selection, highlights and zooming about a point.
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+#include "aiocad_core.h"
+
+namespace {
+
+constexpr uint32_t W = 400, H = 300;
+
+struct Rgb {
+  int r = 0, g = 0, b = 0;
+};
+
+class RenderDraft : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    if (std::getenv("AIOCAD_SKIP_RENDER_TESTS")) GTEST_SKIP() << "AIOCAD_SKIP_RENDER_TESTS set";
+    ac_viewport_desc d{};
+    d.width = W;
+    d.height = H;
+    ASSERT_EQ(ac_viewport_create(&d, &vp), AC_OK) << ac_last_error();
+    ASSERT_EQ(ac_document_create(&doc), AC_OK);
+  }
+  void TearDown() override {
+    ac_viewport_destroy(vp);
+    ac_document_destroy(doc);
+  }
+
+  void frame(const char* name = nullptr) {
+    ASSERT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK) << ac_last_error();
+    ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK) << ac_last_error();
+    img.assign(size_t(W) * H * 4, 0);
+    uint32_t w = 0, h = 0;
+    ASSERT_EQ(ac_viewport_copy_rgba(vp, img.data(), img.size(), &w, &h), AC_OK);
+    ASSERT_EQ(ac_viewport_get_view_2d(vp, &view), AC_OK);
+    if (name) {
+      const std::string path = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/" + name + ".ppm";
+      if (FILE* f = std::fopen(path.c_str(), "wb")) {
+        std::fprintf(f, "P6\n%u %u\n255\n", W, H);
+        for (size_t i = 0; i < size_t(W) * H; ++i) std::fwrite(&img[i * 4], 1, 3, f);
+        std::fclose(f);
+      }
+    }
+  }
+  // The pixel showing world point (x, y).
+  Rgb at(double x, double y) const {
+    const int px = int(std::floor((x - view.cx) / view.mm_per_pixel + W / 2.0));
+    const int py = int(std::floor(H / 2.0 - (y - view.cy) / view.mm_per_pixel));
+    if (px < 0 || py < 0 || px >= int(W) || py >= int(H)) return {-1, -1, -1};
+    const size_t i = (size_t(py) * W + size_t(px)) * 4;
+    return {img[i], img[i + 1], img[i + 2]};
+  }
+  static bool red(Rgb c) { return c.r > 150 && c.g < 110 && c.b < 110; }
+  static bool green(Rgb c) { return c.g > 100 && c.r < 90 && c.b < 110; }
+  static bool paper(Rgb c) { return c.r > 200 && c.g > 200 && c.b > 200; }
+  static bool dark(Rgb c) { return c.r < 120 && c.g < 120 && c.b < 140; }
+  // Pixels within `radius` of world (x, y) that satisfy `pred`.
+  template <class F>
+  int around(double x, double y, int radius, F pred) const {
+    int n = 0;
+    for (int dy = -radius; dy <= radius; ++dy) {
+      for (int dx = -radius; dx <= radius; ++dx) {
+        if (pred(at(x + dx * view.mm_per_pixel, y + dy * view.mm_per_pixel))) ++n;
+      }
+    }
+    return n;
+  }
+
+  uint64_t line(double x0, double y0, double x1, double y1, uint64_t layer = 0) {
+    uint64_t id = 0;
+    EXPECT_EQ(ac_document_create_entity(doc, "line", nullptr, &id), AC_OK);
+    EXPECT_EQ(ac_document_set_point(doc, id, "start", x0, y0), AC_OK);
+    EXPECT_EQ(ac_document_set_point(doc, id, "end", x1, y1), AC_OK);
+    if (layer) EXPECT_EQ(ac_document_set_ref(doc, id, "layer", layer), AC_OK);
+    return id;
+  }
+
+  ac_viewport* vp = nullptr;
+  ac_document* doc = nullptr;
+  std::vector<uint8_t> img;
+  ac_view_2d view{};
+};
+
+}  // namespace
+
+TEST_F(RenderDraft, LinesLayersPickingAndZoom) {
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_begin(doc, "drawing"), AC_OK);
+  uint64_t redLayer = 0;
+  ASSERT_EQ(ac_document_create_entity(doc, "layer", "Red", &redLayer), AC_OK);
+  ASSERT_EQ(ac_document_set_colour(doc, redLayer, "colour", 0xE02010FF), AC_OK);
+  const uint64_t redLine = line(0, 0, 200, 0, redLayer);
+  const uint64_t dashed = line(0, 40, 200, 40);
+  ASSERT_EQ(ac_document_set_colour(doc, dashed, "colour", 0x000000FF), AC_OK);
+  ASSERT_EQ(ac_document_set_string(doc, dashed, "linetype", "dashed"), AC_OK);
+  const uint64_t heavy = line(0, 80, 200, 80);
+  ASSERT_EQ(ac_document_set_colour(doc, heavy, "colour", 0x000000FF), AC_OK);
+  ASSERT_EQ(ac_document_set_int(doc, heavy, "lineweight", 200), AC_OK);  // 2 mm: 8 px
+  uint64_t circle = 0;
+  ASSERT_EQ(ac_document_create_entity(doc, "circle", nullptr, &circle), AC_OK);
+  ASSERT_EQ(ac_document_set_point(doc, circle, "centre", 100, 130), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, circle, "radius", 20), AC_OK);
+  ASSERT_EQ(ac_document_set_colour(doc, circle, "colour", 0x10A030FF), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  frame("draft_lines");
+
+  ASSERT_EQ(view.active, 1);
+  EXPECT_GT(view.mm_per_pixel, 0.3);  // framed: 200 x 150 mm in 400 x 300 px with a margin
+  EXPECT_LT(view.mm_per_pixel, 1.0);
+  EXPECT_TRUE(red(at(100, 0))) << at(100, 0).r << "," << at(100, 0).g << "," << at(100, 0).b;
+  EXPECT_TRUE(green(at(100, 150)) || green(at(100, 149.6)));
+  EXPECT_TRUE(paper(at(100, 20)));
+  // The dashed line has dashes and gaps (12.7 / 6.35 mm).
+  int on = 0, off = 0;
+  for (double x = 5; x < 195; x += view.mm_per_pixel) (dark(at(x, 40)) ? on : off)++;
+  EXPECT_GT(on, 100);
+  EXPECT_GT(off, 50);
+  // The 2 mm line is about 8 px wide; the 0.25 mm default is about 1.
+  int heavyRows = 0, thinRows = 0;
+  for (int k = -8; k <= 8; ++k) {
+    if (dark(at(100, 80 + k * view.mm_per_pixel))) ++heavyRows;
+    if (red(at(100, k * view.mm_per_pixel))) ++thinRows;
+  }
+  EXPECT_GE(heavyRows, 7);
+  EXPECT_LE(heavyRows, 10);
+  EXPECT_GE(thinRows, 1);
+  EXPECT_LE(thinRows, 3);
+
+  // Picking: nearest within the tolerance.
+  uint64_t id = 0;
+  ASSERT_EQ(ac_viewport_pick(vp, 100, 1, 2, &id), AC_OK);
+  EXPECT_EQ(id, redLine);
+  ASSERT_EQ(ac_viewport_pick(vp, 100, 20, 2, &id), AC_OK);
+  EXPECT_EQ(id, 0u);
+  ASSERT_EQ(ac_viewport_pick(vp, 121, 130, 2, &id), AC_OK);
+  EXPECT_EQ(id, circle);
+  size_t n = 0;
+  uint64_t ids[8] = {};
+  ASSERT_EQ(ac_viewport_pick_box(vp, 70, 100, 130, 160, 0, ids, 8, &n), AC_OK);  // window
+  ASSERT_EQ(n, 1u);
+  EXPECT_EQ(ids[0], circle);
+  ASSERT_EQ(ac_viewport_pick_box(vp, 90, -10, 110, 45, 0, ids, 8, &n), AC_OK);  // nothing inside
+  EXPECT_EQ(n, 0u);
+  ASSERT_EQ(ac_viewport_pick_box(vp, 90, -10, 110, 45, 1, ids, 8, &n), AC_OK);  // crossing
+  ASSERT_EQ(n, 2u);
+  EXPECT_EQ(ids[0], redLine);
+  EXPECT_EQ(ids[1], dashed);
+
+  // Hidden layers: not drawn, not picked; shown again without a redraw.
+  ASSERT_EQ(ac_document_begin(doc, "hide"), AC_OK);
+  ASSERT_EQ(ac_document_set_bool(doc, redLayer, "visible", 0), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK);
+  frame("draft_hidden");
+  EXPECT_EQ(around(100, 0, 3, red), 0);
+  ASSERT_EQ(ac_viewport_pick(vp, 100, 1, 2, &id), AC_OK);
+  EXPECT_EQ(id, 0u);
+  ASSERT_EQ(ac_document_undo(doc), AC_OK);
+  frame();
+  EXPECT_GT(around(100, 0, 3, red), 0);
+
+  // Selection highlight: a blue halo around the circle.
+  auto halo = [](Rgb c) { return c.b > c.r + 40 && c.b > 150; };
+  EXPECT_EQ(around(100, 150, 4, halo), 0);
+  ASSERT_EQ(ac_viewport_set_selection(vp, &circle, 1), AC_OK);
+  frame("draft_selected");
+  EXPECT_GT(around(100, 150, 4, halo), 5);
+  ASSERT_EQ(ac_viewport_set_selection(vp, nullptr, 0), AC_OK);
+  frame();
+  EXPECT_EQ(around(100, 150, 4, halo), 0);
+
+  // Zoom about a point: the world point under it stays there.
+  const double mpp = view.mm_per_pixel;
+  const float px = float((100 - view.cx) / mpp + W / 2.0), py = float(H / 2.0 - (130 - view.cy) / mpp);
+  ASSERT_EQ(ac_viewport_zoom_at(vp, 0.25f, px, py), AC_OK);
+  frame("draft_zoomed");
+  EXPECT_NEAR(view.mm_per_pixel, mpp * 0.25, 1e-9);
+  EXPECT_NEAR((100 - view.cx) / view.mm_per_pixel + W / 2.0, px, 1e-6);
+  EXPECT_NEAR(H / 2.0 - (130 - view.cy) / view.mm_per_pixel, py, 1e-6);
+  // Zoomed in 4x, the circle was redrawn finer and still lies on its radius.
+  EXPECT_TRUE(green(at(100, 110)) || green(at(100, 110.1)));  // the bottom (the top is out of view)
+  EXPECT_TRUE(green(at(80, 130)) || green(at(80.1, 130)));
+  // Anywhere on the circle (not only at chord ends) the stroke is within a pixel of the radius.
+  auto greenish = [](Rgb c) { return c.g > c.r + 30 && c.g > c.b + 20; };
+  for (double a : {0.1, 0.3, 0.45, 0.7}) {
+    EXPECT_GT(around(100 - 20 * std::cos(a), 130 - 20 * std::sin(a), 1, greenish), 0) << a;
+  }
+  ASSERT_EQ(ac_viewport_pan(vp, 10, 0), AC_OK);
+  frame();
+  EXPECT_NEAR(view.cx, 100 - (px - W / 2.0) * view.mm_per_pixel - 10 * view.mm_per_pixel, 1e-6);
+}
+
+TEST_F(RenderDraft, FarFromTheOriginAndBlocks) {
+  // Site coordinates: a 10 m square 5 km from the origin, drawn as precisely as one at the origin.
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK);
+  ASSERT_EQ(ac_document_begin(doc, "site"), AC_OK);
+  const double X = 5e6, Y = 3e6;
+  line(X, Y, X + 10, Y);
+  line(X + 10, Y, X + 10, Y + 10);
+  uint64_t block = 0, member = 0, insert = 0;
+  ASSERT_EQ(ac_document_create_entity(doc, "block", "tick", &block), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc, "line", nullptr, &member), AC_OK);
+  ASSERT_EQ(ac_document_set_point(doc, member, "end", 2, 0), AC_OK);
+  ASSERT_EQ(ac_document_set_ref(doc, member, "owner", block), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc, "insert", nullptr, &insert), AC_OK);
+  ASSERT_EQ(ac_document_set_ref(doc, insert, "block", block), AC_OK);
+  ASSERT_EQ(ac_document_set_point(doc, insert, "position", X, Y + 10), AC_OK);
+  ASSERT_EQ(ac_document_set_colour(doc, insert, "colour", 0xE02010FF), AC_OK);  // members inherit
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
+  ASSERT_EQ(ac_viewport_fit_all(vp), AC_OK);
+  frame("draft_site");
+  EXPECT_NEAR(view.cx, X + 5, 0.01);
+  EXPECT_TRUE(red(at(X + 1, Y + 10)));  // the insert, in its colour
+  int drawn = 0;
+  for (double y = Y + 1; y < Y + 9; y += view.mm_per_pixel) drawn += paper(at(X + 10, y)) ? 0 : 1;
+  EXPECT_GT(drawn, int(7 / view.mm_per_pixel));  // a crisp vertical line, not jittered
+  uint64_t id = 0;
+  ASSERT_EQ(ac_viewport_pick(vp, X + 1, Y + 10.01, 0.1, &id), AC_OK);
+  EXPECT_EQ(id, insert);  // the insert is picked, not its member
+
+  // Editing the block redraws its inserts.
+  ASSERT_EQ(ac_document_begin(doc, "longer tick"), AC_OK);
+  ASSERT_EQ(ac_document_set_point(doc, member, "end", 6, 0), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK);
+  frame();
+  EXPECT_TRUE(red(at(X + 5, Y + 10)));
+}
+
+// Regression guard for M2 acceptance 9 (50k entities pan and zoom at >= 45 fps on a phone): CI
+// measures it on lavapipe (a CPU rasteriser), so the bounds here are loose; the numbers are
+// printed for docs/demos/M2.md.
+TEST_F(RenderDraft, FiftyThousandEntities) {
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  ASSERT_EQ(ac_document_begin(doc, "many"), AC_OK);
+  uint64_t layers[4] = {};
+  const uint32_t colours[4] = {0xE02010FF, 0x10A030FF, 0x2050D0FF, 0x000000FF};
+  for (int k = 0; k < 4; ++k) {
+    ASSERT_EQ(ac_document_create_entity(doc, "layer", ("L" + std::to_string(k)).c_str(), &layers[k]), AC_OK);
+    ASSERT_EQ(ac_document_set_colour(doc, layers[k], "colour", colours[k]), AC_OK);
+  }
+  uint64_t first = 0;
+  const int count = std::getenv("AIOCAD_BENCH_N") ? std::atoi(std::getenv("AIOCAD_BENCH_N")) : 50000;
+  const auto build0 = std::chrono::steady_clock::now();
+  for (int i = 0; i < count; ++i) {
+    const double x = (i % 250) * 8.0, y = (i / 250) * 8.0;
+    uint64_t id = 0;
+    const int kind = i % 5;
+    if (kind < 3) {
+      id = line(x, y, x + 6, y + (kind - 1) * 3.0, layers[i % 4]);
+    } else if (kind == 3) {
+      ASSERT_EQ(ac_document_create_entity(doc, "circle", nullptr, &id), AC_OK);
+      ASSERT_EQ(ac_document_set_point(doc, id, "centre", x + 3, y + 3), AC_OK);
+      ASSERT_EQ(ac_document_set_number(doc, id, "radius", 2.5), AC_OK);
+      ASSERT_EQ(ac_document_set_ref(doc, id, "layer", layers[i % 4]), AC_OK);
+    } else {
+      ASSERT_EQ(ac_document_create_entity(doc, "arc", nullptr, &id), AC_OK);
+      ASSERT_EQ(ac_document_set_point(doc, id, "centre", x + 3, y + 3), AC_OK);
+      ASSERT_EQ(ac_document_set_number(doc, id, "radius", 3), AC_OK);
+      ASSERT_EQ(ac_document_set_ref(doc, id, "layer", layers[i % 4]), AC_OK);
+    }
+    if (i == 0) first = id;
+  }
+  const auto build1 = std::chrono::steady_clock::now();
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  std::printf("[ benchmark ] %d entities: create %.0f ms, commit %.0f ms\n", count,
+              std::chrono::duration<double, std::milli>(build1 - build0).count(),
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - build1).count());
+
+  using Clock = std::chrono::steady_clock;
+  auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+  auto t0 = Clock::now();
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK);
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 120000), AC_OK) << ac_last_error();
+  const double loadMs = ms(Clock::now() - t0);
+  frame("draft_50k");
+  EXPECT_FALSE(paper(at(3 + 2.5, 3)));  // the first circle... is a line: i = 0
+  // Pan: one frame per step.
+  t0 = Clock::now();
+  constexpr int kFrames = 20;
+  for (int k = 0; k < kFrames; ++k) {
+    ASSERT_EQ(ac_viewport_pan(vp, 5, 3), AC_OK);
+    ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK);
+  }
+  const double panMs = ms(Clock::now() - t0) / kFrames;
+  // One edit: its batch is rebuilt, nothing else.
+  t0 = Clock::now();
+  ASSERT_EQ(ac_document_begin(doc, "move one"), AC_OK);
+  ASSERT_EQ(ac_document_set_point(doc, first, "end", 50, 50), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK);
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 60000), AC_OK);
+  ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK);
+  const double editMs = ms(Clock::now() - t0);
+  uint64_t id = 0;
+  t0 = Clock::now();
+  for (int k = 0; k < 100; ++k) ASSERT_EQ(ac_viewport_pick(vp, 25, 25, 0.5, &id), AC_OK);
+  const double pickMs = ms(Clock::now() - t0) / 100;
+  EXPECT_EQ(id, first);
+  std::printf("[ benchmark ] %d entities: first draw %.0f ms, pan frame %.1f ms (%.0f fps), edit %.0f ms, "
+              "pick %.3f ms (%u x %u, lavapipe)\n",
+              count, loadMs, panMs, 1000.0 / panMs, editMs, pickMs, W, H);
+  EXPECT_LT(loadMs, 30000);
+  EXPECT_LT(panMs, 1000);
+  EXPECT_LT(editMs, 5000);
+  EXPECT_LT(pickMs, 5);
+}

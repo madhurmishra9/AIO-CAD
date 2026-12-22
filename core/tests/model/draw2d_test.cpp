@@ -2,10 +2,12 @@
 // The CPU half of the 2D renderer: fonts, styles, entity strokes and wide-line meshes.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 
 #include "document/document.h"
 #include "draw2d/drawing.h"
+#include "draw2d/index.h"
 #include "draw2d/linetypes.h"
 #include "error.h"
 
@@ -218,4 +220,50 @@ TEST(Draw2d, LineMeshesAndBatches) {
   const auto batches = batch({&a, &b}, {0, 0});
   ASSERT_EQ(batches.size(), 2u);
   EXPECT_EQ(batches.begin()->second.segments(), 2u);
+}
+
+TEST(Draw2d, IndexAndHitTests) {
+  // 10 000 small boxes on a grid, queried against brute force.
+  std::vector<std::pair<doc::EntityId, geom2d::Box2>> boxes;
+  for (int i = 0; i < 10000; ++i) {
+    const double x = (i % 100) * 10.0, y = (i / 100) * 10.0;
+    boxes.push_back({doc::EntityId(i + 1), geom2d::Box2{{x, y}, {x + 4 + (i % 7), y + 3}}});
+  }
+  Index index;
+  index.build(boxes);
+  EXPECT_EQ(index.size(), boxes.size());
+  for (const geom2d::Box2 q : {geom2d::Box2{{-5, -5}, {1, 1}}, geom2d::Box2{{333, 555}, {401, 602}},
+                               geom2d::Box2{{-1e9, -1e9}, {1e9, 1e9}}, geom2d::Box2{{2000, 0}, {3000, 1}}}) {
+    std::vector<doc::EntityId> got, want;
+    index.query(q, [&](doc::EntityId id, const geom2d::Box2&) { got.push_back(id); });
+    for (const auto& [id, b] : boxes) {
+      if (b.overlaps(q)) want.push_back(id);
+    }
+    std::sort(got.begin(), got.end());
+    EXPECT_EQ(got, want);
+  }
+  Index empty;
+  empty.build({});
+  int n = 0;
+  empty.query(geom2d::Box2{{0, 0}, {1, 1}}, [&](doc::EntityId, const geom2d::Box2&) { ++n; });
+  EXPECT_EQ(n, 0);
+
+  // Hit tests against strokes.
+  Item it;
+  it.parts.push_back({7, Style{}, {{{0, 0}, {10, 0}, {10, 10}}}});
+  it.bounds = geom2d::Box2{{0, 0}, {10, 10}};
+  EXPECT_NEAR(distanceTo(it, {5, 1}, false, nullptr), 1, 1e-12);
+  EXPECT_NEAR(distanceTo(it, {12, 5}, false, nullptr), 2, 1e-12);
+  EXPECT_NEAR(distanceTo(it, {5, 5}, false, nullptr), 5, 1e-12);
+  EXPECT_EQ(distanceTo(it, {5, 5}, true, nullptr), 0);  // text: inside the bounds counts
+  const PartFilter hidden = [](const Part& p) { return p.layer != 7; };
+  EXPECT_EQ(distanceTo(it, {5, 1}, false, hidden), HUGE_VAL);
+  EXPECT_TRUE(inside(it, geom2d::Box2{{-1, -1}, {11, 11}}, nullptr));
+  EXPECT_FALSE(inside(it, geom2d::Box2{{-1, -1}, {11, 9}}, nullptr));
+  EXPECT_TRUE(crosses(it, geom2d::Box2{{4, -1}, {6, 1}}, nullptr));    // across the first segment
+  EXPECT_FALSE(crosses(it, geom2d::Box2{{2, 2}, {8, 8}}, nullptr));    // inside the L, touching nothing
+  EXPECT_FALSE(crosses(it, geom2d::Box2{{4, -1}, {6, 1}}, hidden));
+  EXPECT_TRUE(segmentTouches({0, 0}, {10, 10}, geom2d::Box2{{4, 4}, {5, 5}}));
+  EXPECT_FALSE(segmentTouches({0, 0}, {10, 10}, geom2d::Box2{{6, 0}, {9, 3}}));
+  EXPECT_TRUE(segmentTouches({0, 1}, {10, 1}, geom2d::Box2{{2, 1}, {3, 2}}));  // along an edge
 }

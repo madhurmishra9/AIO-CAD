@@ -389,6 +389,48 @@ AC_API int32_t ac_viewport_orbit(ac_viewport* vp, float yaw_deg, float pitch_deg
 /** Multiply camera distance by factor (>1 zooms out). Schedules a frame. [any thread] */
 AC_API int32_t ac_viewport_zoom(ac_viewport* vp, float factor);
 
+/* ---- 2D plan view (Draft mode, M2). World coordinates are mm; pixel coordinates are the frame's
+ * device pixels with y down from the top-left corner. [any thread] */
+
+/** on != 0: orthographic plan view with a grid; 0: the 3D orbit camera. Schedules a frame. */
+AC_API int32_t ac_viewport_set_mode_2d(ac_viewport* vp, int32_t on);
+/** 2D: move the drawing with the pointer by (dx, dy) pixels. */
+AC_API int32_t ac_viewport_pan(ac_viewport* vp, float dx_px, float dy_px);
+/** 2D: multiply mm per pixel by factor (>1 zooms out), keeping the point (px, py) still. */
+AC_API int32_t ac_viewport_zoom_at(ac_viewport* vp, float factor, float px, float py);
+/** 2D: show world point (cx, cy) at the frame's centre at mm_per_pixel. */
+AC_API int32_t ac_viewport_set_view_2d(ac_viewport* vp, double cx, double cy, double mm_per_pixel);
+
+typedef struct ac_view_2d {
+  double cx, cy;        /* world point at the frame's centre */
+  double mm_per_pixel;  /* world mm per device pixel */
+  double grid_minor;    /* the grid's minor spacing in mm (major lines every 10) */
+  uint32_t width, height;
+  int32_t active;       /* 1 in 2D mode */
+  int32_t reserved;
+} ac_view_2d;
+
+/** The view as of the last camera change (it follows pan/zoom calls once their frame is drawn). */
+AC_API int32_t ac_viewport_get_view_2d(const ac_viewport* vp, ac_view_2d* out);
+AC_API int32_t ac_viewport_set_grid(ac_viewport* vp, int32_t on);
+/** Device pixels per logical pixel: line widths scale with it (default 1). */
+AC_API int32_t ac_viewport_set_pixel_ratio(ac_viewport* vp, float ratio);
+
+/**
+ * The document entity drawn nearest to (x, y) within tolerance (world mm); *out_id = 0 if none.
+ * Entities on hidden or locked layers are skipped. Needs a document (ac_viewport_set_document);
+ * reflects what is drawn (see ac_viewport_wait_idle).
+ */
+AC_API int32_t ac_viewport_pick(ac_viewport* vp, double x, double y, double tolerance, uint64_t* out_id);
+/** Window (crossing = 0: entirely inside) or crossing selection; ascending ids, min(count, capacity)
+ * written to out_ids (may be NULL), *out_count = the count. */
+AC_API int32_t ac_viewport_pick_box(ac_viewport* vp, double x0, double y0, double x1, double y1,
+                                    int32_t crossing, uint64_t* out_ids, size_t capacity, size_t* out_count);
+/** Highlight entities as selected (replaces the previous selection; count 0 clears). */
+AC_API int32_t ac_viewport_set_selection(ac_viewport* vp, const uint64_t* ids, size_t count);
+/** Highlight one entity under the pointer (0: none). */
+AC_API int32_t ac_viewport_set_hover(ac_viewport* vp, uint64_t id);
+
 /** Schedule a frame (no-op if one is pending). [any thread] */
 AC_API int32_t ac_viewport_request_frame(ac_viewport* vp);
 /** Render one frame and wait until it is available. For tests and first frames. [any thread] */

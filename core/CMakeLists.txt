@@ -113,6 +113,7 @@ add_library(aiocad_draw2d STATIC
   src/draw2d/font.cpp
   src/draw2d/linetypes.cpp
   src/draw2d/drawing.cpp
+  src/draw2d/index.cpp
   "${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp"
 )
 target_link_libraries(aiocad_draw2d PUBLIC aiocad_document)
@@ -169,7 +170,7 @@ add_library(aiocad_core SHARED
 target_include_directories(aiocad_core
   PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../bindings"
   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src")
-target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_io aiocad_jobs ${CMAKE_DL_LIBS})
+target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_io aiocad_draw2d aiocad_jobs ${CMAKE_DL_LIBS})
 target_compile_definitions(aiocad_core PRIVATE AIOCAD_CORE_BUILD AIOCAD_VERSION="${PROJECT_VERSION}")
 set_target_properties(aiocad_core PROPERTIES
   CXX_VISIBILITY_PRESET hidden
@@ -212,7 +213,7 @@ endif()
 if(AIOCAD_WITH_RENDER)
   include(Filament)
   set(AIOCAD_MATERIALS_DIR "${AIOCAD_DEPS_DIR}/materials/${FILAMENT_VERSION}" CACHE PATH "Compiled .filamat")
-  set(_mats "${AIOCAD_MATERIALS_DIR}/cad_lit.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge.filamat")
+  set(_mats "${AIOCAD_MATERIALS_DIR}/cad_lit.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge.filamat;${AIOCAD_MATERIALS_DIR}/cad_line.filamat")
   foreach(_m IN LISTS _mats)
     if(NOT EXISTS "${_m}")
       message(FATAL_ERROR "Material ${_m} missing. Run: tools/build_materials.sh")
@@ -222,7 +223,7 @@ if(AIOCAD_WITH_RENDER)
   add_custom_command(
     OUTPUT "${_gen}/aiocad_materials.c" "${_gen}/aiocad_materials.h"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_gen}"
-    COMMAND ${CMAKE_COMMAND} "-DINPUTS=${_mats}" "-DNAMES=AIOCAD_MAT_CAD_LIT;AIOCAD_MAT_CAD_EDGE"
+    COMMAND ${CMAKE_COMMAND} "-DINPUTS=${_mats}" "-DNAMES=AIOCAD_MAT_CAD_LIT;AIOCAD_MAT_CAD_EDGE;AIOCAD_MAT_CAD_LINE"
             "-DOUT_C=${_gen}/aiocad_materials.c" "-DOUT_H=${_gen}/aiocad_materials.h"
             "-DEXTRA_H=#define AIOCAD_FILAMENT_VERSION \"${FILAMENT_VERSION}\""
             -P "${CMAKE_CURRENT_LIST_DIR}/cmake/bin2c.cmake"

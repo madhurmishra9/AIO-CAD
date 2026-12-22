@@ -50,6 +50,8 @@ namespace aiocad::render {
 
 using namespace filament;
 using filament::math::float3;
+using filament::math::float4;
+using filament::math::mat4;
 using filament::math::short4;
 using filament::math::double3;
 
@@ -149,6 +151,27 @@ struct Viewport::Impl {
   IndirectLight* ibl = nullptr;
   ColorGrading* grading = nullptr;
   utils::Entity cameraEntity, sun;
+  Viewport* owner = nullptr;
+  Material* lineMat = nullptr;
+  float pixelRatio = 1;
+
+  // 2D plan view (Draft mode).
+  bool mode2d = false;
+  bool grid = true;
+  double cx = 0, cy = 0, mmPerPx = 1;
+  double gridMinor = 10;
+
+  struct Lines {
+    utils::Entity entity;
+    VertexBuffer* vb = nullptr;
+    IndexBuffer* ib = nullptr;
+    MaterialInstance* mi = nullptr;
+    geom2d::Box2 bounds;  // world
+    LineStyle style;
+    bool inScene = false;
+  };
+  std::map<uint64_t, Lines> lines;
+  Lines gridLines[3];  // minor, major, axes
 
   struct Item {
     utils::Entity part, edges;
@@ -211,6 +234,15 @@ struct Viewport::Impl {
   }
 
   void updateCamera() {
+    if (mode2d) {
+      mmPerPx = std::clamp(mmPerPx, 1e-6, 1e7);
+      const double hw = width * mmPerPx / 2, hh = height * mmPerPx / 2;
+      camera->lookAt(double3{cx, cy, 1e4}, double3{cx, cy, 0}, double3{0, 1, 0});
+      camera->setProjection(Camera::Projection::ORTHO, -hw, hw, -hh, hh, 1.0, 2e4);
+      updateGrid();
+      if (owner) owner->publishView(*this);
+      return;
+    }
     const double y = yaw * kPi / 180.0, p = pitch * kPi / 180.0;
     const double3 dir{std::cos(p) * std::cos(y), std::cos(p) * std::sin(y), std::sin(p)};
     const double3 t{target.x, target.y, target.z};
@@ -255,6 +287,143 @@ struct Viewport::Impl {
     if (it.edgeVb) engine->destroy(it.edgeVb), it.edgeVb = nullptr;
     if (it.edgeIb) engine->destroy(it.edgeIb), it.edgeIb = nullptr;
     if (it.mi) engine->destroy(it.mi), it.mi = nullptr;
+  }
+
+  // ------------------------------------------------------------- 2D lines
+  void applyLineStyle(Lines& l, const LineStyle& st) {
+    l.style = st;
+    if (!l.mi) return;
+    float r = st.rgba[0], g = st.rgba[1], b = st.rgba[2];
+    if (r >= 0.99f && g >= 0.99f && b >= 0.99f) {
+      // White (AutoCAD colour 7) on our light paper: the foreground colour.
+      r = 0.08f;
+      g = 0.09f;
+      b = 0.11f;
+    }
+    l.mi->setParameter("color", float4{srgbToLinear(r), srgbToLinear(g), srgbToLinear(b), std::clamp(st.rgba[3], 0.f, 1.f)});
+    // At least 0.75 px: a 1 px line straddling two pixel rows still reads as solid when anti-aliased.
+    l.mi->setParameter("halfWidth", std::max(1.5f, st.widthPx * pixelRatio) * 0.5f);
+    const int n = std::clamp(st.patternCount, 0, 6);
+    float total = 0;
+    for (int k = 0; k < n; ++k) total += std::abs(st.pattern[k]);
+    l.mi->setParameter("dashA", float4{st.pattern[0], st.pattern[1], st.pattern[2], st.pattern[3]});
+    l.mi->setParameter("dashB", float4{st.pattern[4], st.pattern[5], float(total > 0 ? n : 0), total});
+    auto& rm = engine->getRenderableManager();
+    rm.setPriority(rm.getInstance(l.entity), std::min<uint8_t>(st.priority, 7));
+    const bool show = st.visible;
+    if (show != l.inScene) {
+      if (show) {
+        scene->addEntity(l.entity);
+      } else {
+        scene->remove(l.entity);
+      }
+      l.inScene = show;
+    }
+  }
+
+  void destroyLines(Lines& l) {
+    if (!l.entity.isNull()) {
+      scene->remove(l.entity);
+      engine->destroy(l.entity);
+      utils::EntityManager::get().destroy(l.entity);
+      l.entity = {};
+    }
+    if (l.vb) engine->destroy(l.vb), l.vb = nullptr;
+    if (l.ib) engine->destroy(l.ib), l.ib = nullptr;
+    if (l.mi) engine->destroy(l.mi), l.mi = nullptr;
+    l.inScene = false;
+    l.bounds = {};
+  }
+
+  void buildLines(Lines& l, draw2d::LineMesh&& m, const LineStyle& st) {
+    destroyLines(l);
+    l.style = st;
+    if (m.vertices.empty()) return;
+    const size_t nv = m.vertices.size(), ni = m.indices.size();
+    auto* verts = new std::vector<draw2d::LineVertex>(std::move(m.vertices));
+    auto* idx = new std::vector<uint32_t>(std::move(m.indices));
+    constexpr uint8_t stride = sizeof(draw2d::LineVertex);
+    l.vb = VertexBuffer::Builder()
+               .vertexCount(uint32_t(nv))
+               .bufferCount(1)
+               .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT2, 0, stride)
+               .attribute(VertexAttribute::CUSTOM0, 0, VertexBuffer::AttributeType::FLOAT4, 8, stride)
+               .build(*engine);
+    l.vb->setBufferAt(*engine, 0,
+                      VertexBuffer::BufferDescriptor(verts->data(), nv * stride, freeVector<draw2d::LineVertex>, verts));
+    l.ib = IndexBuffer::Builder().indexCount(uint32_t(ni)).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
+    l.ib->setBuffer(*engine,
+                    IndexBuffer::BufferDescriptor(idx->data(), ni * sizeof(uint32_t), freeVector<uint32_t>, idx));
+    l.mi = lineMat->createInstance();
+    l.entity = utils::EntityManager::get().create();
+    const float3 lo{float(m.bounds.min.x - m.origin.x), float(m.bounds.min.y - m.origin.y), -1.f};
+    const float3 hi{float(m.bounds.max.x - m.origin.x), float(m.bounds.max.y - m.origin.y), 1.f};
+    RenderableManager::Builder(1)
+        .boundingBox(Box().set(lo, hi))
+        .material(0, l.mi)
+        .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, l.vb, l.ib, 0, ni)
+        .culling(false)
+        .castShadows(false)
+        .receiveShadows(false)
+        .priority(std::min<uint8_t>(st.priority, 7))
+        .build(*engine, l.entity);
+    auto& tcm = engine->getTransformManager();
+    tcm.create(l.entity);
+    tcm.setTransform(tcm.getInstance(l.entity), mat4::translation(double3{m.origin.x, m.origin.y, 0.0}));
+    l.bounds = m.bounds;
+    applyLineStyle(l, st);
+  }
+
+  void clearLines() {
+    for (auto& [k, l] : lines) destroyLines(l);
+    lines.clear();
+  }
+
+  // The grid of the plan view: minor lines at least 8 logical pixels apart (a power of ten mm),
+  // major lines every ten, and the axes. Rebuilt on every camera change (a few hundred lines).
+  void updateGrid() {
+    const bool show = mode2d && grid;
+    if (!show) {
+      for (auto& g : gridLines) {
+        if (g.inScene) {
+          scene->remove(g.entity);
+          g.inScene = false;
+        }
+      }
+      return;
+    }
+    const double minPx = 8.0 * pixelRatio;
+    double s = std::pow(10.0, std::ceil(std::log10(std::max(1e-9, minPx * mmPerPx))));
+    gridMinor = s;
+    const double hw = width * mmPerPx / 2, hh = height * mmPerPx / 2;
+    const double x0 = cx - hw, x1 = cx + hw, y0 = cy - hh, y1 = cy + hh;
+    const geom2d::Vec2 origin{std::floor(cx / (10 * s)) * 10 * s, std::floor(cy / (10 * s)) * 10 * s};
+    draw2d::LineMesh minor, major, axes;
+    minor.origin = major.origin = axes.origin = origin;
+    const auto i0 = static_cast<int64_t>(std::floor(x0 / s)), i1 = static_cast<int64_t>(std::ceil(x1 / s));
+    const auto j0 = static_cast<int64_t>(std::floor(y0 / s)), j1 = static_cast<int64_t>(std::ceil(y1 / s));
+    if (i1 - i0 < 4000 && j1 - j0 < 4000) {
+      for (int64_t i = i0; i <= i1; ++i) {
+        const double x = double(i) * s;
+        (i == 0 ? axes : i % 10 == 0 ? major : minor).append({{x, y0}, {x, y1}});
+      }
+      for (int64_t j = j0; j <= j1; ++j) {
+        const double y = double(j) * s;
+        (j == 0 ? axes : j % 10 == 0 ? major : minor).append({{x0, y}, {x1, y}});
+      }
+    }
+    LineStyle st[3];
+    st[0].rgba[3] = 0.06f;
+    st[1].rgba[3] = 0.14f;
+    st[2].rgba[0] = 0.25f;
+    st[2].rgba[1] = 0.32f;
+    st[2].rgba[2] = 0.45f;
+    st[2].rgba[3] = 0.45f;
+    draw2d::LineMesh* meshes[3] = {&minor, &major, &axes};
+    for (int k = 0; k < 3; ++k) {
+      st[k].priority = 1;
+      buildLines(gridLines[k], std::move(*meshes[k]), st[k]);
+    }
   }
 
   void removeItem(uint64_t key) {
@@ -358,7 +527,30 @@ struct Viewport::Impl {
     items.emplace(key, it);
   }
 
+  void fitAll2d() {
+    geom2d::Box2 b;
+    for (const auto& [k, l] : lines) {
+      if (l.inScene) b.add(l.bounds);
+    }
+    for (const auto& [k, it] : items) {
+      if (!it.hasBounds || !it.visible) continue;
+      const float3 lo = it.bounds.getMin(), hi = it.bounds.getMax();
+      b.add(geom2d::Vec2{lo.x, lo.y});
+      b.add(geom2d::Vec2{hi.x, hi.y});
+    }
+    if (b.empty()) b = geom2d::Box2{{-100, -100}, {100, 100}};
+    const double w = std::max(b.max.x - b.min.x, 1e-3), h = std::max(b.max.y - b.min.y, 1e-3);
+    cx = (b.min.x + b.max.x) / 2;
+    cy = (b.min.y + b.max.y) / 2;
+    mmPerPx = std::max(w / (std::max(1u, width) * 0.9), h / (std::max(1u, height) * 0.9));
+    updateCamera();
+  }
+
   void fitAll() {
+    if (mode2d) {
+      fitAll2d();
+      return;
+    }
     bool any = false;
     float3 lo{0, 0, 0}, hi{0, 0, 0};
     for (int pass = 0; pass < 2 && !any; ++pass) {
@@ -524,8 +716,131 @@ void Viewport::removeItem(uint64_t key) {
 }
 
 void Viewport::clearItems() {
-  post([](Impl& i) { i.clearItems(); });
+  post([](Impl& i) {
+    i.clearItems();
+    i.clearLines();
+  });
   requestFrame();
+}
+
+void Viewport::setLines(uint64_t key, draw2d::LineMesh mesh, const LineStyle& style) {
+  auto shared = std::make_shared<draw2d::LineMesh>(std::move(mesh));
+  post([key, shared, style](Impl& i) { i.buildLines(i.lines[key], std::move(*shared), style); });
+  requestFrame();
+}
+
+void Viewport::setLineStyle(uint64_t key, const LineStyle& style) {
+  post([key, style](Impl& i) {
+    auto found = i.lines.find(key);
+    if (found != i.lines.end()) i.applyLineStyle(found->second, style);
+  });
+  requestFrame();
+}
+
+void Viewport::removeLines(uint64_t key) {
+  post([key](Impl& i) {
+    auto found = i.lines.find(key);
+    if (found == i.lines.end()) return;
+    i.destroyLines(found->second);
+    i.lines.erase(found);
+  });
+  requestFrame();
+}
+
+void Viewport::setMode2D(bool on) {
+  post([on](Impl& i) {
+    if (i.mode2d == on) return;
+    i.mode2d = on;
+    if (!on) i.updateGrid();  // hides it
+    i.updateCamera();
+    if (!on) i.owner->publishView(i);
+  });
+  requestFrame();
+}
+
+void Viewport::pan(float dxPx, float dyPx) {
+  if (!std::isfinite(dxPx) || !std::isfinite(dyPx)) throw Error(ErrorKind::InvalidArgument, "pan must be finite");
+  post([dxPx, dyPx](Impl& i) {
+    if (!i.mode2d) return;
+    // Screen y grows downwards, world y upwards.
+    i.cx -= double(dxPx) * i.mmPerPx;
+    i.cy += double(dyPx) * i.mmPerPx;
+    i.updateCamera();
+  });
+  requestFrame();
+}
+
+void Viewport::zoomAt(float factor, float px, float py) {
+  if (!(factor > 0) || !std::isfinite(factor) || !std::isfinite(px) || !std::isfinite(py)) {
+    throw Error(ErrorKind::InvalidArgument, "zoom factor must be > 0 and the point finite");
+  }
+  post([factor, px, py](Impl& i) {
+    if (!i.mode2d) return;
+    // The world point under (px, py) stays there.
+    const double ox = double(px) - i.width / 2.0, oy = i.height / 2.0 - double(py);
+    const double wx = i.cx + ox * i.mmPerPx, wy = i.cy + oy * i.mmPerPx;
+    i.mmPerPx = std::clamp(i.mmPerPx * double(factor), 1e-6, 1e7);
+    i.cx = wx - ox * i.mmPerPx;
+    i.cy = wy - oy * i.mmPerPx;
+    i.updateCamera();
+  });
+  requestFrame();
+}
+
+void Viewport::setView2D(double cx, double cy, double mmPerPixel) {
+  if (!std::isfinite(cx) || !std::isfinite(cy) || !(mmPerPixel > 0) || !std::isfinite(mmPerPixel)) {
+    throw Error(ErrorKind::InvalidArgument, "bad 2D view");
+  }
+  post([cx, cy, mmPerPixel](Impl& i) {
+    i.cx = cx;
+    i.cy = cy;
+    i.mmPerPx = mmPerPixel;
+    if (i.mode2d) i.updateCamera();
+  });
+  requestFrame();
+}
+
+View2D Viewport::view2d() const {
+  std::lock_guard lock(viewMutex_);
+  return view_;
+}
+
+void Viewport::publishView(Impl& i) {
+  View2D v;
+  v.cx = i.cx;
+  v.cy = i.cy;
+  v.mmPerPixel = i.mmPerPx;
+  v.width = i.width;
+  v.height = i.height;
+  v.gridMinor = i.gridMinor;
+  v.active = i.mode2d;
+  {
+    std::lock_guard lock(viewMutex_);
+    view_ = v;
+  }
+  if (v.active && viewListener_) viewListener_(v);
+}
+
+void Viewport::setGrid(bool on) {
+  post([on](Impl& i) {
+    i.grid = on;
+    i.updateGrid();
+  });
+  requestFrame();
+}
+
+void Viewport::setPixelRatio(float ratio) {
+  if (!(ratio > 0) || !std::isfinite(ratio) || ratio > 16) throw Error(ErrorKind::InvalidArgument, "bad pixel ratio");
+  post([ratio](Impl& i) {
+    i.pixelRatio = ratio;
+    for (auto& [k, l] : i.lines) i.applyLineStyle(l, l.style);
+    if (i.mode2d) i.updateCamera();
+  });
+  requestFrame();
+}
+
+void Viewport::setView2DListener(std::function<void(const View2D&)> fn) {
+  postAndWait([this, &fn](Impl&) { viewListener_ = std::move(fn); });
 }
 
 void Viewport::fitAll() {
@@ -591,6 +906,10 @@ void Viewport::requestFrame() {
   cv_.notify_all();
 }
 
+void Viewport::flush() {
+  postAndWait([](Impl&) {});
+}
+
 void Viewport::renderSync() {
   postAndWait([this](Impl& i) {
     {
@@ -641,6 +960,7 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
   onFrame_ = desc.onFrame;
   auto impl = std::make_unique<Impl>();
   Impl& i = *impl;
+  i.owner = this;
   try {
     i.width = std::max(1u, desc.width);
     i.height = std::max(1u, desc.height);
@@ -687,7 +1007,10 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
 
     i.litMat = Material::Builder().package(AIOCAD_MAT_CAD_LIT, AIOCAD_MAT_CAD_LIT_SIZE).build(*i.engine);
     i.edgeMat = Material::Builder().package(AIOCAD_MAT_CAD_EDGE, AIOCAD_MAT_CAD_EDGE_SIZE).build(*i.engine);
-    if (!i.litMat || !i.edgeMat) throw Error(ErrorKind::Render, "material package rejected (version mismatch?)");
+    i.lineMat = Material::Builder().package(AIOCAD_MAT_CAD_LINE, AIOCAD_MAT_CAD_LINE_SIZE).build(*i.engine);
+    // Drawings far from the origin (site coordinates): batch origins in double precision.
+    i.engine->getTransformManager().setAccurateTranslationsEnabled(true);
+    if (!i.litMat || !i.edgeMat || !i.lineMat) throw Error(ErrorKind::Render, "material package rejected (version mismatch?)");
     i.edgeMi = i.edgeMat->createInstance();
     i.edgeMi->setParameter("color", float3{0.05f, 0.07f, 0.10f});
 #if defined(__ANDROID__)
@@ -753,12 +1076,15 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
 
   // Teardown on the render thread.
   i.clearItems();
+  i.clearLines();
+  for (auto& g : i.gridLines) i.destroyLines(g);
   Engine* e = i.engine;
   if (i.swapChain) e->destroy(i.swapChain);
   e->destroy(i.edgeMi);
   if (i.unlitMi) e->destroy(i.unlitMi);
   e->destroy(i.litMat);
   e->destroy(i.edgeMat);
+  e->destroy(i.lineMat);
   e->destroy(i.ibl);
   if (i.grading) e->destroy(i.grading);
   e->destroy(i.sun);

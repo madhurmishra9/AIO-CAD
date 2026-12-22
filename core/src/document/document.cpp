@@ -63,6 +63,7 @@ bool validUtf8(std::string_view s) {
 }
 
 std::string describe(const Entity& e) {
+  if (e.name.empty()) return e.type + " #" + std::to_string(e.id);
   return e.type + " '" + e.name + "' (#" + std::to_string(e.id) + ")";
 }
 
@@ -260,8 +261,9 @@ EntityId Document::create(std::string_view type, std::string name) {
 
   std::shared_lock lock(mutex_);
   const EntityId id = nextId_;
-  if (name.empty()) {
-    // "Box 3": the first number not used by an entity of the same type.
+  if (name.empty() && !t->drawable2d) {
+    // "Box 3": the first number not used by an entity of the same type. Drawing entities stay
+    // unnamed, as in DXF (a drawing has tens of thousands; the UI labels them by type and id).
     std::set<std::string> used;
     for (const auto& [eid, e] : entities_) {
       if (const Entity* m = lookup(eid); m && m->type == t->name) used.insert(m->name);
