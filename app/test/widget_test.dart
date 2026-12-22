@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:aio_cad/main.dart';
 import 'package:aio_cad/src/model/units.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -109,6 +110,41 @@ void main() {
     await settle(tester);
     expect(s.isDirty, isFalse);
     expect(File(p.join(root.path, 'documents', 'bracket.aiocad')).existsSync(), isTrue);
+  }, skip: engineSkip);
+
+  testWidgets('keys typed into a field stay in the field; Delete removes the box only outside it', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('addBox')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final box = s.boxes.single;
+    final name = find.descendant(of: find.byKey(Key('prop-name-$box')), matching: find.byType(EditableText));
+    await tester.tap(name);
+    await settle(tester);
+    for (final key in [LogicalKeyboardKey.backspace, LogicalKeyboardKey.delete]) {
+      await tester.sendKeyEvent(key);
+      await settle(tester);
+      expect(s.boxes, [box], reason: '${key.keyLabel} in a text field must not delete the box');
+    }
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+    expect(s.document.undoLabel, 'Add box', reason: 'Ctrl+Z in a text field is the field\'s own undo');
+    expect(s.selected, box);
+
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await settle(tester);
+    expect(s.boxes, isEmpty);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+    expect(s.boxes, [box]);
   }, skip: engineSkip);
 
   testWidgets('units change how lengths are shown; layers can be added and hidden', (tester) async {

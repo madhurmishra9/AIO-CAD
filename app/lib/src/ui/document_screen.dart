@@ -164,133 +164,186 @@ class _DocumentScreenState extends State<DocumentScreen> {
 
   // ------------------------------------------------------------------ layout
 
-  Map<ShortcutActivator, VoidCallback> _shortcuts() {
+  /// Undo, redo and delete give way to a focused text field (its own undo, and Backspace while
+  /// typing must not delete the selected box); the rest work everywhere.
+  Map<ShortcutActivator, Intent> _shortcuts() {
     SingleActivator key(LogicalKeyboardKey k, {bool shift = false}) =>
         SingleActivator(k, control: !_apple, meta: _apple, shift: shift);
     return {
-      key(LogicalKeyboardKey.keyZ): s.undo,
-      key(LogicalKeyboardKey.keyZ, shift: true): s.redo,
-      if (!_apple) key(LogicalKeyboardKey.keyY): s.redo,
-      key(LogicalKeyboardKey.keyS): () => unawaited(_save()),
-      key(LogicalKeyboardKey.keyS, shift: true): () => unawaited(_save(saveAs: true)),
-      key(LogicalKeyboardKey.keyO): () => unawaited(openDocument(context, ws)),
-      key(LogicalKeyboardKey.keyN): _newDocument,
-      key(LogicalKeyboardKey.keyW): () => unawaited(_close()),
-      const SingleActivator(LogicalKeyboardKey.delete): _deleteSelected,
-      const SingleActivator(LogicalKeyboardKey.backspace): _deleteSelected,
+      key(LogicalKeyboardKey.keyZ): _Command(s.undo, yieldsToText: true),
+      key(LogicalKeyboardKey.keyZ, shift: true): _Command(s.redo, yieldsToText: true),
+      if (!_apple) key(LogicalKeyboardKey.keyY): _Command(s.redo, yieldsToText: true),
+      key(LogicalKeyboardKey.keyS): _Command(() => unawaited(_save())),
+      key(LogicalKeyboardKey.keyS, shift: true): _Command(() => unawaited(_save(saveAs: true))),
+      key(LogicalKeyboardKey.keyO): _Command(() => unawaited(openDocument(context, ws))),
+      key(LogicalKeyboardKey.keyN): _Command(_newDocument),
+      key(LogicalKeyboardKey.keyW): _Command(() => unawaited(_close())),
+      const SingleActivator(LogicalKeyboardKey.delete): _Command(_deleteSelected, yieldsToText: true),
+      const SingleActivator(LogicalKeyboardKey.backspace): _Command(_deleteSelected, yieldsToText: true),
     };
   }
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return LayoutBuilder(builder: (context, constraints) {
-      final width = constraints.maxWidth;
-      final phone = width < _tablet;
-      final panelWidth = width >= _desktop ? 340.0 : 300.0;
-      final mobileStorage = ws.services.dialogs.savesInAppStorage;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final phone = width < _tablet;
+        final panelWidth = width >= _desktop ? 340.0 : 300.0;
+        final mobileStorage = ws.services.dialogs.savesInAppStorage;
 
-      final body = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!phone) _DocumentTabs(workspace: ws, onNew: _newDocument, onClose: (o) => closeSession(context, ws, o)),
-          if (phone)
-            Padding(padding: const EdgeInsets.fromLTRB(8, 4, 8, 4), child: Center(child: ModeSwitcher(compact: true))),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (!phone) _ToolRail(onBox: _addBox),
-                Expanded(child: _ViewportPane(controller: _viewport, session: s)),
-                if (!phone)
-                  SizedBox(
-                    width: panelWidth,
-                    child: Material(
-                      elevation: 1,
-                      child: SidePanels(session: s, workspace: ws),
-                    ),
+        final body = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!phone) _DocumentTabs(workspace: ws, onNew: _newDocument, onClose: (o) => closeSession(context, ws, o)),
+            if (phone)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                child: Center(child: ModeSwitcher(compact: true)),
+              ),
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (!phone) _ToolRail(onBox: _addBox),
+                  Expanded(
+                    child: _ViewportPane(controller: _viewport, session: s),
                   ),
-              ],
+                  if (!phone)
+                    SizedBox(
+                      width: panelWidth,
+                      child: Material(
+                        elevation: 1,
+                        child: SidePanels(session: s, workspace: ws),
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-        ],
-      );
+          ],
+        );
 
-      return CallbackShortcuts(
-        bindings: _shortcuts(),
-        child: Focus(
-          autofocus: true,
-          child: Scaffold(
-            appBar: AppBar(
-              leading: IconButton(tooltip: l.home, icon: const Icon(Icons.home_outlined), onPressed: ws.showHome),
-              title: Text(s.isDirty ? '${s.title} •' : s.title, key: const Key('documentTitle'), overflow: TextOverflow.ellipsis),
-              actions: [
-                if (!phone) const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: ModeSwitcher()),
-                IconButton(
-                  key: const Key('undo'),
-                  tooltip: s.document.canUndo ? l.undoWhat(s.document.undoLabel) : l.undo,
-                  icon: const Icon(Icons.undo),
-                  onPressed: s.document.canUndo ? s.undo : null,
-                ),
-                IconButton(
-                  key: const Key('redo'),
-                  tooltip: s.document.canRedo ? l.redoWhat(s.document.redoLabel) : l.redo,
-                  icon: const Icon(Icons.redo),
-                  onPressed: s.document.canRedo ? s.redo : null,
-                ),
-                IconButton(key: const Key('save'), tooltip: l.save, icon: const Icon(Icons.save_outlined), onPressed: _save),
-                PopupMenuButton<String>(
-                  key: const Key('menu'),
-                  tooltip: l.more,
-                  onSelected: (v) {
-                    switch (v) {
-                      case 'new':
-                        _newDocument();
-                      case 'open':
-                        unawaited(openDocument(context, ws));
-                      case 'saveAs':
-                        unawaited(_save(saveAs: true));
-                      case 'export':
-                        unawaited(_exportCopy());
-                      case 'documents':
-                        unawaited(_switchDocument());
-                      case 'units':
-                        unawaited(_units());
-                      case 'fit':
-                        _viewport.fitAll();
-                      case 'close':
-                        unawaited(_close());
-                      case 'about':
-                        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AboutScreen(workspace: ws, viewport: _viewport)));
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    PopupMenuItem(value: 'new', child: Text(l.newDocument)),
-                    PopupMenuItem(value: 'open', child: Text(mobileStorage ? l.importDocument : l.openDocument)),
-                    PopupMenuItem(value: 'saveAs', child: Text(l.saveAs)),
-                    if (mobileStorage) PopupMenuItem(value: 'export', child: Text(l.exportCopy)),
-                    if (phone && ws.sessions.length > 1) PopupMenuItem(value: 'documents', child: Text(l.switchDocument)),
-                    PopupMenuItem(key: const Key('menu-units'), value: 'units', child: Text(l.unitsMenu(s.units))),
-                    PopupMenuItem(value: 'fit', child: Text(l.fitView)),
-                    PopupMenuItem(key: const Key('menu-close'), value: 'close', child: Text(l.closeDocument)),
-                    PopupMenuItem(value: 'about', child: Text(l.about)),
+        return Shortcuts(
+          shortcuts: _shortcuts(),
+          child: Actions(
+            actions: {_Command: _CommandAction()},
+            // A scope, so a text field that loses focus hands it back here and the shortcuts keep working.
+            child: FocusScope(
+              autofocus: true,
+              child: Scaffold(
+                appBar: AppBar(
+                  leading: IconButton(tooltip: l.home, icon: const Icon(Icons.home_outlined), onPressed: ws.showHome),
+                  title: Text(
+                    s.isDirty ? '${s.title} •' : s.title,
+                    key: const Key('documentTitle'),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  actions: [
+                    if (!phone) const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: ModeSwitcher()),
+                    IconButton(
+                      key: const Key('undo'),
+                      tooltip: s.document.canUndo ? l.undoWhat(s.document.undoLabel) : l.undo,
+                      icon: const Icon(Icons.undo),
+                      onPressed: s.document.canUndo ? s.undo : null,
+                    ),
+                    IconButton(
+                      key: const Key('redo'),
+                      tooltip: s.document.canRedo ? l.redoWhat(s.document.redoLabel) : l.redo,
+                      icon: const Icon(Icons.redo),
+                      onPressed: s.document.canRedo ? s.redo : null,
+                    ),
+                    IconButton(
+                      key: const Key('save'),
+                      tooltip: l.save,
+                      icon: const Icon(Icons.save_outlined),
+                      onPressed: _save,
+                    ),
+                    PopupMenuButton<String>(
+                      key: const Key('menu'),
+                      tooltip: l.more,
+                      onSelected: (v) {
+                        switch (v) {
+                          case 'new':
+                            _newDocument();
+                          case 'open':
+                            unawaited(openDocument(context, ws));
+                          case 'saveAs':
+                            unawaited(_save(saveAs: true));
+                          case 'export':
+                            unawaited(_exportCopy());
+                          case 'documents':
+                            unawaited(_switchDocument());
+                          case 'units':
+                            unawaited(_units());
+                          case 'fit':
+                            _viewport.fitAll();
+                          case 'close':
+                            unawaited(_close());
+                          case 'about':
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => AboutScreen(workspace: ws, viewport: _viewport),
+                              ),
+                            );
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        PopupMenuItem(value: 'new', child: Text(l.newDocument)),
+                        PopupMenuItem(value: 'open', child: Text(mobileStorage ? l.importDocument : l.openDocument)),
+                        PopupMenuItem(value: 'saveAs', child: Text(l.saveAs)),
+                        if (mobileStorage) PopupMenuItem(value: 'export', child: Text(l.exportCopy)),
+                        if (phone && ws.sessions.length > 1)
+                          PopupMenuItem(value: 'documents', child: Text(l.switchDocument)),
+                        PopupMenuItem(key: const Key('menu-units'), value: 'units', child: Text(l.unitsMenu(s.units))),
+                        PopupMenuItem(value: 'fit', child: Text(l.fitView)),
+                        PopupMenuItem(key: const Key('menu-close'), value: 'close', child: Text(l.closeDocument)),
+                        PopupMenuItem(value: 'about', child: Text(l.about)),
+                      ],
+                    ),
                   ],
                 ),
-              ],
+                body: body,
+                bottomNavigationBar: phone
+                    ? _PhoneBar(
+                        onBox: _addBox,
+                        onObjects: () => _showSheet((_) => ObjectsPanel(session: s)),
+                        onProperties: () => _showSheet((_) => PropertiesPanel(session: s)),
+                        onLayers: () => _showSheet((_) => LayersPanel(session: s)),
+                      )
+                    : null,
+              ),
             ),
-            body: body,
-            bottomNavigationBar: phone
-                ? _PhoneBar(
-                    onBox: _addBox,
-                    onObjects: () => _showSheet((_) => ObjectsPanel(session: s)),
-                    onProperties: () => _showSheet((_) => PropertiesPanel(session: s)),
-                    onLayers: () => _showSheet((_) => LayersPanel(session: s)),
-                  )
-                : null,
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
+  }
+}
+
+class _Command extends Intent {
+  const _Command(this.run, {this.yieldsToText = false});
+
+  final VoidCallback run;
+  final bool yieldsToText;
+}
+
+/// Disabled (so the key goes on to the text field) when [_Command.yieldsToText] and a text field
+/// has focus.
+class _CommandAction extends Action<_Command> {
+  @override
+  bool isEnabled(_Command intent) => !(intent.yieldsToText && _editingText());
+
+  @override
+  Object? invoke(_Command intent) {
+    intent.run();
+    return null;
+  }
+
+  static bool _editingText() {
+    final context = FocusManager.instance.primaryFocus?.context;
+    return context != null &&
+        (context.widget is EditableText || context.findAncestorWidgetOfExactType<EditableText>() != null);
   }
 }
 
@@ -362,7 +415,12 @@ class _DocumentTabs extends StatelessWidget {
                           padding: const EdgeInsets.only(left: 12),
                           decoration: BoxDecoration(
                             color: o == workspace.active ? scheme.surface : null,
-                            border: Border(bottom: BorderSide(color: o == workspace.active ? scheme.primary : Colors.transparent, width: 2)),
+                            border: Border(
+                              bottom: BorderSide(
+                                color: o == workspace.active ? scheme.primary : Colors.transparent,
+                                width: 2,
+                              ),
+                            ),
                           ),
                           child: Row(
                             children: [
@@ -405,7 +463,13 @@ class _ToolRail extends StatelessWidget {
         child: Column(
           children: [
             const SizedBox(height: 8),
-            _ToolButton(key: const Key('addBox'), icon: Icons.check_box_outline_blank, label: l.toolBox, tooltip: l.toolBoxTip, onPressed: onBox),
+            _ToolButton(
+              key: const Key('addBox'),
+              icon: Icons.check_box_outline_blank,
+              label: l.toolBox,
+              tooltip: l.toolBoxTip,
+              onPressed: onBox,
+            ),
           ],
         ),
       ),
@@ -414,7 +478,13 @@ class _ToolRail extends StatelessWidget {
 }
 
 class _ToolButton extends StatelessWidget {
-  const _ToolButton({super.key, required this.icon, required this.label, required this.tooltip, required this.onPressed});
+  const _ToolButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.onPressed,
+  });
 
   final IconData icon;
   final String label;
@@ -431,7 +501,11 @@ class _ToolButton extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
           child: Column(
-            children: [Icon(icon), const SizedBox(height: 4), Text(label, style: Theme.of(context).textTheme.labelSmall)],
+            children: [
+              Icon(icon),
+              const SizedBox(height: 4),
+              Text(label, style: Theme.of(context).textTheme.labelSmall),
+            ],
           ),
         ),
       ),
@@ -456,10 +530,34 @@ class _PhoneBar extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
-          _ToolButton(key: const Key('addBox'), icon: Icons.check_box_outline_blank, label: l.toolBox, tooltip: l.toolBoxTip, onPressed: onBox),
-          _ToolButton(key: const Key('objectsSheet'), icon: Icons.list, label: l.objects, tooltip: l.objects, onPressed: onObjects),
-          _ToolButton(key: const Key('propertiesSheet'), icon: Icons.tune, label: l.properties, tooltip: l.properties, onPressed: onProperties),
-          _ToolButton(key: const Key('layersSheet'), icon: Icons.layers_outlined, label: l.layers, tooltip: l.layers, onPressed: onLayers),
+          _ToolButton(
+            key: const Key('addBox'),
+            icon: Icons.check_box_outline_blank,
+            label: l.toolBox,
+            tooltip: l.toolBoxTip,
+            onPressed: onBox,
+          ),
+          _ToolButton(
+            key: const Key('objectsSheet'),
+            icon: Icons.list,
+            label: l.objects,
+            tooltip: l.objects,
+            onPressed: onObjects,
+          ),
+          _ToolButton(
+            key: const Key('propertiesSheet'),
+            icon: Icons.tune,
+            label: l.properties,
+            tooltip: l.properties,
+            onPressed: onProperties,
+          ),
+          _ToolButton(
+            key: const Key('layersSheet'),
+            icon: Icons.layers_outlined,
+            label: l.layers,
+            tooltip: l.layers,
+            onPressed: onLayers,
+          ),
         ],
       ),
     );
@@ -479,12 +577,17 @@ class _ViewportPane extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        ClipRect(child: AiocadViewport(key: const Key('viewport'), controller: controller)),
+        ClipRect(
+          child: AiocadViewport(key: const Key('viewport'), controller: controller),
+        ),
         if (empty)
           IgnorePointer(
             child: Center(
               child: Card(
-                child: Padding(padding: const EdgeInsets.all(16), child: Text(l.emptyHint, textAlign: TextAlign.center)),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(l.emptyHint, textAlign: TextAlign.center),
+                ),
               ),
             ),
           ),
