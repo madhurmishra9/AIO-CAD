@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
+import '../model/units.dart';
 import '../model/workspace.dart';
 
 void showError(BuildContext context, Object error) {
@@ -201,4 +202,59 @@ Future<RgbaColour?> pickColour(BuildContext context, {required RgbaColour curren
       actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l.cancel))],
     ),
   );
+}
+
+/// Asks for a text and its height (the Text tool). The height is an expression in the
+/// document's units.
+Future<({String text, double height})?> showTextDialog(BuildContext context, DocumentSession s, double height) {
+  final l = AppLocalizations.of(context);
+  final text = TextEditingController();
+  final h = TextEditingController(text: formatLength(height, s.units));
+  String? error;
+  return showDialog<({String text, double height})>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) {
+        void done() {
+          try {
+            final v = AiocadCore.instance!.evaluate(h.text, document: s.document, expect: ExprExpect.length).value;
+            if (!(v > 0)) throw const ExpressionError('the height must be more than zero', -1);
+            Navigator.of(context).pop((text: text.text, height: v));
+          } on ExpressionError catch (e) {
+            setState(() => error = e.message);
+          }
+        }
+
+        return AlertDialog(
+          title: Text(l.textDialogTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                key: const Key('textField'),
+                controller: text,
+                autofocus: true,
+                minLines: 1,
+                maxLines: 5,
+                decoration: InputDecoration(labelText: l.textField),
+              ),
+              TextField(
+                key: const Key('textHeight'),
+                controller: h,
+                decoration: InputDecoration(labelText: l.textHeight, errorText: error),
+                onSubmitted: (_) => done(),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l.cancel)),
+            FilledButton(key: const Key('textOk'), onPressed: done, child: Text(l.ok)),
+          ],
+        );
+      },
+    ),
+  ).whenComplete(() {
+    text.dispose();
+    h.dispose();
+  });
 }

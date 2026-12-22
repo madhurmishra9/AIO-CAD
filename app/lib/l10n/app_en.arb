@@ -263,5 +263,78 @@
       }
     }
   },
-  "viewportStarting": "Viewport starting…"
+  "viewportStarting": "Viewport starting…",
+  "toolLine": "Line",
+  "toolPolyline": "Polyline",
+  "toolCircle": "Circle",
+  "toolArc": "Arc",
+  "toolRectangle": "Rectangle",
+  "toolPoint": "Point",
+  "toolText": "Text",
+  "toolLineTip": "Line (L): consecutive line segments",
+  "toolPolylineTip": "Polyline (PL): one connected shape",
+  "toolCircleTip": "Circle (C): centre and radius",
+  "toolArcTip": "Arc (A): start, a point on the arc, end",
+  "toolRectangleTip": "Rectangle (REC): two opposite corners",
+  "toolPointTip": "Point (PO)",
+  "toolTextTip": "Text (T)",
+  "groupDraw": "Draw",
+  "promptFirstPoint": "Specify first point:",
+  "promptNextPoint": "Specify next point:",
+  "promptNextPointOrEnter": "Specify next point or press Enter to finish:",
+  "promptCentre": "Specify centre point:",
+  "promptRadius": "Specify radius:",
+  "promptDiameter": "Specify diameter:",
+  "promptArcStart": "Specify start point of arc:",
+  "promptArcSecond": "Specify second point of arc:",
+  "promptArcEnd": "Specify end point of arc:",
+  "promptCorner": "Specify first corner:",
+  "promptOtherCorner": "Specify other corner:",
+  "promptPoint": "Specify a point:",
+  "promptTextPosition": "Specify text position:",
+  "promptCommand": "Type a command, or pick a tool",
+  "optionClose": "Close",
+  "optionUndo": "Undo",
+  "optionDiameter": "Diameter",
+  "draftNeedPoint": "Pick or type a point first",
+  "draftNeedDirection": "Move the cursor away from the last point to give a direction",
+  "draftRadiusPositive": "The radius must be more than zero",
+  "draftPointsInLine": "The three points are in a line: no arc goes through them",
+  "draftRectangleFlat": "The corners must differ in both x and y",
+  "draftUnknownCommand": "Unknown command: {text}",
+  "@draftUnknownCommand": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "commandBarHint": "Command, x,y, @dx,dy or @distance<angle",
+  "commandBar": "Command line",
+  "snapToggle": "Object snap (F3)",
+  "orthoToggle": "Ortho (F8)",
+  "polarToggle": "Polar tracking (F10)",
+  "gridSnapToggle": "Grid snap (F9)",
+  "offsetCursor": "Offset cursor above the finger",
+  "snapSettings": "Snap settings",
+  "keyboard": "Keyboard",
+  "finishTool": "Finish",
+  "cancelTool": "Cancel",
+  "textDialogTitle": "Text",
+  "textField": "Text",
+  "textHeight": "Height",
+  "ok": "OK",
+  "cursorAt": "{x}, {y}",
+  "@cursorAt": {
+    "placeholders": {
+      "x": {
+        "type": "String"
+      },
+      "y": {
+        "type": "String"
+      }
+    }
+  },
+  "draftEmptyHint": "Pick a Draw tool, or type L for a line.",
+  "toolCursor": "Cursor"
 }

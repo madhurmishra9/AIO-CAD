@@ -342,10 +342,14 @@ class AiocadViewportController extends ChangeNotifier {
 /// 2D (Draft mode): drag, two fingers, or the middle or right mouse button pans; pinch or the
 /// wheel zooms about the pointer.
 class AiocadViewport extends StatefulWidget {
-  const AiocadViewport({super.key, this.controller});
+  const AiocadViewport({super.key, this.controller, this.oneFingerPans = true});
 
   /// Optional external controller (tests, toolbars). Created internally if null.
   final AiocadViewportController? controller;
+
+  /// 2D: whether a one-finger (or left-button) drag pans. Off while a Draft tool uses the
+  /// drag to place points; two fingers still pan and zoom.
+  final bool oneFingerPans;
 
   @override
   State<AiocadViewport> createState() => _AiocadViewportState();
@@ -433,7 +437,7 @@ class _AiocadViewportState extends State<AiocadViewport> {
                   _controller.zoomAt(_lastScale / d.scale, d.localFocalPoint);
                   _lastScale = d.scale;
                 }
-                _controller.pan(d.focalPointDelta);
+                if (d.pointerCount >= 2 || widget.oneFingerPans) _controller.pan(d.focalPointDelta);
               } else if (d.pointerCount >= 2) {
                 if (d.scale > 0) _controller.zoomBy(_lastScale / d.scale);
                 _lastScale = d.scale;

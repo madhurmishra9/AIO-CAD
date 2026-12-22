@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What Draft mode paints over the drawing: the tool's rubber band, the snap marker (AutoCAD's
+// shapes), tracking lines and the cursor.
+import 'dart:math' as math;
+
+import 'package:aiocad_viewport/aiocad_viewport.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'draft_controller.dart';
+import 'tools.dart';
+
+class DraftOverlayPainter extends CustomPainter {
+  DraftOverlayPainter({required this.draft, required this.view, required this.colour, required this.crosshair})
+    : super(repaint: draft);
+
+  final DraftController draft;
+  final View2D view;
+  final Color colour;
+
+  /// Desktop: a small crosshair at the cursor. Touch: the marker alone.
+  final bool crosshair;
+
+  static const snapColour = Color(0xFF00B050);
+  static const trackColour = Color(0xFF2F80ED);
+
+  Offset _s(Point2 p) => view.worldToScreen(p);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final tool = draft.tool;
+    final at = draft.effective;
+    final band = Paint()
+      ..color = colour.withValues(alpha: 0.85)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    if (tool != null) {
+      for (final p in tool.preview(at)) {
+        _preview(canvas, p, band);
+      }
+      final from = tool.lastPoint;
+      if (from != null && draft.snap == null && (draft.ortho || draft.polar) && at != draft.cursor) {
+        _trackLine(canvas, size, from, at);
+      }
+    }
+    final snap = draft.snap;
+    if (snap?.kind != null) _marker(canvas, _s(snap!.point), snap.kind!);
+    if (crosshair) {
+      final c = _s(at);
+      final cross = Paint()
+        ..color = colour
+        ..strokeWidth = 1;
+      const r = 14.0;
+      canvas.drawLine(c.translate(-r, 0), c.translate(r, 0), cross);
+      canvas.drawLine(c.translate(0, -r), c.translate(0, r), cross);
+      canvas.drawRect(Rect.fromCenter(center: c, width: 6, height: 6), cross..style = PaintingStyle.stroke);
+    }
+  }
+
+  void _preview(Canvas canvas, Preview p, Paint paint) {
+    switch (p) {
+      case PreviewLine(:final a, :final b):
+        canvas.drawLine(_s(a), _s(b), paint);
+      case PreviewCircle(:final centre, :final radius):
+        canvas.drawCircle(_s(centre), radius / view.mmPerLogicalPixel, paint);
+      case PreviewArc(:final centre, :final radius, :final start, :final sweep):
+        final c = _s(centre);
+        final r = radius / view.mmPerLogicalPixel;
+        // Screen y points down: angles flip sign.
+        canvas.drawArc(Rect.fromCircle(center: c, radius: r), -start, -sweep, false, paint);
+      case PreviewPolyline(:final points, :final closed):
+        if (points.length < 2) return;
+        final path = Path()..moveTo(_s(points.first).dx, _s(points.first).dy);
+        for (final q in points.skip(1)) {
+          final o = _s(q);
+          path.lineTo(o.dx, o.dy);
+        }
+        if (closed) path.close();
+        canvas.drawPath(path, paint);
+    }
+  }
+
+  void _trackLine(Canvas canvas, Size size, Point2 from, Point2 to) {
+    final a = _s(from), b = _s(to);
+    final d = b - a;
+    if (d.distance == 0) return;
+    final far = a + d / d.distance * (size.longestSide * 2);
+    final paint = Paint()
+      ..color = trackColour
+      ..strokeWidth = 1;
+    // Dotted, as tracking lines are.
+    const dash = 4.0;
+    final n = ((far - a).distance / (2 * dash)).floor();
+    final step = (far - a) / (far - a).distance;
+    for (var i = 0; i < n; ++i) {
+      canvas.drawLine(a + step * (2 * i * dash), a + step * ((2 * i + 1) * dash), paint);
+    }
+  }
+
+  void _marker(Canvas canvas, Offset c, SnapKind kind) {
+    const r = 7.0;
+    final paint = Paint()
+      ..color = snapColour
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    switch (kind) {
+      case SnapKind.endpoint:
+        canvas.drawRect(Rect.fromCenter(center: c, width: 2 * r, height: 2 * r), paint);
+      case SnapKind.midpoint:
+        canvas.drawPath(
+          Path()
+            ..moveTo(c.dx, c.dy - r)
+            ..lineTo(c.dx + r, c.dy + r * 0.8)
+            ..lineTo(c.dx - r, c.dy + r * 0.8)
+            ..close(),
+          paint,
+        );
+      case SnapKind.centre:
+        canvas.drawCircle(c, r, paint);
+      case SnapKind.quadrant:
+        canvas.drawPath(
+          Path()
+            ..moveTo(c.dx, c.dy - r)
+            ..lineTo(c.dx + r, c.dy)
+            ..lineTo(c.dx, c.dy + r)
+            ..lineTo(c.dx - r, c.dy)
+            ..close(),
+          paint,
+        );
+      case SnapKind.intersection:
+        canvas.drawLine(c.translate(-r, -r), c.translate(r, r), paint);
+        canvas.drawLine(c.translate(-r, r), c.translate(r, -r), paint);
+      case SnapKind.perpendicular:
+        canvas.drawLine(c.translate(-r, r), c.translate(r, r), paint);
+        canvas.drawLine(c.translate(-r, r), c.translate(-r, -r), paint);
+        canvas.drawLine(c.translate(-r, 0), c.translate(0, 0), paint);
+        canvas.drawLine(c.translate(0, 0), c.translate(0, r), paint);
+      case SnapKind.tangent:
+        canvas.drawCircle(c, r * 0.75, paint);
+        canvas.drawLine(c.translate(-r, -r * 0.75), c.translate(r, -r * 0.75), paint);
+      case SnapKind.insertion:
+        canvas.drawPath(
+          Path()
+            ..moveTo(c.dx - r, c.dy - r)
+            ..lineTo(c.dx, c.dy - r)
+            ..lineTo(c.dx, c.dy)
+            ..lineTo(c.dx + r, c.dy)
+            ..lineTo(c.dx + r, c.dy + r)
+            ..lineTo(c.dx - r, c.dy + r)
+            ..close(),
+          paint,
+        );
+      case SnapKind.node:
+        canvas.drawCircle(c, r, paint);
+        canvas.drawLine(c.translate(-r * 0.7, -r * 0.7), c.translate(r * 0.7, r * 0.7), paint);
+        canvas.drawLine(c.translate(-r * 0.7, r * 0.7), c.translate(r * 0.7, -r * 0.7), paint);
+      case SnapKind.nearest:
+        canvas.drawPath(
+          Path()
+            ..moveTo(c.dx - r, c.dy - r)
+            ..lineTo(c.dx + r, c.dy - r)
+            ..lineTo(c.dx - r, c.dy + r)
+            ..lineTo(c.dx + r, c.dy + r)
+            ..close(),
+          paint,
+        );
+      case SnapKind.grid:
+        canvas.drawLine(c.translate(-r, 0), c.translate(r, 0), paint);
+        canvas.drawLine(c.translate(0, -r), c.translate(0, r), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(DraftOverlayPainter old) =>
+      old.view != view || old.colour != colour || old.crosshair != crosshair || old.draft != draft;
+}
+
+/// Angle (degrees, counter-clockwise from +x) and length from `a` to `b`, for the readout.
+({double length, double angle}) polarOf(Point2 a, Point2 b) {
+  final d = b - a;
+  return (length: math.sqrt(d.x * d.x + d.y * d.y), angle: math.atan2(d.y, d.x) * 180 / math.pi);
+}

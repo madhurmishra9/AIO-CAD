@@ -364,4 +364,176 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get viewportStarting => 'Viewport starting…';
+
+  @override
+  String get toolLine => 'Line';
+
+  @override
+  String get toolPolyline => 'Polyline';
+
+  @override
+  String get toolCircle => 'Circle';
+
+  @override
+  String get toolArc => 'Arc';
+
+  @override
+  String get toolRectangle => 'Rectangle';
+
+  @override
+  String get toolPoint => 'Point';
+
+  @override
+  String get toolText => 'Text';
+
+  @override
+  String get toolLineTip => 'Line (L): consecutive line segments';
+
+  @override
+  String get toolPolylineTip => 'Polyline (PL): one connected shape';
+
+  @override
+  String get toolCircleTip => 'Circle (C): centre and radius';
+
+  @override
+  String get toolArcTip => 'Arc (A): start, a point on the arc, end';
+
+  @override
+  String get toolRectangleTip => 'Rectangle (REC): two opposite corners';
+
+  @override
+  String get toolPointTip => 'Point (PO)';
+
+  @override
+  String get toolTextTip => 'Text (T)';
+
+  @override
+  String get groupDraw => 'Draw';
+
+  @override
+  String get promptFirstPoint => 'Specify first point:';
+
+  @override
+  String get promptNextPoint => 'Specify next point:';
+
+  @override
+  String get promptNextPointOrEnter => 'Specify next point or press Enter to finish:';
+
+  @override
+  String get promptCentre => 'Specify centre point:';
+
+  @override
+  String get promptRadius => 'Specify radius:';
+
+  @override
+  String get promptDiameter => 'Specify diameter:';
+
+  @override
+  String get promptArcStart => 'Specify start point of arc:';
+
+  @override
+  String get promptArcSecond => 'Specify second point of arc:';
+
+  @override
+  String get promptArcEnd => 'Specify end point of arc:';
+
+  @override
+  String get promptCorner => 'Specify first corner:';
+
+  @override
+  String get promptOtherCorner => 'Specify other corner:';
+
+  @override
+  String get promptPoint => 'Specify a point:';
+
+  @override
+  String get promptTextPosition => 'Specify text position:';
+
+  @override
+  String get promptCommand => 'Type a command, or pick a tool';
+
+  @override
+  String get optionClose => 'Close';
+
+  @override
+  String get optionUndo => 'Undo';
+
+  @override
+  String get optionDiameter => 'Diameter';
+
+  @override
+  String get draftNeedPoint => 'Pick or type a point first';
+
+  @override
+  String get draftNeedDirection => 'Move the cursor away from the last point to give a direction';
+
+  @override
+  String get draftRadiusPositive => 'The radius must be more than zero';
+
+  @override
+  String get draftPointsInLine => 'The three points are in a line: no arc goes through them';
+
+  @override
+  String get draftRectangleFlat => 'The corners must differ in both x and y';
+
+  @override
+  String draftUnknownCommand(String text) {
+    return 'Unknown command: $text';
+  }
+
+  @override
+  String get commandBarHint => 'Command, x,y, @dx,dy or @distance<angle';
+
+  @override
+  String get commandBar => 'Command line';
+
+  @override
+  String get snapToggle => 'Object snap (F3)';
+
+  @override
+  String get orthoToggle => 'Ortho (F8)';
+
+  @override
+  String get polarToggle => 'Polar tracking (F10)';
+
+  @override
+  String get gridSnapToggle => 'Grid snap (F9)';
+
+  @override
+  String get offsetCursor => 'Offset cursor above the finger';
+
+  @override
+  String get snapSettings => 'Snap settings';
+
+  @override
+  String get keyboard => 'Keyboard';
+
+  @override
+  String get finishTool => 'Finish';
+
+  @override
+  String get cancelTool => 'Cancel';
+
+  @override
+  String get textDialogTitle => 'Text';
+
+  @override
+  String get textField => 'Text';
+
+  @override
+  String get textHeight => 'Height';
+
+  @override
+  String get ok => 'OK';
+
+  @override
+  String cursorAt(String x, String y) {
+    return '$x, $y';
+  }
+
+  @override
+  String get draftEmptyHint => 'Pick a Draw tool, or type L for a line.';
+
+  @override
+  String get toolCursor => 'Cursor';
 }

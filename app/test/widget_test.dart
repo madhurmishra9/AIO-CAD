@@ -5,9 +5,10 @@
 import 'dart:io';
 
 import 'package:aio_cad/main.dart';
+import 'package:aio_cad/src/model/session.dart';
 import 'package:aio_cad/src/model/units.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, TextInputAction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -51,12 +52,12 @@ void main() {
     expect(button.onPressed, isNull);
   });
 
-  testWidgets('new document, add a box, edit, undo, redo; Draft and Plan are disabled', (tester) async {
+  testWidgets('new document, add a box, edit, undo, redo; Plan is disabled', (tester) async {
     final app = await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));
     await settle(tester);
     expect(find.text('Untitled 1'), findsWidgets);
-    expect(find.text('Draft · M2'), findsOneWidget);
+    expect(find.text('Draft'), findsOneWidget);
     expect(find.text('Plan · M3'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('addBox')));
@@ -264,6 +265,106 @@ void main() {
     expect(parseLength('abc', 'mm'), isNull);
     expect(parseLength('', 'mm'), isNull);
   });
+  testWidgets('Draft mode: tools from the rail and the command line, keys, mode memory', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    expect(s.mode, WorkMode.draft);
+    // The command line has the keyboard on wide screens.
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'command');
+    expect(find.byKey(const Key('commandBar')), findsOneWidget);
+    expect(find.byKey(const Key('addBox')), findsNothing);
+    expect(find.text('Pick a Draw tool, or type L for a line.'), findsOneWidget);
+
+    // A line from the rail, points typed into the command line.
+    await tester.tap(find.byKey(const Key('tool-line')));
+    await settle(tester);
+    expect(find.text('Line: Specify first point:'), findsOneWidget);
+    final field = find.byKey(const Key('commandField'));
+    for (final p in ['0,0', '@100,0', '@0,50']) {
+      await tester.enterText(field, p);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+    expect(s.document.list('line'), hasLength(2));
+    expect(find.byKey(const Key('option-Close')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('option-Close')));
+    await settle(tester);
+    expect(s.document.list('line'), hasLength(3));
+    expect(find.text('Pick a Draw tool, or type L for a line.'), findsNothing);
+    expect(find.text('Type a command, or pick a tool'), findsOneWidget);
+
+    // A bad expression keeps the text and shows the error.
+    await tester.enterText(field, 'c');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(find.text('Circle: Specify centre point:'), findsOneWidget);
+    await tester.enterText(field, '@x,1');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(find.text('@x,1'), findsOneWidget);
+    expect(find.text('Circle: Specify centre point:'), findsNothing);
+
+    // Esc in the command field cancels the tool; F8 toggles ortho over the drawing.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.text('Type a command, or pick a tool'), findsOneWidget);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settle(tester);
+    final ortho = find.byKey(const Key('toggle-ortho'));
+    expect(tester.widget<IconButton>(ortho).isSelected, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f8);
+    await settle(tester);
+    expect(tester.widget<IconButton>(ortho).isSelected, isTrue);
+
+    // Typing over the drawing goes to the command line.
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+    await settle(tester);
+    expect(fieldWithText('l'), findsOneWidget);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(find.text('Line: Specify first point:'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+
+    // Undo still works (one transaction per segment) and Part mode comes back.
+    await tester.tap(find.byKey(const Key('undo')));
+    await settle(tester);
+    expect(s.document.list('line'), hasLength(2));
+    await tester.tap(find.text('Part'));
+    await settle(tester);
+    expect(find.byKey(const Key('addBox')), findsOneWidget);
+    expect(find.byKey(const Key('commandBar')), findsNothing);
+  }, skip: engineSkip);
+
+  testWidgets('Draft mode on a phone: Draw sheet, keyboard toggle', (tester) async {
+    final app = await start(tester, size: const Size(390, 844));
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    expect(find.byKey(const Key('commandField')), findsNothing);
+    expect(find.byKey(const Key('cursorReadout')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('drawSheet')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('tool-rectangle')));
+    await settle(tester);
+    expect(find.text('Rectangle: Specify first corner:'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('keyboardToggle')));
+    await settle(tester);
+    final field = find.byKey(const Key('commandField'));
+    for (final p in ['0,0', '@30,20']) {
+      await tester.enterText(field, p);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+    final s = app.workspace.active!;
+    expect(s.document.list('polyline'), hasLength(1));
+    expect(s.document.getBool(s.document.list('polyline').single, 'closed'), isTrue);
+  }, skip: engineSkip);
 }
 
 Finder fieldWithText(String text) => find.byWidgetPredicate((w) => w is EditableText && w.controller.text == text);

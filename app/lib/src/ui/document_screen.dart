@@ -7,6 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../draft/draft_controller.dart';
+import '../draft/draft_view.dart';
+import '../draft/tools.dart';
 import '../model/session.dart';
 import '../model/units.dart';
 import '../model/workspace.dart';
@@ -32,16 +35,36 @@ class DocumentScreen extends StatefulWidget {
   State<DocumentScreen> createState() => _DocumentScreenState();
 }
 
-class _DocumentScreenState extends State<DocumentScreen> {
+class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   final _viewport = AiocadViewportController();
+  final _commandFocus = FocusNode(debugLabel: 'command');
+  final _commandText = TextEditingController();
+  late final DraftController _draft = DraftController(
+    host: this,
+    viewport: _viewport,
+    evaluate: (text, expect) => AiocadCore.instance!.evaluate(text, document: s.document, expect: expect).value,
+  );
+  bool _offsetCursor = false;
 
   Workspace get ws => widget.workspace;
   DocumentSession get s => widget.session;
+
+  bool get _drafting => s.mode == WorkMode.draft;
+
+  @override
+  DocumentSession get session => s;
+
+  @override
+  AppLocalizations get strings => AppLocalizations.of(context);
+
+  @override
+  Future<({String text, double height})?> askText(double defaultHeight) => showTextDialog(context, s, defaultHeight);
 
   @override
   void initState() {
     super.initState();
     _viewport.document = s.document;
+    _viewport.mode2d = _drafting;
     s.addListener(_rebuild);
   }
 
@@ -50,20 +73,91 @@ class _DocumentScreenState extends State<DocumentScreen> {
     super.didUpdateWidget(old);
     if (old.session != s) {
       old.session.removeListener(_rebuild);
+      _draft.escape();
       s.addListener(_rebuild);
       _viewport.document = s.document;
+      _viewport.mode2d = _drafting;
     }
   }
 
   @override
   void dispose() {
     s.removeListener(_rebuild);
+    _draft.dispose();
+    _commandFocus.dispose();
+    _commandText.dispose();
     _viewport.dispose();
     super.dispose();
   }
 
   void _rebuild() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    _viewport.mode2d = _drafting;
+    setState(() {});
+  }
+
+  void _setMode(WorkMode m) {
+    if (m != WorkMode.draft) _draft.escape();
+    s.mode = m;
+    _focusCommandLine();
+  }
+
+  void _startTool(DraftToolKind kind) {
+    _draft.start(kind);
+    _focusCommandLine();
+  }
+
+  Future<void> _drawSheet() async {
+    final l = AppLocalizations.of(context);
+    final picked = await showModalBottomSheet<DraftToolKind>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Wrap(
+          children: [
+            for (final t in drawTools(l))
+              SizedBox(
+                width: 96,
+                child: _ToolButton(
+                  key: Key('tool-${t.kind.name}'),
+                  icon: t.icon,
+                  label: t.label,
+                  tooltip: t.tip,
+                  onPressed: () => Navigator.of(context).pop(t.kind),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked != null) _startTool(picked);
+  }
+
+  /// Desktop and tablet: the command line keeps the keyboard in Draft mode, as in other CAD
+  /// programs, so typing a command or a coordinate needs no click first.
+  void _focusCommandLine() {
+    if (!_drafting || _phone) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _drafting && !_CommandAction._editingText()) _commandFocus.requestFocus();
+    });
+  }
+
+  bool _phone = false;
+
+  /// Draft keys (Esc, Enter, F3/F8/F9/F10, typing) over the drawing. A focused text field
+  /// keeps its keys, except Esc in the command field, which also cancels the tool.
+  KeyEventResult _draftKey(FocusNode node, KeyEvent e) {
+    if (!_drafting) return KeyEventResult.ignored;
+    if (draftToggleKey(_draft, e) == KeyEventResult.handled) return KeyEventResult.handled;
+    if (_CommandAction._editingText()) {
+      if (_commandFocus.hasFocus && e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape) {
+        _commandText.clear();
+        _draft.escape();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    return draftKey(_draft, e, _commandFocus, _commandText);
   }
 
   // ------------------------------------------------------------------ commands
@@ -190,6 +284,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final phone = width < _tablet;
+        _phone = phone;
         final panelWidth = width >= _desktop ? 340.0 : 300.0;
         final mobileStorage = ws.services.dialogs.savesInAppStorage;
 
@@ -200,15 +295,40 @@ class _DocumentScreenState extends State<DocumentScreen> {
             if (phone)
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-                child: Center(child: ModeSwitcher(compact: true)),
+                child: Center(
+                  child: ModeSwitcher(compact: true, mode: s.mode, onChanged: _setMode),
+                ),
               ),
             Expanded(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (!phone) _ToolRail(onBox: _addBox),
+                  if (!phone) _drafting ? _DraftRail(draft: _draft, onTool: _startTool) : _ToolRail(onBox: _addBox),
                   Expanded(
-                    child: _ViewportPane(controller: _viewport, session: s),
+                    child: _drafting
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(
+                                child: _DraftPane(
+                                  draft: _draft,
+                                  controller: _viewport,
+                                  session: s,
+                                  offsetCursor: _offsetCursor,
+                                  onPointerDown: _focusCommandLine,
+                                ),
+                              ),
+                              CommandBar(
+                                key: const Key('commandBar'),
+                                draft: _draft,
+                                units: s.units,
+                                focus: _commandFocus,
+                                text: _commandText,
+                                compact: phone,
+                              ),
+                            ],
+                          )
+                        : _ViewportPane(controller: _viewport, session: s),
                   ),
                   if (!phone)
                     SizedBox(
@@ -228,90 +348,106 @@ class _DocumentScreenState extends State<DocumentScreen> {
           shortcuts: _shortcuts(),
           child: Actions(
             actions: {_Command: _CommandAction()},
-            // A scope, so a text field that loses focus hands it back here and the shortcuts keep working.
-            child: FocusScope(
-              autofocus: true,
-              child: Scaffold(
-                appBar: AppBar(
-                  leading: IconButton(tooltip: l.home, icon: const Icon(Icons.home_outlined), onPressed: ws.showHome),
-                  title: Text(
-                    s.isDirty ? '${s.title} •' : s.title,
-                    key: const Key('documentTitle'),
-                    overflow: TextOverflow.ellipsis,
+            child: Focus(
+              onKeyEvent: _draftKey,
+              skipTraversal: true,
+              // A scope, so a text field that loses focus hands it back here and the shortcuts keep working.
+              child: FocusScope(
+                autofocus: true,
+                child: Scaffold(
+                  appBar: AppBar(
+                    leading: IconButton(tooltip: l.home, icon: const Icon(Icons.home_outlined), onPressed: ws.showHome),
+                    title: Text(
+                      s.isDirty ? '${s.title} •' : s.title,
+                      key: const Key('documentTitle'),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    actions: [
+                      if (!phone)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: ModeSwitcher(mode: s.mode, onChanged: _setMode),
+                        ),
+                      IconButton(
+                        key: const Key('undo'),
+                        tooltip: s.document.canUndo ? l.undoWhat(s.document.undoLabel) : l.undo,
+                        icon: const Icon(Icons.undo),
+                        onPressed: s.document.canUndo ? s.undo : null,
+                      ),
+                      IconButton(
+                        key: const Key('redo'),
+                        tooltip: s.document.canRedo ? l.redoWhat(s.document.redoLabel) : l.redo,
+                        icon: const Icon(Icons.redo),
+                        onPressed: s.document.canRedo ? s.redo : null,
+                      ),
+                      IconButton(
+                        key: const Key('save'),
+                        tooltip: l.save,
+                        icon: const Icon(Icons.save_outlined),
+                        onPressed: _save,
+                      ),
+                      PopupMenuButton<String>(
+                        key: const Key('menu'),
+                        tooltip: l.more,
+                        onSelected: (v) {
+                          switch (v) {
+                            case 'new':
+                              _newDocument();
+                            case 'open':
+                              unawaited(openDocument(context, ws));
+                            case 'saveAs':
+                              unawaited(_save(saveAs: true));
+                            case 'export':
+                              unawaited(_exportCopy());
+                            case 'documents':
+                              unawaited(_switchDocument());
+                            case 'units':
+                              unawaited(_units());
+                            case 'fit':
+                              _viewport.fitAll();
+                            case 'close':
+                              unawaited(_close());
+                            case 'about':
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => AboutScreen(workspace: ws, viewport: _viewport),
+                                ),
+                              );
+                          }
+                        },
+                        itemBuilder: (context) => [
+                          PopupMenuItem(value: 'new', child: Text(l.newDocument)),
+                          PopupMenuItem(value: 'open', child: Text(mobileStorage ? l.importDocument : l.openDocument)),
+                          PopupMenuItem(value: 'saveAs', child: Text(l.saveAs)),
+                          if (mobileStorage) PopupMenuItem(value: 'export', child: Text(l.exportCopy)),
+                          if (phone && ws.sessions.length > 1)
+                            PopupMenuItem(value: 'documents', child: Text(l.switchDocument)),
+                          PopupMenuItem(
+                            key: const Key('menu-units'),
+                            value: 'units',
+                            child: Text(l.unitsMenu(s.units)),
+                          ),
+                          PopupMenuItem(value: 'fit', child: Text(l.fitView)),
+                          PopupMenuItem(key: const Key('menu-close'), value: 'close', child: Text(l.closeDocument)),
+                          PopupMenuItem(value: 'about', child: Text(l.about)),
+                        ],
+                      ),
+                    ],
                   ),
-                  actions: [
-                    if (!phone) const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: ModeSwitcher()),
-                    IconButton(
-                      key: const Key('undo'),
-                      tooltip: s.document.canUndo ? l.undoWhat(s.document.undoLabel) : l.undo,
-                      icon: const Icon(Icons.undo),
-                      onPressed: s.document.canUndo ? s.undo : null,
-                    ),
-                    IconButton(
-                      key: const Key('redo'),
-                      tooltip: s.document.canRedo ? l.redoWhat(s.document.redoLabel) : l.redo,
-                      icon: const Icon(Icons.redo),
-                      onPressed: s.document.canRedo ? s.redo : null,
-                    ),
-                    IconButton(
-                      key: const Key('save'),
-                      tooltip: l.save,
-                      icon: const Icon(Icons.save_outlined),
-                      onPressed: _save,
-                    ),
-                    PopupMenuButton<String>(
-                      key: const Key('menu'),
-                      tooltip: l.more,
-                      onSelected: (v) {
-                        switch (v) {
-                          case 'new':
-                            _newDocument();
-                          case 'open':
-                            unawaited(openDocument(context, ws));
-                          case 'saveAs':
-                            unawaited(_save(saveAs: true));
-                          case 'export':
-                            unawaited(_exportCopy());
-                          case 'documents':
-                            unawaited(_switchDocument());
-                          case 'units':
-                            unawaited(_units());
-                          case 'fit':
-                            _viewport.fitAll();
-                          case 'close':
-                            unawaited(_close());
-                          case 'about':
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => AboutScreen(workspace: ws, viewport: _viewport),
-                              ),
-                            );
-                        }
-                      },
-                      itemBuilder: (context) => [
-                        PopupMenuItem(value: 'new', child: Text(l.newDocument)),
-                        PopupMenuItem(value: 'open', child: Text(mobileStorage ? l.importDocument : l.openDocument)),
-                        PopupMenuItem(value: 'saveAs', child: Text(l.saveAs)),
-                        if (mobileStorage) PopupMenuItem(value: 'export', child: Text(l.exportCopy)),
-                        if (phone && ws.sessions.length > 1)
-                          PopupMenuItem(value: 'documents', child: Text(l.switchDocument)),
-                        PopupMenuItem(key: const Key('menu-units'), value: 'units', child: Text(l.unitsMenu(s.units))),
-                        PopupMenuItem(value: 'fit', child: Text(l.fitView)),
-                        PopupMenuItem(key: const Key('menu-close'), value: 'close', child: Text(l.closeDocument)),
-                        PopupMenuItem(value: 'about', child: Text(l.about)),
-                      ],
-                    ),
-                  ],
+                  body: body,
+                  bottomNavigationBar: phone
+                      ? _PhoneBar(
+                          drafting: _drafting,
+                          onDraw: () => unawaited(_drawSheet()),
+                          offsetCursor: _offsetCursor,
+                          onOffsetCursor: () => setState(() => _offsetCursor = !_offsetCursor),
+                          onBox: _addBox,
+                          onObjects: () => _showSheet((_) => ObjectsPanel(session: s)),
+                          onProperties: () => _showSheet((_) => PropertiesPanel(session: s)),
+                          onLayers: () => _showSheet((_) => LayersPanel(session: s)),
+                        )
+                      : null,
                 ),
-                body: body,
-                bottomNavigationBar: phone
-                    ? _PhoneBar(
-                        onBox: _addBox,
-                        onObjects: () => _showSheet((_) => ObjectsPanel(session: s)),
-                        onProperties: () => _showSheet((_) => PropertiesPanel(session: s)),
-                        onLayers: () => _showSheet((_) => LayersPanel(session: s)),
-                      )
-                    : null,
               ),
             ),
           ),
@@ -347,12 +483,13 @@ class _CommandAction extends Action<_Command> {
   }
 }
 
-/// Part / Draft / Plan. Only Part exists in M1; the others are visibly disabled until their
-/// milestones (no-placeholder rule).
+/// Part / Draft / Plan. Plan is visibly disabled until M3 (no-placeholder rule).
 class ModeSwitcher extends StatelessWidget {
-  const ModeSwitcher({super.key, this.compact = false});
+  const ModeSwitcher({super.key, this.compact = false, required this.mode, required this.onChanged});
 
   final bool compact;
+  final WorkMode mode;
+  final ValueChanged<WorkMode> onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -363,13 +500,7 @@ class ModeSwitcher extends StatelessWidget {
       style: compact ? const ButtonStyle(visualDensity: VisualDensity.compact) : null,
       segments: [
         ButtonSegment(value: 'part', icon: const Icon(Icons.view_in_ar_outlined), label: Text(l.modePart)),
-        ButtonSegment(
-          value: 'draft',
-          icon: const Icon(Icons.architecture),
-          label: Text(compact ? l.modeDraft : l.modeLater(l.modeDraft, 'M2')),
-          tooltip: l.arrivesIn(l.modeDraft, 'M2'),
-          enabled: false,
-        ),
+        ButtonSegment(value: 'draft', icon: const Icon(Icons.architecture), label: Text(l.modeDraft)),
         ButtonSegment(
           value: 'plan',
           icon: const Icon(Icons.home_work_outlined),
@@ -378,8 +509,8 @@ class ModeSwitcher extends StatelessWidget {
           enabled: false,
         ),
       ],
-      selected: const {'part'},
-      onSelectionChanged: (_) {},
+      selected: {mode.name},
+      onSelectionChanged: (v) => onChanged(WorkMode.values.byName(v.first)),
     );
   }
 }
@@ -504,7 +635,7 @@ class _ToolButton extends StatelessWidget {
             children: [
               Icon(icon),
               const SizedBox(height: 4),
-              Text(label, style: Theme.of(context).textTheme.labelSmall),
+              Text(label, style: Theme.of(context).textTheme.labelSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
             ],
           ),
         ),
@@ -514,8 +645,21 @@ class _ToolButton extends StatelessWidget {
 }
 
 class _PhoneBar extends StatelessWidget {
-  const _PhoneBar({required this.onBox, required this.onObjects, required this.onProperties, required this.onLayers});
+  const _PhoneBar({
+    required this.drafting,
+    required this.onDraw,
+    required this.offsetCursor,
+    required this.onOffsetCursor,
+    required this.onBox,
+    required this.onObjects,
+    required this.onProperties,
+    required this.onLayers,
+  });
 
+  final bool drafting;
+  final VoidCallback onDraw;
+  final bool offsetCursor;
+  final VoidCallback onOffsetCursor;
   final VoidCallback onBox;
   final VoidCallback onObjects;
   final VoidCallback onProperties;
@@ -530,34 +674,53 @@ class _PhoneBar extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
-          _ToolButton(
-            key: const Key('addBox'),
-            icon: Icons.check_box_outline_blank,
-            label: l.toolBox,
-            tooltip: l.toolBoxTip,
-            onPressed: onBox,
-          ),
-          _ToolButton(
-            key: const Key('objectsSheet'),
-            icon: Icons.list,
-            label: l.objects,
-            tooltip: l.objects,
-            onPressed: onObjects,
-          ),
-          _ToolButton(
-            key: const Key('propertiesSheet'),
-            icon: Icons.tune,
-            label: l.properties,
-            tooltip: l.properties,
-            onPressed: onProperties,
-          ),
-          _ToolButton(
-            key: const Key('layersSheet'),
-            icon: Icons.layers_outlined,
-            label: l.layers,
-            tooltip: l.layers,
-            onPressed: onLayers,
-          ),
+          for (final b in <Widget>[
+            if (drafting) ...[
+              _ToolButton(
+                key: const Key('drawSheet'),
+                icon: Icons.draw_outlined,
+                label: l.groupDraw,
+                tooltip: l.groupDraw,
+                onPressed: onDraw,
+              ),
+              _ToolButton(
+                key: const Key('offsetCursor'),
+                icon: offsetCursor ? Icons.ads_click : Icons.touch_app_outlined,
+                label: l.toolCursor,
+                tooltip: l.offsetCursor,
+                onPressed: onOffsetCursor,
+              ),
+            ] else
+              _ToolButton(
+                key: const Key('addBox'),
+                icon: Icons.check_box_outline_blank,
+                label: l.toolBox,
+                tooltip: l.toolBoxTip,
+                onPressed: onBox,
+              ),
+            _ToolButton(
+              key: const Key('objectsSheet'),
+              icon: Icons.list,
+              label: l.objects,
+              tooltip: l.objects,
+              onPressed: onObjects,
+            ),
+            _ToolButton(
+              key: const Key('propertiesSheet'),
+              icon: Icons.tune,
+              label: l.properties,
+              tooltip: l.properties,
+              onPressed: onProperties,
+            ),
+            _ToolButton(
+              key: const Key('layersSheet'),
+              icon: Icons.layers_outlined,
+              label: l.layers,
+              tooltip: l.layers,
+              onPressed: onLayers,
+            ),
+          ])
+            Expanded(child: b),
         ],
       ),
     );
@@ -589,6 +752,112 @@ class _ViewportPane extends StatelessWidget {
                   child: Text(l.emptyHint, textAlign: TextAlign.center),
                 ),
               ),
+            ),
+          ),
+        Positioned(
+          right: 12,
+          bottom: 12,
+          child: FloatingActionButton.small(
+            heroTag: null,
+            tooltip: l.fitView,
+            onPressed: controller.fitAll,
+            child: const Icon(Icons.fit_screen),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DraftRail extends StatelessWidget {
+  const _DraftRail({required this.draft, required this.onTool});
+
+  final DraftController draft;
+  final ValueChanged<DraftToolKind> onTool;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainerLow,
+      child: SizedBox(
+        width: 72,
+        child: ListenableBuilder(
+          listenable: draft,
+          builder: (context, _) => ListView(
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Text(l.groupDraw, textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelSmall),
+              ),
+              for (final t in drawTools(l))
+                Container(
+                  decoration: draft.tool?.kind == t.kind
+                      ? BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(12))
+                      : null,
+                  margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  child: _ToolButton(
+                    key: Key('tool-${t.kind.name}'),
+                    icon: t.icon,
+                    label: t.label,
+                    tooltip: t.tip,
+                    onPressed: () => onTool(t.kind),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DraftPane extends StatelessWidget {
+  const _DraftPane({
+    required this.draft,
+    required this.controller,
+    required this.session,
+    required this.offsetCursor,
+    required this.onPointerDown,
+  });
+
+  final VoidCallback onPointerDown;
+  final DraftController draft;
+  final AiocadViewportController controller;
+  final DocumentSession session;
+  final bool offsetCursor;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final empty = draftTypes.every((t) => session.document.list(t).isEmpty);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ClipRect(
+          child: DraftViewport(
+            draft: draft,
+            viewport: controller,
+            offsetCursor: offsetCursor,
+            onPointerDown: onPointerDown,
+          ),
+        ),
+        if (empty)
+          IgnorePointer(
+            child: ListenableBuilder(
+              listenable: draft,
+              builder: (context, _) => draft.tool != null
+                  ? const SizedBox.shrink()
+                  : Align(
+                      alignment: const Alignment(0, -0.6),
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Text(l.draftEmptyHint, textAlign: TextAlign.center),
+                        ),
+                      ),
+                    ),
             ),
           ),
         Positioned(

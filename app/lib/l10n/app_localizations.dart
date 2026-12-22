@@ -695,6 +695,342 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Viewport starting…'**
   String get viewportStarting;
+
+  /// No description provided for @toolLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Line'**
+  String get toolLine;
+
+  /// No description provided for @toolPolyline.
+  ///
+  /// In en, this message translates to:
+  /// **'Polyline'**
+  String get toolPolyline;
+
+  /// No description provided for @toolCircle.
+  ///
+  /// In en, this message translates to:
+  /// **'Circle'**
+  String get toolCircle;
+
+  /// No description provided for @toolArc.
+  ///
+  /// In en, this message translates to:
+  /// **'Arc'**
+  String get toolArc;
+
+  /// No description provided for @toolRectangle.
+  ///
+  /// In en, this message translates to:
+  /// **'Rectangle'**
+  String get toolRectangle;
+
+  /// No description provided for @toolPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Point'**
+  String get toolPoint;
+
+  /// No description provided for @toolText.
+  ///
+  /// In en, this message translates to:
+  /// **'Text'**
+  String get toolText;
+
+  /// No description provided for @toolLineTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Line (L): consecutive line segments'**
+  String get toolLineTip;
+
+  /// No description provided for @toolPolylineTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Polyline (PL): one connected shape'**
+  String get toolPolylineTip;
+
+  /// No description provided for @toolCircleTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Circle (C): centre and radius'**
+  String get toolCircleTip;
+
+  /// No description provided for @toolArcTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Arc (A): start, a point on the arc, end'**
+  String get toolArcTip;
+
+  /// No description provided for @toolRectangleTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Rectangle (REC): two opposite corners'**
+  String get toolRectangleTip;
+
+  /// No description provided for @toolPointTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Point (PO)'**
+  String get toolPointTip;
+
+  /// No description provided for @toolTextTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Text (T)'**
+  String get toolTextTip;
+
+  /// No description provided for @groupDraw.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw'**
+  String get groupDraw;
+
+  /// No description provided for @promptFirstPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify first point:'**
+  String get promptFirstPoint;
+
+  /// No description provided for @promptNextPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify next point:'**
+  String get promptNextPoint;
+
+  /// No description provided for @promptNextPointOrEnter.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify next point or press Enter to finish:'**
+  String get promptNextPointOrEnter;
+
+  /// No description provided for @promptCentre.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify centre point:'**
+  String get promptCentre;
+
+  /// No description provided for @promptRadius.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify radius:'**
+  String get promptRadius;
+
+  /// No description provided for @promptDiameter.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify diameter:'**
+  String get promptDiameter;
+
+  /// No description provided for @promptArcStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify start point of arc:'**
+  String get promptArcStart;
+
+  /// No description provided for @promptArcSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify second point of arc:'**
+  String get promptArcSecond;
+
+  /// No description provided for @promptArcEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify end point of arc:'**
+  String get promptArcEnd;
+
+  /// No description provided for @promptCorner.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify first corner:'**
+  String get promptCorner;
+
+  /// No description provided for @promptOtherCorner.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify other corner:'**
+  String get promptOtherCorner;
+
+  /// No description provided for @promptPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify a point:'**
+  String get promptPoint;
+
+  /// No description provided for @promptTextPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify text position:'**
+  String get promptTextPosition;
+
+  /// No description provided for @promptCommand.
+  ///
+  /// In en, this message translates to:
+  /// **'Type a command, or pick a tool'**
+  String get promptCommand;
+
+  /// No description provided for @optionClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get optionClose;
+
+  /// No description provided for @optionUndo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get optionUndo;
+
+  /// No description provided for @optionDiameter.
+  ///
+  /// In en, this message translates to:
+  /// **'Diameter'**
+  String get optionDiameter;
+
+  /// No description provided for @draftNeedPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick or type a point first'**
+  String get draftNeedPoint;
+
+  /// No description provided for @draftNeedDirection.
+  ///
+  /// In en, this message translates to:
+  /// **'Move the cursor away from the last point to give a direction'**
+  String get draftNeedDirection;
+
+  /// No description provided for @draftRadiusPositive.
+  ///
+  /// In en, this message translates to:
+  /// **'The radius must be more than zero'**
+  String get draftRadiusPositive;
+
+  /// No description provided for @draftPointsInLine.
+  ///
+  /// In en, this message translates to:
+  /// **'The three points are in a line: no arc goes through them'**
+  String get draftPointsInLine;
+
+  /// No description provided for @draftRectangleFlat.
+  ///
+  /// In en, this message translates to:
+  /// **'The corners must differ in both x and y'**
+  String get draftRectangleFlat;
+
+  /// No description provided for @draftUnknownCommand.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown command: {text}'**
+  String draftUnknownCommand(String text);
+
+  /// No description provided for @commandBarHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Command, x,y, @dx,dy or @distance<angle'**
+  String get commandBarHint;
+
+  /// No description provided for @commandBar.
+  ///
+  /// In en, this message translates to:
+  /// **'Command line'**
+  String get commandBar;
+
+  /// No description provided for @snapToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Object snap (F3)'**
+  String get snapToggle;
+
+  /// No description provided for @orthoToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Ortho (F8)'**
+  String get orthoToggle;
+
+  /// No description provided for @polarToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Polar tracking (F10)'**
+  String get polarToggle;
+
+  /// No description provided for @gridSnapToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Grid snap (F9)'**
+  String get gridSnapToggle;
+
+  /// No description provided for @offsetCursor.
+  ///
+  /// In en, this message translates to:
+  /// **'Offset cursor above the finger'**
+  String get offsetCursor;
+
+  /// No description provided for @snapSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Snap settings'**
+  String get snapSettings;
+
+  /// No description provided for @keyboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Keyboard'**
+  String get keyboard;
+
+  /// No description provided for @finishTool.
+  ///
+  /// In en, this message translates to:
+  /// **'Finish'**
+  String get finishTool;
+
+  /// No description provided for @cancelTool.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get cancelTool;
+
+  /// No description provided for @textDialogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Text'**
+  String get textDialogTitle;
+
+  /// No description provided for @textField.
+  ///
+  /// In en, this message translates to:
+  /// **'Text'**
+  String get textField;
+
+  /// No description provided for @textHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Height'**
+  String get textHeight;
+
+  /// No description provided for @ok.
+  ///
+  /// In en, this message translates to:
+  /// **'OK'**
+  String get ok;
+
+  /// No description provided for @cursorAt.
+  ///
+  /// In en, this message translates to:
+  /// **'{x}, {y}'**
+  String cursorAt(String x, String y);
+
+  /// No description provided for @draftEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a Draw tool, or type L for a line.'**
+  String get draftEmptyHint;
+
+  /// No description provided for @toolCursor.
+  ///
+  /// In en, this message translates to:
+  /// **'Cursor'**
+  String get toolCursor;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

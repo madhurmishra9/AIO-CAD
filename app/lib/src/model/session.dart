@@ -9,6 +9,12 @@ import '../services/recovery_store.dart';
 /// Box properties edited as lengths (millimetres in the engine), in panel order.
 const boxLengthProps = ['width', 'depth', 'height', 'x', 'y', 'z'];
 
+/// Part mode (3D, the M1 box primitive) or Draft mode (2D drawing). Plan mode arrives in M3.
+enum WorkMode { part, draft }
+
+/// Entity types drawn in Draft mode.
+const draftTypes = ['line', 'circle', 'arc', 'ellipse', 'spline', 'polyline', 'point', 'text', 'dimension', 'insert'];
+
 /// One open document: the engine document plus what the UI tracks about it (file, title,
 /// selection, autosave state). Every edit method is one undoable transaction.
 class DocumentSession extends ChangeNotifier {
@@ -32,6 +38,17 @@ class DocumentSession extends ChangeNotifier {
 
   late final StreamSubscription<int> _changes;
   int? _selected;
+  WorkMode? _mode;
+
+  /// Draft for documents with drawing entities and no boxes, Part otherwise, until changed.
+  WorkMode get mode =>
+      _mode ??= boxes.isEmpty && draftTypes.any((t) => document.list(t).isNotEmpty) ? WorkMode.draft : WorkMode.part;
+  set mode(WorkMode m) {
+    if (m == _mode) return;
+    _mode = m;
+    _changed();
+  }
+
   bool _disposed = false;
 
   void _changed() {
@@ -119,6 +136,9 @@ class DocumentSession extends ChangeNotifier {
     if (document.canRedo) document.redo();
     _changed();
   }
+
+  /// One transaction (Draft tools); listeners hear about it at once.
+  R edit<R>(String label, R Function() body) => _edit(label, body);
 
   /// One transaction; listeners hear about it at once (engine change events follow later).
   R _edit<R>(String label, R Function() body) {
