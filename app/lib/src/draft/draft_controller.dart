@@ -77,6 +77,8 @@ const toolAliases = {
   'opening': DraftToolKind.opening,
   'col': DraftToolKind.column,
   'column': DraftToolKind.column,
+  'rm': DraftToolKind.room,
+  'room': DraftToolKind.room,
 };
 
 /// A selection box being dragged (world mm). Left to right selects what is inside (window);

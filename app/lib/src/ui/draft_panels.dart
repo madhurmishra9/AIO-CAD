@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
+import '../plan/plan_panels.dart';
 import '../plan/plan_tools.dart' show openingKindLabel;
 import '../model/units.dart';
 import 'dialogs.dart';
@@ -788,23 +789,25 @@ class _LayerDialogState extends State<_LayerDialog> {
   }
 }
 
-/// Phone sheet in Draft: layers and variables as two tabs.
+/// Phone sheet in Draft: layers and variables as two tabs; Plan adds the room schedule.
 class LayersAndVariables extends StatelessWidget {
-  const LayersAndVariables({super.key, required this.session});
+  const LayersAndVariables({super.key, required this.session, this.planning = false});
 
   final DocumentSession session;
+  final bool planning;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return DefaultTabController(
-      length: 2,
+      length: planning ? 3 : 2,
       child: Column(
         children: [
           TabBar(
             tabs: [
               Tab(text: l.layers),
               Tab(key: const Key('variablesTab'), text: l.variables),
+              if (planning) Tab(key: const Key('roomsTab'), text: l.rooms),
             ],
           ),
           Expanded(
@@ -812,6 +815,7 @@ class LayersAndVariables extends StatelessWidget {
               children: [
                 LayersPanel(session: session),
                 VariablesPanel(session: session),
+                if (planning) RoomSchedulePanel(session: session),
               ],
             ),
           ),

@@ -1376,4 +1376,52 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get valueCentre => 'centre';
+
+  @override
+  String get toolRoom => 'Room';
+
+  @override
+  String get toolRoomTip => 'Room (RM): click inside a space closed by walls to name it';
+
+  @override
+  String get promptRoom => 'Click inside a space to name it:';
+
+  @override
+  String get roomNeedsSpace => 'That isn\'t inside a space closed by walls';
+
+  @override
+  String get roomNameTitle => 'Room name';
+
+  @override
+  String roomDefaultName(int n) {
+    return 'Room $n';
+  }
+
+  @override
+  String get opRenameRoom => 'Rename room';
+
+  @override
+  String get rooms => 'Rooms';
+
+  @override
+  String get scheduleEmpty => 'No rooms yet. Close a space with walls and its areas show here.';
+
+  @override
+  String get unnamedSpace => 'Unnamed space';
+
+  @override
+  String get nameSpace => 'Name this space';
+
+  @override
+  String scheduleRowText(String carpet, String builtUp, String perimeter) {
+    return 'Carpet $carpet · built-up $builtUp · perimeter $perimeter';
+  }
+
+  @override
+  String get scheduleTotal => 'Total';
+
+  @override
+  String scheduleTotalText(String carpet, String builtUp, String floor) {
+    return 'Carpet $carpet · built-up $builtUp · floor built-up $floor';
+  }
 }

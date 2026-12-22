@@ -695,5 +695,22 @@
   "valueEnd": "end",
   "valueLeft": "left",
   "valueRight": "right",
-  "valueCentre": "centre"
+  "valueCentre": "centre",
+  "toolRoom": "Room",
+  "toolRoomTip": "Room (RM): click inside a space closed by walls to name it",
+  "promptRoom": "Click inside a space to name it:",
+  "roomNeedsSpace": "That isn't inside a space closed by walls",
+  "roomNameTitle": "Room name",
+  "roomDefaultName": "Room {n}",
+  "@roomDefaultName": { "placeholders": { "n": { "type": "int" } } },
+  "opRenameRoom": "Rename room",
+  "rooms": "Rooms",
+  "scheduleEmpty": "No rooms yet. Close a space with walls and its areas show here.",
+  "unnamedSpace": "Unnamed space",
+  "nameSpace": "Name this space",
+  "scheduleRowText": "Carpet {carpet} · built-up {builtUp} · perimeter {perimeter}",
+  "@scheduleRowText": { "placeholders": { "carpet": { "type": "String" }, "builtUp": { "type": "String" }, "perimeter": { "type": "String" } } },
+  "scheduleTotal": "Total",
+  "scheduleTotalText": "Carpet {carpet} · built-up {builtUp} · floor built-up {floor}",
+  "@scheduleTotalText": { "placeholders": { "carpet": { "type": "String" }, "builtUp": { "type": "String" }, "floor": { "type": "String" } } }
 }

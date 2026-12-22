@@ -530,3 +530,75 @@ class ColumnTool extends DraftTool {
     ];
   }
 }
+
+/// The name the next new room is offered: "Room 3", the first number not taken.
+String nextRoomName(AiocadDocument doc, AppLocalizations l) {
+  final used = {for (final id in doc.list('room')) doc.entityName(id)};
+  for (var n = 1; ; n++) {
+    final name = l.roomDefaultName(n);
+    if (!used.contains(name)) return name;
+  }
+}
+
+/// Click inside a space closed by walls to name it: a new room labelled where you click, or
+/// the room already labelling it, renamed.
+class RoomTool extends DraftTool {
+  RoomTool(super.host);
+
+  bool _asking = false;
+  PlanInfo? _info;
+  int _infoRevision = -1;
+
+  /// Completes when the room has been named or the dialog cancelled (tests await it).
+  Future<void>? pending;
+
+  @override
+  DraftToolKind get kind => DraftToolKind.room;
+  @override
+  String get name => l.toolRoom;
+  @override
+  String get prompt => l.promptRoom;
+  @override
+  Point2? get lastPoint => null;
+  @override
+  bool get snaps => false;
+
+  PlanInfo get _plan {
+    if (_info == null || _infoRevision != doc.revision) {
+      _info = doc.planInfo();
+      _infoRevision = doc.revision;
+    }
+    return _info!;
+  }
+
+  @override
+  void point(Point2 p) {
+    if (_asking) return;
+    final space = _plan.spaceAt(p);
+    if (space == null) throw StateError(l.roomNeedsSpace);
+    _asking = true;
+    final existing = space.room;
+    final initial = existing != 0 ? doc.entityName(existing) : nextRoomName(doc, l);
+    pending = host.askName(l.roomNameTitle, initial).then((name) {
+      _asking = false;
+      if (name == null) return;
+      if (existing != 0) {
+        if (name != doc.entityName(existing)) host.session.rename(l.opRenameRoom, existing, name);
+      } else {
+        create('room', (id) {
+          doc.renameEntity(id, name);
+          doc.setPoint(id, 'label', p);
+        });
+      }
+    });
+  }
+
+  @override
+  void value(double v, Point2 cursor) => throw StateError(l.promptRoom);
+
+  @override
+  List<Preview> preview(Point2 cursor) {
+    final space = _plan.spaceAt(cursor);
+    return [if (space != null) PreviewPolyline(space.ring, closed: true)];
+  }
+}

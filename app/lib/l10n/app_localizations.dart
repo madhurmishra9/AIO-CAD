@@ -2573,6 +2573,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'centre'**
   String get valueCentre;
+
+  /// No description provided for @toolRoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Room'**
+  String get toolRoom;
+
+  /// No description provided for @toolRoomTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Room (RM): click inside a space closed by walls to name it'**
+  String get toolRoomTip;
+
+  /// No description provided for @promptRoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Click inside a space to name it:'**
+  String get promptRoom;
+
+  /// No description provided for @roomNeedsSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'That isn\'t inside a space closed by walls'**
+  String get roomNeedsSpace;
+
+  /// No description provided for @roomNameTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Room name'**
+  String get roomNameTitle;
+
+  /// No description provided for @roomDefaultName.
+  ///
+  /// In en, this message translates to:
+  /// **'Room {n}'**
+  String roomDefaultName(int n);
+
+  /// No description provided for @opRenameRoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename room'**
+  String get opRenameRoom;
+
+  /// No description provided for @rooms.
+  ///
+  /// In en, this message translates to:
+  /// **'Rooms'**
+  String get rooms;
+
+  /// No description provided for @scheduleEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No rooms yet. Close a space with walls and its areas show here.'**
+  String get scheduleEmpty;
+
+  /// No description provided for @unnamedSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Unnamed space'**
+  String get unnamedSpace;
+
+  /// No description provided for @nameSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Name this space'**
+  String get nameSpace;
+
+  /// No description provided for @scheduleRowText.
+  ///
+  /// In en, this message translates to:
+  /// **'Carpet {carpet} · built-up {builtUp} · perimeter {perimeter}'**
+  String scheduleRowText(String carpet, String builtUp, String perimeter);
+
+  /// No description provided for @scheduleTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Total'**
+  String get scheduleTotal;
+
+  /// No description provided for @scheduleTotalText.
+  ///
+  /// In en, this message translates to:
+  /// **'Carpet {carpet} · built-up {builtUp} · floor built-up {floor}'**
+  String scheduleTotalText(String carpet, String builtUp, String floor);
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

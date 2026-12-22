@@ -36,6 +36,11 @@ class _Host implements ToolHost {
   @override
   Future<HatchFill?> askHatchFill(HatchFill current) async => nextFill;
 
+  String? nextName;
+
+  @override
+  Future<String?> askName(String title, String initial) async => nextName;
+
   @override
   double pixelSize = 0.5;
 }

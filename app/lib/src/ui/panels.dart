@@ -6,23 +6,32 @@ import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
 import '../model/units.dart';
 import '../model/workspace.dart';
+import '../plan/plan_panels.dart';
 import 'dialogs.dart';
 import 'draft_panels.dart';
 
-/// Tablet and desktop side panel: Properties, Objects, Layers, and in Draft, Variables.
+/// Tablet and desktop side panel: Properties, Objects, Layers, in Draft and Plan Variables,
+/// and in Plan the room schedule.
 class SidePanels extends StatelessWidget {
-  const SidePanels({super.key, required this.session, required this.workspace, this.drafting = false});
+  const SidePanels({
+    super.key,
+    required this.session,
+    required this.workspace,
+    this.drafting = false,
+    this.planning = false,
+  });
 
   final DocumentSession session;
   final Workspace workspace;
   final bool drafting;
+  final bool planning;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return DefaultTabController(
-      key: ValueKey(drafting),
-      length: drafting ? 4 : 3,
+      key: ValueKey((drafting, planning)),
+      length: (drafting ? 4 : 3) + (planning ? 1 : 0),
       child: Column(
         children: [
           TabBar(
@@ -34,6 +43,7 @@ class SidePanels extends StatelessWidget {
                 ('objectsTab', l.objects),
                 ('layersTab', l.layers),
                 if (drafting) ('variablesTab', l.variables),
+                if (planning) ('roomsTab', l.rooms),
               ])
                 Tab(
                   key: Key(key),
@@ -48,6 +58,7 @@ class SidePanels extends StatelessWidget {
                 if (drafting) DraftObjectsPanel(session: session) else ObjectsPanel(session: session),
                 LayersPanel(session: session),
                 if (drafting) VariablesPanel(session: session),
+                if (planning) RoomSchedulePanel(session: session),
               ],
             ),
           ),

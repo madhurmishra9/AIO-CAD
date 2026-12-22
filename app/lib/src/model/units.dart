@@ -76,3 +76,9 @@ String formatArea(double mm2, String unit) {
 
 /// Degrees, up to 4 decimals: `45°`, `33.6901°`.
 String formatDegrees(double deg) => '${_trim(deg, 4)}°';
+
+/// A floor area (mm²) as plans give it (M3 Decision 5): ft² for inch and ft-in documents,
+/// m² otherwise. Matches the room labels the core draws.
+String formatFloorArea(double mm2, String unit) => unit == 'in' || unit == 'ft-in'
+    ? '${(mm2 / (304.8 * 304.8)).toStringAsFixed(1)} ft²'
+    : '${(mm2 / 1e6).toStringAsFixed(2)} m²';

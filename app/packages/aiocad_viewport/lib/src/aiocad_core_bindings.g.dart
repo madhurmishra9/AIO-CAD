@@ -1951,8 +1951,8 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// Writes the committed state as DXF, replacing `path` atomically. `version` is "AC1027"
-  /// (R2013; NULL or "" means this), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
+  /// Writes the committed state as DXF, replacing `path` atomically. `version` is "AC1032"
+  /// (R2018), "AC1027" (R2013; NULL or "" means this), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
   /// Doesn't change the dirty state. The report (ac_job_report) says what was written and left out.
   int ac_job_export_dxf(
     ffi.Pointer<ac_document> doc,
@@ -2381,6 +2381,44 @@ class AiocadCoreBindings {
       );
   late final _ac_occt_version = _ac_occt_versionPtr
       .asFunction<ffi.Pointer<ffi.Char> Function()>();
+
+  /// The plan built from the committed state (not an open transaction), as JSON (areas in mm², lengths in mm):
+  /// {"rows":[{"room":id,"name":s,"carpet":a,"built_up":a,"perimeter":l}], "carpet":a,
+  /// "built_up":a, "floor_built_up":a, "rooms":[{"id":id,"space":i,"problem":s}],
+  /// "spaces":[{"enclosed":b,"room":id,"carpet":a,"ring":[x0,y0,x1,y1,...]}]}
+  /// rows: the room schedule (rooms in document order with their names, then enclosed spaces
+  /// without a room, with room 0). rooms: every room object; space -1 and a problem when its
+  /// label isn't in a space of its own. spaces: enclosed spaces first, each ring anticlockwise.
+  /// Per the string-out convention.
+  int ac_plan_info(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_plan_info(doc, buf, capacity, out_len);
+  }
+
+  late final _ac_plan_infoPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_plan_info');
+  late final _ac_plan_info = _ac_plan_infoPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
 
   /// Filament version string, e.g. "1.82.0" (or "none" if built without rendering). [any thread]
   ffi.Pointer<ffi.Char> ac_renderer_version() {

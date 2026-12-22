@@ -253,6 +253,19 @@ AC_API int32_t ac_edit_hatch_objects(ac_document* doc, const uint64_t* ids, size
  */
 AC_API int32_t ac_hatch_patterns(char* buf, size_t capacity, size_t* out_len);
 
+/* ---------------------------------------------------------------- plan (M3) */
+/**
+ * The plan built from the committed state (not an open transaction), as JSON (areas in mm², lengths in mm):
+ *   {"rows":[{"room":id,"name":s,"carpet":a,"built_up":a,"perimeter":l}], "carpet":a,
+ *    "built_up":a, "floor_built_up":a, "rooms":[{"id":id,"space":i,"problem":s}],
+ *    "spaces":[{"enclosed":b,"room":id,"carpet":a,"ring":[x0,y0,x1,y1,...]}]}
+ * rows: the room schedule (rooms in document order with their names, then enclosed spaces
+ * without a room, with room 0). rooms: every room object; space -1 and a problem when its
+ * label isn't in a space of its own. spaces: enclosed spaces first, each ring anticlockwise.
+ * Per the string-out convention.
+ */
+AC_API int32_t ac_plan_info(ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+
 /**
  * A dimension's text as drawn (the measured value in the document's units and precision, or its
  * override), and what it measures: mm, or degrees for an angular dimension (NaN if degenerate).

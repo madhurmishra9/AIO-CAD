@@ -15,6 +15,7 @@ import '../model/units.dart';
 import '../model/workspace.dart';
 import 'about_screen.dart';
 import 'dialogs.dart';
+import 'dialogs.dart' as dialogs show askText;
 import 'dxf_ui.dart';
 import 'draft_panels.dart';
 import 'panels.dart';
@@ -69,6 +70,10 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
 
   @override
   Future<HatchFill?> askHatchFill(HatchFill current) => showHatchDialog(context, current);
+
+  @override
+  Future<String?> askName(String title, String initial) =>
+      dialogs.askText(context, title: title, initial: initial, action: AppLocalizations.of(context).ok);
 
   @override
   double get pixelSize => _viewport.view2d.value.mmPerLogicalPixel;
@@ -386,7 +391,12 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                       width: panelWidth,
                       child: Material(
                         elevation: 1,
-                        child: SidePanels(session: s, workspace: ws, drafting: _drafting),
+                        child: SidePanels(
+                          session: s,
+                          workspace: ws,
+                          drafting: _drafting,
+                          planning: s.mode == WorkMode.plan,
+                        ),
                       ),
                     ),
                 ],
@@ -513,8 +523,11 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           onProperties: () => _showSheet(
                             (_) => _drafting ? DraftPropertiesPanel(session: s) : PropertiesPanel(session: s),
                           ),
-                          onLayers: () =>
-                              _showSheet((_) => _drafting ? LayersAndVariables(session: s) : LayersPanel(session: s)),
+                          onLayers: () => _showSheet(
+                            (_) => _drafting
+                                ? LayersAndVariables(session: s, planning: s.mode == WorkMode.plan)
+                                : LayersPanel(session: s),
+                          ),
                         )
                       : null,
                 ),

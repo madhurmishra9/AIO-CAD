@@ -197,12 +197,14 @@ add_library(aiocad_core SHARED
   src/capi/aiocad_capi.cpp
   src/capi/document_capi.cpp
   src/capi/edit_capi.cpp
+  src/capi/plan_capi.cpp
   src/capi/job_capi.cpp
 )
 target_include_directories(aiocad_core
   PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../bindings"
   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src")
 target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_io aiocad_draw2d aiocad_plan aiocad_dxf aiocad_jobs ${CMAKE_DL_LIBS})
+target_include_directories(aiocad_core SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 target_compile_definitions(aiocad_core PRIVATE AIOCAD_CORE_BUILD AIOCAD_VERSION="${PROJECT_VERSION}")
 set_target_properties(aiocad_core PROPERTIES
   CXX_VISIBILITY_PRESET hidden

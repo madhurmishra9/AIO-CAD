@@ -437,6 +437,50 @@ void main() {
     expect(doc.getString(column, 'shape'), 'round');
     expect(doc.getNumber(column, 'width'), 400);
 
+    // Two spaces, unnamed; the Room tool names the left one where it's clicked.
+    await tester.tap(find.byKey(const Key('roomsTab')));
+    await settle(tester);
+    expect(find.text('Unnamed space'), findsNWidgets(2));
+    await type('rm');
+    await type('9000,9000');
+    expect(find.text("That isn't inside a space closed by walls"), findsOneWidget);
+    await type('500,2500');
+    expect(find.byKey(const Key('askText')), findsOneWidget);
+    expect(fieldWithText('Room 1'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('askText')), 'Bedroom');
+    await tester.tap(find.byKey(const Key('askTextOk')));
+    await settle(tester);
+    final room = doc.list('room').single;
+    expect(doc.entityName(room), 'Bedroom');
+    expect(doc.getPoint(room, 'label'), const Point2(500, 2500));
+    expect(find.text('Bedroom'), findsOneWidget);
+    expect(find.text('Unnamed space'), findsOneWidget);
+    // 4000 x 3000 outside on centre lines, 230 mm outer walls, the 115 mm wall left-justified
+    // at x = 2000: the bedroom is 1885 x 2770 inside.
+    expect(find.textContaining('Carpet 5.22 m²'), findsOneWidget);
+    // Clicking it again renames it.
+    await type('500,500');
+    expect(fieldWithText('Bedroom'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('askText')), 'Master bedroom');
+    await tester.tap(find.byKey(const Key('askTextOk')));
+    await settle(tester);
+    expect(doc.list('room'), hasLength(1));
+    expect(doc.entityName(room), 'Master bedroom');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    // The other space is named from the schedule.
+    await tester.tap(find.byKey(const Key('name-space-1')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('askText')), 'Kitchen');
+    await tester.tap(find.byKey(const Key('askTextOk')));
+    await settle(tester);
+    expect(doc.list('room'), hasLength(2));
+    expect(find.text('Unnamed space'), findsNothing);
+    expect(s.selected, doc.list('room').last);
+    expect(find.textContaining('floor built-up 13.66 m²'), findsOneWidget); // 4230 x 3230 outside
+    await tester.tap(find.byKey(const Key('propertiesTab')));
+    await settle(tester);
+
     // The door's properties.
     s.selection = [door];
     await settle(tester);

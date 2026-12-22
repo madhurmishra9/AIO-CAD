@@ -78,6 +78,9 @@ abstract interface class ToolHost {
   /// Asks for a hatch pattern, scale and angle; null if cancelled.
   Future<HatchFill?> askHatchFill(HatchFill current);
 
+  /// Asks for a name (a room's), starting from [initial]; null if cancelled or empty.
+  Future<String?> askName(String title, String initial);
+
   /// The size of a screen pixel in the drawing (mm): how closely curves need following.
   double get pixelSize;
 }
@@ -113,6 +116,7 @@ enum DraftToolKind {
   window,
   opening,
   column,
+  room,
 }
 
 abstract class DraftTool {
@@ -214,6 +218,7 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.wall => WallTool(host),
   DraftToolKind.door || DraftToolKind.window || DraftToolKind.opening => OpeningTool(host, kind),
   DraftToolKind.column => ColumnTool(host),
+  DraftToolKind.room => RoomTool(host),
 };
 
 /// Consecutive lines, each its own entity and transaction (as AutoCAD's LINE).
