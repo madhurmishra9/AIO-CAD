@@ -15,6 +15,7 @@ void registerNativeLicences() {
     yield LicenseEntryWithLineBreaks(['LLVM libc++'], await text('llvm-libcxx.txt'));
     yield LicenseEntryWithLineBreaks(['miniz'], await text('miniz.txt'));
     yield LicenseEntryWithLineBreaks(['Clipper2'], await text('clipper2-bsl-1.0.txt'));
+    yield LicenseEntryWithLineBreaks(['earcut.hpp'], await text('earcut-isc.txt'));
     yield LicenseEntryWithLineBreaks(['nlohmann/json'], await text('nlohmann-json.txt'));
     yield LicenseEntryWithLineBreaks(['libdxfrw'], await text('libdxfrw.txt'));
     yield LicenseEntryWithLineBreaks(['LibreCAD fonts'], await text('librecad-fonts.txt'));

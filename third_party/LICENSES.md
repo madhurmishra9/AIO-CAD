@@ -20,7 +20,8 @@ The manifest required by ADR-004. AIO-CAD itself is GPL-3.0-or-later (`LICENSE`)
 | Dart package `dbus` (pulled in by `file_picker` on Linux) | 0.8.1 | MPL-2.0 (no "Incompatible With Secondary Licenses" notice, so GPL-3 compatible) | — | unmodified |
 | Other transitive Dart packages (`cross_file`, `plugin_platform_interface`, `win32`, `xdg_directories`, …) | see `app/pubspec.lock` | BSD-3-Clause / MIT | — | listed on the in-app licences page |
 | miniz | 3.0.2 | MIT | static (vendored, `third_party/miniz`) | `.aiocad` zip container |
-| Clipper2 (C++ library, `CPP/Clipper2Lib`) | 2.0.1 (tag `Clipper2_2.0.1`, commit `21ebba0`) | BSL-1.0 | static (vendored, `third_party/clipper2`) | Plan mode: wall outlines and openings (polygon booleans); hatch clipping and fill triangulation. Unmodified |
+| Clipper2 (C++ library, `CPP/Clipper2Lib`) | 2.0.1 (tag `Clipper2_2.0.1`, commit `21ebba0`) | BSL-1.0 | static (vendored, `third_party/clipper2`) | Plan mode: wall outlines and openings (polygon booleans); hatch clipping. Unmodified |
+| earcut.hpp (Mapbox) | 3.2.5 (tag `v3.2.5`, commit `9026965`) | ISC | header-only (vendored, `third_party/earcut`) | triangulating fills: wall poché, hatches, and the 3D plan preview. Unmodified |
 | nlohmann/json | 3.12.0 | MIT | header-only (vendored, `third_party/nlohmann_json`) | `.aiocad` JSON members |
 | libdxfrw (LibreCAD's in-tree fork, `libraries/libdxfrw`) | LibreCAD `947d616` (upstream base 89b762b) | GPL-2.0-or-later, used under GPL-3 | static, built from source (`tools/fetch_libdxfrw.sh`, checksum-pinned in `versions.env`) | DXF import and export (ADR-016). Unmodified |
 | LibreCAD stroke font `standard.lff` (ISO 3098-2, by Rallaz) | LibreCAD `947d616` | GPL-2.0-or-later | embedded in the core (vendored, `third_party/fonts`) | drawing text (ADR-007 amendment) |

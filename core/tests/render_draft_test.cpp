@@ -362,3 +362,44 @@ TEST_F(RenderDraft, Dimensions) {
   ASSERT_EQ(ac_viewport_pick(vp, 120, 40.2, 1.0, &picked), AC_OK);
   EXPECT_EQ(picked, dim);
 }
+
+TEST_F(RenderDraft, SolidAndPatternedHatches) {
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_begin(doc, "hatches"), AC_OK);
+  // A red solid square with a square island, and a green ANSI31-style square beside it.
+  uint64_t solid = 0, lined = 0;
+  ASSERT_EQ(ac_document_create_entity(doc, "hatch", nullptr, &solid), AC_OK);
+  const double sv[] = {0, 0, 0, 100, 0, 0, 100, 100, 0, 0, 100, 0, 30, 30, 0, 70, 30, 0, 70, 70, 0, 30, 70, 0};
+  ASSERT_EQ(ac_document_set_points(doc, solid, "vertices", sv, 8), AC_OK) << ac_last_error();
+  const double sl[] = {4, 4};
+  ASSERT_EQ(ac_document_set_numbers(doc, solid, "loops", sl, 2), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_set_colour(doc, solid, "colour", 0xE02010FF), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc, "hatch", nullptr, &lined), AC_OK);
+  const double lv[] = {150, 0, 0, 250, 0, 0, 250, 100, 0, 150, 100, 0};
+  ASSERT_EQ(ac_document_set_points(doc, lined, "vertices", lv, 4), AC_OK);
+  ASSERT_EQ(ac_document_set_string(doc, lined, "pattern", "ANSI31"), AC_OK);
+  const double pl[] = {45, 0, 0, -7.07, 7.07, 0};  // 45° lines 10 mm apart
+  ASSERT_EQ(ac_document_set_numbers(doc, lined, "pattern_lines", pl, 6), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_set_colour(doc, lined, "colour", 0x10A030FF), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  frame("draft_hatches");
+
+  EXPECT_GT(around(15, 15, 3, red), 40);  // filled
+  EXPECT_GT(around(85, 50, 3, red), 40);
+  EXPECT_EQ(around(50, 50, 3, red), 0);  // the island is empty
+  EXPECT_TRUE(paper(at(50, 50)));
+  // The pattern: green lines with paper between them, none outside the boundary.
+  // Anti-aliased hairlines at 45° are pale: count greenish pixels.
+  auto greenish = [](Rgb c) { return c.g > c.r + 40 && c.g > c.b + 20; };
+  const int g = around(200, 50, 12, greenish), p = around(200, 50, 12, paper);
+  EXPECT_GT(g, 50);
+  EXPECT_GT(p, 100);
+  EXPECT_EQ(around(270, 50, 4, greenish), 0);
+  // Picking: inside the solid fill, not in its island.
+  uint64_t picked = 0;
+  ASSERT_EQ(ac_viewport_pick(vp, 15, 15, 1, &picked), AC_OK);
+  EXPECT_EQ(picked, solid);
+  ASSERT_EQ(ac_viewport_pick(vp, 50, 50, 1, &picked), AC_OK);
+  EXPECT_EQ(picked, 0u);
+}

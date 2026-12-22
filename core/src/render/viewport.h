@@ -39,6 +39,14 @@ struct LineStyle {
   bool operator==(const LineStyle&) const = default;
 };
 
+// How one batch of 2D fills is drawn (solid hatches, wall poché).
+struct FillStyle {
+  float rgba[4] = {0, 0, 0, 1};  // sRGB, straight alpha. Pure white shows as the foreground colour.
+  bool visible = true;
+  uint8_t priority = 2;  // under highlights (3) and lines (4)
+  bool operator==(const FillStyle&) const = default;
+};
+
 // The plan view (Draft mode): world point (cx, cy) at the centre of the frame.
 struct View2D {
   double cx = 0, cy = 0;
@@ -82,6 +90,10 @@ class Viewport {
   void setLines(uint64_t key, draw2d::LineMesh mesh, const LineStyle& style);
   void setLineStyle(uint64_t key, const LineStyle& style);
   void removeLines(uint64_t key);
+  // 2D fills, keyed separately from lines.
+  void setFills(uint64_t key, draw2d::FillMesh mesh, const FillStyle& style);
+  void setFillStyle(uint64_t key, const FillStyle& style);
+  void removeFills(uint64_t key);
 
   // 2D mode: an orthographic plan view with a grid, panned and zoomed in pixels. 3D mode is the
   // orbit camera. Both show the same scene.

@@ -158,6 +158,7 @@ struct Viewport::Impl {
   utils::Entity cameraEntity, sun;
   Viewport* owner = nullptr;
   Material* lineMat = nullptr;
+  Material* fillMat = nullptr;
   float pixelRatio = 1;
 
   // 2D plan view (Draft mode).
@@ -177,6 +178,16 @@ struct Viewport::Impl {
   };
   std::map<uint64_t, Lines> lines;
   Lines gridLines[3];  // minor, major, axes
+  struct Fills {
+    utils::Entity entity;
+    VertexBuffer* vb = nullptr;
+    IndexBuffer* ib = nullptr;
+    MaterialInstance* mi = nullptr;
+    geom2d::Box2 bounds;  // world
+    FillStyle style;
+    bool inScene = false;
+  };
+  std::map<uint64_t, Fills> fills;
 
   struct Item {
     utils::Entity part, edges;
@@ -382,6 +393,81 @@ struct Viewport::Impl {
   void clearLines() {
     for (auto& [k, l] : lines) destroyLines(l);
     lines.clear();
+    for (auto& [k, f] : fills) destroyFills(f);
+    fills.clear();
+  }
+
+  // ------------------------------------------------------------- 2D fills
+  void applyFillStyle(Fills& f, const FillStyle& st) {
+    f.style = st;
+    if (!f.mi) return;
+    float r = st.rgba[0], g = st.rgba[1], b = st.rgba[2];
+    if (r >= 0.99f && g >= 0.99f && b >= 0.99f) {  // as lines: white is the foreground colour
+      r = 0.08f;
+      g = 0.09f;
+      b = 0.11f;
+    }
+    f.mi->setParameter("color", float4{srgbToLinear(r), srgbToLinear(g), srgbToLinear(b), std::clamp(st.rgba[3], 0.f, 1.f)});
+    auto& rm = engine->getRenderableManager();
+    rm.setPriority(rm.getInstance(f.entity), std::min<uint8_t>(st.priority, 7));
+    if (st.visible != f.inScene) {
+      if (st.visible) {
+        scene->addEntity(f.entity);
+      } else {
+        scene->remove(f.entity);
+      }
+      f.inScene = st.visible;
+    }
+  }
+
+  void destroyFills(Fills& f) {
+    if (!f.entity.isNull()) {
+      scene->remove(f.entity);
+      engine->destroy(f.entity);
+      utils::EntityManager::get().destroy(f.entity);
+      f.entity = {};
+    }
+    if (f.vb) engine->destroy(f.vb), f.vb = nullptr;
+    if (f.ib) engine->destroy(f.ib), f.ib = nullptr;
+    if (f.mi) engine->destroy(f.mi), f.mi = nullptr;
+    f.inScene = false;
+    f.bounds = {};
+  }
+
+  void buildFills(Fills& f, draw2d::FillMesh&& m, const FillStyle& st) {
+    destroyFills(f);
+    f.style = st;
+    if (m.indices.empty()) return;
+    const size_t nv = m.xy.size() / 2, ni = m.indices.size();
+    auto* verts = new std::vector<float>(std::move(m.xy));
+    auto* idx = new std::vector<uint32_t>(std::move(m.indices));
+    f.vb = VertexBuffer::Builder()
+               .vertexCount(uint32_t(nv))
+               .bufferCount(1)
+               .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT2, 0, 8)
+               .build(*engine);
+    f.vb->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(verts->data(), nv * 8, freeVector<float>, verts));
+    f.ib = IndexBuffer::Builder().indexCount(uint32_t(ni)).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
+    f.ib->setBuffer(*engine,
+                    IndexBuffer::BufferDescriptor(idx->data(), ni * sizeof(uint32_t), freeVector<uint32_t>, idx));
+    f.mi = fillMat->createInstance();
+    f.entity = utils::EntityManager::get().create();
+    const float3 lo{float(m.bounds.min.x - m.origin.x), float(m.bounds.min.y - m.origin.y), -1.f};
+    const float3 hi{float(m.bounds.max.x - m.origin.x), float(m.bounds.max.y - m.origin.y), 1.f};
+    RenderableManager::Builder(1)
+        .boundingBox(Box().set(lo, hi))
+        .material(0, f.mi)
+        .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, f.vb, f.ib, 0, ni)
+        .culling(false)
+        .castShadows(false)
+        .receiveShadows(false)
+        .priority(std::min<uint8_t>(st.priority, 7))
+        .build(*engine, f.entity);
+    auto& tcm = engine->getTransformManager();
+    tcm.create(f.entity);
+    tcm.setTransform(tcm.getInstance(f.entity), mat4::translation(double3{m.origin.x, m.origin.y, 0.0}));
+    f.bounds = m.bounds;
+    applyFillStyle(f, st);
   }
 
   // The grid of the plan view: minor lines at least 8 logical pixels apart (a power of ten mm),
@@ -536,6 +622,9 @@ struct Viewport::Impl {
     geom2d::Box2 b;
     for (const auto& [k, l] : lines) {
       if (l.inScene) b.add(l.bounds);
+    }
+    for (const auto& [k, f] : fills) {
+      if (f.inScene) b.add(f.bounds);
     }
     for (const auto& [k, it] : items) {
       if (!it.hasBounds || !it.visible) continue;
@@ -748,6 +837,30 @@ void Viewport::removeLines(uint64_t key) {
     if (found == i.lines.end()) return;
     i.destroyLines(found->second);
     i.lines.erase(found);
+  });
+  requestFrame();
+}
+
+void Viewport::setFills(uint64_t key, draw2d::FillMesh mesh, const FillStyle& style) {
+  auto shared = std::make_shared<draw2d::FillMesh>(std::move(mesh));
+  post([key, shared, style](Impl& i) { i.buildFills(i.fills[key], std::move(*shared), style); });
+  requestFrame();
+}
+
+void Viewport::setFillStyle(uint64_t key, const FillStyle& style) {
+  post([key, style](Impl& i) {
+    auto found = i.fills.find(key);
+    if (found != i.fills.end()) i.applyFillStyle(found->second, style);
+  });
+  requestFrame();
+}
+
+void Viewport::removeFills(uint64_t key) {
+  post([key](Impl& i) {
+    auto found = i.fills.find(key);
+    if (found == i.fills.end()) return;
+    i.destroyFills(found->second);
+    i.fills.erase(found);
   });
   requestFrame();
 }
@@ -1022,9 +1135,10 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
     i.litMat = Material::Builder().package(AIOCAD_MAT_CAD_LIT, AIOCAD_MAT_CAD_LIT_SIZE).build(*i.engine);
     i.edgeMat = Material::Builder().package(AIOCAD_MAT_CAD_EDGE, AIOCAD_MAT_CAD_EDGE_SIZE).build(*i.engine);
     i.lineMat = Material::Builder().package(AIOCAD_MAT_CAD_LINE, AIOCAD_MAT_CAD_LINE_SIZE).build(*i.engine);
+    i.fillMat = Material::Builder().package(AIOCAD_MAT_CAD_FILL, AIOCAD_MAT_CAD_FILL_SIZE).build(*i.engine);
     // Drawings far from the origin (site coordinates): batch origins in double precision.
     i.engine->getTransformManager().setAccurateTranslationsEnabled(true);
-    if (!i.litMat || !i.edgeMat || !i.lineMat) throw Error(ErrorKind::Render, "material package rejected (version mismatch?)");
+    if (!i.litMat || !i.edgeMat || !i.lineMat || !i.fillMat) throw Error(ErrorKind::Render, "material package rejected (version mismatch?)");
     i.edgeMi = i.edgeMat->createInstance();
     i.edgeMi->setParameter("color", float3{0.05f, 0.07f, 0.10f});
 #if defined(__ANDROID__)
@@ -1099,6 +1213,7 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
   e->destroy(i.litMat);
   e->destroy(i.edgeMat);
   e->destroy(i.lineMat);
+  e->destroy(i.fillMat);
   e->destroy(i.ibl);
   if (i.grading) e->destroy(i.grading);
   e->destroy(i.sun);

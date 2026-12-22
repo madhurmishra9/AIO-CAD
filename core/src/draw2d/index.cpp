@@ -109,6 +109,13 @@ double distanceTo(const Item& item, Vec2 p, bool area, const PartFilter& filter)
       if (s.size() == 1) best = std::min(best, geom2d::dist(p, s[0]));
       for (size_t i = 0; i + 1 < s.size(); ++i) best = std::min(best, segmentDistance(p, s[i], s[i + 1]));
     }
+    // Fills are hit anywhere inside, and near their edges.
+    for (const Polygon& f : part.fills) {
+      if (contains(f, p)) return 0;
+      for (const Stroke& r : f) {
+        for (size_t i = 0, n = r.size(); i < n; ++i) best = std::min(best, segmentDistance(p, r[i], r[(i + 1) % n]));
+      }
+    }
   }
   return best;
 }
@@ -119,6 +126,12 @@ bool inside(const Item& item, const Box2& b, const PartFilter& filter) {
     if (filter && !filter(part)) continue;
     for (const Stroke& s : part.strokes) {
       for (Vec2 q : s) {
+        if (!b.contains(q)) return false;
+        any = true;
+      }
+    }
+    for (const Polygon& f : part.fills) {
+      for (Vec2 q : f[0]) {
         if (!b.contains(q)) return false;
         any = true;
       }
@@ -135,6 +148,14 @@ bool crosses(const Item& item, const Box2& b, const PartFilter& filter) {
       if (s.size() == 1 && b.contains(s[0])) return true;
       for (size_t i = 0; i + 1 < s.size(); ++i) {
         if (segmentTouches(s[i], s[i + 1], b)) return true;
+      }
+    }
+    for (const Polygon& f : part.fills) {
+      if (contains(f, b.min)) return true;  // the box is inside the fill
+      for (const Stroke& r : f) {
+        for (size_t i = 0, n = r.size(); i < n; ++i) {
+          if (segmentTouches(r[i], r[(i + 1) % n], b)) return true;
+        }
       }
     }
   }

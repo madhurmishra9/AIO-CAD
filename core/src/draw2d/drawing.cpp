@@ -72,6 +72,7 @@ void transformStrokes(std::vector<Stroke>& strokes, const Affine& m) {
 
 void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, const Affine& m, double scale,
               const Style* byBlock, EntityId insertLayer, int depth, Item& out);
+void addPart(Item& out, EntityId layer, const Style& style, std::vector<Stroke> strokes, std::vector<Polygon> fills);
 
 }  // namespace
 
@@ -273,22 +274,65 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
     return;
   } else if (e.type == "dimension") {
     strokes = dimensionStrokes(e, DimStyle::of(scene.find(doc::kDocumentEntity)), tol);
+  } else if (e.type == "hatch") {
+    std::vector<Stroke> loops = hatchLoops(e, tol);
+    transformStrokes(loops, m);
+    std::vector<Polygon> area = fillPolygons(loops);
+    if (area.empty()) return;
+    for (const auto& p : area) {
+      for (Vec2 q : p[0]) out.bounds.add(q);
+    }
+    const std::string* pattern = prop<std::string>(e, "pattern");
+    const doc::Numbers* lines = prop<doc::Numbers>(e, "pattern_lines");
+    Style st = style;
+    if (pattern && *pattern != "SOLID" && lines && !lines->empty()) {
+      // Pattern lines are stored in world units (DXF): through a block they move with it.
+      std::vector<PatternFamily> families = parsePatternLines(*lines);
+      for (auto& f : families) {
+        const Vec2 dir = m.applyVector(geom2d::polar(f.angle * doc::kDegToRad));
+        f.angle = geom2d::angleOf(dir) / doc::kDegToRad;
+        f.base = m.apply(f.base);
+        f.offset = m.applyVector(f.offset);
+        const double k = geom2d::norm(dir);
+        for (double& x : f.dashes) x *= k;
+      }
+      if (!patternStrokes(area, families, kMaxPatternSegments, strokes)) {
+        strokes.clear();
+        out.simplified = true;
+        st.rgba = (st.rgba & 0xFFFFFF00u) | std::min<uint32_t>(st.rgba & 0xFF, kTintAlpha);
+        addPart(out, layer, st, {}, std::move(area));
+        return;
+      }
+      for (const auto& s : strokes) {
+        for (Vec2 q : s) out.bounds.add(q);
+      }
+      addPart(out, layer, st, std::move(strokes), {});
+      return;
+    }
+    // SOLID, or a named pattern whose lines aren't known: filled.
+    addPart(out, layer, st, {}, std::move(area));
+    return;
   } else {
-    return;  // blocks, raw DXF, settings
+    return;  // blocks, raw DXF, settings, plan objects
   }
   if (strokes.empty()) return;
   transformStrokes(strokes, m);
   for (const auto& st : strokes) {
     for (Vec2 p : st) out.bounds.add(p);
   }
-  // Merge into a part with the same layer and style.
+  addPart(out, layer, style, std::move(strokes), {});
+}
+
+// Merges into a part with the same layer and style.
+void addPart(Item& out, EntityId layer, const Style& style, std::vector<Stroke> strokes, std::vector<Polygon> fills) {
   for (auto& part : out.parts) {
     if (part.layer == layer && part.style == style) {
       for (auto& st : strokes) part.strokes.push_back(std::move(st));
+      for (auto& f : fills) part.fills.push_back(std::move(f));
       return;
     }
   }
-  out.parts.push_back({layer, style, std::move(strokes)});
+  out.parts.push_back({layer, style, std::move(strokes), std::move(fills)});
 }
 
 }  // namespace
@@ -332,6 +376,44 @@ void LineMesh::append(const Stroke& s) {
     bounds.add(s[i]);
   }
   bounds.add(s.back());
+}
+
+std::map<BatchKey, FillMesh> batchFills(const std::vector<const Item*>& items, Vec2 origin) {
+  std::map<BatchKey, FillMesh> out;
+  for (const Item* it : items) {
+    for (const Part& p : it->parts) {
+      if (p.fills.empty()) continue;
+      auto [m, inserted] = out.try_emplace(BatchKey{p.layer, p.style});
+      if (inserted) m->second.origin = origin;
+      for (const auto& f : p.fills) m->second.append(f);
+    }
+  }
+  return out;
+}
+
+std::vector<Stroke> hatchLoops(const doc::Entity& e, double tol) {
+  std::vector<Stroke> out;
+  const doc::Points* v = prop<doc::Points>(e, "vertices");
+  const doc::Numbers* loops = prop<doc::Numbers>(e, "loops");
+  if (!v || !loops) return out;
+  size_t at = 0;
+  for (double n : *loops) {
+    const size_t count = size_t(n);
+    if (at + count > v->size()) break;
+    geom2d::Polyline pl;
+    pl.closed = true;
+    for (size_t i = at; i < at + count; ++i) pl.vertices.push_back({{(*v)[i].x, (*v)[i].y}, (*v)[i].w});
+    at += count;
+    Stroke s;
+    for (const auto& seg : geom2d::segments(pl)) {
+      auto pts = geom2d::tessellate(seg.curve, tol, 100000);
+      if (seg.reversed) std::reverse(pts.begin(), pts.end());
+      for (size_t i = s.empty() ? 0 : 1; i < pts.size(); ++i) s.push_back(pts[i]);
+    }
+    if (s.size() > 1 && s.front() == s.back()) s.pop_back();
+    if (s.size() >= 3) out.push_back(std::move(s));
+  }
+  return out;
 }
 
 std::map<BatchKey, LineMesh> batch(const std::vector<const Item*>& items, Vec2 origin) {

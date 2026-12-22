@@ -121,9 +121,11 @@ add_library(aiocad_draw2d STATIC
   src/draw2d/dimension.cpp
   src/draw2d/index.cpp
   src/draw2d/snap.cpp
+  src/draw2d/fill.cpp
   "${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp"
 )
-target_link_libraries(aiocad_draw2d PUBLIC aiocad_document)
+target_link_libraries(aiocad_draw2d PUBLIC aiocad_document PRIVATE aiocad_clipper2)
+target_include_directories(aiocad_draw2d SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/earcut/include")
 target_include_directories(aiocad_draw2d PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 
 # DXF import and export (ADR-016) through libdxfrw.
@@ -133,10 +135,10 @@ add_library(aiocad_dxf STATIC src/io/dxf_import.cpp src/io/dxf_export.cpp src/io
 target_link_libraries(aiocad_dxf PUBLIC aiocad_document PRIVATE aiocad_io aiocad_draw2d aiocad_dxfrw)
 target_include_directories(aiocad_dxf SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 
-# Vendored: Clipper2 (polygon booleans, offsets, triangulation), see third_party/VENDORED.md.
+# Vendored: Clipper2 (polygon booleans, offsets, open-path clipping), see third_party/VENDORED.md.
 set(_clipper "${CMAKE_CURRENT_LIST_DIR}/../third_party/clipper2")
 add_library(aiocad_clipper2 STATIC "${_clipper}/src/clipper.engine.cpp" "${_clipper}/src/clipper.offset.cpp"
-            "${_clipper}/src/clipper.rectclip.cpp" "${_clipper}/src/clipper.triangulation.cpp")
+            "${_clipper}/src/clipper.rectclip.cpp")  # not its triangulator (beta): earcut triangulates
 target_include_directories(aiocad_clipper2 SYSTEM PUBLIC "${_clipper}/include")
 if(NOT MSVC)
   target_compile_options(aiocad_clipper2 PRIVATE -w)
@@ -242,7 +244,7 @@ endif()
 if(AIOCAD_WITH_RENDER)
   include(Filament)
   set(AIOCAD_MATERIALS_DIR "${AIOCAD_DEPS_DIR}/materials/${FILAMENT_VERSION}" CACHE PATH "Compiled .filamat")
-  set(_mats "${AIOCAD_MATERIALS_DIR}/cad_lit.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge.filamat;${AIOCAD_MATERIALS_DIR}/cad_line.filamat")
+  set(_mats "${AIOCAD_MATERIALS_DIR}/cad_lit.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge.filamat;${AIOCAD_MATERIALS_DIR}/cad_line.filamat;${AIOCAD_MATERIALS_DIR}/cad_fill.filamat")
   foreach(_m IN LISTS _mats)
     if(NOT EXISTS "${_m}")
       message(FATAL_ERROR "Material ${_m} missing. Run: tools/build_materials.sh")
@@ -273,7 +275,7 @@ if(AIOCAD_WITH_RENDER)
   add_custom_command(
     OUTPUT "${_gen}/aiocad_materials.c" "${_gen}/aiocad_materials.h"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_gen}"
-    COMMAND ${CMAKE_COMMAND} "-DINPUTS=${_mats}" "-DNAMES=AIOCAD_MAT_CAD_LIT;AIOCAD_MAT_CAD_EDGE;AIOCAD_MAT_CAD_LINE"
+    COMMAND ${CMAKE_COMMAND} "-DINPUTS=${_mats}" "-DNAMES=AIOCAD_MAT_CAD_LIT;AIOCAD_MAT_CAD_EDGE;AIOCAD_MAT_CAD_LINE;AIOCAD_MAT_CAD_FILL"
             "-DOUT_C=${_gen}/aiocad_materials.c" "-DOUT_H=${_gen}/aiocad_materials.h"
             "-DEXTRA_H=#define AIOCAD_FILAMENT_VERSION \"${FILAMENT_VERSION}\""
             -P "${CMAKE_CURRENT_LIST_DIR}/cmake/bin2c.cmake"

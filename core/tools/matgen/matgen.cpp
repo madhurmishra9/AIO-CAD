@@ -171,6 +171,30 @@ void material(inout MaterialInputs material) {
     }
   }
 
+  {  // 2D fills (ADR-007 amendment): solid hatches, wall poché, tinted fine hatches. Triangles
+     // in world mm, one colour per batch, blended under the lines.
+    MaterialBuilder b;
+    b.name("cad_fill")
+        .shading(MaterialBuilder::Shading::UNLIT)
+        .blending(MaterialBuilder::BlendingMode::TRANSPARENT)
+        .depthWrite(false)
+        .depthCulling(false)
+        .doubleSided(true)
+        .parameter("color", MaterialBuilder::UniformType::FLOAT4)  // linear, straight alpha
+        .material(R"GLSL(
+void material(inout MaterialInputs material) {
+    prepareMaterial(material);
+    vec4 c = materialParams.color;
+    material.baseColor = vec4(c.rgb * c.a, c.a);
+}
+)GLSL");
+    filamat::Package pkg = common(b).build(js);
+    if (!pkg.isValid() || !write(out + "/cad_fill.filamat", pkg)) {
+      std::fprintf(stderr, "matgen: cad_fill failed\n");
+      rc = 1;
+    }
+  }
+
   filament::Engine::destroy(&engine);
   MaterialBuilder::shutdown();
   if (rc == 0) std::printf("matgen: wrote materials to %s\n", out.c_str());

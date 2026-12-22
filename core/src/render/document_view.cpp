@@ -61,7 +61,8 @@ bool boolOf(const doc::Entity& e, const char* prop, bool fallback) {
 
 // Entities drawn on their own (block members are drawn through their inserts).
 bool drawnType(std::string_view type) {
-  return doc::isCurveType(type) || type == "point" || type == "text" || type == "insert" || type == "dimension";
+  return doc::isCurveType(type) || type == "point" || type == "text" || type == "insert" || type == "dimension" ||
+         type == "hatch";
 }
 bool topLevel(const doc::Entity& e) { return refOf(e, "owner") == doc::kNoEntity; }
 bool straight(std::string_view type) { return type == "line" || type == "point"; }
@@ -98,6 +99,17 @@ LineStyle lineStyleOf(const draw2d::BatchKey& key, bool visible, double ltscale)
     st.patternCount = int(std::min<size_t>(pat.size(), draw2d::kMaxPatternEntries));
     for (int k = 0; k < st.patternCount; ++k) st.pattern[k] = float(pat[size_t(k)] * ltscale);
   }
+  st.visible = visible;
+  return st;
+}
+
+FillStyle fillStyleOf(const draw2d::BatchKey& key, bool visible) {
+  FillStyle st;
+  const uint32_t c = key.style.rgba;
+  st.rgba[0] = float((c >> 24) & 0xFF) / 255.0f;
+  st.rgba[1] = float((c >> 16) & 0xFF) / 255.0f;
+  st.rgba[2] = float((c >> 8) & 0xFF) / 255.0f;
+  st.rgba[3] = float(c & 0xFF) / 255.0f;
   st.visible = visible;
   return st;
 }
@@ -319,6 +331,7 @@ struct DocumentView::State {
         if (members != s.batchMembers.end()) s.batchMembers.erase(members);
         if (handle != s.batchHandles.end()) {
           s.viewport->removeLines(handle->second);
+          s.viewport->removeFills(handle->second);
           s.batchHandles.erase(handle);
         }
         continue;
@@ -329,18 +342,31 @@ struct DocumentView::State {
       for (doc::EntityId id : members->second) b.add(s.drawn.at(id).item.bounds);
       // A round origin near the batch: float vertices stay small and exact for grid-aligned input.
       mesh.origin = b.empty() ? geom2d::Vec2{} : geom2d::Vec2{std::round(b.centre().x), std::round(b.centre().y)};
+      draw2d::FillMesh fills;
+      fills.origin = mesh.origin;
       for (doc::EntityId id : members->second) {
         for (const auto& part : s.drawn.at(id).item.parts) {
           if (part.layer != key.layer || !(part.style == key.style)) continue;
           for (const auto& st : part.strokes) mesh.append(st);
+          for (const auto& f : part.fills) fills.append(f);
         }
       }
-      s.viewport->setLines(handle->second, std::move(mesh), lineStyleOf(key, s.layerVisible(key.layer), s.ltscale));
+      if (mesh.vertices.empty()) {
+        s.viewport->removeLines(handle->second);
+      } else {
+        s.viewport->setLines(handle->second, std::move(mesh), lineStyleOf(key, s.layerVisible(key.layer), s.ltscale));
+      }
+      if (fills.indices.empty()) {
+        s.viewport->removeFills(handle->second);
+      } else {
+        s.viewport->setFills(handle->second, std::move(fills), fillStyleOf(key, s.layerVisible(key.layer)));
+      }
     }
     if (layersChanged || u.restyle) {
       for (const auto& [key, handle] : s.batchHandles) {
         if (dirty.count(key)) continue;
         s.viewport->setLineStyle(handle, lineStyleOf(key, s.layerVisible(key.layer), s.ltscale));
+        s.viewport->setFillStyle(handle, fillStyleOf(key, s.layerVisible(key.layer)));
       }
       highlight = true;
     }
@@ -362,6 +388,12 @@ struct DocumentView::State {
         for (const auto& part : it->second.item.parts) {
           if (!s.layerVisible(part.layer)) continue;
           for (const auto& st : part.strokes) mesh.append(st);
+          for (const auto& f : part.fills) {  // fills are outlined
+            for (draw2d::Stroke r : f) {
+              if (!r.empty()) r.push_back(r.front());
+              mesh.append(r);
+            }
+          }
         }
       }
       if (mesh.vertices.empty()) {

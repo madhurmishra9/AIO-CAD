@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "document/value.h"
+#include "draw2d/fill.h"
 #include "draw2d/font.h"
 #include "geom2d/geom2d.h"
 
@@ -52,12 +53,14 @@ struct Part {
   EntityId layer = 0;  // decides visibility (members of a block on layer 0 take the insert's)
   Style style;
   std::vector<Stroke> strokes;  // world mm
+  std::vector<Polygon> fills;   // world mm, filled in the style's colour under the strokes
 };
 
 struct Item {
   EntityId id = 0;
   std::vector<Part> parts;
   geom2d::Box2 bounds;
+  bool simplified = false;  // a hatch pattern too fine for its area, shown as a tint
 };
 
 struct DrawOptions {
@@ -66,8 +69,8 @@ struct DrawOptions {
   double ltscale = 1.0;     // the document's line type scale (the viewport applies it)
 };
 
-// The drawing of one entity: lines, curves, polylines, points, text, dimensions and inserts.
-// Other types (raw DXF, blocks themselves) draw nothing.
+// The drawing of one entity: lines, curves, polylines, points, text, dimensions, hatches and
+// inserts. Other types (raw DXF, blocks themselves, plan objects) draw nothing here.
 Item draw(const Scene& scene, const doc::Entity& e, const DrawOptions& opt);
 
 // The resolved style of an entity (through its layer; `byBlock` is the insert's style inside a
@@ -107,5 +110,11 @@ struct BatchKey {
 
 // Groups the parts of items into one mesh per layer and style.
 std::map<BatchKey, LineMesh> batch(const std::vector<const Item*>& items, geom2d::Vec2 origin);
+std::map<BatchKey, FillMesh> batchFills(const std::vector<const Item*>& items, geom2d::Vec2 origin);
+
+// The loops of a hatch entity as closed strokes (bulges tessellated to `tolerance`).
+std::vector<Stroke> hatchLoops(const doc::Entity& hatch, double tolerance);
+// A hatch tinted instead of patterned: its colour at this alpha.
+constexpr uint32_t kTintAlpha = 0x40;
 
 }  // namespace aiocad::draw2d
