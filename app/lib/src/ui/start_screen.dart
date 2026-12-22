@@ -11,6 +11,7 @@ import '../services/file_dialogs.dart';
 import '../services/recovery_store.dart';
 import 'about_screen.dart';
 import 'dialogs.dart';
+import 'file_thumbnail.dart';
 
 /// New / Open, crash recovery, recent files, and (phones, tablets) the documents on the device.
 class StartScreen extends StatelessWidget {
@@ -116,7 +117,7 @@ class StartScreen extends StatelessWidget {
                 Text(l.recentFiles, style: theme.textTheme.titleMedium),
                 for (final f in ws.recent)
                   ListTile(
-                    leading: const Icon(Icons.history),
+                    leading: FileThumbnail(core: ws.services.core, path: f.path, icon: Icons.history),
                     title: Text(f.name),
                     subtitle: Text('${f.path}\n${l.openedAt(f.openedAt)}'),
                     isThreeLine: true,
@@ -128,7 +129,7 @@ class StartScreen extends StatelessWidget {
                 Text(l.onThisDevice, style: theme.textTheme.titleMedium),
                 for (final f in ws.deviceDocuments)
                   ListTile(
-                    leading: const Icon(Icons.description_outlined),
+                    leading: FileThumbnail(core: ws.services.core, path: f.path, icon: Icons.description_outlined),
                     title: Text(p.basenameWithoutExtension(f.path)),
                     onTap: engineMissing ? null : () => _open(context, f.path),
                   ),

@@ -10,6 +10,7 @@
 
 #include "error.h"
 #include "io/atomic_file.h"
+#include "io/thumbnail.h"
 
 namespace aiocad::io {
 
@@ -20,6 +21,7 @@ namespace {
 
 constexpr const char* kManifest = "manifest.json";
 constexpr const char* kDocument = "document.json";
+constexpr const char* kThumbnail = "thumb.png";
 constexpr const char* kFormatName = "aiocad";
 // Fixed member timestamps keep saved files byte-identical for identical documents.
 constexpr MZ_TIME_T kMemberTime = 1577836800;  // 2020-01-01
@@ -310,6 +312,14 @@ std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress
   try {
     addMember(zip, kManifest, manifest);
     addMember(zip, kDocument, document);
+    checkCancel(progress);
+    // The thumbnail is a convenience: a drawing it can't render still saves.
+    std::vector<uint8_t> thumb;
+    try {
+      thumb = thumbnailPng(snap.entities);
+    } catch (const Error&) {
+    }
+    if (!thumb.empty()) addMember(zip, kThumbnail, std::string(thumb.begin(), thumb.end()));
     checkCancel(progress);
     if (!mz_zip_writer_finalize_heap_archive(&zip, &buf, &size)) throw Error(ErrorKind::Internal, "zip: finalize failed");
   } catch (...) {

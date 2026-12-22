@@ -153,6 +153,28 @@ class AiocadDocument implements Finalizable {
     }
   }
 
+  /// The PNG thumbnail saved in a .aiocad file, without loading it; empty if it has none.
+  static AiocadJob<Uint8List> readThumbnail(AiocadCore core, String path) {
+    final cPath = path.toNativeUtf8();
+    try {
+      return AiocadJob.start(core, (cb, out) => core.raw.ac_job_thumbnail(cPath.cast(), cb, nullptr, out), (core, job) {
+        return using((arena) {
+          final bytes = arena<Pointer<ac_bytes>>();
+          final token = arena<Uint64>();
+          core.check(core.raw.ac_job_take_bytes(job, bytes, token));
+          try {
+            final size = core.raw.ac_bytes_size(bytes.value);
+            return size == 0 ? Uint8List(0) : Uint8List.fromList(core.raw.ac_bytes_data(bytes.value).asTypedList(size));
+          } finally {
+            core.raw.ac_bytes_destroy(bytes.value);
+          }
+        });
+      });
+    } finally {
+      calloc.free(cPath);
+    }
+  }
+
   static DxfImport _takeDxfImport(AiocadCore core, Pointer<ac_job> job) {
     final report = _report(core, job);
     return (document: _takeDocument(core, job), report: report);

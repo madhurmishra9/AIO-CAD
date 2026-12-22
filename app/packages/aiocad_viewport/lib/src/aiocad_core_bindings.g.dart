@@ -2174,6 +2174,38 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ac_job>, ffi.Pointer<ffi.Pointer<ac_document>>)
       >();
 
+  /// The 256 px PNG thumbnail saved in a .aiocad file, reading only that member (for file lists).
+  /// Take it with ac_job_take_bytes (the save token is 0); it is empty if the file has none.
+  int ac_job_thumbnail(
+    ffi.Pointer<ffi.Char> path,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_thumbnail(path, cb, user_data, out);
+  }
+
+  late final _ac_job_thumbnailPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_thumbnail');
+  late final _ac_job_thumbnail = _ac_job_thumbnailPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ffi.Char>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
   /// Block until finished (timeout_ms < 0: no limit). AC_OK when finished, AC_ERR_STATE on timeout.
   int ac_job_wait(ffi.Pointer<ac_job> job, int timeout_ms) {
     return _ac_job_wait(job, timeout_ms);

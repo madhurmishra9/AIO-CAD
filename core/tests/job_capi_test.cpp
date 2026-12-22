@@ -239,3 +239,28 @@ TEST(JobCApi, DxfRejectsGarbageAndOtherJobs) {
   ac_job_destroy(job);
   ac_document_destroy(d);
 }
+
+TEST(JobCApi, Thumbnail) {
+  const std::string path = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/thumb_job.aiocad";
+  ac_document* d = sampleDoc();
+  ASSERT_EQ(ac_document_save(d, path.c_str()), AC_OK);
+  ac_document_destroy(d);
+  ac_job* job = nullptr;
+  ASSERT_EQ(ac_job_thumbnail(path.c_str(), nullptr, nullptr, &job), AC_OK);
+  ASSERT_EQ(ac_job_wait(job, 30000), AC_OK);
+  ac_bytes* bytes = nullptr;
+  uint64_t token = 1;
+  ASSERT_EQ(ac_job_take_bytes(job, &bytes, &token), AC_OK);
+  EXPECT_EQ(token, 0u);
+  ASSERT_GT(ac_bytes_size(bytes), 8u);
+  EXPECT_EQ(std::string(reinterpret_cast<const char*>(ac_bytes_data(bytes)) + 1, 3), "PNG");
+  ac_bytes_destroy(bytes);
+  ac_job_destroy(job);
+
+  ASSERT_EQ(ac_job_thumbnail("/nonexistent/x.aiocad", nullptr, nullptr, &job), AC_OK);
+  ASSERT_EQ(ac_job_wait(job, 30000), AC_OK);
+  int32_t status = AC_OK;
+  EXPECT_EQ(ac_job_status(job, &status), AC_OK);
+  EXPECT_EQ(status, AC_ERR_IO);
+  ac_job_destroy(job);
+}

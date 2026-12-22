@@ -3,7 +3,8 @@
 //   manifest.json   {"format": "aiocad", "schema": 1, "app": "<version>"}
 //   document.json   {"next_id": N, "entities": [{"id", "type", "name", "props": {name: {kind: value}},
 //                                                  "exprs": {name: "expression"} (optional)}]}
-// Reserved for later schemas: thumb.png, shapes/ (OCCT B-rep cache, M5).
+// Also thumb.png (io/thumbnail.h), which loading ignores. Reserved for later: shapes/ (OCCT
+// B-rep cache, M5).
 // Files are untrusted input: sizes are bounded, everything is validated, and unknown or newer
 // formats are rejected with a readable error.
 #pragma once

@@ -223,6 +223,8 @@ void main() {
     await settle(tester);
     expect(app.workspace.sessions, isEmpty);
     expect(find.text('Recent files'), findsOneWidget);
+    // The recent file shows the thumbnail saved in it.
+    await settleUntil(tester, () => find.byType(Image).evaluate().isNotEmpty, 'the thumbnail');
 
     await tester.tap(find.text('part'));
     await settle(tester);

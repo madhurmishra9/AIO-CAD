@@ -254,6 +254,20 @@ void main() {
       );
     });
 
+    test('thumbnails are saved and read back without loading', () async {
+      final doc = AiocadDocument.create(core);
+      doc.edit('Add box', () => doc.createEntity('box'));
+      final path = '${tmp.path}/thumb.aiocad';
+      await doc.save(path).result;
+      final png = await AiocadDocument.readThumbnail(core, path).result;
+      expect(png.sublist(1, 4), 'PNG'.codeUnits);
+      doc.dispose();
+      final empty = AiocadDocument.create(core);
+      await empty.save(path).result;
+      expect(await AiocadDocument.readThumbnail(core, path).result, isEmpty);
+      empty.dispose();
+    });
+
     test('DXF report JSON', () {
       final r = DxfReport.fromJson(
           '{"version":"AC1027","converted":3,"kept":{"HATCH":2},"left_out":{"IMAGE":1},"notes":["n"]}');

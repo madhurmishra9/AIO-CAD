@@ -8,6 +8,7 @@
 #include "capi/handles.h"
 #include "io/aiocad_file.h"
 #include "io/dxf.h"
+#include "io/thumbnail.h"
 #include "jobs/job.h"
 
 using aiocad::Progress;
@@ -147,6 +148,17 @@ int32_t ac_job_report(const ac_job* j, char* buf, size_t capacity, size_t* out_l
   return AC_OK;
 }
 
+int32_t ac_job_thumbnail(const char* path, ac_job_callback cb, void* user, ac_job** out) {
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  return startJob(
+      [p = std::string(path)](ac_job_state& s, Progress&) {
+        auto b = std::make_unique<ac_bytes>();
+        b->data = io::readThumbnail(p);
+        s.bytes = std::move(b);
+      },
+      cb, user, out);
+}
+
 double ac_job_progress(const ac_job* j) { return j ? j->job->fraction() : 0.0; }
 
 void ac_job_cancel(ac_job* j) {
@@ -203,7 +215,7 @@ int32_t ac_job_take_bytes(ac_job* j, ac_bytes** out, uint64_t* out_save_token) {
   if (!j->job->finished()) return fail(AC_ERR_STATE, "job still running");
   std::string message;
   if (finalStatus(j, &message) != AC_OK) return fail(AC_ERR_STATE, "job failed: " + message);
-  if (!j->state->bytes) return fail(AC_ERR_STATE, "no bytes (not a serialize job, or already taken)");
+  if (!j->state->bytes) return fail(AC_ERR_STATE, "no bytes (not a serialize or thumbnail job, or already taken)");
   *out = j->state->bytes.release();
   *out_save_token = j->state->saveToken;
   return AC_OK;

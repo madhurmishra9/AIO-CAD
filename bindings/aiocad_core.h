@@ -332,6 +332,12 @@ AC_API int32_t ac_job_export_dxf(ac_document* doc, const char* path, const char*
  * convention. AC_ERR_STATE while running or for other jobs; "" if the job failed. */
 AC_API int32_t ac_job_report(const ac_job* job, char* buf, size_t capacity, size_t* out_len);
 
+/**
+ * The 256 px PNG thumbnail saved in a .aiocad file, reading only that member (for file lists).
+ * Take it with ac_job_take_bytes (the save token is 0); it is empty if the file has none.
+ */
+AC_API int32_t ac_job_thumbnail(const char* path, ac_job_callback cb, void* user_data, ac_job** out);
+
 /** Fraction done, 0..1. [any thread] */
 AC_API double ac_job_progress(const ac_job* job);
 /** Ask the job to stop; it then finishes with AC_ERR_CANCELLED unless it was past the point of no
