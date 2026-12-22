@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <thread>
@@ -286,4 +287,48 @@ TEST(Document, ConcurrentReadersSeeCommittedStates) {
   reader.join();
   EXPECT_EQ(torn.load(), 0);
   EXPECT_GT(reads.load(), 0);
+}
+
+TEST(Document, RemoveListenerWaitsForRunningNotification) {
+  Document d;
+  std::atomic<bool> inside{false}, release{false}, removed{false};
+  std::atomic<int> callsAfterRemove{0};
+  const uint64_t token = d.addListener([&](uint64_t, const std::vector<EntityId>&) {
+    if (removed) ++callsAfterRemove;
+    inside = true;
+    while (!release) std::this_thread::yield();
+  });
+  std::thread editor([&] {
+    d.begin("edit");
+    d.set(kDefaultLayer, "visible", false);
+    d.commit();
+  });
+  while (!inside) std::this_thread::yield();
+  std::thread remover([&] {
+    d.removeListener(token);  // must block until the listener returns
+    removed = true;
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  EXPECT_FALSE(removed.load());
+  release = true;
+  editor.join();
+  remover.join();
+  EXPECT_TRUE(removed.load());
+  d.begin("again");
+  d.set(kDefaultLayer, "visible", true);
+  d.commit();
+  EXPECT_EQ(callsAfterRemove.load(), 0);
+
+  // Removing from inside a listener doesn't deadlock.
+  uint64_t self = 0;
+  int calls = 0;
+  self = d.addListener([&](uint64_t, const std::vector<EntityId>&) {
+    ++calls;
+    d.removeListener(self);
+  });
+  d.begin("x");
+  d.set(kDefaultLayer, "locked", true);
+  d.commit();
+  d.undo();
+  EXPECT_EQ(calls, 1);
 }

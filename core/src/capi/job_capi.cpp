@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// C ABI: background jobs (bindings/aiocad_core.h, "jobs"; ADR-009).
+#include <chrono>
+#include <string>
+
+#include "aiocad_core.h"
+#include "capi/guard.h"
+#include "capi/handles.h"
+#include "io/aiocad_file.h"
+#include "jobs/job.h"
+
+using aiocad::Progress;
+using aiocad::capi::copyOut;
+using aiocad::capi::fail;
+using aiocad::capi::guarded;
+using aiocad::capi::statusOf;
+namespace doc = aiocad::doc;
+namespace io = aiocad::io;
+namespace jobs = aiocad::jobs;
+
+namespace {
+
+// Starts `work` (which fills the state, or throws) as a job.
+template <typename W>
+int32_t startJob(W work, ac_job_callback cb, void* user, ac_job** out) {
+  if (!out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  *out = nullptr;
+  return guarded([&] {
+    auto state = std::make_shared<ac_job_state>();
+    auto handle = std::make_unique<ac_job>();
+    handle->state = state;
+    handle->job = jobs::Job::start([state, work = std::move(work)](Progress& p) { work(*state, p); },
+                                   [cb, user](jobs::Job& j) {
+                                     std::string message;
+                                     const int32_t status = statusOf(j.error(), message);
+                                     if (cb) cb(user, status);
+                                   });
+    *out = handle.release();
+  });
+}
+
+// Final status of a finished job.
+int32_t finalStatus(const ac_job* j, std::string* message = nullptr) {
+  std::string m;
+  const int32_t status = statusOf(j->job->error(), m);
+  if (message) *message = std::move(m);
+  return status;
+}
+
+}  // namespace
+
+extern "C" {
+
+int32_t ac_job_save(ac_document* d, const char* path, ac_job_callback cb, void* user, ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  return startJob(
+      [docRef = d->impl, p = std::string(path)](ac_job_state&, Progress& progress) {
+        io::saveFile(*docRef, p, &progress);
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_load(const char* path, ac_job_callback cb, void* user, ac_job** out) {
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  return startJob(
+      [p = std::string(path)](ac_job_state& s, Progress& progress) {
+        s.document = io::loadFile(p, {}, &progress);
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_load_bytes(const uint8_t* data, size_t size, ac_job_callback cb, void* user, ac_job** out) {
+  if (!data && size) return fail(AC_ERR_INVALID_ARGUMENT, "null data");
+  std::vector<uint8_t> copy;
+  const int32_t st = guarded([&] { copy.assign(data, data + size); });
+  if (st != AC_OK) return st;
+  return startJob(
+      [bytes = std::move(copy)](ac_job_state& s, Progress& progress) {
+        s.document = io::deserialize(bytes.data(), bytes.size(), {}, &progress);
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_serialize(ac_document* d, ac_job_callback cb, void* user, ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  return startJob(
+      [docRef = d->impl](ac_job_state& s, Progress& progress) {
+        const doc::SaveSnapshot snap = docRef->snapshotForSave();
+        auto b = std::make_unique<ac_bytes>();
+        b->data = io::serialize(snap, &progress);
+        s.saveToken = snap.seq;
+        s.bytes = std::move(b);
+      },
+      cb, user, out);
+}
+
+double ac_job_progress(const ac_job* j) { return j ? j->job->fraction() : 0.0; }
+
+void ac_job_cancel(ac_job* j) {
+  if (j) j->job->cancel();
+}
+
+int32_t ac_job_is_finished(const ac_job* j) {
+  return j && j->job->wait(std::chrono::milliseconds(0)) ? 1 : 0;
+}
+
+int32_t ac_job_wait(ac_job* j, int32_t timeout_ms) {
+  if (!j) return fail(AC_ERR_INVALID_ARGUMENT, "null job");
+  if (timeout_ms < 0) {
+    j->job->wait();
+    return AC_OK;
+  }
+  return j->job->wait(std::chrono::milliseconds(timeout_ms)) ? AC_OK : fail(AC_ERR_STATE, "job still running");
+}
+
+int32_t ac_job_status(const ac_job* j, int32_t* out_status) {
+  if (!j || !out_status) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  if (!j->job->finished()) return fail(AC_ERR_STATE, "job still running");
+  *out_status = finalStatus(j);
+  return AC_OK;
+}
+
+int32_t ac_job_error(const ac_job* j, char* buf, size_t capacity, size_t* out_len) {
+  if (!j) return fail(AC_ERR_INVALID_ARGUMENT, "null job");
+  if (!j->job->finished()) return fail(AC_ERR_STATE, "job still running");
+  std::string message;
+  finalStatus(j, &message);
+  copyOut(message, buf, capacity, out_len);
+  return AC_OK;
+}
+
+int32_t ac_job_take_document(ac_job* j, ac_document** out) {
+  if (!j || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  *out = nullptr;
+  if (!j->job->finished()) return fail(AC_ERR_STATE, "job still running");
+  std::string message;
+  if (finalStatus(j, &message) != AC_OK) return fail(AC_ERR_STATE, "job failed: " + message);
+  if (!j->state->document) return fail(AC_ERR_STATE, "no document (not a load job, or already taken)");
+  return guarded([&] {
+    auto h = std::make_unique<ac_document>();
+    h->impl = std::move(j->state->document);
+    *out = h.release();
+  });
+}
+
+int32_t ac_job_take_bytes(ac_job* j, ac_bytes** out, uint64_t* out_save_token) {
+  if (!j || !out || !out_save_token) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  *out = nullptr;
+  *out_save_token = 0;
+  if (!j->job->finished()) return fail(AC_ERR_STATE, "job still running");
+  std::string message;
+  if (finalStatus(j, &message) != AC_OK) return fail(AC_ERR_STATE, "job failed: " + message);
+  if (!j->state->bytes) return fail(AC_ERR_STATE, "no bytes (not a serialize job, or already taken)");
+  *out = j->state->bytes.release();
+  *out_save_token = j->state->saveToken;
+  return AC_OK;
+}
+
+void ac_job_destroy(ac_job* j) {
+  if (!j) return;
+  if (!j->job->finished()) j->job->cancel();
+  delete j;
+}
+
+}  // extern "C"

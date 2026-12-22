@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <condition_variable>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -95,6 +96,8 @@ class Document {
   // --- notifications
   using Listener = std::function<void(uint64_t revision, const std::vector<EntityId>& changed)>;
   uint64_t addListener(Listener fn);
+  // Once this returns the listener won't be called again (it waits for notifications in progress,
+  // unless called from inside a listener).
   void removeListener(uint64_t token);
   // Entities changed after `revision`. *complete is false if the log no longer reaches back that
   // far (the caller should then treat everything as changed).
@@ -127,6 +130,8 @@ class Document {
   std::optional<Pending> pending_;
 
   std::mutex listenerMutex_;
+  std::condition_variable listenerIdle_;
+  int notifying_ = 0;  // notifications in progress
   std::map<uint64_t, Listener> listeners_;
   uint64_t nextListener_ = 1;
 };

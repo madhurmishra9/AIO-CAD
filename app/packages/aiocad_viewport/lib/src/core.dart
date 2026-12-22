@@ -19,7 +19,10 @@ class AiocadCoreException implements Exception {
 
 /// Thin, synchronous wrapper over the engine's C ABI. Only cheap calls belong here (ADR-009).
 class AiocadCore {
-  AiocadCore._(this.raw);
+  AiocadCore._(this.library) : raw = AiocadCoreBindings(library);
+
+  /// The loaded engine library (for native finalizers).
+  final DynamicLibrary library;
 
   /// Generated bindings, for callers that need the full C API (e.g. the viewport).
   final AiocadCoreBindings raw;
@@ -31,7 +34,7 @@ class AiocadCore {
   static AiocadCore? get instance {
     if (_instance != null || _loadError != null) return _instance;
     try {
-      _instance = AiocadCore._(AiocadCoreBindings(_open(null)));
+      _instance = AiocadCore._(_open(null));
     } catch (e) {
       _loadError = e;
     }
@@ -42,7 +45,7 @@ class AiocadCore {
   static Object? get loadError => _loadError;
 
   /// Opens the engine from an explicit library path (tests).
-  static AiocadCore openAt(String path) => AiocadCore._(AiocadCoreBindings(_open(path)));
+  static AiocadCore openAt(String path) => AiocadCore._(_open(path));
 
   static DynamicLibrary _open(String? path) {
     if (path != null) return DynamicLibrary.open(path);
@@ -59,6 +62,21 @@ class AiocadCore {
   void check(int status) {
     if (status != AC_OK) throw AiocadCoreException(status, lastError);
   }
+
+  /// Reads a string through the C ABI's string-out convention (buffer, capacity, length).
+  String readString(int Function(Pointer<Char> buf, int capacity, Pointer<Size> outLen) call) {
+    return using((arena) {
+      final len = arena<Size>();
+      check(call(nullptr, 0, len));
+      final cap = len.value + 1;
+      final buf = arena<Char>(cap);
+      check(call(buf, cap, len));
+      return buf.cast<Utf8>().toDartString(length: len.value);
+    });
+  }
+
+  /// Highest `.aiocad` schema this engine reads, and the one it writes.
+  int get fileSchemaVersion => raw.ac_file_schema_version();
 
   /// Volume in mm³ of an OCCT box (M0 kernel smoke test).
   double boxVolume(double w, double h, double d) {

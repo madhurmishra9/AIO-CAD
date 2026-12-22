@@ -1099,6 +1099,296 @@ class AiocadCoreBindings {
   late final _ac_file_schema_version = _ac_file_schema_versionPtr
       .asFunction<int Function()>();
 
+  /// Ask the job to stop; it then finishes with AC_ERR_CANCELLED unless it was past the point of no
+  /// return (a save that is writing completes). [any thread]
+  void ac_job_cancel(ffi.Pointer<ac_job> job) {
+    return _ac_job_cancel(job);
+  }
+
+  late final _ac_job_cancelPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ac_job>)>>(
+        'ac_job_cancel',
+      );
+  late final _ac_job_cancel = _ac_job_cancelPtr
+      .asFunction<void Function(ffi.Pointer<ac_job>)>();
+
+  /// Release the handle. A running job is cancelled; its callback still fires. [any thread]
+  void ac_job_destroy(ffi.Pointer<ac_job> job) {
+    return _ac_job_destroy(job);
+  }
+
+  late final _ac_job_destroyPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ac_job>)>>(
+        'ac_job_destroy',
+      );
+  late final _ac_job_destroy = _ac_job_destroyPtr
+      .asFunction<void Function(ffi.Pointer<ac_job>)>();
+
+  /// The final error message ("" on success), per the string-out convention.
+  int ac_job_error(
+    ffi.Pointer<ac_job> job,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_job_error(job, buf, capacity, out_len);
+  }
+
+  late final _ac_job_errorPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_job>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_job_error');
+  late final _ac_job_error = _ac_job_errorPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_job>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// 1 once the job has finished and its callback has returned, else 0.
+  int ac_job_is_finished(ffi.Pointer<ac_job> job) {
+    return _ac_job_is_finished(job);
+  }
+
+  late final _ac_job_is_finishedPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ac_job>)>>(
+        'ac_job_is_finished',
+      );
+  late final _ac_job_is_finished = _ac_job_is_finishedPtr
+      .asFunction<int Function(ffi.Pointer<ac_job>)>();
+
+  /// Load; on success take the document with ac_job_take_document.
+  int ac_job_load(
+    ffi.Pointer<ffi.Char> path,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_load(path, cb, user_data, out);
+  }
+
+  late final _ac_job_loadPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_load');
+  late final _ac_job_load = _ac_job_loadPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ffi.Char>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
+  /// As ac_job_load, from bytes (copied, so the caller may free them at once).
+  int ac_job_load_bytes(
+    ffi.Pointer<ffi.Uint8> data,
+    int size,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_load_bytes(data, size, cb, user_data, out);
+  }
+
+  late final _ac_job_load_bytesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Size,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_load_bytes');
+  late final _ac_job_load_bytes = _ac_job_load_bytesPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ffi.Uint8>,
+          int,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
+  /// Fraction done, 0..1. [any thread]
+  double ac_job_progress(ffi.Pointer<ac_job> job) {
+    return _ac_job_progress(job);
+  }
+
+  late final _ac_job_progressPtr =
+      _lookup<ffi.NativeFunction<ffi.Double Function(ffi.Pointer<ac_job>)>>(
+        'ac_job_progress',
+      );
+  late final _ac_job_progress = _ac_job_progressPtr
+      .asFunction<double Function(ffi.Pointer<ac_job>)>();
+
+  /// Crash-safe save of the committed state (see ac_document_save). Can be cancelled until the
+  /// file is written.
+  int ac_job_save(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> path,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_save(doc, path, cb, user_data, out);
+  }
+
+  late final _ac_job_savePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_save');
+  late final _ac_job_save = _ac_job_savePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
+  /// ac_document_serialize as a job; take the result with ac_job_take_bytes.
+  int ac_job_serialize(
+    ffi.Pointer<ac_document> doc,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_serialize(doc, cb, user_data, out);
+  }
+
+  late final _ac_job_serializePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_serialize');
+  late final _ac_job_serialize = _ac_job_serializePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
+  /// The job's final status (AC_OK or an error) in *out_status. AC_ERR_STATE while still running.
+  int ac_job_status(
+    ffi.Pointer<ac_job> job,
+    ffi.Pointer<ffi.Int32> out_status,
+  ) {
+    return _ac_job_status(job, out_status);
+  }
+
+  late final _ac_job_statusPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_job>, ffi.Pointer<ffi.Int32>)
+        >
+      >('ac_job_status');
+  late final _ac_job_status = _ac_job_statusPtr
+      .asFunction<int Function(ffi.Pointer<ac_job>, ffi.Pointer<ffi.Int32>)>();
+
+  /// A finished serialize job's bytes and save token (see ac_document_serialize). Once only.
+  int ac_job_take_bytes(
+    ffi.Pointer<ac_job> job,
+    ffi.Pointer<ffi.Pointer<ac_bytes>> out,
+    ffi.Pointer<ffi.Uint64> out_save_token,
+  ) {
+    return _ac_job_take_bytes(job, out, out_save_token);
+  }
+
+  late final _ac_job_take_bytesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_job>,
+            ffi.Pointer<ffi.Pointer<ac_bytes>>,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_job_take_bytes');
+  late final _ac_job_take_bytes = _ac_job_take_bytesPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_job>,
+          ffi.Pointer<ffi.Pointer<ac_bytes>>,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// A finished load job's document; ownership passes to the caller. Once only.
+  int ac_job_take_document(
+    ffi.Pointer<ac_job> job,
+    ffi.Pointer<ffi.Pointer<ac_document>> out,
+  ) {
+    return _ac_job_take_document(job, out);
+  }
+
+  late final _ac_job_take_documentPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_job>,
+            ffi.Pointer<ffi.Pointer<ac_document>>,
+          )
+        >
+      >('ac_job_take_document');
+  late final _ac_job_take_document = _ac_job_take_documentPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_job>, ffi.Pointer<ffi.Pointer<ac_document>>)
+      >();
+
+  /// Block until finished (timeout_ms < 0: no limit). AC_OK when finished, AC_ERR_STATE on timeout.
+  int ac_job_wait(ffi.Pointer<ac_job> job, int timeout_ms) {
+    return _ac_job_wait(job, timeout_ms);
+  }
+
+  late final _ac_job_waitPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ac_job>, ffi.Int32)>
+      >('ac_job_wait');
+  late final _ac_job_wait = _ac_job_waitPtr
+      .asFunction<int Function(ffi.Pointer<ac_job>, int)>();
+
   /// Message for the last failure on the calling thread, or "" if none. [any thread]
   ffi.Pointer<ffi.Char> ac_last_error() {
     return _ac_last_error();
@@ -1485,6 +1775,19 @@ typedef ac_frame_callbackFunction = ffi.Void Function(
 typedef Dartac_frame_callbackFunction = void Function(
   ffi.Pointer<ffi.Void> user_data,
   int frame_number,
+);
+
+final class ac_job extends ffi.Opaque {}
+
+typedef ac_job_callback =
+    ffi.Pointer<ffi.NativeFunction<ac_job_callbackFunction>>;
+typedef ac_job_callbackFunction = ffi.Void Function(
+  ffi.Pointer<ffi.Void> user_data,
+  ffi.Int32 status,
+);
+typedef Dartac_job_callbackFunction = void Function(
+  ffi.Pointer<ffi.Void> user_data,
+  int status,
 );
 
 final class ac_viewport extends ffi.Opaque {}

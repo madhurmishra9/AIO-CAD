@@ -50,11 +50,11 @@ jobs:
           flutter pub get
           flutter analyze
           flutter test
-      - name: Dart FFI test against the built core
+      - name: Dart FFI tests against the built core (engine, document, jobs)
         working-directory: app/packages/aiocad_viewport
         env:
           AIOCAD_CORE_LIB: ${{ github.workspace }}/build/core/libaiocad_core.so
-        run: flutter test test/core_ffi_test.dart
+        run: flutter test
       - name: Linux app build
         working-directory: app
         env: { CC: clang, CXX: clang++ }

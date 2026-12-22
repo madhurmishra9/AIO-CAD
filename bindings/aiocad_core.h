@@ -198,6 +198,48 @@ AC_API void ac_bytes_destroy(ac_bytes* bytes);
 AC_API int32_t ac_document_serialize(ac_document* doc, ac_bytes** out, uint64_t* out_save_token);
 AC_API void ac_document_mark_saved(ac_document* doc, uint64_t save_token);
 
+/* ---------------------------------------------------------------- jobs (ADR-009)
+ * Long operations run on the core's worker pool and never block the caller. The callback is
+ * called exactly once, from a worker thread, when the job has finished: done, failed or
+ * cancelled, with its final status. That also holds after ac_job_destroy, so keep user_data
+ * valid until the callback. In the callback, only record the status or hand it to another
+ * thread (Dart: NativeCallable.listener); don't call ac_job_wait on the same job there. */
+
+typedef struct ac_job ac_job;
+typedef void (*ac_job_callback)(void* user_data, int32_t status);
+
+/** Crash-safe save of the committed state (see ac_document_save). Can be cancelled until the
+ * file is written. */
+AC_API int32_t ac_job_save(ac_document* doc, const char* path, ac_job_callback cb, void* user_data,
+                           ac_job** out);
+/** Load; on success take the document with ac_job_take_document. */
+AC_API int32_t ac_job_load(const char* path, ac_job_callback cb, void* user_data, ac_job** out);
+/** As ac_job_load, from bytes (copied, so the caller may free them at once). */
+AC_API int32_t ac_job_load_bytes(const uint8_t* data, size_t size, ac_job_callback cb, void* user_data,
+                                 ac_job** out);
+/** ac_document_serialize as a job; take the result with ac_job_take_bytes. */
+AC_API int32_t ac_job_serialize(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
+
+/** Fraction done, 0..1. [any thread] */
+AC_API double ac_job_progress(const ac_job* job);
+/** Ask the job to stop; it then finishes with AC_ERR_CANCELLED unless it was past the point of no
+ * return (a save that is writing completes). [any thread] */
+AC_API void ac_job_cancel(ac_job* job);
+/** 1 once the job has finished and its callback has returned, else 0. */
+AC_API int32_t ac_job_is_finished(const ac_job* job);
+/** Block until finished (timeout_ms < 0: no limit). AC_OK when finished, AC_ERR_STATE on timeout. */
+AC_API int32_t ac_job_wait(ac_job* job, int32_t timeout_ms);
+/** The job's final status (AC_OK or an error) in *out_status. AC_ERR_STATE while still running. */
+AC_API int32_t ac_job_status(const ac_job* job, int32_t* out_status);
+/** The final error message ("" on success), per the string-out convention. */
+AC_API int32_t ac_job_error(const ac_job* job, char* buf, size_t capacity, size_t* out_len);
+/** A finished load job's document; ownership passes to the caller. Once only. */
+AC_API int32_t ac_job_take_document(ac_job* job, ac_document** out);
+/** A finished serialize job's bytes and save token (see ac_document_serialize). Once only. */
+AC_API int32_t ac_job_take_bytes(ac_job* job, ac_bytes** out, uint64_t* out_save_token);
+/** Release the handle. A running job is cancelled; its callback still fires. [any thread] */
+AC_API void ac_job_destroy(ac_job* job);
+
 /* ---------------------------------------------------------------- viewport */
 
 typedef struct ac_viewport ac_viewport;

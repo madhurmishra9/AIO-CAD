@@ -37,22 +37,40 @@ inline int32_t toStatus(ErrorKind k) {
   return AC_ERR_INTERNAL;
 }
 
+// Status and message for an exception, without touching ac_last_error().
+inline int32_t statusOf(std::exception_ptr e, std::string& message) {
+  if (!e) {
+    message.clear();
+    return AC_OK;
+  }
+  try {
+    std::rethrow_exception(e);
+  } catch (const Error& err) {
+    message = err.what();
+    return toStatus(err.kind());
+  } catch (const Standard_Failure& err) {
+    message = std::string("OCCT: ") + err.GetMessageString();
+    return AC_ERR_GEOMETRY;
+  } catch (const std::bad_alloc&) {
+    message = "out of memory";
+  } catch (const std::exception& err) {
+    message = err.what();
+  } catch (...) {
+    message = "unknown error";
+  }
+  return AC_ERR_INTERNAL;
+}
+
 // Runs f and converts every exception into a status code plus ac_last_error() message.
 template <typename F>
 int32_t guarded(F&& f) {
   try {
     f();
     return AC_OK;
-  } catch (const Error& e) {
-    return fail(toStatus(e.kind()), e.what());
-  } catch (const Standard_Failure& e) {
-    return fail(AC_ERR_GEOMETRY, std::string("OCCT: ") + e.GetMessageString());
-  } catch (const std::bad_alloc&) {
-    return fail(AC_ERR_INTERNAL, "out of memory");
-  } catch (const std::exception& e) {
-    return fail(AC_ERR_INTERNAL, e.what());
   } catch (...) {
-    return fail(AC_ERR_INTERNAL, "unknown error");
+    std::string message;
+    const int32_t status = statusOf(std::current_exception(), message);
+    return fail(status, message);
   }
 }
 

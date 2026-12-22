@@ -159,9 +159,15 @@ void addMember(mz_zip_archive& zip, const char* name, const std::string& data) {
 
 }  // namespace
 
-std::string documentJson(const doc::SaveSnapshot& snap) {
+std::string documentJson(const doc::SaveSnapshot& snap, Progress* progress) {
   json entities = json::array();
-  for (const auto& e : snap.entities) {
+  const size_t n = snap.entities.size();
+  for (size_t i = 0; i < n; ++i) {
+    const doc::Entity& e = snap.entities[i];
+    if ((i & 1023) == 0) {
+      checkCancel(progress);
+      if (progress) progress->part(0.0, 0.4, double(i) / double(n));
+    }
     json props = json::object();
     for (const auto& [name, v] : e.props) props[name] = encodeValue(v);
     entities.push_back({{"id", e.id}, {"type", e.type}, {"name", e.name}, {"props", std::move(props)}});
@@ -170,8 +176,11 @@ std::string documentJson(const doc::SaveSnapshot& snap) {
   return d.dump(-1, ' ', false, json::error_handler_t::strict);
 }
 
-std::unique_ptr<doc::Document> documentFromJson(std::string_view text, int schema, const LoadLimits& limits) {
+std::unique_ptr<doc::Document> documentFromJson(std::string_view text, int schema, const LoadLimits& limits,
+                                                Progress* progress) {
   json d = parseJson(text, kDocument, limits.maxJsonDepth);
+  checkCancel(progress);
+  report(progress, 0.5);
   for (int s = schema; s < kSchemaVersion; ++s) {
     if (Upgrade up = kUpgrades[s - 1]) up(d);
   }
@@ -187,6 +196,10 @@ std::unique_ptr<doc::Document> documentFromJson(std::string_view text, int schem
   std::vector<doc::Entity> entities;
   entities.reserve(arr.size());
   for (size_t i = 0; i < arr.size(); ++i) {
+    if ((i & 1023) == 0) {
+      checkCancel(progress);
+      if (progress) progress->part(0.5, 0.8, double(i) / double(arr.size()));
+    }
     const json& je = arr[i];
     const std::string where = "entity " + std::to_string(i);
     if (!je.is_object()) bad(where + " must be an object");
@@ -206,13 +219,17 @@ std::unique_ptr<doc::Document> documentFromJson(std::string_view text, int schem
     }
     entities.push_back(std::move(e));
   }
-  return doc::Document::fromEntities(std::move(entities), d["next_id"].get<uint64_t>());
+  checkCancel(progress);
+  auto result = doc::Document::fromEntities(std::move(entities), d["next_id"].get<uint64_t>());
+  report(progress, 1.0);
+  return result;
 }
 
-std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap) {
+std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress) {
   const std::string manifest =
       json{{"format", kFormatName}, {"schema", kSchemaVersion}, {"app", AIOCAD_VERSION}}.dump();
-  const std::string document = documentJson(snap);
+  const std::string document = documentJson(snap, progress);
+  checkCancel(progress);
 
   mz_zip_archive zip{};
   if (!mz_zip_writer_init_heap(&zip, 0, 0)) throw Error(ErrorKind::Internal, "zip: init failed");
@@ -221,6 +238,7 @@ std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap) {
   try {
     addMember(zip, kManifest, manifest);
     addMember(zip, kDocument, document);
+    checkCancel(progress);
     if (!mz_zip_writer_finalize_heap_archive(&zip, &buf, &size)) throw Error(ErrorKind::Internal, "zip: finalize failed");
   } catch (...) {
     mz_zip_writer_end(&zip);
@@ -229,10 +247,12 @@ std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap) {
   std::vector<uint8_t> out(static_cast<uint8_t*>(buf), static_cast<uint8_t*>(buf) + size);
   mz_free(buf);
   mz_zip_writer_end(&zip);
+  report(progress, 0.8);
   return out;
 }
 
-std::unique_ptr<doc::Document> deserialize(const uint8_t* data, size_t size, const LoadLimits& limits) {
+std::unique_ptr<doc::Document> deserialize(const uint8_t* data, size_t size, const LoadLimits& limits,
+                                           Progress* progress) {
   if (!data && size) throw Error(ErrorKind::InvalidArgument, "null data");
   if (size > limits.maxFileBytes) bad("file is too large");
   ZipReader zip(data, size);
@@ -251,18 +271,24 @@ std::unique_ptr<doc::Document> deserialize(const uint8_t* data, size_t size, con
   if (schema < 1) bad("manifest.json: invalid schema " + std::to_string(schema));
 
   const std::string document = zip.read(kDocument, limits.maxEntryBytes, true);
-  return documentFromJson(document, int(schema), limits);
+  checkCancel(progress);
+  report(progress, 0.3);
+  return documentFromJson(document, int(schema), limits, progress);
 }
 
-void saveFile(doc::Document& d, const std::string& path) {
+void saveFile(doc::Document& d, const std::string& path, Progress* progress) {
   const doc::SaveSnapshot snap = d.snapshotForSave();
-  writeFileAtomically(path, serialize(snap));
+  const std::vector<uint8_t> bytes = serialize(snap, progress);
+  checkCancel(progress);  // last point at which a save can be cancelled
+  writeFileAtomically(path, bytes);
   d.markSavedAt(snap.seq);
+  report(progress, 1.0);
 }
 
-std::unique_ptr<doc::Document> loadFile(const std::string& path, const LoadLimits& limits) {
+std::unique_ptr<doc::Document> loadFile(const std::string& path, const LoadLimits& limits, Progress* progress) {
   const std::vector<uint8_t> bytes = readFile(path, limits.maxFileBytes);
-  return deserialize(bytes.data(), bytes.size(), limits);
+  checkCancel(progress);
+  return deserialize(bytes.data(), bytes.size(), limits, progress);
 }
 
 }  // namespace aiocad::io

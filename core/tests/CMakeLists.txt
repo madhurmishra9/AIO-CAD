@@ -12,6 +12,7 @@ add_executable(aiocad_core_tests
   geom_test.cpp
   capi_test.cpp
   document_capi_test.cpp
+  job_capi_test.cpp
   $<$<BOOL:${AIOCAD_WITH_RENDER}>:render_test.cpp>
 )
 target_link_libraries(aiocad_core_tests PRIVATE aiocad_geom aiocad_core GTest::gtest_main)

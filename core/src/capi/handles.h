@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "document/document.h"
@@ -14,4 +15,21 @@ struct ac_document {
 
 struct ac_bytes {
   std::vector<uint8_t> data;
+};
+
+namespace aiocad::jobs {
+class Job;
+}
+
+// A job's results, written by the worker before the job is marked finished and read only
+// after. How the job ended (status, message) is the Job's error().
+struct ac_job_state {
+  std::shared_ptr<aiocad::doc::Document> document;  // load jobs
+  std::unique_ptr<ac_bytes> bytes;                   // serialize jobs
+  uint64_t saveToken = 0;
+};
+
+struct ac_job {
+  std::shared_ptr<aiocad::jobs::Job> job;
+  std::shared_ptr<ac_job_state> state;
 };

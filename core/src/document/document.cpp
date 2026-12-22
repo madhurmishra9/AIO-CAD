@@ -152,7 +152,8 @@ bool Document::dirty() const {
 }
 
 SaveSnapshot Document::snapshotForSave() const {
-  std::lock_guard edit(editMutex_);
+  // Committed state only (an open transaction isn't saved). Commits, undo and redo change
+  // entities and the undo stack under the exclusive lock, so this view is consistent.
   std::shared_lock lock(mutex_);
   SaveSnapshot snap;
   snap.entities.reserve(entities_.size());
@@ -511,24 +512,46 @@ uint64_t Document::addListener(Listener fn) {
   return token;
 }
 
+namespace {
+// Notifications running on this thread (any document): removeListener() from inside a listener
+// mustn't wait for the notification it is part of.
+thread_local int tNotifyDepth = 0;
+}  // namespace
+
 void Document::removeListener(uint64_t token) {
-  std::lock_guard lock(listenerMutex_);
+  std::unique_lock lock(listenerMutex_);
   listeners_.erase(token);
+  // After this returns the listener is never called again, so its owner may free what it uses.
+  if (tNotifyDepth == 0) listenerIdle_.wait(lock, [this] { return notifying_ == 0; });
 }
 
 void Document::notify(uint64_t revision, const std::vector<EntityId>& changed) {
-  std::vector<Listener> fns;
+  std::vector<std::pair<uint64_t, Listener>> fns;
   {
     std::lock_guard lock(listenerMutex_);
-    for (const auto& [t, fn] : listeners_) fns.push_back(fn);
+    if (listeners_.empty()) return;
+    for (const auto& [t, fn] : listeners_) fns.emplace_back(t, fn);
+    ++notifying_;
   }
-  for (const auto& fn : fns) {
+  ++tNotifyDepth;
+  for (const auto& [token, fn] : fns) {
+    {
+      // Skip listeners removed by an earlier listener of this notification.
+      std::lock_guard lock(listenerMutex_);
+      if (!listeners_.count(token)) continue;
+    }
     try {
       fn(revision, changed);
     } catch (...) {
       // A listener must not break the edit that triggered it.
     }
   }
+  --tNotifyDepth;
+  {
+    std::lock_guard lock(listenerMutex_);
+    --notifying_;
+  }
+  listenerIdle_.notify_all();
 }
 
 std::vector<EntityId> Document::changedSince(uint64_t revision, bool* complete) const {

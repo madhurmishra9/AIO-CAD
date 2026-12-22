@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "document/document.h"
+#include "progress.h"
 
 namespace aiocad::io {
 
@@ -29,16 +30,20 @@ struct LoadLimits {
 };
 
 // Serialises a snapshot to the bytes of a .aiocad file.
-std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap);
+std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress = nullptr);
 // Parses .aiocad bytes. Throws Error(Format) for anything malformed, unsupported or newer.
-std::unique_ptr<doc::Document> deserialize(const uint8_t* data, size_t size, const LoadLimits& limits = {});
+std::unique_ptr<doc::Document> deserialize(const uint8_t* data, size_t size, const LoadLimits& limits = {},
+                                           Progress* progress = nullptr);
 
 // document.json alone (used by deserialize; exposed for tests and the JSON fuzzer).
-std::string documentJson(const doc::SaveSnapshot& snap);
-std::unique_ptr<doc::Document> documentFromJson(std::string_view json, int schema, const LoadLimits& limits = {});
+std::string documentJson(const doc::SaveSnapshot& snap, Progress* progress = nullptr);
+std::unique_ptr<doc::Document> documentFromJson(std::string_view json, int schema, const LoadLimits& limits = {},
+                                                Progress* progress = nullptr);
 
 // Crash-safe save (atomic_file.h); marks the document saved at the snapshot's position.
-void saveFile(doc::Document& doc, const std::string& path);
-std::unique_ptr<doc::Document> loadFile(const std::string& path, const LoadLimits& limits = {});
+// Cancellation is honoured until the file is written; after that the save completes.
+void saveFile(doc::Document& doc, const std::string& path, Progress* progress = nullptr);
+std::unique_ptr<doc::Document> loadFile(const std::string& path, const LoadLimits& limits = {},
+                                        Progress* progress = nullptr);
 
 }  // namespace aiocad::io

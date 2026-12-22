@@ -71,7 +71,12 @@ target_include_directories(aiocad_io SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/.
 target_link_libraries(aiocad_io PUBLIC aiocad_document PRIVATE aiocad_miniz)
 target_compile_definitions(aiocad_io PRIVATE AIOCAD_VERSION="${PROJECT_VERSION}")
 
-set_target_properties(aiocad_document aiocad_io aiocad_miniz PROPERTIES
+add_library(aiocad_jobs STATIC src/jobs/job.cpp)
+target_include_directories(aiocad_jobs PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+find_package(Threads REQUIRED)
+target_link_libraries(aiocad_jobs PUBLIC Threads::Threads)
+
+set_target_properties(aiocad_document aiocad_io aiocad_miniz aiocad_jobs PROPERTIES
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON C_VISIBILITY_PRESET hidden)
 
 if(AIOCAD_MODEL_ONLY)
@@ -110,11 +115,12 @@ set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBI
 add_library(aiocad_core SHARED
   src/capi/aiocad_capi.cpp
   src/capi/document_capi.cpp
+  src/capi/job_capi.cpp
 )
 target_include_directories(aiocad_core
   PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../bindings"
   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src")
-target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_io)
+target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_io aiocad_jobs)
 target_compile_definitions(aiocad_core PRIVATE AIOCAD_CORE_BUILD AIOCAD_VERSION="${PROJECT_VERSION}")
 set_target_properties(aiocad_core PROPERTIES
   CXX_VISIBILITY_PRESET hidden
