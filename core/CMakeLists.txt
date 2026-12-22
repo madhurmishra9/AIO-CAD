@@ -68,7 +68,7 @@ endif()
 add_library(aiocad_expr STATIC src/expr/expr.cpp)
 target_include_directories(aiocad_expr PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 
-add_library(aiocad_geom2d STATIC src/geom2d/geom2d.cpp src/geom2d/edit.cpp)
+add_library(aiocad_geom2d STATIC src/geom2d/geom2d.cpp src/geom2d/edit.cpp src/geom2d/region.cpp)
 target_include_directories(aiocad_geom2d PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 
 add_library(aiocad_document STATIC

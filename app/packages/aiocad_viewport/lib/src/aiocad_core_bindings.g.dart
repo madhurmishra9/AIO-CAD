@@ -1506,6 +1506,121 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// A hatch on the current layer filling the closed region around (x, y), bounded by the given
+  /// entities (count 0: every drawing in model space on a visible layer), with the shapes inside it as
+  /// islands. *out_id = 0 if no closed region surrounds the point.
+  int ac_edit_hatch_at(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> boundaries,
+    int count,
+    double x,
+    double y,
+    double tolerance,
+    ffi.Pointer<ffi.Char> pattern,
+    double scale,
+    double angle,
+    ffi.Pointer<ffi.Uint64> out_id,
+  ) {
+    return _ac_edit_hatch_at(
+      doc,
+      boundaries,
+      count,
+      x,
+      y,
+      tolerance,
+      pattern,
+      scale,
+      angle,
+      out_id,
+    );
+  }
+
+  late final _ac_edit_hatch_atPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Char>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_edit_hatch_at');
+  late final _ac_edit_hatch_at = _ac_edit_hatch_atPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Char>,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// A hatch inside the selected closed shapes (closed polylines, circles, whole ellipses and closed
+  /// splines), one boundary loop each: shapes inside others are islands. Fails for other entities.
+  int ac_edit_hatch_objects(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    double tolerance,
+    ffi.Pointer<ffi.Char> pattern,
+    double scale,
+    double angle,
+    ffi.Pointer<ffi.Uint64> out_id,
+  ) {
+    return _ac_edit_hatch_objects(
+      doc,
+      ids,
+      count,
+      tolerance,
+      pattern,
+      scale,
+      angle,
+      out_id,
+    );
+  }
+
+  late final _ac_edit_hatch_objectsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Double,
+            ffi.Pointer<ffi.Char>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_edit_hatch_objects');
+  late final _ac_edit_hatch_objects = _ac_edit_hatch_objectsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          double,
+          ffi.Pointer<ffi.Char>,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
   /// A new entity offset from source by distance (> 0) towards the side point.
   int ac_edit_offset(
     ffi.Pointer<ac_document> doc,
@@ -1754,6 +1869,31 @@ class AiocadCoreBindings {
       );
   late final _ac_file_schema_version = _ac_file_schema_versionPtr
       .asFunction<int Function()>();
+
+  /// The named hatch patterns, one per line, each followed by a tab and its suggested scale for a
+  /// millimetre drawing ("ANSI31\t20\n..."). Writes at most capacity bytes, NUL-terminated if room.
+  int ac_hatch_patterns(
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_hatch_patterns(buf, capacity, out_len);
+  }
+
+  late final _ac_hatch_patternsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_hatch_patterns');
+  late final _ac_hatch_patterns = _ac_hatch_patternsPtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Char>, int, ffi.Pointer<ffi.Size>)
+      >();
 
   /// Ask the job to stop; it then finishes with AC_ERR_CANCELLED unless it was past the point of no
   /// return (a save that is writing completes). [any thread]

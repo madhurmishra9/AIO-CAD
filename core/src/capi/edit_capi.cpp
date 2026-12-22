@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // C ABI for 2D edits (document/edit.h).
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -7,6 +10,8 @@
 #include "capi/guard.h"
 #include "capi/handles.h"
 #include "document/edit.h"
+#include "error.h"
+#include "draw2d/patterns.h"
 
 namespace doc = aiocad::doc;
 using aiocad::capi::fail;
@@ -71,5 +76,47 @@ int32_t ac_edit_fillet(ac_document* d, uint64_t a, double ax, double ay, uint64_
   return withDoc(d, [&] {
     const auto id = doc::edit::fillet(*d->impl, a, {ax, ay}, b, {bx, by}, radius);
     if (out_arc) *out_arc = id;
+  });
+}
+
+namespace {
+
+doc::edit::HatchFill fillOf(const char* pattern, double scale, double angle) {
+  if (!std::isfinite(scale) || !(scale > 0) || !std::isfinite(angle)) {
+    throw aiocad::Error(aiocad::ErrorKind::InvalidArgument, "the pattern scale must be > 0 and the angle finite");
+  }
+  return {pattern && *pattern ? pattern : "SOLID", scale, angle};
+}
+
+}  // namespace
+
+int32_t ac_edit_hatch_at(ac_document* d, const uint64_t* boundaries, size_t count, double x, double y,
+                         double tolerance, const char* pattern, double scale, double angle, uint64_t* out_id) {
+  if (!boundaries && count) return fail(AC_ERR_INVALID_ARGUMENT, "boundaries is null");
+  return withDoc(d, [&] {
+    const auto id = doc::edit::hatchAt(*d->impl, idsOf(boundaries, count), {x, y}, tolerance,
+                                       fillOf(pattern, scale, angle));
+    if (out_id) *out_id = id;
+  });
+}
+
+int32_t ac_edit_hatch_objects(ac_document* d, const uint64_t* ids, size_t count, double tolerance,
+                              const char* pattern, double scale, double angle, uint64_t* out_id) {
+  if (!ids && count) return fail(AC_ERR_INVALID_ARGUMENT, "ids is null");
+  return withDoc(d, [&] {
+    const auto id = doc::edit::hatchObjects(*d->impl, idsOf(ids, count), tolerance, fillOf(pattern, scale, angle));
+    if (out_id) *out_id = id;
+  });
+}
+
+int32_t ac_hatch_patterns(char* buf, size_t capacity, size_t* out_len) {
+  return guarded([&] {
+    std::string s;
+    for (const auto& p : aiocad::draw2d::hatchPatterns()) {
+      char scale[32];
+      std::snprintf(scale, sizeof scale, "%g", p.suggestedScale);
+      s += p.name + "\t" + scale + "\n";
+    }
+    aiocad::capi::copyOut(s, buf, capacity, out_len);
   });
 }

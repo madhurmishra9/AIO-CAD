@@ -228,6 +228,31 @@ AC_API int32_t ac_edit_offset(ac_document* doc, uint64_t source, double distance
 AC_API int32_t ac_edit_fillet(ac_document* doc, uint64_t a, double pick_ax, double pick_ay, uint64_t b, double pick_bx,
                               double pick_by, double radius, uint64_t* out_arc);
 
+/* ---------------------------------------------------------------- hatches (M3) */
+/*
+ * pattern: "SOLID" (or NULL) or a name from ac_hatch_patterns, case ignored; scale and angle
+ * (degrees) place the pattern. tolerance: how closely curves are followed (mm), e.g. half a pixel.
+ */
+
+/**
+ * A hatch on the current layer filling the closed region around (x, y), bounded by the given
+ * entities (count 0: every drawing in model space on a visible layer), with the shapes inside it as
+ * islands. *out_id = 0 if no closed region surrounds the point.
+ */
+AC_API int32_t ac_edit_hatch_at(ac_document* doc, const uint64_t* boundaries, size_t count, double x, double y,
+                                double tolerance, const char* pattern, double scale, double angle, uint64_t* out_id);
+/**
+ * A hatch inside the selected closed shapes (closed polylines, circles, whole ellipses and closed
+ * splines), one boundary loop each: shapes inside others are islands. Fails for other entities.
+ */
+AC_API int32_t ac_edit_hatch_objects(ac_document* doc, const uint64_t* ids, size_t count, double tolerance,
+                                     const char* pattern, double scale, double angle, uint64_t* out_id);
+/**
+ * The named hatch patterns, one per line, each followed by a tab and its suggested scale for a
+ * millimetre drawing ("ANSI31\t20\n..."). Writes at most capacity bytes, NUL-terminated if room.
+ */
+AC_API int32_t ac_hatch_patterns(char* buf, size_t capacity, size_t* out_len);
+
 /**
  * A dimension's text as drawn (the measured value in the document's units and precision, or its
  * override), and what it measures: mm, or degrees for an angular dimension (NaN if degenerate).

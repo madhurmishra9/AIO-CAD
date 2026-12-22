@@ -192,7 +192,7 @@ TEST(JobCApi, DxfImportExport) {
   ac_document* d = finish(job, &report);
   ASSERT_NE(d, nullptr);
   EXPECT_NE(report.find("\"version\":\"AC1027\""), std::string::npos) << report;
-  EXPECT_NE(report.find("\"converted\":39"), std::string::npos) << report;
+  EXPECT_NE(report.find("\"converted\":42"), std::string::npos) << report;
   EXPECT_EQ(countOf(d, "circle"), 2u);
   EXPECT_EQ(countOf(d, "dimension"), 7u);
   EXPECT_EQ(ac_document_is_dirty(d), 0);

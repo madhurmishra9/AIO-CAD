@@ -40,6 +40,24 @@ EntityId offset(Document& d, EntityId source, double distance, Point side, const
 EntityId fillet(Document& d, EntityId a, Point pickA, EntityId b, Point pickB, double r,
                 const std::string& label = "Fillet");
 
+// How a new hatch fills: "SOLID" or a pattern name, with the pattern's scale and angle (degrees).
+struct HatchFill {
+  std::string pattern = "SOLID";
+  double scale = 1;
+  double angle = 0;
+};
+
+// A hatch on the current layer filling the closed region around `pick`, bounded by `boundaries`
+// (empty: every drawing in model space on a visible layer), with the shapes inside it as
+// islands. Curves are followed within `tolerance` mm. kNoEntity if no closed region surrounds it.
+EntityId hatchAt(Document& d, const std::vector<EntityId>& boundaries, Point pick, double tolerance,
+                 const HatchFill& fill, const std::string& label = "Hatch");
+
+// A hatch inside closed objects (closed polylines, circles, whole ellipses and closed splines),
+// one loop each: nested ones are islands (the even-odd rule). Throws for anything else.
+EntityId hatchObjects(Document& d, const std::vector<EntityId>& ids, double tolerance, const HatchFill& fill,
+                      const std::string& label = "Hatch");
+
 // The kernel curves of entities, for cutting edges and boundaries: `ids`, or (empty) every
 // drawing entity in model space on a visible layer, except `exclude`.
 std::vector<geom2d::Curve> edges(const Document& d, const std::vector<EntityId>& ids, EntityId exclude);

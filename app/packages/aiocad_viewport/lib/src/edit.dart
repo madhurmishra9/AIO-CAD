@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// 2D edits (M2): transforms, trim, extend, offset and fillet. Each is one undo step, or part of
-// the open transaction.
+// 2D edits (M2): transforms, trim, extend, offset and fillet; hatches (M3). Each is one undo
+// step, or part of the open transaction.
 import 'dart:ffi';
 import 'dart:math' as math;
 
 import 'package:ffi/ffi.dart';
 
+import 'core.dart';
 import 'document.dart';
 
 /// A 2D affine map x' = a·x + b·y + tx, y' = c·x + d·y + ty.
@@ -98,6 +99,53 @@ extension DrawingEdits on AiocadDocument {
         core.check(core.raw.ac_edit_fillet(handle, a, pickA.x, pickA.y, b, pickB.x, pickB.y, radius, out));
         return out.value;
       });
+
+  /// A hatch on the current layer filling the closed region around [pick] (bounded by
+  /// [boundaries], or every visible drawing), with the shapes inside it as islands. Curves are
+  /// followed within [tolerance] mm. Returns 0 if no closed region surrounds [pick].
+  int hatchAt(Point2 pick, HatchFill fill, {required double tolerance, List<int> boundaries = const []}) =>
+      using((arena) {
+        final out = arena<Uint64>();
+        core.check(core.raw.ac_edit_hatch_at(handle, _ids(arena, boundaries), boundaries.length, pick.x, pick.y,
+            tolerance, fill.pattern.toNativeUtf8(allocator: arena).cast<Char>(), fill.scale, fill.angle, out));
+        return out.value;
+      });
+
+  /// A hatch inside closed shapes (closed polylines, circles, whole ellipses, closed splines);
+  /// shapes inside others become islands.
+  int hatchObjects(List<int> ids, HatchFill fill, {required double tolerance}) => using((arena) {
+        final out = arena<Uint64>();
+        core.check(core.raw.ac_edit_hatch_objects(handle, _ids(arena, ids), ids.length, tolerance,
+            fill.pattern.toNativeUtf8(allocator: arena).cast<Char>(), fill.scale, fill.angle, out));
+        return out.value;
+      });
+}
+
+/// How a new hatch fills: `SOLID` or a pattern name, with the pattern's scale and angle (degrees).
+final class HatchFill {
+  const HatchFill({this.pattern = 'SOLID', this.scale = 1, this.angle = 0});
+  final String pattern;
+  final double scale, angle;
+  bool get solid => pattern == 'SOLID';
+}
+
+/// A named hatch pattern, with the scale that suits a millimetre drawing.
+final class HatchPattern {
+  const HatchPattern(this.name, this.suggestedScale);
+  final String name;
+  final double suggestedScale;
+}
+
+extension HatchPatterns on AiocadCore {
+  /// The hatch patterns the core draws (LibreCAD's library), in display order.
+  List<HatchPattern> hatchPatterns() {
+    final text = readString((buf, cap, len) => raw.ac_hatch_patterns(buf, cap, len));
+    return [
+      for (final line in text.split('\n'))
+        if (line.contains('\t'))
+          HatchPattern(line.split('\t')[0], double.tryParse(line.split('\t')[1]) ?? 1),
+    ];
+  }
 }
 
 Pointer<Uint64> _ids(Arena arena, List<int> ids) {
@@ -107,4 +155,31 @@ Pointer<Uint64> _ids(Arena arena, List<int> ids) {
     p[i] = ids[i];
   }
   return p;
+}
+
+/// A hatch's own pattern lines (as DXF stores them: angle, base x, base y, offset x, offset y,
+/// dash count, dashes…) scaled by [scale] and turned by [angleDeg] about the origin, as a
+/// change of the hatch's pattern scale and angle moves them.
+List<double> placePatternLines(List<double> lines, double scale, double angleDeg) {
+  final a = angleDeg * math.pi / 180, co = math.cos(a), si = math.sin(a);
+  final out = <double>[];
+  var i = 0;
+  while (i + 6 <= lines.length) {
+    final n = lines[i + 5].toInt();
+    if (n < 0 || i + 6 + n > lines.length) break;
+    double x(double px, double py) => (co * px - si * py) * scale;
+    double y(double px, double py) => (si * px + co * py) * scale;
+    out
+      ..add(lines[i] + angleDeg)
+      ..add(x(lines[i + 1], lines[i + 2]))
+      ..add(y(lines[i + 1], lines[i + 2]))
+      ..add(x(lines[i + 3], lines[i + 4]))
+      ..add(y(lines[i + 3], lines[i + 4]))
+      ..add(n.toDouble());
+    for (var k = 0; k < n; k++) {
+      out.add(lines[i + 6 + k] * scale);
+    }
+    i += 6 + n;
+  }
+  return out;
 }
