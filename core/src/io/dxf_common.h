@@ -32,6 +32,11 @@ struct RawOrigin {
 std::string rawHeader(const RawOrigin& o);
 std::optional<RawOrigin> parseRawHeader(std::string_view value);  // the 999 group's value
 
+// "1 item" / "3 items".
+inline std::string counted(size_t n, const char* one, const char* many) {
+  return std::to_string(n) + " " + (n == 1 ? one : many);
+}
+
 bool iequals(std::string_view a, std::string_view b);
 bool istartsWith(std::string_view s, std::string_view prefix);
 

@@ -816,12 +816,13 @@ DxfReport exportDxf(const doc::Document& d, const std::string& path, const std::
   writeFileAtomically(path, readFile(std::string(tmp8.begin(), tmp8.end()), kMaxDxfBytes * 2));
   rep.converted = wr.written;
   if (wr.incompatible) {
-    rep.notes.push_back(std::to_string(wr.incompatible) +
-                        " items of DXF data kept from an imported file weren't written: they can only be written "
-                        "in that file's DXF version (or a later one) and units.");
+    rep.notes.push_back(dxf::counted(wr.incompatible, "item of DXF data kept from an imported file wasn't",
+                                "items of DXF data kept from an imported file weren't") +
+                        " written: kept data can only be written in its file's DXF version (or a later one) and units.");
   }
   if (wr.construction) {
-    rep.notes.push_back(std::to_string(wr.construction) + " construction entities were written as ordinary geometry.");
+    rep.notes.push_back(dxf::counted(wr.construction, "construction entity was", "construction entities were") +
+                        " written as ordinary geometry.");
   }
   return rep;
 }

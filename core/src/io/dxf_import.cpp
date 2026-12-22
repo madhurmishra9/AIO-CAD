@@ -1030,8 +1030,8 @@ DxfImport importDxf(std::string_view bytes) {
   }
   for (const auto& [type, n] : rd.failed) rep.leftOut[type] += n;
   if (rd.paperSpace) rep.leftOut["paper space (layouts)"] += rd.paperSpace;
-  if (rd.flattened()) rep.notes.push_back(std::to_string(rd.flattened()) + " 3D polylines were flattened onto the XY plane.");
-  if (rd.attribTexts_) rep.notes.push_back(std::to_string(rd.attribTexts_) + " block attribute values became text.");
+  if (rd.flattened()) rep.notes.push_back(dxf::counted(rd.flattened(), "3D polyline was", "3D polylines were") + " flattened onto the XY plane.");
+  if (rd.attribTexts_) rep.notes.push_back(dxf::counted(rd.attribTexts_, "block attribute value", "block attribute values") + " became text.");
   if (r12 && !rep.kept.empty()) rep.notes.push_back("R12 data that isn't shown is kept only for R12 export.");
 
   std::stable_sort(items.begin(), items.end(),

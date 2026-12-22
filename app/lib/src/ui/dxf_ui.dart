@@ -21,16 +21,33 @@ class DxfImportBanner extends StatelessWidget {
     final r = session.importReport;
     if (r == null) return const SizedBox.shrink();
     final l = AppLocalizations.of(context);
-    return MaterialBanner(
+    final theme = Theme.of(context);
+    return Material(
       key: const Key('dxf-banner'),
-      leading: const Icon(Icons.info_outline),
-      content: Text(
-        r.keptCount + r.leftOutCount > 0 ? l.dxfImportSummary(r.keptCount, r.leftOutCount).trim() : l.dxfImportChanged,
+      color: theme.colorScheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
+        child: Row(
+          children: [
+            Icon(Icons.info_outline, size: 20, color: theme.colorScheme.onSecondaryContainer),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                r.keptCount + r.leftOutCount > 0
+                    ? l.dxfImportSummary(r.keptCount, r.leftOutCount).trim()
+                    : l.dxfImportChanged,
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSecondaryContainer),
+              ),
+            ),
+            TextButton(onPressed: () => unawaited(showDxfReport(context, r, imported: true)), child: Text(l.details)),
+            IconButton(
+              tooltip: l.dismiss,
+              icon: const Icon(Icons.close, size: 20),
+              onPressed: session.dismissImportReport,
+            ),
+          ],
+        ),
       ),
-      actions: [
-        TextButton(onPressed: () => unawaited(showDxfReport(context, r, imported: true)), child: Text(l.details)),
-        TextButton(onPressed: session.dismissImportReport, child: Text(l.dismiss)),
-      ],
     );
   }
 }

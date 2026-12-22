@@ -254,7 +254,7 @@ void main() {
     expect(find.text('Not imported'), findsOneWidget);
     await tester.tap(find.text('OK'));
     await settle(tester);
-    await tester.tap(find.text('Dismiss'));
+    await tester.tap(find.byTooltip('Dismiss'));
     await settle(tester);
     expect(find.byKey(const Key('dxf-banner')), findsNothing);
 
