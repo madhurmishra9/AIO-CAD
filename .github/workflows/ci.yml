@@ -240,9 +240,24 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           # flutter drive, not flutter test: on the simulator `flutter test` reports a passing
           # integration test as "no tests ran" (exit 79).
+          # The app's own log and any crash report are printed if a test fails.
+          xcrun simctl spawn "$udid" log stream --style compact --level debug \
+            --predicate 'process == "Runner"' > "$RUNNER_TEMP/simulator.log" 2>&1 &
+          logger=$!
+          rc=0
           for t in document_flow_test cube_test; do
-            flutter drive --driver=test_driver/integration_test.dart --target=integration_test/$t.dart -d "$udid"
+            flutter drive --driver=test_driver/integration_test.dart --target=integration_test/$t.dart -d "$udid" \
+              || { rc=1; echo "::error::$t failed on the iOS simulator"; }
           done
+          kill "$logger" || true
+          if [ "$rc" != 0 ]; then
+            echo "--- simulator log (Runner, last 400 lines)"
+            grep -vE "CoreAnalytics|RunningBoard|BackBoard|UIKitCore.*(gesture|scene)" "$RUNNER_TEMP/simulator.log" | tail -400
+            for f in $(ls -t ~/Library/Logs/DiagnosticReports/Runner* 2>/dev/null | head -2); do
+              echo "--- crash report $f"; head -c 60000 "$f"
+            done
+          fi
+          exit "$rc"
       - name: Flutter macOS build with CocoaPods (fallback path)
         working-directory: app
         run: |
