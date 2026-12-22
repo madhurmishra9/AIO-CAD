@@ -132,7 +132,13 @@ recipe() {
   echo "occt $OCCT_TAG $OCCT_COMMIT"
   echo "target $TARGET"
   if [[ "$TARGET" == android-* ]]; then echo "ndk $ANDROID_NDK_VERSION"; fi
-  printf '%s\n' "${COMMON[@]}" "${EXTRA[@]}" | sed -e "s|$INSTALL|<install>|g" -e "s|${ANDROID_NDK_HOME:-<ndk>}|<ndk>|g"
+  # Literal replacement: Windows paths hold backslashes, which sed would read as escapes.
+  local opt
+  for opt in "${COMMON[@]}" "${EXTRA[@]}"; do
+    opt="${opt//"$INSTALL"/<install>}"
+    if [[ -n "${ANDROID_NDK_HOME:-}" ]]; then opt="${opt//"$ANDROID_NDK_HOME"/<ndk>}"; fi
+    printf '%s\n' "$opt"
+  done
 }
 if [[ $PRINT -eq 1 ]]; then
   recipe
