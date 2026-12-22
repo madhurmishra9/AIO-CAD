@@ -105,9 +105,27 @@ json parseJson(std::string_view text, const char* member, int maxDepth) {
 }
 
 struct ZipReader {
+  // Our own bounds-checked reader instead of mz_zip_reader_init_mem: miniz's in-memory reader
+  // forms an out-of-range pointer for offsets past the end (UB found by the fuzzer).
+  struct Source {
+    const uint8_t* data;
+    size_t size;
+  };
+  static size_t readAt(void* opaque, mz_uint64 offset, void* buf, size_t n) {
+    const auto* src = static_cast<const Source*>(opaque);
+    if (offset >= src->size) return 0;
+    const size_t avail = src->size - size_t(offset);
+    const size_t count = n < avail ? n : avail;
+    std::memcpy(buf, src->data + offset, count);
+    return count;
+  }
+
+  Source src;
   mz_zip_archive zip{};
-  ZipReader(const uint8_t* data, size_t size) {
-    if (!mz_zip_reader_init_mem(&zip, data, size, 0)) bad("not an AIO-CAD file (not a zip archive)");
+  ZipReader(const uint8_t* data, size_t size) : src{data, size} {
+    zip.m_pRead = &ZipReader::readAt;
+    zip.m_pIO_opaque = &src;
+    if (!data || !mz_zip_reader_init(&zip, size, 0)) bad("not an AIO-CAD file (not a zip archive)");
   }
   ~ZipReader() { mz_zip_reader_end(&zip); }
   ZipReader(const ZipReader&) = delete;

@@ -264,3 +264,18 @@ TEST(Document, RejectsInvalidUtf8) {
   d.commit();
   EXPECT_EQ(d.get(kDefaultLayer)->name, "Küche 厨房 🏠");
 }
+
+// Every fuzz corpus file (seeds and past crashes) must load or fail with a Format error.
+TEST(AiocadFile, FuzzCorpusRegressions) {
+  int files = 0;
+  for (const auto& entry : fs::directory_iterator(fs::path(AIOCAD_FUZZ_CORPUS_DIR) / "load")) {
+    const auto bytes = io::readFile(entry.path().string(), size_t(16) << 20);
+    try {
+      io::deserialize(bytes.data(), bytes.size());
+    } catch (const Error& e) {
+      EXPECT_EQ(e.kind(), ErrorKind::Format) << entry.path() << ": " << e.what();
+    }
+    ++files;
+  }
+  EXPECT_GE(files, 3);
+}
