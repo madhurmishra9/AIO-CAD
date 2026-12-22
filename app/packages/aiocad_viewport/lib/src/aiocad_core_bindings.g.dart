@@ -1484,7 +1484,7 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// Create a viewport showing the M0 demo part (a box). [any thread]
+  /// Create a viewport with an empty scene (see ac_viewport_set_document). [any thread]
   int ac_viewport_create(
     ffi.Pointer<ac_viewport_desc> desc,
     ffi.Pointer<ffi.Pointer<ac_viewport>> out,
@@ -1629,7 +1629,7 @@ class AiocadCoreBindings {
   late final _ac_viewport_resize = _ac_viewport_resizePtr
       .asFunction<int Function(ffi.Pointer<ac_viewport>, int, int)>();
 
-  /// Replace the scene with one box of the given size in mm (M0 test scene; detaches any document).
+  /// Replace the scene with one box of the given size in mm (test scene; detaches any document).
   int ac_viewport_set_box(
     ffi.Pointer<ac_viewport> vp,
     double w,

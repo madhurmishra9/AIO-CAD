@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Display units for lengths. The engine stores millimetres; the document setting "units" only
+// changes how lengths are shown and typed. Expressions ("2*40 + 5") arrive in M2.
+
+/// The values the engine accepts for the document's "units" property.
+const lengthUnits = ['mm', 'cm', 'm', 'in', 'ft-in'];
+
+const _mmPer = {'mm': 1.0, 'cm': 10.0, 'm': 1000.0, 'in': 25.4};
+
+String _trim(double v, int decimals) {
+  var s = v.toStringAsFixed(decimals);
+  if (s.contains('.')) s = s.replaceFirst(RegExp(r'\.?0+$'), '');
+  return s == '-0' ? '0' : s;
+}
+
+/// [mm] in [unit], e.g. `120`, `12.5`, `4.724`, or `1' 3.75"` for ft-in.
+String formatLength(double mm, String unit) {
+  if (unit == 'ft-in') {
+    final inches = mm / 25.4;
+    final sign = inches < 0 ? '-' : '';
+    final a = inches.abs();
+    var feet = (a / 12).floor();
+    var rest = double.parse((a - feet * 12).toStringAsFixed(3));
+    if (rest >= 12) {
+      feet += 1;
+      rest -= 12;
+    }
+    return feet == 0 ? '$sign${_trim(rest, 3)}"' : '$sign$feet\' ${_trim(rest, 3)}"';
+  }
+  final per = _mmPer[unit] ?? 1.0;
+  final decimals = switch (unit) { 'mm' => 3, 'cm' => 4, 'in' => 4, _ => 6 };
+  return _trim(mm / per, decimals);
+}
+
+final _number = RegExp(r'^[+-]?(\d+(\.\d*)?|\.\d+)$');
+final _feetInches = RegExp(r"""^([+-])?\s*(?:(\d+(?:\.\d*)?)\s*')?\s*(?:(\d+(?:\.\d*)?)\s*(?:"|''|in)?)?$""");
+
+/// Parses a length typed in [unit] into millimetres, or null if it isn't one. Plain numbers are
+/// in [unit] (inches for ft-in); ft-in also takes `5'`, `5' 3"`, `5'3.5`, `3"`.
+double? parseLength(String text, String unit) {
+  final t = text.trim().replaceAll(',', '.');
+  if (t.isEmpty) return null;
+  if (unit != 'ft-in') {
+    if (!_number.hasMatch(t)) return null;
+    return double.parse(t) * (_mmPer[unit] ?? 1.0);
+  }
+  if (_number.hasMatch(t)) return double.parse(t) * 25.4;
+  final m = _feetInches.firstMatch(t);
+  if (m == null || (m.group(2) == null && m.group(3) == null)) return null;
+  final feet = m.group(2) == null ? 0.0 : double.parse(m.group(2)!);
+  final inches = m.group(3) == null ? 0.0 : double.parse(m.group(3)!);
+  final v = (feet * 12 + inches) * 25.4;
+  return m.group(1) == '-' ? -v : v;
+}
+
+/// The unit's suffix in input fields (none for ft-in, whose text carries ' and ").
+String unitSuffix(String unit) => unit == 'ft-in' ? '' : unit;

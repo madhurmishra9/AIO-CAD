@@ -42,6 +42,7 @@ class Render : public ::testing::Test {
     d.width = W;
     d.height = H;
     ASSERT_EQ(ac_viewport_create(&d, &vp), AC_OK) << ac_last_error();
+    ASSERT_EQ(ac_viewport_set_box(vp, 40, 30, 20), AC_OK) << ac_last_error();
   }
   void TearDown() override { ac_viewport_destroy(vp); }
 

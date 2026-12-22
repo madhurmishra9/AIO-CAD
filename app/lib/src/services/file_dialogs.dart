@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:path/path.dart' as p;
+
+/// A document picked to open: a local path when the platform gives one (desktop), otherwise
+/// the file's bytes (Android SAF, iOS document picker).
+class PickedDocument {
+  const PickedDocument({required this.name, this.path, this.bytes});
+  final String name;
+  final String? path;
+  final Uint8List? bytes;
+}
+
+/// Platform file dialogs, injectable so tests and the integration test can run without them.
+abstract class FileDialogs {
+  /// Phones and tablets save into the app's own documents folder; files elsewhere are imported
+  /// and exported as copies (docs/KNOWN_GAPS.md G20). Desktops save anywhere.
+  bool get savesInAppStorage;
+
+  Future<PickedDocument?> pickDocument();
+
+  /// Desktop "Save as": asks where to save, writes [bytes] there and returns the path.
+  Future<String?> saveAs(String suggestedName, Uint8List bytes);
+
+  /// Mobile "Export a copy": hands [bytes] to the system's save dialog. False if cancelled.
+  Future<bool> exportCopy(String suggestedName, Uint8List bytes);
+}
+
+const aiocadExtension = 'aiocad';
+
+String withAiocadExtension(String name) =>
+    p.extension(name).toLowerCase() == '.$aiocadExtension' ? name : '$name.$aiocadExtension';
+
+class PlatformFileDialogs implements FileDialogs {
+  const PlatformFileDialogs();
+
+  bool get _mobile => Platform.isAndroid || Platform.isIOS;
+
+  @override
+  bool get savesInAppStorage => _mobile;
+
+  @override
+  Future<PickedDocument?> pickDocument() async {
+    // Android and iOS don't know the .aiocad type, so filter after picking there.
+    final files = await FilePicker.pickFiles(
+      type: _mobile ? FileType.any : FileType.custom,
+      allowedExtensions: _mobile ? null : const [aiocadExtension],
+    );
+    if (files.isEmpty) return null;
+    final file = files.single;
+    final path = file.path;
+    if (!_mobile && path != null) return PickedDocument(name: file.name, path: path);
+    return PickedDocument(name: file.name, bytes: await file.readAsBytes());
+  }
+
+  @override
+  Future<String?> saveAs(String suggestedName, Uint8List bytes) async {
+    final uri = await FilePicker.saveFile(fileName: withAiocadExtension(suggestedName), bytes: bytes);
+    if (uri == null || uri.scheme != 'file') return null;
+    return uri.toFilePath();
+  }
+
+  @override
+  Future<bool> exportCopy(String suggestedName, Uint8List bytes) async {
+    final uri = await FilePicker.saveFile(fileName: withAiocadExtension(suggestedName), bytes: bytes);
+    return uri != null;
+  }
+}

@@ -34,7 +34,8 @@ class AiocadCore {
   static AiocadCore? get instance {
     if (_instance != null || _loadError != null) return _instance;
     try {
-      _instance = AiocadCore._(_open(null));
+      // Host tests (`flutter test`) have no bundled engine; they point at a built core instead.
+      _instance = AiocadCore._(_open(Platform.environment['AIOCAD_CORE_LIB']));
     } catch (e) {
       _loadError = e;
     }

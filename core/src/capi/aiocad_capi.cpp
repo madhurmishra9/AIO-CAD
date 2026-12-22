@@ -97,7 +97,6 @@ int32_t ac_viewport_create(const ac_viewport_desc* desc, ac_viewport** out) {
     }
     auto vp = std::make_unique<ac_viewport>();
     vp->impl = std::make_unique<aiocad::render::Viewport>(d);
-    vp->impl->setMesh(aiocad::geom::meshShape(aiocad::geom::makeBox(40, 30, 20)));
     *out = vp.release();
   });
 }

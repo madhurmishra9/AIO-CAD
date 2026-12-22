@@ -274,7 +274,7 @@ typedef struct ac_viewport_desc {
   void* user_data;
 } ac_viewport_desc;
 
-/** Create a viewport showing the M0 demo part (a box). [any thread] */
+/** Create a viewport with an empty scene (see ac_viewport_set_document). [any thread] */
 AC_API int32_t ac_viewport_create(const ac_viewport_desc* desc, ac_viewport** out);
 /** Destroy a viewport; blocks until the render thread has shut down. [any thread, not from on_frame] */
 AC_API void ac_viewport_destroy(ac_viewport* vp);
@@ -300,7 +300,7 @@ AC_API int32_t ac_viewport_fit_all(ac_viewport* vp);
 /** Block until the viewport shows the document's current committed state (timeout_ms < 0: no
  * limit). AC_ERR_STATE on timeout; AC_OK at once with no document. Tests and screenshots. */
 AC_API int32_t ac_viewport_wait_idle(ac_viewport* vp, int32_t timeout_ms);
-/** Replace the scene with one box of the given size in mm (M0 test scene; detaches any document). */
+/** Replace the scene with one box of the given size in mm (test scene; detaches any document). */
 AC_API int32_t ac_viewport_set_box(ac_viewport* vp, double w, double h, double d);
 
 /** Orbit the camera by yaw/pitch in degrees. Schedules a frame. [any thread] */

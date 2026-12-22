@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
+import 'package:aiocad_viewport/aiocad_viewport.dart';
+import 'package:flutter/foundation.dart';
+
+import '../services/recovery_store.dart';
+
+/// Box properties edited as lengths (millimetres in the engine), in panel order.
+const boxLengthProps = ['width', 'depth', 'height', 'x', 'y', 'z'];
+
+/// One open document: the engine document plus what the UI tracks about it (file, title,
+/// selection, autosave state). Every edit method is one undoable transaction.
+class DocumentSession extends ChangeNotifier {
+  DocumentSession({required this.document, required this.title, this.path, String? recoveryKey})
+      : recoveryKey = recoveryKey ?? RecoveryStore.newKey() {
+    _changes = document.changes.listen((_) => _changed());
+  }
+
+  final AiocadDocument document;
+
+  /// Recovery files for this session are written under this key.
+  final String recoveryKey;
+
+  String title;
+
+  /// Where the document lives, or null if it was never saved.
+  String? path;
+
+  /// Revision written by the last autosave (to skip unchanged documents).
+  int autosavedRevision = -1;
+
+  late final StreamSubscription<int> _changes;
+  int? _selected;
+  bool _disposed = false;
+
+  void _changed() {
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Call after changing [title], [path] or the dirty state outside an edit.
+  void touch() => _changed();
+
+  bool get isDirty => document.isDirty;
+
+  // ------------------------------------------------------------------ queries
+
+  int? get selected {
+    final id = _selected;
+    return id != null && document.exists(id) ? id : null;
+  }
+
+  set selected(int? id) {
+    _selected = id;
+    _changed();
+  }
+
+  List<int> get boxes => document.list('box');
+  List<int> get layers => document.list('layer');
+  int get currentLayer => document.getRef(AC_ENTITY_DOCUMENT, 'current_layer').id;
+  String get units => document.getString(AC_ENTITY_DOCUMENT, 'units');
+
+  String nameOf(int id) => document.entityName(id);
+
+  /// The colour a box is drawn in: its own, or its layer's when it is "by layer".
+  RgbaColour displayColour(int box) {
+    final own = document.getColour(box, 'colour');
+    if (!own.isByLayer) return own;
+    final layer = document.getRef(box, 'layer').id;
+    return document.exists(layer) ? document.getColour(layer, 'colour') : const RgbaColour(0x808080FF);
+  }
+
+  // ------------------------------------------------------------------ edits
+
+  /// Adds a box on the current layer, beside the existing ones, and selects it.
+  int addBox(String label, String name) {
+    final count = boxes.length;
+    final id = _edit(label, () {
+      final id = document.createEntity('box', name: name);
+      document.setNumber(id, 'x', count * 150.0);
+      return id;
+    });
+    selected = id;
+    return id;
+  }
+
+  void setLength(String label, int id, String prop, double mm) =>
+      _edit(label, () => document.setNumber(id, prop, mm));
+
+  void rename(String label, int id, String name) => _edit(label, () => document.renameEntity(id, name));
+
+  void setColour(String label, int id, RgbaColour colour) =>
+      _edit(label, () => document.setColour(id, 'colour', colour));
+
+  void setBoxLayer(String label, int box, int layer) =>
+      _edit(label, () => document.setRef(box, 'layer', EntityRef(layer)));
+
+  void remove(String label, int id) {
+    _edit(label, () => document.removeEntity(id));
+    if (_selected == id) selected = null;
+  }
+
+  int addLayer(String label, String name) => _edit(label, () => document.createEntity('layer', name: name));
+
+  void setLayerVisible(String label, int layer, bool visible) =>
+      _edit(label, () => document.setBool(layer, 'visible', visible));
+
+  void setCurrentLayer(String label, int layer) =>
+      _edit(label, () => document.setRef(AC_ENTITY_DOCUMENT, 'current_layer', EntityRef(layer)));
+
+  void setUnits(String label, String units) =>
+      _edit(label, () => document.setString(AC_ENTITY_DOCUMENT, 'units', units));
+
+  void undo() {
+    if (document.canUndo) document.undo();
+    _changed();
+  }
+
+  void redo() {
+    if (document.canRedo) document.redo();
+    _changed();
+  }
+
+  /// One transaction; listeners hear about it at once (engine change events follow later).
+  R _edit<R>(String label, R Function() body) {
+    final r = document.edit(label, body);
+    _changed();
+    return r;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    unawaited(_changes.cancel());
+    document.dispose();
+    super.dispose();
+  }
+}

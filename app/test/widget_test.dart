@@ -1,25 +1,217 @@
-// Host widget tests: the native engine is not loaded under `flutter test`, so these check that
-// the shell degrades gracefully (no crash, visible "not available" state). Native behaviour is
-// covered by integration_test/cube_test.dart and the C++ GoogleTest suite.
-import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
-import 'package:flutter_test/flutter_test.dart';
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Shell tests on the host. Most need the engine:
+//   AIOCAD_CORE_LIB=$PWD/../build/core/libaiocad_core.so flutter test
+// There is no native viewport under `flutter test`; the viewport shows its "not available" state.
+import 'dart:io';
+
 import 'package:aio_cad/main.dart';
+import 'package:aio_cad/src/model/units.dart';
+import 'package:aiocad_viewport/aiocad_viewport.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+
+import 'support.dart';
 
 void main() {
-  testWidgets('M0 page shows engine info and a disabled viewport without the native engine', (tester) async {
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      const MethodChannel('io.github.madhurmishra9.aiocad/viewport'),
-      (call) async => throw PlatformException(code: 'unsupported'),
-    );
-    await tester.pumpWidget(const AiocadApp());
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 100));
+  // Engine tests are skipped when the engine isn't loaded (AIOCAD_CORE_LIB not set).
+  final engineSkip = AiocadCore.instance == null;
+  late Directory root;
 
-    expect(find.text('AIO-CAD · M0 spike'), findsOneWidget);
-    expect(find.byKey(const Key('engineInfo')), findsOneWidget);
-    expect(find.textContaining('not available'), findsWidgets);
-    // Let the periodic ticker be disposed cleanly.
-    await tester.pumpWidget(const SizedBox());
+  setUp(() => root = Directory.systemTemp.createTempSync('aiocad_shell'));
+  tearDown(() => root.deleteSync(recursive: true));
+
+  Future<AiocadAppState> start(WidgetTester tester,
+      {FakeFileDialogs? dialogs, bool useCore = true, bool resetPreferences = true, Size size = const Size(1280, 800)}) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final services = await tester.runAsync(
+      () => testServices(root: root, dialogs: dialogs, useCore: useCore, resetPreferences: resetPreferences),
+    );
+    await tester.pumpWidget(AiocadApp(services: services!));
+    final state = tester.state<AiocadAppState>(find.byType(AiocadApp));
+    state.workspace.presentJob = <T>(job, label) => job.result;  // no progress dialogs here
+    // File I/O started from initState doesn't finish inside the test's fake-async zone.
+    await tester.runAsync(state.workspace.refreshLists);
+    await settle(tester);
+    return state;
+  }
+
+  testWidgets('without the engine the start screen says so and New is disabled', (tester) async {
+    await start(tester, useCore: false);
+    expect(find.textContaining('could not be loaded'), findsOneWidget);
+    final button = tester.widget<ButtonStyleButton>(find.byKey(const Key('newDocument')));
+    expect(button.onPressed, isNull);
   });
+
+  testWidgets('new document, add a box, edit, undo, redo; Draft and Plan are disabled', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    expect(find.text('Untitled 1'), findsWidgets);
+    expect(find.text('Draft · M2'), findsOneWidget);
+    expect(find.text('Plan · M3'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('addBox')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final box = s.boxes.single;
+    expect(s.selected, box);
+    expect(find.byKey(Key('prop-width-$box')), findsOneWidget);
+    expect(find.text('Untitled 1 •'), findsWidgets);
+
+    await tester.enterText(find.descendant(of: find.byKey(Key('prop-width-$box')), matching: find.byType(EditableText)), '55.5');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.getNumber(box, 'width'), 55.5);
+
+    await tester.tap(find.byKey(const Key('undo')));
+    await settle(tester);
+    expect(s.document.getNumber(box, 'width'), 120);
+    expect(fieldWithText('120'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('redo')));
+    await settle(tester);
+    expect(s.document.getNumber(box, 'width'), 55.5);
+
+    // The engine rejects a zero width; the field shows why and nothing changes.
+    await tester.enterText(find.descendant(of: find.byKey(Key('prop-width-$box')), matching: find.byType(EditableText)), '0');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.getNumber(box, 'width'), 55.5);
+    expect(find.textContaining('width'), findsWidgets);
+  }, skip: engineSkip);
+
+  testWidgets('phone layout: bottom bar, properties sheet, one document at a time', (tester) async {
+    final app = await start(tester, size: const Size(390, 844), dialogs: FakeFileDialogs(savesInAppStorage: true));
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    expect(find.text('Draft'), findsOneWidget);  // compact mode switcher
+    await tester.tap(find.byKey(const Key('addBox')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final box = s.boxes.single;
+    await tester.tap(find.byKey(const Key('propertiesSheet')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 2));
+    expect(find.byKey(Key('prop-height-$box')), findsOneWidget);
+    await tester.enterText(find.descendant(of: find.byKey(Key('prop-height-$box')), matching: find.byType(EditableText)), '7');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.getNumber(box, 'height'), 7);
+
+    // Saving on a phone goes into the app's own storage, under a name the user gives.
+    await tester.tapAt(const Offset(195, 60));  // dismiss the sheet
+    await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 2));
+    await tester.tap(find.byKey(const Key('save')));
+    await settle(tester);
+    await tester.enterText(find.descendant(of: find.byKey(const Key('askText')), matching: find.byType(EditableText)), 'bracket');
+    await tester.tap(find.byKey(const Key('askTextOk')));
+    await settle(tester);
+    expect(s.isDirty, isFalse);
+    expect(File(p.join(root.path, 'documents', 'bracket.aiocad')).existsSync(), isTrue);
+  }, skip: engineSkip);
+
+  testWidgets('units change how lengths are shown; layers can be added and hidden', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('addBox')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    s.setUnits('Change units', 'cm');
+    await settle(tester);
+    expect(fieldWithText('12'), findsOneWidget);  // width 120 mm
+
+    await tester.tap(find.text('Layers'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));  // tab switch animation
+    }
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('addLayer')));
+    await settle(tester);
+    expect(s.layers.length, 2);
+    final layer = s.layers.last;
+    await tester.tap(find.byKey(Key('layer-visible-$layer')));
+    await settle(tester);
+    expect(s.document.getBool(layer, 'visible'), isFalse);
+    expect(s.document.undoLabel, 'Hide layer');
+  }, skip: engineSkip);
+
+  testWidgets('save, close and reopen from recent files', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final app = await start(tester, dialogs: dialogs);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('addBox')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    s.setLength('Change width', s.boxes.single, 'width', 42);
+
+    dialogs.nextSavePath = p.join(root.path, 'part.aiocad');
+    await tester.tap(find.byKey(const Key('save')));
+    await settle(tester);
+    expect(s.isDirty, isFalse);
+    expect(s.title, 'part');
+    expect(File(dialogs.nextSavePath!).existsSync(), isTrue);
+
+    await tester.tap(find.byKey(const Key('menu')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-close')));
+    await settle(tester);
+    expect(app.workspace.sessions, isEmpty);
+    expect(find.text('Recent files'), findsOneWidget);
+
+    await tester.tap(find.text('part'));
+    await settle(tester);
+    final reopened = app.workspace.active!;
+    expect(reopened.document.getNumber(reopened.boxes.single, 'width'), 42);
+    expect(reopened.isDirty, isFalse);
+  }, skip: engineSkip);
+
+  testWidgets('an autosaved document is offered for recovery after a crash', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('addBox')));
+    await settle(tester);
+    app.workspace.active!.setLength('Change depth', app.workspace.active!.boxes.single, 'depth', 33);
+    await tester.runAsync(app.workspace.autosaveAll);
+
+    // "Crash": the app goes away without closing its documents.
+    await tester.pumpWidget(const SizedBox());
+    final again = await start(tester, resetPreferences: false);
+    expect(find.text('Recover unsaved changes'), findsOneWidget);
+    final entry = again.workspace.recoveries.single;
+    await tester.tap(find.byKey(Key('recover-${entry.key}')));
+    await settle(tester);
+    final s = again.workspace.active!;
+    expect(s.document.getNumber(s.boxes.single, 'depth'), 33);
+    expect(s.isDirty, isTrue);
+  }, skip: engineSkip);
+
+  test('length units format and parse', () {
+    expect(formatLength(120, 'mm'), '120');
+    expect(formatLength(120, 'cm'), '12');
+    expect(formatLength(25.4, 'in'), '1');
+    expect(formatLength(381, 'ft-in'), '1\' 3"');
+    expect(formatLength(12.7, 'ft-in'), '0.5"');
+    expect(parseLength('12', 'cm'), 120);
+    expect(parseLength('1\' 3"', 'ft-in'), closeTo(381, 1e-9));
+    expect(parseLength('5\'', 'ft-in'), closeTo(1524, 1e-9));
+    expect(parseLength('2', 'ft-in'), closeTo(50.8, 1e-9));
+    expect(parseLength('1,5', 'm'), 1500);
+    expect(parseLength('abc', 'mm'), isNull);
+    expect(parseLength('', 'mm'), isNull);
+  });
+}
+
+Finder fieldWithText(String text) =>
+    find.byWidgetPredicate((w) => w is EditableText && w.controller.text == text);
+
+/// Lets engine jobs and native callbacks (real threads) finish, then rebuilds.
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 5; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
 }
