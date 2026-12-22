@@ -251,8 +251,10 @@ jobs:
             --predicate 'process == "Runner"' > "$RUNNER_TEMP/simulator.log" 2>&1 &
           logger=$!
           rc=0
+          # The viewport is unavailable in the simulator (KNOWN_GAPS G25): the tests expect that.
           for t in document_flow_test cube_test; do
             flutter drive --driver=test_driver/integration_test.dart --target=integration_test/$t.dart -d "$udid" \
+              --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true \
               || { rc=1; echo "::error::$t failed on the iOS simulator"; }
           done
           kill "$logger" || true

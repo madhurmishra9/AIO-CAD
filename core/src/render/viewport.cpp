@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <cstdarg>
@@ -15,6 +16,10 @@
 #include <android/native_window.h>
 #include <dlfcn.h>
 #include <sys/system_properties.h>
+#endif
+
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
 #endif
 
 #include <filament/Camera.h>
@@ -972,6 +977,14 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
       throw Error(ErrorKind::Render, "3D viewport unavailable: " + probeVulkan().detail);
     }
     if (wanted == Engine::Backend::VULKAN) logInfo("Vulkan device: %s", probeVulkan().detail.c_str());
+#if defined(TARGET_OS_SIMULATOR) && TARGET_OS_SIMULATOR
+    // Filament's Metal backend makes the iOS Simulator's Metal host (SimMetalHost) exit, which
+    // then aborts the app at Flutter's next frame (KNOWN_GAPS G25). Devices are unaffected.
+    // AIOCAD_SIMULATOR_METAL=1 tries anyway.
+    if (const char* v = std::getenv("AIOCAD_SIMULATOR_METAL"); !v || std::strcmp(v, "1") != 0) {
+      throw Error(ErrorKind::Render, "3D viewport unavailable in the iOS Simulator (Metal host crashes)");
+    }
+#endif
     i.engine = Engine::Builder().backend(wanted).build();
     if (!i.engine) throw Error(ErrorKind::Render, "could not create a Filament engine");
     backend_ = fromFilament(i.engine->getBackend());
