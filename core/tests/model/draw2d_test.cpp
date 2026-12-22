@@ -8,6 +8,7 @@
 #include "document/document.h"
 #include "draw2d/drawing.h"
 #include "draw2d/index.h"
+#include "draw2d/snap.h"
 #include "draw2d/linetypes.h"
 #include "error.h"
 
@@ -266,4 +267,113 @@ TEST(Draw2d, IndexAndHitTests) {
   EXPECT_TRUE(segmentTouches({0, 0}, {10, 10}, geom2d::Box2{{4, 4}, {5, 5}}));
   EXPECT_FALSE(segmentTouches({0, 0}, {10, 10}, geom2d::Box2{{6, 0}, {9, 3}}));
   EXPECT_TRUE(segmentTouches({0, 1}, {10, 1}, geom2d::Box2{{2, 1}, {3, 2}}));  // along an edge
+}
+
+namespace {
+// Snaps against every drawable entity of a document (no index: the tests are small).
+SnapResult snapIn(const Document& d, const SnapQuery& q, std::vector<SnapGeometry>* keep) {
+  const Scene s = sceneOf(d);
+  keep->clear();
+  std::vector<doc::EntityId> ids;
+  for (const auto& e : d.snapshot()) {
+    if (e.type == "layer" || e.type == "document" || e.type == "block") continue;
+    auto owner = e.props.find("owner");
+    if (owner != e.props.end() && std::get<doc::Ref>(owner->second).id != doc::kNoEntity) continue;
+    keep->push_back(snapGeometry(s, e));
+    ids.push_back(e.id);
+  }
+  std::vector<SnapCandidate> near;
+  for (size_t i = 0; i < ids.size(); ++i) near.push_back({ids[i], &(*keep)[i]});
+  return snap(near, q);
+}
+}  // namespace
+
+TEST(Draw2d, Snaps) {
+  Document d;
+  d.begin("setup");
+  const auto l = d.create("line");  // (0,0)-(100,0)
+  const auto l2 = d.create("line");
+  d.set(l2, "start", doc::Point{50, -50});
+  d.set(l2, "end", doc::Point{50, 50});
+  const auto c = d.create("circle");
+  d.set(c, "centre", doc::Point{200, 0});
+  d.set(c, "radius", 20.0);
+  const auto pl = d.create("polyline");
+  d.set(pl, "vertices", doc::Points{{0, 100, 0}, {40, 100, 0}, {40, 140, 0}});
+  const auto pt = d.create("point");
+  d.set(pt, "position", doc::Point{300, 300});
+  const auto blk = d.create("block", "b");
+  const auto m = d.create("line");
+  d.set(m, "owner", doc::Ref{blk});
+  d.set(m, "end", doc::Point{10, 0});
+  const auto ins = d.create("insert");
+  d.set(ins, "block", doc::Ref{blk});
+  d.set(ins, "position", doc::Point{500, 0});
+  d.set(ins, "rotation", 90.0);
+  d.commit();
+  std::vector<SnapGeometry> keep;
+  auto at = [&](double x, double y, uint32_t kinds = kSnapAll & ~kSnapGrid) {
+    SnapQuery q;
+    q.cursor = {x, y};
+    q.aperture = 3;
+    q.kinds = kinds;
+    return snapIn(d, q, &keep);
+  };
+  SnapResult r = at(1, 1);
+  EXPECT_EQ(r.kind, kSnapEndpoint);
+  EXPECT_EQ(r.point, (geom2d::Vec2{0, 0}));
+  EXPECT_EQ(r.id, l);
+  r = at(26, 1);
+  EXPECT_EQ(r.kind, kSnapNearest);  // nothing specific within 3 mm
+  EXPECT_NEAR(r.point.x, 26, 1e-12);
+  EXPECT_NEAR(r.point.y, 0, 1e-12);
+  r = at(51, 1);
+  EXPECT_EQ(r.kind, kSnapIntersection);  // both midpoints are the crossing too: the crossing wins
+  r = at(51, 1, kSnapMidpoint);
+  EXPECT_EQ(r.kind, kSnapMidpoint);
+  EXPECT_EQ(r.point, (geom2d::Vec2{50, 0}));
+  r = at(51, 1, kSnapIntersection);
+  EXPECT_EQ(r.kind, kSnapIntersection);
+  EXPECT_EQ(r.id, l);
+  EXPECT_EQ(r.id2, l2);
+  r = at(219, 1);
+  EXPECT_EQ(r.kind, kSnapQuadrant);
+  EXPECT_EQ(r.point, (geom2d::Vec2{220, 0}));
+  r = at(200 + 20 * std::cos(1.0), 20 * std::sin(1.0) + 0.5);
+  EXPECT_EQ(r.kind, kSnapCentre);  // on the circle, nothing closer: its centre
+  EXPECT_EQ(r.point, (geom2d::Vec2{200, 0}));
+  r = at(39, 101);
+  EXPECT_EQ(r.kind, kSnapEndpoint);  // a polyline vertex
+  EXPECT_EQ(r.point, (geom2d::Vec2{40, 100}));
+  r = at(301, 299);
+  EXPECT_EQ(r.kind, kSnapNode);
+  r = at(500.5, 9);
+  EXPECT_EQ(r.kind, kSnapEndpoint);  // the block's line, rotated: (500, 10)
+  EXPECT_NEAR(r.point.x, 500, 1e-9);
+  EXPECT_NEAR(r.point.y, 10, 1e-9);
+  EXPECT_EQ(r.id, ins);
+  r = at(500.5, 0.5);
+  EXPECT_EQ(r.kind, kSnapInsertion);  // the member's start is there too: the insertion point wins
+  // Perpendicular and tangent need the previous point.
+  SnapQuery q;
+  q.cursor = {70, 1};
+  q.aperture = 3;
+  q.kinds = kSnapPerpendicular;
+  q.from = geom2d::Vec2{70, 30};
+  r = snapIn(d, q, &keep);
+  EXPECT_EQ(r.kind, kSnapPerpendicular);
+  EXPECT_EQ(r.point, (geom2d::Vec2{70, 0}));
+  q.kinds = kSnapTangent;
+  q.from = geom2d::Vec2{200, 40};  // tangents from (200, 40) touch at y = 10
+  q.cursor = {200 + 20 * std::cos(geom2d::kPi / 6) + 1, 10};
+  r = snapIn(d, q, &keep);
+  EXPECT_EQ(r.kind, kSnapTangent);
+  EXPECT_NEAR(r.point.y, 10, 1e-9);
+  // Grid: when nothing else is near.
+  r = at(1003, 996, kSnapAll);
+  EXPECT_EQ(r.kind, kSnapGrid);
+  EXPECT_EQ(r.point, (geom2d::Vec2{1000, 1000}));
+  r = at(1003, 996);
+  EXPECT_EQ(r.kind, kSnapNone);
+  EXPECT_EQ(r.point, (geom2d::Vec2{1003, 996}));
 }

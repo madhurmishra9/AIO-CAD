@@ -253,6 +253,31 @@ int32_t ac_viewport_pick_box(ac_viewport* vp, double x0, double y0, double x1, d
   });
 }
 
+int32_t ac_viewport_snap(ac_viewport* vp, double x, double y, double aperture, uint32_t kinds, int32_t has_from,
+                         double fx, double fy, double grid, ac_snap* out) {
+  if (!vp || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  if (!std::isfinite(x) || !std::isfinite(y) || !(aperture >= 0) || !std::isfinite(aperture) || !std::isfinite(grid) ||
+      (has_from && (!std::isfinite(fx) || !std::isfinite(fy)))) {
+    return fail(AC_ERR_INVALID_ARGUMENT, "bad snap query");
+  }
+  return guarded([&] {
+    aiocad::draw2d::SnapQuery q;
+    q.cursor = {x, y};
+    q.aperture = aperture;
+    q.kinds = kinds & aiocad::draw2d::kSnapAll;
+    if (has_from) q.from = aiocad::geom2d::Vec2{fx, fy};
+    q.grid = grid;
+    const auto r = vp->view->snap(q);
+    *out = ac_snap{};
+    out->x = r.point.x;
+    out->y = r.point.y;
+    out->kind = r.kind;
+    out->id = r.id;
+    out->id2 = r.id2;
+  });
+}
+
 int32_t ac_viewport_set_selection(ac_viewport* vp, const uint64_t* ids, size_t count) {
   if (!vp || (count && !ids)) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
   if (!vp->view) return fail(AC_ERR_STATE, "no document");
@@ -323,6 +348,9 @@ int32_t ac_viewport_pick(ac_viewport*, double, double, double, uint64_t*) {
   return fail(AC_ERR_RENDER, "built without rendering");
 }
 int32_t ac_viewport_pick_box(ac_viewport*, double, double, double, double, int32_t, uint64_t*, size_t, size_t*) {
+  return fail(AC_ERR_RENDER, "built without rendering");
+}
+int32_t ac_viewport_snap(ac_viewport*, double, double, double, uint32_t, int32_t, double, double, double, ac_snap*) {
   return fail(AC_ERR_RENDER, "built without rendering");
 }
 int32_t ac_viewport_set_selection(ac_viewport*, const uint64_t*, size_t) {

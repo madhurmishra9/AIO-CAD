@@ -426,6 +426,36 @@ AC_API int32_t ac_viewport_pick(ac_viewport* vp, double x, double y, double tole
  * written to out_ids (may be NULL), *out_count = the count. */
 AC_API int32_t ac_viewport_pick_box(ac_viewport* vp, double x0, double y0, double x1, double y1,
                                     int32_t crossing, uint64_t* out_ids, size_t capacity, size_t* out_count);
+/* Object snap kinds (bit flags for ac_viewport_snap). */
+#define AC_SNAP_ENDPOINT      (1u << 0)
+#define AC_SNAP_MIDPOINT      (1u << 1)
+#define AC_SNAP_CENTRE        (1u << 2)
+#define AC_SNAP_QUADRANT      (1u << 3)
+#define AC_SNAP_INTERSECTION  (1u << 4)
+#define AC_SNAP_PERPENDICULAR (1u << 5)
+#define AC_SNAP_TANGENT       (1u << 6)
+#define AC_SNAP_INSERTION     (1u << 7)  /* text and insert positions */
+#define AC_SNAP_NODE          (1u << 8)  /* point entities */
+#define AC_SNAP_NEAREST       (1u << 9)
+#define AC_SNAP_GRID          (1u << 10)
+
+typedef struct ac_snap {
+  double x, y;     /* the snapped point; the cursor when kind is 0 */
+  uint32_t kind;   /* one AC_SNAP_* bit, 0: none */
+  uint32_t reserved;
+  uint64_t id;     /* the entity snapped to (0 for grid or none) */
+  uint64_t id2;    /* intersections: the other entity */
+} ac_snap;
+
+/**
+ * The object snap at cursor (x, y) within aperture (world mm) among the enabled kinds: the
+ * closest specific snap (a centre also while the cursor is on its circle or arc), else the
+ * nearest point on a curve, else the grid point (spacing `grid` mm). Perpendicular and tangent
+ * need the previous point: has_from != 0 and (from_x, from_y). Entities on hidden layers are
+ * skipped; locked ones still snap. Needs a document.
+ */
+AC_API int32_t ac_viewport_snap(ac_viewport* vp, double x, double y, double aperture, uint32_t kinds,
+                                int32_t has_from, double from_x, double from_y, double grid, ac_snap* out);
 /** Highlight entities as selected (replaces the previous selection; count 0 clears). */
 AC_API int32_t ac_viewport_set_selection(ac_viewport* vp, const uint64_t* ids, size_t count);
 /** Highlight one entity under the pointer (0: none). */

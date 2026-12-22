@@ -15,6 +15,7 @@
 
 #include "document/document.h"
 #include "draw2d/drawing.h"
+#include "draw2d/snap.h"
 #include "jobs/job.h"
 #include "render/viewport.h"
 
@@ -47,6 +48,8 @@ class DocumentView {
   // Visits the drawn items whose bounds overlap `box` (snaps).
   void visit(const geom2d::Box2& box, const std::function<void(doc::EntityId, const draw2d::Item&)>& f) const;
   size_t drawnCount() const;
+  // The object snap at the cursor (draw2d::snap over the entities drawn near it).
+  draw2d::SnapResult snap(const draw2d::SnapQuery& q) const;
 
   struct State;  // shared with jobs
 

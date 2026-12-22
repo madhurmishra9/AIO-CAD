@@ -91,6 +91,18 @@ void main() {
           expect(n.value, 1);
           expect(found[0], ids[1]);
           core.check(raw.ac_viewport_set_selection(vp, found, 1));
+
+          // Snaps: the line's end, the circle's quadrant; nothing but the cursor far away.
+          final sn = arena<ac_snap>();
+          core.check(raw.ac_viewport_snap(vp, 99, 1, 3, SnapKind.mask(SnapKind.defaults), 0, 0, 0, 10, sn));
+          expect(SnapKind.fromBit(sn.ref.kind), SnapKind.endpoint);
+          expect(sn.ref.x, 100);
+          expect(sn.ref.id, ids[0]);
+          core.check(raw.ac_viewport_snap(vp, 61, 49, 3, SnapKind.mask(SnapKind.defaults), 0, 0, 0, 10, sn));
+          expect(SnapKind.fromBit(sn.ref.kind), SnapKind.quadrant);
+          core.check(raw.ac_viewport_snap(vp, 500, 500, 3, SnapKind.grid.bit, 0, 0, 0, 25, sn));
+          expect(SnapKind.fromBit(sn.ref.kind), SnapKind.grid);
+          expect(sn.ref.x, 500);
           core.check(raw.ac_viewport_set_hover(vp, ids[0]));
 
           // The engine zooms exactly as View2D predicts.

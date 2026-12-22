@@ -71,6 +71,7 @@ struct Drawn {
   doc::EntityId layer = 0;  // the entity's own layer (locking)
   bool area = false;        // text: picked anywhere inside its bounds
   bool curved = false;      // regenerated when the tolerance changes
+  draw2d::SnapGeometry snap;  // exact geometry
 };
 
 struct LayerState {
@@ -236,6 +237,7 @@ struct DocumentView::State {
       d.layer = refOf(e, "layer");
       d.area = e.type == "text";
       d.curved = !straight(e.type);
+      d.snap = draw2d::snapGeometry(s.scene2d, e);
       u.items.emplace_back(e.id, std::move(d));
     };
     if (redrawAll || regen) {
@@ -629,6 +631,19 @@ void DocumentView::visit(const geom2d::Box2& box,
     const Drawn& d = s.drawn.at(id);
     if (s.layerVisible(d.layer)) f(id, d.item);
   });
+}
+
+draw2d::SnapResult DocumentView::snap(const draw2d::SnapQuery& q) const {
+  std::lock_guard lock(state_->mutex);
+  const State& s = *state_;
+  s.ensureIndex();
+  std::vector<draw2d::SnapCandidate> near;
+  s.index.query(geom2d::Box2{q.cursor, q.cursor}.inflated(q.aperture), [&](doc::EntityId id, const geom2d::Box2&) {
+    const Drawn& d = s.drawn.at(id);
+    if (s.layerVisible(d.layer)) near.push_back({id, &d.snap});
+  });
+  std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+  return draw2d::snap(near, q);
 }
 
 size_t DocumentView::drawnCount() const {

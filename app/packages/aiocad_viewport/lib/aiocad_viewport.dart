@@ -15,5 +15,6 @@ export 'src/document.dart';
 export 'src/edit.dart';
 export 'src/expr.dart';
 export 'src/job.dart';
+export 'src/snap.dart';
 export 'src/view2d.dart';
 export 'src/viewport.dart';

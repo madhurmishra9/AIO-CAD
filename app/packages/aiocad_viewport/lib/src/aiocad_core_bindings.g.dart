@@ -2565,6 +2565,70 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ac_viewport>, double, double, double)
       >();
 
+  /// The object snap at cursor (x, y) within aperture (world mm) among the enabled kinds: the
+  /// closest specific snap (a centre also while the cursor is on its circle or arc), else the
+  /// nearest point on a curve, else the grid point (spacing `grid` mm). Perpendicular and tangent
+  /// need the previous point: has_from != 0 and (from_x, from_y). Entities on hidden layers are
+  /// skipped; locked ones still snap. Needs a document.
+  int ac_viewport_snap(
+    ffi.Pointer<ac_viewport> vp,
+    double x,
+    double y,
+    double aperture,
+    int kinds,
+    int has_from,
+    double from_x,
+    double from_y,
+    double grid,
+    ffi.Pointer<ac_snap> out,
+  ) {
+    return _ac_viewport_snap(
+      vp,
+      x,
+      y,
+      aperture,
+      kinds,
+      has_from,
+      from_x,
+      from_y,
+      grid,
+      out,
+    );
+  }
+
+  late final _ac_viewport_snapPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Uint32,
+            ffi.Int32,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ac_snap>,
+          )
+        >
+      >('ac_viewport_snap');
+  late final _ac_viewport_snap = _ac_viewport_snapPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_viewport>,
+          double,
+          double,
+          double,
+          int,
+          int,
+          double,
+          double,
+          double,
+          ffi.Pointer<ac_snap>,
+        )
+      >();
+
   /// Block until the viewport shows the document's current committed state (timeout_ms < 0: no
   /// limit). AC_ERR_STATE on timeout; AC_OK at once with no document. Tests and screenshots.
   int ac_viewport_wait_idle(ffi.Pointer<ac_viewport> vp, int timeout_ms) {
@@ -2726,6 +2790,42 @@ typedef Dartac_job_callbackFunction = void Function(
   ffi.Pointer<ffi.Void> user_data,
   int status,
 );
+
+final class ac_snap extends ffi.Struct {
+  @ffi.Double()
+  external double x;
+
+  @ffi.Double()
+  external double y;
+
+  @ffi.Uint32()
+  external int kind;
+
+  @ffi.Uint32()
+  external int reserved;
+
+  @ffi.Uint64()
+  external int id;
+
+  @ffi.Uint64()
+  external int id2;
+
+  static ffi.Pointer<ac_snap> $allocate(
+    ffi.Allocator $allocator, {
+    required double x,
+    required double y,
+    required int kind,
+    required int reserved,
+    required int id,
+    required int id2,
+  }) => $allocator<ac_snap>()
+    ..ref.x = x
+    ..ref.y = y
+    ..ref.kind = kind
+    ..ref.reserved = reserved
+    ..ref.id = id
+    ..ref.id2 = id2;
+}
 
 final class ac_view_2d extends ffi.Struct {
   @ffi.Double()

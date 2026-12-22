@@ -114,6 +114,7 @@ add_library(aiocad_draw2d STATIC
   src/draw2d/linetypes.cpp
   src/draw2d/drawing.cpp
   src/draw2d/index.cpp
+  src/draw2d/snap.cpp
   "${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp"
 )
 target_link_libraries(aiocad_draw2d PUBLIC aiocad_document)

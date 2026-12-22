@@ -156,6 +156,23 @@ TEST_F(RenderDraft, LinesLayersPickingAndZoom) {
   EXPECT_EQ(ids[0], redLine);
   EXPECT_EQ(ids[1], dashed);
 
+  // Snaps through the viewport: the circle's quadrant, the line's end, grid otherwise.
+  ac_snap sn{};
+  ASSERT_EQ(ac_viewport_snap(vp, 119, 131, 3, 0xFFFFFFFFu & ~AC_SNAP_GRID, 0, 0, 0, 10, &sn), AC_OK);
+  EXPECT_EQ(sn.kind, AC_SNAP_QUADRANT);
+  EXPECT_EQ(sn.x, 120);
+  EXPECT_EQ(sn.id, circle);
+  ASSERT_EQ(ac_viewport_snap(vp, 199, 1, 3, AC_SNAP_ENDPOINT, 0, 0, 0, 10, &sn), AC_OK);
+  EXPECT_EQ(sn.kind, AC_SNAP_ENDPOINT);
+  EXPECT_EQ(sn.x, 200);
+  ASSERT_EQ(ac_viewport_snap(vp, 63, 22, 3, AC_SNAP_ENDPOINT | AC_SNAP_GRID, 0, 0, 0, 10, &sn), AC_OK);
+  EXPECT_EQ(sn.kind, AC_SNAP_GRID);
+  EXPECT_EQ(sn.x, 60);
+  EXPECT_EQ(sn.y, 20);
+  ASSERT_EQ(ac_viewport_snap(vp, 60, 1, 3, AC_SNAP_PERPENDICULAR, 1, 60, 30, 10, &sn), AC_OK);
+  EXPECT_EQ(sn.kind, AC_SNAP_PERPENDICULAR);
+  EXPECT_EQ(sn.y, 0);
+
   // Hidden layers: not drawn, not picked; shown again without a redraw.
   ASSERT_EQ(ac_document_begin(doc, "hide"), AC_OK);
   ASSERT_EQ(ac_document_set_bool(doc, redLayer, "visible", 0), AC_OK);

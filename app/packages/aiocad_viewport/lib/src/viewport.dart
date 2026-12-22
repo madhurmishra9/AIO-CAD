@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 
 import 'core.dart';
 import 'document.dart';
+import 'snap.dart';
 import 'view2d.dart';
 import 'aiocad_core_bindings.g.dart';
 
@@ -239,6 +240,21 @@ class AiocadViewportController extends ChangeNotifier {
       final ids = arena<Uint64>(n);
       core.check(core.raw.ac_viewport_pick_box(_vp, a.x, a.y, b.x, b.y, crossing ? 1 : 0, ids, n, count));
       return [for (var i = 0; i < n; ++i) ids[i]];
+    });
+  }
+
+  /// The object snap at `cursor` (world mm) within `aperture` (logical pixels). `from` (the
+  /// previous point) enables perpendicular and tangent snaps; `gridMm` is the grid snap's step.
+  Snap snap(Point2 cursor,
+      {double aperture = 12, Set<SnapKind> kinds = SnapKind.defaults, Point2? from, double gridMm = 10}) {
+    if (_vp == nullptr || _document == null) return Snap(cursor, null);
+    final core = AiocadCore.instance!;
+    return using((arena) {
+      final out = arena<ac_snap>();
+      core.check(core.raw.ac_viewport_snap(_vp, cursor.x, cursor.y, aperture * view2d.value.mmPerLogicalPixel,
+          SnapKind.mask(kinds), from == null ? 0 : 1, from?.x ?? 0, from?.y ?? 0, gridMm, out));
+      final r = out.ref;
+      return Snap(Point2(r.x, r.y), SnapKind.fromBit(r.kind), r.id, r.id2);
     });
   }
 
