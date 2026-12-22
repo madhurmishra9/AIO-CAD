@@ -521,6 +521,7 @@ List<ToolEntry> buildTools(AppLocalizations l) => [
 List<(String, List<ToolEntry>)> planToolGroups(AppLocalizations l) => [
   (l.groupBuild, buildTools(l)),
   (l.groupFurnish, furnishTools(l)),
+  (l.groupSite, siteTools(l)),
   (
     l.groupModify,
     [
@@ -551,6 +552,13 @@ List<ToolEntry> furnishTools(AppLocalizations l) => [
   (kind: DraftToolKind.library, icon: Icons.chair_outlined, label: l.toolLibrary, tip: l.toolLibraryTip),
   (kind: DraftToolKind.symbols, icon: Icons.electrical_services, label: l.toolSymbols, tip: l.toolSymbolsTip),
   (kind: DraftToolKind.makeBlock, icon: Icons.widgets_outlined, label: l.toolMakeBlock, tip: l.toolMakeBlockTip),
+];
+
+/// Plan mode's Site tools (M3).
+List<ToolEntry> siteTools(AppLocalizations l) => [
+  (kind: DraftToolKind.plot, icon: Icons.landscape_outlined, label: l.toolPlot, tip: l.toolPlotTip),
+  (kind: DraftToolKind.setbacks, icon: Icons.fit_screen_outlined, label: l.toolSetbacks, tip: l.toolSetbacksTip),
+  (kind: DraftToolKind.north, icon: Icons.explore_outlined, label: l.toolNorth, tip: l.toolNorthTip),
 ];
 
 /// The Modify tools.

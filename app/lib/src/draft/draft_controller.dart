@@ -85,6 +85,10 @@ const toolAliases = {
   'symbols': DraftToolKind.symbols,
   'b': DraftToolKind.makeBlock,
   'block': DraftToolKind.makeBlock,
+  'plot': DraftToolKind.plot,
+  'sb': DraftToolKind.setbacks,
+  'setbacks': DraftToolKind.setbacks,
+  'north': DraftToolKind.north,
 };
 
 /// A selection box being dragged (world mm). Left to right selects what is inside (window);

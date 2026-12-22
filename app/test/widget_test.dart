@@ -500,6 +500,29 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
 
+    // The site: a plot around the house, a front setback typed in Properties, facing west.
+    await type('plot');
+    await type('-2000,-3000');
+    await type('@8000,9000');
+    final plot = doc.list('plot').single;
+    s.selection = [plot];
+    await settle(tester);
+    final front = find.byKey(Key('prop-setback-0-$plot'));
+    await tester.enterText(find.descendant(of: front, matching: find.byType(EditableText)), '1500');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(doc.getNumbers(plot, 'setbacks'), [1500, 0, 0, 0]);
+    expect(find.text('South'), findsOneWidget); // the front faces down while north is up
+    await tester.tap(find.byKey(Key('prop-facing-$plot')));
+    await settle(tester);
+    await tester.tap(find.text('West').last);
+    await settle(tester);
+    expect(doc.getNumber(AC_ENTITY_DOCUMENT, 'north_angle'), closeTo(180, 1e-9));
+    await type('north');
+    await type('7000,-2000');
+    await type('180');
+    expect(doc.list('north_arrow'), hasLength(1));
+
     // The door's properties.
     s.selection = [door];
     await settle(tester);

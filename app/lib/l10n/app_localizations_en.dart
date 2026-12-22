@@ -1498,4 +1498,131 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get libraryNoMatch => 'Nothing matches.';
+
+  @override
+  String get groupSite => 'Site';
+
+  @override
+  String get toolPlot => 'Plot';
+
+  @override
+  String get toolPlotTip =>
+      'Plot (PLOT): the site boundary, a rectangle from two corners or a polygon; its first edge is the front';
+
+  @override
+  String get toolSetbacks => 'Setbacks';
+
+  @override
+  String get toolSetbacksTip => 'Setbacks (SB): type the setback of each plot edge in turn, from the front';
+
+  @override
+  String get toolNorth => 'North';
+
+  @override
+  String get toolNorthTip => 'North (NORTH): place a north arrow and point it north';
+
+  @override
+  String get promptPlotFirst => 'First corner of the plot (the front\'s left end):';
+
+  @override
+  String get promptPlotOpposite => 'Opposite corner (try @20\',30\' or @6000,9000):';
+
+  @override
+  String get promptPlotNext => 'Next corner, or Close:';
+
+  @override
+  String get optionPolygon => 'Polygon';
+
+  @override
+  String get optionRectangle => 'Rectangle';
+
+  @override
+  String get optionSkip => 'Skip';
+
+  @override
+  String get optionUp => 'Up';
+
+  @override
+  String get plotExists => 'The document has a plot: drag its corners, or delete it first';
+
+  @override
+  String get plotNeedsArea => 'A plot needs an area';
+
+  @override
+  String get setbacksNeedPlot => 'Draw the plot first';
+
+  @override
+  String get setbackNotNegative => 'A setback can\'t be negative';
+
+  @override
+  String promptSetback(String edge, String current) {
+    return '$edge setback ($current):';
+  }
+
+  @override
+  String get promptNorthPosition => 'Where the north arrow goes:';
+
+  @override
+  String get promptNorthDirection => 'Point north, or type its angle (90 is up):';
+
+  @override
+  String get edgeFront => 'Front';
+
+  @override
+  String get edgeRight => 'Right side';
+
+  @override
+  String get edgeRear => 'Rear';
+
+  @override
+  String get edgeLeft => 'Left side';
+
+  @override
+  String edgeNumber(int n) {
+    return 'Edge $n';
+  }
+
+  @override
+  String get compassNorth => 'North';
+
+  @override
+  String get compassNorthEast => 'North-east';
+
+  @override
+  String get compassEast => 'East';
+
+  @override
+  String get compassSouthEast => 'South-east';
+
+  @override
+  String get compassSouth => 'South';
+
+  @override
+  String get compassSouthWest => 'South-west';
+
+  @override
+  String get compassWest => 'West';
+
+  @override
+  String get compassNorthWest => 'North-west';
+
+  @override
+  String get propFacing => 'Facing';
+
+  @override
+  String propSetback(String edge) {
+    return '$edge setback';
+  }
+
+  @override
+  String get propNorthAngle => 'North (degrees from +X; the whole drawing)';
+
+  @override
+  String get propLabel => 'Label';
+
+  @override
+  String get propFinish => 'Floor finish';
+
+  @override
+  String get propSize => 'Size';
 }

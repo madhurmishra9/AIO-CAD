@@ -9,6 +9,7 @@ import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
 import '../plan/furnish_tools.dart';
 import '../plan/plan_tools.dart';
+import '../plan/site.dart';
 import 'annotate_tools.dart';
 import 'hatch_tool.dart';
 import 'modify_tools.dart';
@@ -19,6 +20,7 @@ export 'modify_tools.dart';
 export '../plan/furnish_tools.dart';
 export '../plan/library.dart';
 export '../plan/plan_tools.dart';
+export '../plan/site.dart';
 
 /// Rubber-band shapes the overlay draws while a tool runs (world mm).
 sealed class Preview {
@@ -128,6 +130,9 @@ enum DraftToolKind {
   symbols,
   place,
   makeBlock,
+  plot,
+  setbacks,
+  north,
 }
 
 abstract class DraftTool {
@@ -251,6 +256,9 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.symbols => PickItemTool(host, symbols: true),
   DraftToolKind.place => throw StateError('the Place tool starts from the library'),
   DraftToolKind.makeBlock => MakeBlockTool(host),
+  DraftToolKind.plot => PlotTool(host),
+  DraftToolKind.setbacks => SetbacksTool(host),
+  DraftToolKind.north => NorthTool(host),
 };
 
 /// Consecutive lines, each its own entity and transaction (as AutoCAD's LINE).

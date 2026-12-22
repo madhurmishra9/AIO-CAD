@@ -794,5 +794,65 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(d.tool, isNull);
     });
+
+    test('site: a 20 ft x 30 ft plot, its setbacks, facing and north', () {
+      final doc = s.document;
+      s.edit('units', () => doc.setString(AC_ENTITY_DOCUMENT, 'units', 'ft-in'));
+      d.submit('plot');
+      d.submit('0,0');
+      d.submit("@20',30'");
+      expect(d.tool, isNull, reason: d.message);
+      final plot = plotOf(doc);
+      final v = plotVertices(doc, plot);
+      expect(v, const [Point2(0, 0), Point2(6096, 0), Point2(6096, 9144), Point2(0, 9144)]);
+      // The front (bottom) faces south while north is up; facing west turns north to the left.
+      expect(facingOf(v, 90), 'south');
+      expect(northFor(v, 'west'), closeTo(180, 1e-9));
+      expect(facingOf(v, northFor(v, 'west')), 'west');
+      expect(facingOf(v, northFor(v, 'north_east')), 'north_east');
+      // One plot per document.
+      d.submit('plot');
+      expect(d.message, 'The document has a plot: drag its corners, or delete it first');
+      expect(d.tool, isNull);
+
+      d.submit('sb');
+      expect(d.tool!.prompt, 'Front setback (0"):');
+      d.submit("10'");
+      expect(d.tool!.prompt, startsWith('Right side setback'));
+      d.submit('3\'');
+      d.submit('skip');
+      d.submit("1'6\"");
+      expect(d.tool, isNull);
+      expect(doc.getNumbers(plot, 'setbacks'), [closeTo(3048, 1e-9), closeTo(914.4, 1e-9), 0, closeTo(457.2, 1e-9)]);
+
+      d.submit('north');
+      d.submit("30',0"); // ft-in: plain numbers are inches
+      d.submit('up');
+      expect(all('north_arrow'), hasLength(1));
+      expect(pt(all('north_arrow').single, 'position'), const Point2(9144, 0));
+      expect(doc.getNumber(AC_ENTITY_DOCUMENT, 'north_angle'), 90);
+      d.submit('north');
+      d.submit('9000,0');
+      d.submit('180');
+      expect(doc.getNumber(AC_ENTITY_DOCUMENT, 'north_angle'), 180);
+      expect(facingOf(v, 180), 'west');
+    });
+
+    test('site: a clockwise polygon plot keeps its first edge as the front', () {
+      final doc = s.document;
+      final tool = PlotTool(host);
+      tool.option('Polygon');
+      for (final p in const [Point2(0, 0), Point2(0, 1000), Point2(1000, 1000), Point2(1000, 0)]) {
+        tool.point(p);
+      }
+      tool.option('Close');
+      expect(tool.done, isTrue);
+      final v = plotVertices(doc, plotOf(doc));
+      expect({v[0], v[1]}, {const Point2(0, 0), const Point2(0, 1000)});
+      expect(frontFacingAngle(v), closeTo(180, 1e-9)); // outward, to the left
+      expect(() => SetbacksTool(host), returnsNormally);
+      s.undo();
+      expect(() => SetbacksTool(host), throwsA(isA<StateError>()));
+    });
   });
 }

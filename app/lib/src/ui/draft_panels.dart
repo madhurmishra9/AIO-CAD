@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
 import '../plan/plan_panels.dart';
+import '../plan/site.dart';
 import '../plan/plan_tools.dart' show openingKindLabel;
 import '../model/units.dart';
 import 'dialogs.dart';
@@ -367,6 +368,78 @@ class DraftPropertiesPanel extends StatelessWidget {
           num('depth', l.propDepth),
           num('rotation', l.propRotation, ExprExpect.angle),
           num('height', l.propHeight),
+        ];
+      case 'room':
+        return [
+          ValueField(
+            key: Key('prop-name-$id'),
+            label: l.propName,
+            value: doc.entityName(id),
+            onCommit: (t) {
+              if (t.trim().isNotEmpty) s.rename(l.opRenameRoom, id, t.trim());
+            },
+          ),
+          pt('label', l.propLabel),
+          ValueField(
+            key: Key('prop-finish-$id'),
+            label: l.propFinish,
+            value: doc.getString(id, 'finish'),
+            onCommit: (t) => s.edit(l.opChange(l.propFinish), () => doc.setString(id, 'finish', t)),
+          ),
+        ];
+      case 'plot':
+        final v = plotVertices(doc, id);
+        final north = doc.getNumber(AC_ENTITY_DOCUMENT, 'north_angle');
+        final sb = doc.getNumbers(id, 'setbacks');
+        return [
+          info(l.propVertices(v.length)),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: DropdownButtonFormField<String>(
+              key: Key('prop-facing-$id'),
+              initialValue: facingOf(v, north),
+              isExpanded: true,
+              decoration: InputDecoration(labelText: l.propFacing, isDense: true),
+              items: [for (final c in compass.keys) DropdownMenuItem(value: c, child: Text(compassLabel(l, c)))],
+              onChanged: (c) {
+                if (c == null) return;
+                _guard(
+                  context,
+                  () => s.edit(
+                    l.opChange(l.propFacing),
+                    () => doc.setNumber(AC_ENTITY_DOCUMENT, 'north_angle', northFor(v, c)),
+                  ),
+                );
+              },
+            ),
+          ),
+          for (var i = 0; i < v.length; i++)
+            ValueField(
+              key: Key('prop-setback-$i-$id'),
+              label: l.propSetback(plotEdgeLabel(l, i, v.length)),
+              value: formatLength(sb.length == v.length ? sb[i] : 0, s.units),
+              numeric: true,
+              onCommit: (text) {
+                final x =
+                    parseLength(text, s.units) ??
+                    AiocadCore.instance!.evaluate(text, document: doc, expect: ExprExpect.length).value;
+                final next = sb.length == v.length ? List.of(sb) : List<double>.filled(v.length, 0);
+                next[i] = x;
+                s.edit(l.toolSetbacks, () => doc.setNumbers(id, 'setbacks', next));
+              },
+            ),
+        ];
+      case 'north_arrow':
+        return [
+          pt('position', l.propPosition),
+          num('size', l.propSize),
+          NumberPropField(
+            session: s,
+            id: AC_ENTITY_DOCUMENT,
+            prop: 'north_angle',
+            label: l.propNorthAngle,
+            expect: ExprExpect.angle,
+          ),
         ];
       default:
         return const [];

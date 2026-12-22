@@ -2789,6 +2789,246 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Nothing matches.'**
   String get libraryNoMatch;
+
+  /// No description provided for @groupSite.
+  ///
+  /// In en, this message translates to:
+  /// **'Site'**
+  String get groupSite;
+
+  /// No description provided for @toolPlot.
+  ///
+  /// In en, this message translates to:
+  /// **'Plot'**
+  String get toolPlot;
+
+  /// No description provided for @toolPlotTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Plot (PLOT): the site boundary, a rectangle from two corners or a polygon; its first edge is the front'**
+  String get toolPlotTip;
+
+  /// No description provided for @toolSetbacks.
+  ///
+  /// In en, this message translates to:
+  /// **'Setbacks'**
+  String get toolSetbacks;
+
+  /// No description provided for @toolSetbacksTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Setbacks (SB): type the setback of each plot edge in turn, from the front'**
+  String get toolSetbacksTip;
+
+  /// No description provided for @toolNorth.
+  ///
+  /// In en, this message translates to:
+  /// **'North'**
+  String get toolNorth;
+
+  /// No description provided for @toolNorthTip.
+  ///
+  /// In en, this message translates to:
+  /// **'North (NORTH): place a north arrow and point it north'**
+  String get toolNorthTip;
+
+  /// No description provided for @promptPlotFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'First corner of the plot (the front\'s left end):'**
+  String get promptPlotFirst;
+
+  /// No description provided for @promptPlotOpposite.
+  ///
+  /// In en, this message translates to:
+  /// **'Opposite corner (try @20\',30\' or @6000,9000):'**
+  String get promptPlotOpposite;
+
+  /// No description provided for @promptPlotNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next corner, or Close:'**
+  String get promptPlotNext;
+
+  /// No description provided for @optionPolygon.
+  ///
+  /// In en, this message translates to:
+  /// **'Polygon'**
+  String get optionPolygon;
+
+  /// No description provided for @optionRectangle.
+  ///
+  /// In en, this message translates to:
+  /// **'Rectangle'**
+  String get optionRectangle;
+
+  /// No description provided for @optionSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip'**
+  String get optionSkip;
+
+  /// No description provided for @optionUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Up'**
+  String get optionUp;
+
+  /// No description provided for @plotExists.
+  ///
+  /// In en, this message translates to:
+  /// **'The document has a plot: drag its corners, or delete it first'**
+  String get plotExists;
+
+  /// No description provided for @plotNeedsArea.
+  ///
+  /// In en, this message translates to:
+  /// **'A plot needs an area'**
+  String get plotNeedsArea;
+
+  /// No description provided for @setbacksNeedPlot.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw the plot first'**
+  String get setbacksNeedPlot;
+
+  /// No description provided for @setbackNotNegative.
+  ///
+  /// In en, this message translates to:
+  /// **'A setback can\'t be negative'**
+  String get setbackNotNegative;
+
+  /// No description provided for @promptSetback.
+  ///
+  /// In en, this message translates to:
+  /// **'{edge} setback ({current}):'**
+  String promptSetback(String edge, String current);
+
+  /// No description provided for @promptNorthPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Where the north arrow goes:'**
+  String get promptNorthPosition;
+
+  /// No description provided for @promptNorthDirection.
+  ///
+  /// In en, this message translates to:
+  /// **'Point north, or type its angle (90 is up):'**
+  String get promptNorthDirection;
+
+  /// No description provided for @edgeFront.
+  ///
+  /// In en, this message translates to:
+  /// **'Front'**
+  String get edgeFront;
+
+  /// No description provided for @edgeRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Right side'**
+  String get edgeRight;
+
+  /// No description provided for @edgeRear.
+  ///
+  /// In en, this message translates to:
+  /// **'Rear'**
+  String get edgeRear;
+
+  /// No description provided for @edgeLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Left side'**
+  String get edgeLeft;
+
+  /// No description provided for @edgeNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Edge {n}'**
+  String edgeNumber(int n);
+
+  /// No description provided for @compassNorth.
+  ///
+  /// In en, this message translates to:
+  /// **'North'**
+  String get compassNorth;
+
+  /// No description provided for @compassNorthEast.
+  ///
+  /// In en, this message translates to:
+  /// **'North-east'**
+  String get compassNorthEast;
+
+  /// No description provided for @compassEast.
+  ///
+  /// In en, this message translates to:
+  /// **'East'**
+  String get compassEast;
+
+  /// No description provided for @compassSouthEast.
+  ///
+  /// In en, this message translates to:
+  /// **'South-east'**
+  String get compassSouthEast;
+
+  /// No description provided for @compassSouth.
+  ///
+  /// In en, this message translates to:
+  /// **'South'**
+  String get compassSouth;
+
+  /// No description provided for @compassSouthWest.
+  ///
+  /// In en, this message translates to:
+  /// **'South-west'**
+  String get compassSouthWest;
+
+  /// No description provided for @compassWest.
+  ///
+  /// In en, this message translates to:
+  /// **'West'**
+  String get compassWest;
+
+  /// No description provided for @compassNorthWest.
+  ///
+  /// In en, this message translates to:
+  /// **'North-west'**
+  String get compassNorthWest;
+
+  /// No description provided for @propFacing.
+  ///
+  /// In en, this message translates to:
+  /// **'Facing'**
+  String get propFacing;
+
+  /// No description provided for @propSetback.
+  ///
+  /// In en, this message translates to:
+  /// **'{edge} setback'**
+  String propSetback(String edge);
+
+  /// No description provided for @propNorthAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'North (degrees from +X; the whole drawing)'**
+  String get propNorthAngle;
+
+  /// No description provided for @propLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Label'**
+  String get propLabel;
+
+  /// No description provided for @propFinish.
+  ///
+  /// In en, this message translates to:
+  /// **'Floor finish'**
+  String get propFinish;
+
+  /// No description provided for @propSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get propSize;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
