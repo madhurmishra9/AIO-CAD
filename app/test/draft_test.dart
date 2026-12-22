@@ -121,6 +121,28 @@ void main() {
     List<int> all(String type) => s.document.list(type);
     Point2 pt(int id, String p) => s.document.getPoint(id, p);
 
+    test('the M2 demo: feet and inches typed, in ft-in units (docs/demos/M2.md)', () {
+      s.setUnits('Units', 'ft-in');
+      d.submit('rec');
+      d.submit('0,0');
+      expect(d.submit("@20',30'"), isTrue);
+      final outline = all('polyline').single;
+      final pts = s.document.getPoints(outline, 'vertices');
+      expect(pts.map((p) => p.x).reduce(math.max), closeTo(20 * 304.8, 1e-9));
+      expect(pts.map((p) => p.y).reduce(math.max), closeTo(30 * 304.8, 1e-9));
+      d.submit('o');
+      expect(d.submit('9in'), isTrue);
+      (d.tool as OffsetTool).pickEntity(outline, const Point2(3048, 0));
+      expect(d.submit("10',15'"), isTrue);
+      d.enter();
+      expect(all('polyline'), hasLength(2));
+      d.submit('dli');
+      d.submit('0,0');
+      d.submit("20',0");
+      d.submit("10',-3'");
+      expect(s.document.dimensionText(all('dimension').single).text, "20'-0\"");
+    });
+
     test('LINE with absolute, relative and polar input, Undo and Close', () {
       expect(d.submit('L'), isTrue);
       expect(d.tool?.kind, DraftToolKind.line);
