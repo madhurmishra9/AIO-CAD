@@ -453,6 +453,43 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// The expression bound to prop, "" if none.
+  int ac_document_get_expression(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_document_get_expression(doc, id, prop, buf, capacity, out_len);
+  }
+
+  late final _ac_document_get_expressionPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_get_expression');
+  late final _ac_document_get_expression = _ac_document_get_expressionPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   int ac_document_get_int(
     ffi.Pointer<ac_document> doc,
     int id,
@@ -540,6 +577,112 @@ class AiocadCoreBindings {
           int,
           ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Double>,
+        )
+      >();
+
+  int ac_document_get_numbers(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Double> values,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_get_numbers(doc, id, prop, values, capacity, out_count);
+  }
+
+  late final _ac_document_get_numbersPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Double>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_get_numbers');
+  late final _ac_document_get_numbers = _ac_document_get_numbersPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Double>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  int ac_document_get_point(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Double> out_x,
+    ffi.Pointer<ffi.Double> out_y,
+  ) {
+    return _ac_document_get_point(doc, id, prop, out_x, out_y);
+  }
+
+  late final _ac_document_get_pointPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Double>,
+            ffi.Pointer<ffi.Double>,
+          )
+        >
+      >('ac_document_get_point');
+  late final _ac_document_get_point = _ac_document_get_pointPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Double>,
+          ffi.Pointer<ffi.Double>,
+        )
+      >();
+
+  /// Writes min(count, capacity) triples to xyw (may be NULL); *out_count = the number of points.
+  int ac_document_get_points(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Double> xyw,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_get_points(doc, id, prop, xyw, capacity, out_count);
+  }
+
+  late final _ac_document_get_pointsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Double>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_get_points');
+  late final _ac_document_get_points = _ac_document_get_pointsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Double>,
+          int,
+          ffi.Pointer<ffi.Size>,
         )
       >();
 
@@ -936,6 +1079,39 @@ class AiocadCoreBindings {
   late final _ac_document_set_dirty = _ac_document_set_dirtyPtr
       .asFunction<void Function(ffi.Pointer<ac_document>, int)>();
 
+  /// Bind a number property to an expression (ADR-018), or unbind it with "". The value is computed on
+  /// commit and whenever a variable it uses changes. Setting the property's value unbinds it.
+  /// AC_ERR_INVALID_ARGUMENT on a syntax error (see ac_expr_eval for the position).
+  int ac_document_set_expression(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Char> text,
+  ) {
+    return _ac_document_set_expression(doc, id, prop, text);
+  }
+
+  late final _ac_document_set_expressionPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('ac_document_set_expression');
+  late final _ac_document_set_expression = _ac_document_set_expressionPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+        )
+      >();
+
   int ac_document_set_int(
     ffi.Pointer<ac_document> doc,
     int id,
@@ -988,6 +1164,106 @@ class AiocadCoreBindings {
           int,
           ffi.Pointer<ffi.Char>,
           double,
+        )
+      >();
+
+  int ac_document_set_numbers(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Double> values,
+    int count,
+  ) {
+    return _ac_document_set_numbers(doc, id, prop, values, count);
+  }
+
+  late final _ac_document_set_numbersPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Double>,
+            ffi.Size,
+          )
+        >
+      >('ac_document_set_numbers');
+  late final _ac_document_set_numbers = _ac_document_set_numbersPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Double>,
+          int,
+        )
+      >();
+
+  int ac_document_set_point(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    double x,
+    double y,
+  ) {
+    return _ac_document_set_point(doc, id, prop, x, y);
+  }
+
+  late final _ac_document_set_pointPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Double,
+            ffi.Double,
+          )
+        >
+      >('ac_document_set_point');
+  late final _ac_document_set_point = _ac_document_set_pointPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          double,
+          double,
+        )
+      >();
+
+  /// xyw holds count (x, y, w) triples.
+  int ac_document_set_points(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Double> xyw,
+    int count,
+  ) {
+    return _ac_document_set_points(doc, id, prop, xyw, count);
+  }
+
+  late final _ac_document_set_pointsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Double>,
+            ffi.Size,
+          )
+        >
+      >('ac_document_set_points');
+  late final _ac_document_set_points = _ac_document_set_pointsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Double>,
+          int,
         )
       >();
 
@@ -1086,6 +1362,70 @@ class AiocadCoreBindings {
           ffi.Pointer<ffi.Size>,
         )
       >();
+
+  /// Evaluate text typed into a field: "1200/2 + 15", "4' 6-1/2\"", "2*wall_t". doc (may be NULL: mm
+  /// and no variables) gives the units and the variables. Writes the value (mm, degrees or the
+  /// number) and its dimension (length and angle exponents; NULL to skip). On an error returns
+  /// AC_ERR_INVALID_ARGUMENT with a message and, if out_error_pos isn't NULL, the byte offset of
+  /// the offending token. [any thread]
+  int ac_expr_eval(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> text,
+    int expect,
+    ffi.Pointer<ffi.Double> out_value,
+    ffi.Pointer<ffi.Int32> out_length_dim,
+    ffi.Pointer<ffi.Int32> out_angle_dim,
+    ffi.Pointer<ffi.Int32> out_error_pos,
+  ) {
+    return _ac_expr_eval(
+      doc,
+      text,
+      expect,
+      out_value,
+      out_length_dim,
+      out_angle_dim,
+      out_error_pos,
+    );
+  }
+
+  late final _ac_expr_evalPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Int32,
+            ffi.Pointer<ffi.Double>,
+            ffi.Pointer<ffi.Int32>,
+            ffi.Pointer<ffi.Int32>,
+            ffi.Pointer<ffi.Int32>,
+          )
+        >
+      >('ac_expr_eval');
+  late final _ac_expr_eval = _ac_expr_evalPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Double>,
+          ffi.Pointer<ffi.Int32>,
+          ffi.Pointer<ffi.Int32>,
+          ffi.Pointer<ffi.Int32>,
+        )
+      >();
+
+  /// 1 if name can name a variable (an identifier that isn't a unit, constant or function).
+  int ac_expr_valid_variable_name(ffi.Pointer<ffi.Char> name) {
+    return _ac_expr_valid_variable_name(name);
+  }
+
+  late final _ac_expr_valid_variable_namePtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ffi.Char>)>>(
+        'ac_expr_valid_variable_name',
+      );
+  late final _ac_expr_valid_variable_name = _ac_expr_valid_variable_namePtr
+      .asFunction<int Function(ffi.Pointer<ffi.Char>)>();
 
   /// Highest .aiocad schema this build reads and the one it writes.
   int ac_file_schema_version() {
@@ -1777,6 +2117,14 @@ const int AC_ERR_RENDER = -3;
 
 const int AC_ERR_STATE = -6;
 
+const int AC_EXPECT_ANGLE = 3;
+
+const int AC_EXPECT_ANY = 0;
+
+const int AC_EXPECT_LENGTH = 2;
+
+const int AC_EXPECT_NUMBER = 1;
+
 const int AC_OK = 0;
 
 const int AC_SWAPCHAIN_APPLE_CVPIXELBUFFER = 1;
@@ -1788,6 +2136,12 @@ const int AC_VALUE_COLOUR = 4;
 const int AC_VALUE_INT = 1;
 
 const int AC_VALUE_NUMBER = 0;
+
+const int AC_VALUE_NUMBERS = 8;
+
+const int AC_VALUE_POINT = 6;
+
+const int AC_VALUE_POINTS = 7;
 
 const int AC_VALUE_REF = 5;
 

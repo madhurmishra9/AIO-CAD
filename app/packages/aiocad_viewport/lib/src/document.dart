@@ -47,8 +47,38 @@ final class EntityRef {
   String toString() => 'EntityRef($id)';
 }
 
+/// A 2D point or vector in millimetres (`AC_VALUE_POINT`).
+final class Point2 {
+  const Point2(this.x, this.y);
+  static const zero = Point2(0, 0);
+  final double x, y;
+  Point2 operator +(Point2 o) => Point2(x + o.x, y + o.y);
+  Point2 operator -(Point2 o) => Point2(x - o.x, y - o.y);
+  Point2 operator *(double s) => Point2(x * s, y * s);
+  @override
+  bool operator ==(Object other) => other is Point2 && other.x == x && other.y == y;
+  @override
+  int get hashCode => Object.hash(x, y);
+  @override
+  String toString() => 'Point2($x, $y)';
+}
+
+/// A point with a third value: a polyline vertex's bulge or a spline control point's weight
+/// (`AC_VALUE_POINTS` items).
+final class PointW {
+  const PointW(this.x, this.y, [this.w = 0]);
+  final double x, y, w;
+  Point2 get point => Point2(x, y);
+  @override
+  bool operator ==(Object other) => other is PointW && other.x == x && other.y == y && other.w == w;
+  @override
+  int get hashCode => Object.hash(x, y, w);
+  @override
+  String toString() => 'PointW($x, $y, $w)';
+}
+
 /// Kinds of property values (`AC_VALUE_*`).
-enum ValueKind { number, integer, boolean, string, colour, ref }
+enum ValueKind { number, integer, boolean, string, colour, ref, point, points, numbers }
 
 /// The result of [AiocadDocument.serialize]: the file bytes and the token that marks the
 /// document saved once they are safely written ([AiocadDocument.markSaved]).
@@ -281,6 +311,40 @@ class AiocadDocument implements Finalizable {
       _withString(prop, (p) => _core.check(_raw.ac_document_set_colour(_p, id, p, v.rgba)));
   void setRef(int id, String prop, EntityRef v) =>
       _withString(prop, (p) => _core.check(_raw.ac_document_set_ref(_p, id, p, v.id)));
+  void setPoint(int id, String prop, Point2 v) =>
+      _withString(prop, (p) => _core.check(_raw.ac_document_set_point(_p, id, p, v.x, v.y)));
+  void setPoints(int id, String prop, List<PointW> v) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final buf = arena<Double>(v.isEmpty ? 1 : v.length * 3);
+        for (var i = 0; i < v.length; i++) {
+          buf[3 * i] = v[i].x;
+          buf[3 * i + 1] = v[i].y;
+          buf[3 * i + 2] = v[i].w;
+        }
+        _core.check(_raw.ac_document_set_points(_p, id, p, buf, v.length));
+      });
+  void setNumbers(int id, String prop, List<double> v) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final buf = arena<Double>(v.isEmpty ? 1 : v.length);
+        for (var i = 0; i < v.length; i++) {
+          buf[i] = v[i];
+        }
+        _core.check(_raw.ac_document_set_numbers(_p, id, p, buf, v.length));
+      });
+
+  /// Binds a number property to an expression such as `wall_t / 2` (ADR-018), or unbinds it
+  /// with `''`. The value is computed on commit. Throws [AiocadCoreException] on a syntax error.
+  void setExpression(int id, String prop, String text) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final t = text.toNativeUtf8(allocator: arena).cast<Char>();
+        _core.check(_raw.ac_document_set_expression(_p, id, p, t));
+      });
+
+  /// The expression bound to [prop], or `''`.
+  String getExpression(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        return _core.readString((b, c, l) => _raw.ac_document_get_expression(_p, id, p, b, c, l));
+      });
 
   /// Sets a property from a Dart value of the property's kind.
   void setValue(int id, String prop, Object value) {
@@ -299,6 +363,12 @@ class AiocadDocument implements Finalizable {
         setColour(id, prop, v);
       case EntityRef v:
         setRef(id, prop, v);
+      case Point2 v:
+        setPoint(id, prop, v);
+      case List<PointW> v:
+        setPoints(id, prop, v);
+      case List<double> v:
+        setNumbers(id, prop, v);
       default:
         throw ArgumentError.value(value, 'value', 'unsupported property value type');
     }
@@ -360,7 +430,33 @@ class AiocadDocument implements Finalizable {
         return EntityRef(out.value);
       });
 
-  /// The value of any property as double, int, bool, String, [RgbaColour] or [EntityRef].
+  Point2 getPoint(int id, String prop) => using((arena) {
+        final x = arena<Double>(), y = arena<Double>();
+        _core.check(_raw.ac_document_get_point(_p, id, prop.toNativeUtf8(allocator: arena).cast(), x, y));
+        return Point2(x.value, y.value);
+      });
+  List<PointW> getPoints(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final count = arena<Size>();
+        _core.check(_raw.ac_document_get_points(_p, id, p, nullptr, 0, count));
+        final n = count.value;
+        final buf = arena<Double>(n == 0 ? 3 : n * 3);
+        _core.check(_raw.ac_document_get_points(_p, id, p, buf, n, count));
+        final m = count.value < n ? count.value : n;
+        return List<PointW>.generate(m, (i) => PointW(buf[3 * i], buf[3 * i + 1], buf[3 * i + 2]));
+      });
+  List<double> getNumbers(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final count = arena<Size>();
+        _core.check(_raw.ac_document_get_numbers(_p, id, p, nullptr, 0, count));
+        final n = count.value;
+        final buf = arena<Double>(n == 0 ? 1 : n);
+        _core.check(_raw.ac_document_get_numbers(_p, id, p, buf, n, count));
+        return List<double>.generate(count.value < n ? count.value : n, (i) => buf[i]);
+      });
+
+  /// The value of any property as double, int, bool, String, [RgbaColour], [EntityRef],
+  /// [Point2], `List<PointW>` or `List<double>`.
   Object getValue(int id, String prop) => switch (kindOf(id, prop)) {
         ValueKind.number => getNumber(id, prop),
         ValueKind.integer => getInt(id, prop),
@@ -368,6 +464,9 @@ class AiocadDocument implements Finalizable {
         ValueKind.string => getString(id, prop),
         ValueKind.colour => getColour(id, prop),
         ValueKind.ref => getRef(id, prop),
+        ValueKind.point => getPoint(id, prop),
+        ValueKind.points => getPoints(id, prop),
+        ValueKind.numbers => getNumbers(id, prop),
       };
 
   // ------------------------------------------------------------------ undo

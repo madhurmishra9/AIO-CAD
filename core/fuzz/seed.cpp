@@ -37,8 +37,25 @@ int main(int argc, char** argv) {
   full.set(kDocumentEntity, "units", std::string("ft-in"));
   full.rename(kDocumentEntity, "Seed ⌂");
   full.commit();
+  // Schema 2: one of every drawing entity, a variable and a binding.
+  Document drawing;
+  drawing.begin("seed");
+  const EntityId v = drawing.create("variable", "wall_t");
+  drawing.set(v, "expression", std::string("9\""));
+  const EntityId c = drawing.create("circle");
+  drawing.setExpression(c, "radius", "wall_t * 2");
+  const EntityId pl = drawing.create("polyline");
+  drawing.set(pl, "vertices", Points{{0, 0, 0}, {10, 0, 0.5}, {10, 10, 0}});
+  drawing.set(pl, "closed", true);
+  for (const char* t : {"point", "line", "arc", "ellipse", "spline", "text", "dimension", "dxf_raw"}) drawing.create(t);
+  const EntityId blk = drawing.create("block", "door");
+  const EntityId inBlock = drawing.create("line");
+  drawing.set(inBlock, "owner", Ref{blk});
+  const EntityId ins = drawing.create("insert");
+  drawing.set(ins, "block", Ref{blk});
+  drawing.commit();
   int n = 0;
-  for (const Document* d : {&empty, &full}) {
+  for (const Document* d : {&empty, &full, &drawing}) {
     const auto snap = d->snapshotForSave();
     const auto bytes = aiocad::io::serialize(snap);
     write(dir + "/load/seed" + std::to_string(n) + ".aiocad", std::string(bytes.begin(), bytes.end()));

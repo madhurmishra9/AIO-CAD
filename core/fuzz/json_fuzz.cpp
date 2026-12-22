@@ -10,9 +10,9 @@
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   try {
-    auto doc = aiocad::io::documentFromJson(std::string_view(reinterpret_cast<const char*>(data), size), 1);
+    auto doc = aiocad::io::documentFromJson(std::string_view(reinterpret_cast<const char*>(data), size), aiocad::io::kSchemaVersion);
     const std::string json = aiocad::io::documentJson(doc->snapshotForSave());
-    auto again = aiocad::io::documentFromJson(json, 1);
+    auto again = aiocad::io::documentFromJson(json, aiocad::io::kSchemaVersion);
     if (again->snapshot() != doc->snapshot()) __builtin_trap();
   } catch (const aiocad::Error&) {
   }

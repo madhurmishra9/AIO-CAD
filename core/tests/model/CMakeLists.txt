@@ -12,6 +12,7 @@ FetchContent_MakeAvailable(googletest)
 
 add_executable(aiocad_model_tests
   document_test.cpp
+  drawing_test.cpp
   expr_test.cpp
   geom2d_test.cpp
   io_test.cpp
@@ -20,7 +21,8 @@ add_executable(aiocad_model_tests
 target_link_libraries(aiocad_model_tests PRIVATE aiocad_io aiocad_jobs aiocad_document aiocad_expr aiocad_geom2d aiocad_miniz GTest::gtest_main)
 target_include_directories(aiocad_model_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../src")
 target_compile_definitions(aiocad_model_tests PRIVATE AIOCAD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}"
-  AIOCAD_FUZZ_CORPUS_DIR="${CMAKE_CURRENT_LIST_DIR}/../../fuzz/corpus")
+  AIOCAD_FUZZ_CORPUS_DIR="${CMAKE_CURRENT_LIST_DIR}/../../fuzz/corpus"
+  AIOCAD_FIXTURES_DIR="${CMAKE_CURRENT_LIST_DIR}/../../../tests/fixtures")
 
 include(GoogleTest)
 gtest_discover_tests(aiocad_model_tests DISCOVERY_TIMEOUT 60)

@@ -92,7 +92,10 @@ enum {
   AC_VALUE_BOOL = 2,
   AC_VALUE_STRING = 3,
   AC_VALUE_COLOUR = 4, /* uint32 0xRRGGBBAA; 0 = by layer */
-  AC_VALUE_REF = 5     /* entity id */
+  AC_VALUE_REF = 5,    /* entity id */
+  AC_VALUE_POINT = 6,  /* x, y in mm */
+  AC_VALUE_POINTS = 7, /* (x, y, w) triples: w is a polyline bulge or a spline weight */
+  AC_VALUE_NUMBERS = 8 /* doubles, e.g. spline knots */
 };
 
 /* Ids of the entities every document has. */
@@ -146,6 +149,30 @@ AC_API int32_t ac_document_get_string(const ac_document* doc, uint64_t id, const
 AC_API int32_t ac_document_get_colour(const ac_document* doc, uint64_t id, const char* prop, uint32_t* out);
 AC_API int32_t ac_document_get_ref(const ac_document* doc, uint64_t id, const char* prop, uint64_t* out);
 
+AC_API int32_t ac_document_set_point(ac_document* doc, uint64_t id, const char* prop, double x, double y);
+AC_API int32_t ac_document_get_point(const ac_document* doc, uint64_t id, const char* prop, double* out_x,
+                                     double* out_y);
+/** xyw holds count (x, y, w) triples. */
+AC_API int32_t ac_document_set_points(ac_document* doc, uint64_t id, const char* prop, const double* xyw,
+                                      size_t count);
+/** Writes min(count, capacity) triples to xyw (may be NULL); *out_count = the number of points. */
+AC_API int32_t ac_document_get_points(const ac_document* doc, uint64_t id, const char* prop, double* xyw,
+                                      size_t capacity, size_t* out_count);
+AC_API int32_t ac_document_set_numbers(ac_document* doc, uint64_t id, const char* prop, const double* values,
+                                       size_t count);
+AC_API int32_t ac_document_get_numbers(const ac_document* doc, uint64_t id, const char* prop, double* values,
+                                       size_t capacity, size_t* out_count);
+
+/**
+ * Bind a number property to an expression (ADR-018), or unbind it with "". The value is computed on
+ * commit and whenever a variable it uses changes. Setting the property's value unbinds it.
+ * AC_ERR_INVALID_ARGUMENT on a syntax error (see ac_expr_eval for the position).
+ */
+AC_API int32_t ac_document_set_expression(ac_document* doc, uint64_t id, const char* prop, const char* text);
+/** The expression bound to prop, "" if none. */
+AC_API int32_t ac_document_get_expression(const ac_document* doc, uint64_t id, const char* prop, char* buf,
+                                          size_t capacity, size_t* out_len);
+
 /** 1/0. [any thread] */
 AC_API int32_t ac_document_can_undo(const ac_document* doc);
 AC_API int32_t ac_document_can_redo(const ac_document* doc);
@@ -168,6 +195,28 @@ AC_API void ac_document_remove_listener(ac_document* doc, uint64_t token);
  */
 AC_API int32_t ac_document_changed_since(const ac_document* doc, uint64_t revision, uint64_t* ids,
                                          size_t capacity, size_t* out_count, int32_t* out_complete);
+
+/* ---------------------------------------------------------------- expressions (ADR-018) */
+
+/* What a field holds (ac_expr_eval `expect`). */
+enum {
+  AC_EXPECT_ANY = 0,
+  AC_EXPECT_NUMBER = 1, /* a plain number */
+  AC_EXPECT_LENGTH = 2, /* mm; bare numbers are in the document's units */
+  AC_EXPECT_ANGLE = 3   /* degrees */
+};
+
+/**
+ * Evaluate text typed into a field: "1200/2 + 15", "4' 6-1/2\"", "2*wall_t". doc (may be NULL: mm
+ * and no variables) gives the units and the variables. Writes the value (mm, degrees or the
+ * number) and its dimension (length and angle exponents; NULL to skip). On an error returns
+ * AC_ERR_INVALID_ARGUMENT with a message and, if out_error_pos isn't NULL, the byte offset of
+ * the offending token. [any thread]
+ */
+AC_API int32_t ac_expr_eval(const ac_document* doc, const char* text, int32_t expect, double* out_value,
+                            int32_t* out_length_dim, int32_t* out_angle_dim, int32_t* out_error_pos);
+/** 1 if name can name a variable (an identifier that isn't a unit, constant or function). */
+AC_API int32_t ac_expr_valid_variable_name(const char* name);
 
 /* ---------------------------------------------------------------- .aiocad files
  * Synchronous and safe on any thread; the UI calls them through jobs (ac_job_*) so it never

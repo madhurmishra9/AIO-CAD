@@ -165,8 +165,8 @@ TEST(AiocadFile, ManifestChecks) {
   EXPECT_EQ(loadError({{"manifest.json", R"({"format":"aiocad"})"}, {"document.json", doc}}), ErrorKind::Format);
   EXPECT_EQ(loadError({{"manifest.json", R"({"format":"aiocad","schema":0})"}, {"document.json", doc}}),
             ErrorKind::Format);
-  EXPECT_EQ(loadError({{"manifest.json", R"({"format":"aiocad","schema":2})"}, {"document.json", doc}}, &msg),
-            ErrorKind::Format);
+  const std::string newer = R"({"format":"aiocad","schema":)" + std::to_string(io::kSchemaVersion + 1) + "}";
+  EXPECT_EQ(loadError({{"manifest.json", newer}, {"document.json", doc}}, &msg), ErrorKind::Format);
   EXPECT_NE(msg.find("newer version"), std::string::npos);
   EXPECT_EQ(loadError({{"manifest.json", "[1,2"}, {"document.json", doc}}), ErrorKind::Format);
   EXPECT_EQ(loadError({{"manifest.json", kManifest}}), ErrorKind::Format);  // no document.json

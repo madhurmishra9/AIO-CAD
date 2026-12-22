@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The .aiocad document format, schema 1 (ADR-013). A zip archive holding:
+// The .aiocad document format, schema 2 (ADR-013). A zip archive holding:
 //   manifest.json   {"format": "aiocad", "schema": 1, "app": "<version>"}
-//   document.json   {"next_id": N, "entities": [{"id", "type", "name", "props": {name: {kind: value}}}]}
+//   document.json   {"next_id": N, "entities": [{"id", "type", "name", "props": {name: {kind: value}},
+//                                                  "exprs": {name: "expression"} (optional)}]}
 // Reserved for later schemas: thumb.png, shapes/ (OCCT B-rep cache, M5).
 // Files are untrusted input: sizes are bounded, everything is validated, and unknown or newer
 // formats are rejected with a readable error.
@@ -19,7 +20,7 @@
 
 namespace aiocad::io {
 
-constexpr int kSchemaVersion = 1;
+constexpr int kSchemaVersion = 2;  // 2: M2 drawing entities (ADR-013)
 
 struct LoadLimits {
   size_t maxFileBytes = size_t(512) << 20;   // whole archive

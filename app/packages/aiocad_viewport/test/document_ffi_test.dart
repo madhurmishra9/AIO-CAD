@@ -137,7 +137,43 @@ void main() {
         throwsA(isA<AiocadCoreException>()
             .having((e) => e.status, 'status', anyOf(AC_ERR_CANCELLED, AC_ERR_FORMAT))),
       );
-      expect(core.fileSchemaVersion, 1);
+      expect(core.fileSchemaVersion, 2);
+    });
+
+    test('drawing values, variables and expressions', () {
+      final doc = AiocadDocument.create(core);
+      late int pl, c, sp;
+      doc.edit('Draw', () {
+        final v = doc.createEntity('variable', name: 'wall_t');
+        doc.setString(v, 'expression', '9"');
+        pl = doc.createEntity('polyline');
+        doc.setPoints(pl, 'vertices', const [PointW(0, 0), PointW(10, 0, 1), PointW(10, 10)]);
+        doc.setValue(pl, 'closed', true);
+        c = doc.createEntity('circle');
+        doc.setValue(c, 'centre', const Point2(1, 2));
+        doc.setExpression(c, 'radius', 'wall_t / 2');
+        sp = doc.createEntity('spline');
+        doc.setNumbers(sp, 'knots', [0, 0, 0, 0, 3, 3, 3, 3]);
+      });
+      expect(doc.getValue(pl, 'vertices'), const [PointW(0, 0), PointW(10, 0, 1), PointW(10, 10)]);
+      expect(doc.kindOf(pl, 'vertices'), ValueKind.points);
+      expect(doc.getPoint(c, 'centre'), const Point2(1, 2));
+      expect(doc.getNumber(c, 'radius'), closeTo(114.3, 1e-9));
+      expect(doc.getExpression(c, 'radius'), 'wall_t / 2');
+      expect(doc.getNumbers(sp, 'knots').last, 3);
+      expect(() => doc.edit('bad', () => doc.setExpression(c, 'radius', '1 +')), throwsA(isA<AiocadCoreException>()));
+
+      final r = core.evaluate('2*wall_t + 1', document: doc, expect: ExprExpect.length);
+      expect(r.value, closeTo(457.2 + 1, 1e-9)); // bare 1 = 1 mm in a mm document
+      expect(r.lengthDim, 1);
+      expect(core.evaluate("4' 6-1/2\"").value, closeTo(1384.3, 1e-9));
+      expect(
+        () => core.evaluate('2 * walls', document: doc),
+        throwsA(isA<ExpressionError>().having((e) => e.position, 'position', 4)),
+      );
+      expect(core.isValidVariableName('wall_t'), isTrue);
+      expect(core.isValidVariableName('mm'), isFalse);
+      doc.dispose();
     });
   }, skip: skip);
 }

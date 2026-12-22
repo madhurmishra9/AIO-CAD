@@ -5,6 +5,7 @@
 #include "aiocad_core.h"
 #include "capi/guard.h"
 #include "capi/handles.h"
+#include "expr/expr.h"
 #include "io/aiocad_file.h"
 
 using aiocad::Error;
@@ -187,6 +188,114 @@ int32_t ac_document_get_colour(const ac_document* d, uint64_t id, const char* pr
 int32_t ac_document_get_ref(const ac_document* d, uint64_t id, const char* prop, uint64_t* out) {
   if (!out) return fail(AC_ERR_INVALID_ARGUMENT, "out is null");
   return withDoc(d, [&] { *out = std::get<doc::Ref>(value(entity(d, id), prop, doc::ValueKind::Ref)).id; });
+}
+
+int32_t ac_document_set_point(ac_document* d, uint64_t id, const char* prop, double x, double y) {
+  return setValue(d, id, prop, doc::Point{x, y});
+}
+int32_t ac_document_get_point(const ac_document* d, uint64_t id, const char* prop, double* x, double* y) {
+  if (!x || !y) return fail(AC_ERR_INVALID_ARGUMENT, "out is null");
+  return withDoc(d, [&] {
+    const doc::Point p = std::get<doc::Point>(value(entity(d, id), prop, doc::ValueKind::Point));
+    *x = p.x;
+    *y = p.y;
+  });
+}
+int32_t ac_document_set_points(ac_document* d, uint64_t id, const char* prop, const double* xyw, size_t count) {
+  if (!xyw && count) return fail(AC_ERR_INVALID_ARGUMENT, "xyw is null");
+  if (count > doc::kMaxListItems) return fail(AC_ERR_INVALID_ARGUMENT, "too many points");
+  doc::Points pts(count);
+  for (size_t i = 0; i < count; ++i) pts[i] = {xyw[3 * i], xyw[3 * i + 1], xyw[3 * i + 2]};
+  return setValue(d, id, prop, std::move(pts));
+}
+int32_t ac_document_get_points(const ac_document* d, uint64_t id, const char* prop, double* xyw, size_t capacity,
+                               size_t* out_count) {
+  if (!out_count) return fail(AC_ERR_INVALID_ARGUMENT, "out_count is null");
+  return withDoc(d, [&] {
+    const doc::Entity e = entity(d, id);
+    const auto& pts = std::get<doc::Points>(value(e, prop, doc::ValueKind::Points));
+    *out_count = pts.size();
+    for (size_t i = 0; xyw && i < pts.size() && i < capacity; ++i) {
+      xyw[3 * i] = pts[i].x;
+      xyw[3 * i + 1] = pts[i].y;
+      xyw[3 * i + 2] = pts[i].w;
+    }
+  });
+}
+int32_t ac_document_set_numbers(ac_document* d, uint64_t id, const char* prop, const double* values, size_t count) {
+  if (!values && count) return fail(AC_ERR_INVALID_ARGUMENT, "values is null");
+  if (count > doc::kMaxListItems) return fail(AC_ERR_INVALID_ARGUMENT, "too many values");
+  return setValue(d, id, prop, doc::Numbers(values, values + count));
+}
+int32_t ac_document_get_numbers(const ac_document* d, uint64_t id, const char* prop, double* values, size_t capacity,
+                                size_t* out_count) {
+  if (!out_count) return fail(AC_ERR_INVALID_ARGUMENT, "out_count is null");
+  return withDoc(d, [&] {
+    const doc::Entity e = entity(d, id);
+    const auto& xs = std::get<doc::Numbers>(value(e, prop, doc::ValueKind::Numbers));
+    *out_count = xs.size();
+    for (size_t i = 0; values && i < xs.size() && i < capacity; ++i) values[i] = xs[i];
+  });
+}
+
+int32_t ac_document_set_expression(ac_document* d, uint64_t id, const char* prop, const char* text) {
+  if (!prop || !text) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] { d->impl->setExpression(id, prop, text); });
+}
+int32_t ac_document_get_expression(const ac_document* d, uint64_t id, const char* prop, char* buf, size_t capacity,
+                                   size_t* out_len) {
+  if (!prop) return fail(AC_ERR_INVALID_ARGUMENT, "prop is null");
+  return withDoc(d, [&] {
+    const doc::Entity e = entity(d, id);
+    (void)value(e, prop, doc::ValueKind::Number);  // NotFound / wrong kind as for the getters
+    auto it = e.exprs.find(std::string_view(prop));
+    copyOut(it == e.exprs.end() ? std::string() : it->second, buf, capacity, out_len);
+  });
+}
+
+int32_t ac_expr_eval(const ac_document* d, const char* text, int32_t expect, double* out_value, int32_t* out_length,
+                     int32_t* out_angle, int32_t* out_pos) {
+  if (out_pos) *out_pos = -1;
+  if (!text || !out_value) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  if (expect < AC_EXPECT_ANY || expect > AC_EXPECT_ANGLE) return fail(AC_ERR_INVALID_ARGUMENT, "bad expect");
+  return guarded([&] {
+    aiocad::expr::Context ctx;
+    if (d) {
+      const auto settings = d->impl->get(doc::kDocumentEntity);
+      ctx.lengthUnit = aiocad::expr::lengthUnitOf(std::get<std::string>(settings->props.at("units")));
+      ctx.variable = [d](std::string_view name) -> std::optional<aiocad::expr::Quantity> {
+        for (doc::EntityId id : d->impl->list("variable")) {
+          const auto v = d->impl->get(id);
+          if (v && v->name == name) {
+            return aiocad::expr::Quantity{std::get<double>(v->props.at("value")),
+                                          static_cast<int>(std::get<int64_t>(v->props.at("length"))),
+                                          static_cast<int>(std::get<int64_t>(v->props.at("angle")))};
+          }
+        }
+        return std::nullopt;
+      };
+    }
+    try {
+      aiocad::expr::Quantity q = aiocad::expr::evaluate(text, ctx);
+      if (expect != AC_EXPECT_ANY) {
+        const auto e = expect == AC_EXPECT_NUMBER   ? aiocad::expr::Expect::Number
+                       : expect == AC_EXPECT_LENGTH ? aiocad::expr::Expect::Length
+                                                    : aiocad::expr::Expect::Angle;
+        q = {aiocad::expr::evaluateFor(text, e, ctx), expect == AC_EXPECT_LENGTH ? 1 : 0,
+             expect == AC_EXPECT_ANGLE ? 1 : 0};
+      }
+      *out_value = q.value;
+      if (out_length) *out_length = q.length;
+      if (out_angle) *out_angle = q.angle;
+    } catch (const aiocad::expr::ExprError& e) {
+      if (out_pos) *out_pos = static_cast<int32_t>(e.position());
+      throw;
+    }
+  });
+}
+
+int32_t ac_expr_valid_variable_name(const char* name) {
+  return name && aiocad::expr::validVariableName(name) ? 1 : 0;
 }
 
 int32_t ac_document_can_undo(const ac_document* d) { return d && d->impl->canUndo() ? 1 : 0; }
