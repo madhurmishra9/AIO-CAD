@@ -1,0 +1,1 @@
+`full_r2000.dwg` and `full_r2007.dwg` are `../dxf/full_r2013.dxf` (tools/gen_dxf_corpus.py) written by AIO-CAD's DWG export (R2000 and R2007), same licence as the repository (GPL-3.0-or-later). They seed the DWG fuzzer and the app's DWG widget test. Third-party DWG files come from LibreDWG's test data in CI (tools/build_libredwg.sh), never committed.

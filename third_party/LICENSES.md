@@ -47,6 +47,7 @@ The manifest required by ADR-004. AIO-CAD itself is GPL-3.0-or-later (`LICENSE`)
 | LibreCAD 2.2 (Ubuntu package, GPL-2.0-or-later) | GPL-2.0-or-later | CI opens DXF exports with `librecad dxf2pdf` (`tools/ci/librecad_check.sh`) |
 | poppler-utils (Ubuntu package: `pdftoppm`, `pdfinfo`) | GPL-2.0-or-later | the PDF tests render exported pages and check their scale (`core/tests/model/pdf_test.cpp`) |
 | qpdf (Ubuntu package) | Apache-2.0 | the PDF tests run `qpdf --check` on exported files |
+| LibreDWG 0.13.3 (GNU release tarball, checksum-pinned in `versions.env`, built by `tools/build_libredwg.sh`) | GPL-3.0-or-later | CI's Linux job: `dwg2dxf` reads back the DWG files AIO-CAD writes (`Dwg.LibreDwgReadsTheSameDrawing`), and the release's `test/test-data` DWG files are the import corpus (`Dwg.Corpus`). Never shipped, not in the repository |
 | libFuzzer (LLVM) | Apache-2.0 WITH LLVM-exception | fuzz targets in `core/fuzz` |
 | ffigen | BSD-3-Clause | generating Dart bindings |
 | Filament `libfilamat` (host) | Apache-2.0 | `core/tools/matgen` material compiler |

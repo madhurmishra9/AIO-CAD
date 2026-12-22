@@ -20,6 +20,12 @@ target_include_directories(aiocad_dxf_fuzz PRIVATE "${CMAKE_CURRENT_LIST_DIR}/..
 target_compile_options(aiocad_dxf_fuzz PRIVATE -fsanitize=fuzzer)
 target_link_options(aiocad_dxf_fuzz PRIVATE -fsanitize=fuzzer)
 
+add_executable(aiocad_dwg_fuzz dwg_fuzz.cpp)
+target_link_libraries(aiocad_dwg_fuzz PRIVATE aiocad_dxf aiocad_document)
+target_include_directories(aiocad_dwg_fuzz PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src")
+target_compile_options(aiocad_dwg_fuzz PRIVATE -fsanitize=fuzzer)
+target_link_options(aiocad_dwg_fuzz PRIVATE -fsanitize=fuzzer)
+
 add_executable(aiocad_dxf_refs_fuzz dxf_refs_fuzz.cpp)
 target_link_libraries(aiocad_dxf_refs_fuzz PRIVATE aiocad_dxf aiocad_document)
 target_include_directories(aiocad_dxf_refs_fuzz PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src")

@@ -27,8 +27,14 @@ const planTypes = ['wall', 'opening', 'room', 'column', 'plot', 'north_arrow'];
 /// One open document: the engine document plus what the UI tracks about it (file, title,
 /// selection, autosave state). Every edit method is one undoable transaction.
 class DocumentSession extends ChangeNotifier {
-  DocumentSession({required this.document, required this.title, this.path, String? recoveryKey, this.importReport})
-    : recoveryKey = recoveryKey ?? RecoveryStore.newKey() {
+  DocumentSession({
+    required this.document,
+    required this.title,
+    this.path,
+    String? recoveryKey,
+    this.importReport,
+    this.importFormat = 'DXF',
+  }) : recoveryKey = recoveryKey ?? RecoveryStore.newKey() {
     _changes = document.changes.listen((_) => _changed());
   }
 
@@ -44,6 +50,9 @@ class DocumentSession extends ChangeNotifier {
 
   /// What importing the file this session came from did, while the user hasn't dismissed it.
   DxfReport? importReport;
+
+  /// The format of the file this session was imported from: "DXF" or "DWG".
+  final String importFormat;
 
   void dismissImportReport() {
     importReport = null;

@@ -35,12 +35,22 @@ jobs:
         with: { target: linux }
       - uses: ./.github/actions/engine-deps
         with: { filament-target: linux }
+      - name: LibreDWG (CI only, never shipped) cache
+        uses: actions/cache@v4
+        with:
+          path: .deps/libredwg
+          key: libredwg-${{ hashFiles('third_party/versions.env', 'tools/build_libredwg.sh') }}-${{ runner.os }}
+      - name: LibreDWG's dwg2dxf and test DWG files, an independent reader and a corpus for the DWG tests
+        run: tools/build_libredwg.sh
       - name: Core build + tests (headless Vulkan via lavapipe)
         env: { CC: clang, CXX: clang++ }
         run: |
+          export PATH="$PWD/.deps/libredwg/bin:$PATH"
+          export AIOCAD_DWG_CORPUS="$PWD/.deps/libredwg/test-data"
           cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build/core
           ctest --test-dir build/core --output-on-failure
+          build/core/tests/model/aiocad_model_tests --gtest_filter=Dwg.Corpus | grep '\[ corpus \]' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Benchmarks, 50k-entity draft (lavapipe, a CPU rasteriser) and a 200-wall plan (recorded in the job summary)
         run: |
           build/core/tests/aiocad_core_tests --gtest_filter=RenderDraft.FiftyThousandEntities \
@@ -159,17 +169,17 @@ jobs:
             -DAIOCAD_SANITIZE=thread
           cmake --build build/tsan
           ctest --test-dir build/tsan --output-on-failure
-      - name: Fuzz the .aiocad loader, JSON, expressions, DXF import and its references, the plan engine and hatch regions (1 min each)
+      - name: Fuzz the .aiocad loader, JSON, expressions, DXF import and its references, DWG import, the plan engine and hatch regions (1 min each)
         env: { CC: clang, CXX: clang++ }
         run: |
           cmake -S core -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DAIOCAD_MODEL_ONLY=ON \
             -DAIOCAD_BUILD_TESTS=OFF -DAIOCAD_FUZZ=ON -DAIOCAD_SANITIZE=address,undefined
           cmake --build build/fuzz
           mkdir -p fuzz-out
-          for t in load json expr dxf dxf_refs plan region; do
+          for t in load json expr dxf dxf_refs dwg plan region; do
             mkdir -p "fuzz-work/$t"
             seeds="core/fuzz/corpus/$t"; len=65536
-            case "$t" in dxf*) seeds=tests/fixtures/dxf; len=262144 ;; esac
+            case "$t" in dxf*) seeds=tests/fixtures/dxf; len=262144 ;; dwg) seeds=tests/fixtures/dwg; len=262144 ;; esac
             build/fuzz/fuzz/aiocad_${t}_fuzz -max_total_time=60 -max_len=$len -artifact_prefix="fuzz-out/$t-" \
               "fuzz-work/$t" "$seeds"
           done

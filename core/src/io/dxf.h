@@ -35,11 +35,22 @@ struct DxfImport {
 // Throws Error(Format) if the bytes aren't a DXF file libdxfrw can read.
 DxfImport importDxf(std::string_view bytes);
 DxfImport importDxfFile(const std::string& path);  // UTF-8 path
+// DWG R13-R2018 (and the older formats libdxfrw reads) through libdxfrw's DWG reader (ADR-005):
+// the same entities as DXF. What it doesn't model (entities, objects and data sections) is left
+// out, and the report lists it: DWG keeps no raw data (dwg_raw is reserved).
+// Throws Error(Format) if the bytes aren't a DWG file libdxfrw can read.
+DxfImport importDwg(std::string_view bytes);
+DxfImport importDwgFile(const std::string& path);
 
 // "AC1032" (R2018), "AC1027" (R2013, the default), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
 // Throws Error(InvalidArgument) for another version, Error(Io) if the file can't be written.
 // The file is replaced atomically.
 DxfReport exportDxf(const doc::Document& d, const std::string& path, const std::string& version = "AC1027");
+
+// DWG through libdxfrw's DWG writer (experimental, ADR-005): "AC1032" (R2018), "AC1027" (R2013,
+// the default), "AC1024", "AC1021", "AC1018" or "AC1015" (R2000). The same entities as DXF;
+// data kept from an imported DXF file (dxf_raw) isn't written, except its line types and styles.
+DxfReport exportDwg(const doc::Document& d, const std::string& path, const std::string& version = "AC1027");
 
 constexpr size_t kMaxDxfBytes = size_t(512) << 20;
 

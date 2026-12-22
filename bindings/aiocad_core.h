@@ -374,7 +374,23 @@ AC_API int32_t ac_job_import_dxf_bytes(const uint8_t* data, size_t size, ac_job_
  */
 AC_API int32_t ac_job_export_dxf(ac_document* doc, const char* path, const char* version, ac_job_callback cb,
                                  void* user_data, ac_job** out);
-/** A finished DXF or PDF job's report as JSON (see ac_job_import_dxf and ac_pdf_layout), per
+/**
+ * DWG import through libdxfrw's DWG reader (ADR-005): R13-R2018 and the older formats it reads.
+ * As ac_job_import_dxf, with the same report, except that nothing is kept unshown: what
+ * AIO-CAD doesn't model is left out. Fails with AC_ERR_FORMAT for a file it can't read.
+ */
+AC_API int32_t ac_job_import_dwg(const char* path, ac_job_callback cb, void* user_data, ac_job** out);
+/** As ac_job_import_dwg, from bytes (copied). */
+AC_API int32_t ac_job_import_dwg_bytes(const uint8_t* data, size_t size, ac_job_callback cb, void* user_data,
+                                       ac_job** out);
+/**
+ * Experimental: writes the committed state as DWG through libdxfrw's DWG writer, replacing
+ * `path` atomically. `version` is "AC1032" (R2018), "AC1027" (R2013; NULL or "" means this),
+ * "AC1024", "AC1021", "AC1018" or "AC1015" (R2000). The report is as for ac_job_export_dxf.
+ */
+AC_API int32_t ac_job_export_dwg(ac_document* doc, const char* path, const char* version, ac_job_callback cb,
+                                 void* user_data, ac_job** out);
+/** A finished DXF, DWG or PDF job's report as JSON (see ac_job_import_dxf and ac_pdf_layout), per
  * the string-out convention. AC_ERR_STATE while running or for other jobs; "" if the job failed. */
 AC_API int32_t ac_job_report(const ac_job* job, char* buf, size_t capacity, size_t* out_len);
 

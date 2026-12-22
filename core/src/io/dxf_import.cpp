@@ -17,6 +17,7 @@
 #include "io/dxf_colours.h"
 #include "io/dxf_common.h"
 #include "io/dxf_tokens.h"
+#include "libdwgr.h"
 #include "libdxfrw.h"
 
 namespace aiocad::io {
@@ -299,7 +300,9 @@ struct LTypeDef {
 
 class Reader final : public DRW_Interface {
  public:
-  Reader(const dxf::Tokens& tokens, DxfReport& report) : tokens_(tokens), report_(report) {
+  // `dwg`: read from a DWG file, which has no DXF records to keep: what isn't modelled is left out.
+  Reader(const dxf::Tokens& tokens, DxfReport& report, bool dwg = false)
+      : tokens_(tokens), report_(report), dwg_(dwg) {
     for (size_t i = 0; i < tokens.records.size(); ++i) {
       if (tokens.records[i].handle) byHandle_.emplace(tokens.records[i].handle, i);
     }
@@ -887,7 +890,14 @@ class Reader final : public DRW_Interface {
   }
 
   // The token pre-pass keeps the record (dxf_raw) or reports it.
-  void notModelled(const DRW_Entity&, const char*) {}
+  void notModelled(const DRW_Entity&, const char* type) {
+    if (dwg_) report_.leftOut[type]++;  // DXF: kept or left out from its records
+  }
+  // DWG data sections libdxfrw doesn't model, such as the data store of 3D solids
+  // (AcDb:AcDsPrototype_1b): left out, since they mean nothing without the objects that use them.
+  void addRawDwgSection(const DRW_RawDwgSection& d) override {
+    if (dwg_) report_.leftOut[d.m_name.empty() ? std::string("DWG data section") : d.m_name]++;
+  }
 
   bool textProps(const DRW_Text& d, Entity& e) {
     const std::string s = dxf::validUtf8(plainText(d.text));
@@ -958,6 +968,7 @@ class Reader final : public DRW_Interface {
 
   const dxf::Tokens& tokens_;
   DxfReport& report_;
+  bool dwg_ = false;
   std::unordered_map<uint32_t, size_t> byHandle_;
   std::string block_;
   size_t lastOrder_ = 0, seq_ = 0, flattened_ = 0;
@@ -971,16 +982,48 @@ class Reader final : public DRW_Interface {
 
 }  // namespace
 
-DxfImport importDxf(std::string_view bytes) {
-  if (bytes.size() > kMaxDxfBytes) throw Error(ErrorKind::Format, "the DXF file is too large");
-  const dxf::Tokens tokens = dxf::tokenize(bytes);
+namespace {
+
+std::string versionName(DRW::Version v) {
+  switch (v) {
+    case DRW::AC1006: return "AC1006";
+    case DRW::AC1009: return "AC1009";
+    case DRW::AC1012: return "AC1012";
+    case DRW::AC1014: return "AC1014";
+    case DRW::AC1015: return "AC1015";
+    case DRW::AC1018: return "AC1018";
+    case DRW::AC1021: return "AC1021";
+    case DRW::AC1024: return "AC1024";
+    case DRW::AC1027: return "AC1027";
+    case DRW::AC1032: return "AC1032";
+    case DRW::UNKNOWNV: return "";
+    default: return "AC1004";  // R9 and earlier
+  }
+}
+
+DxfImport importDrawing(std::string_view bytes, bool dwg) {
+  if (bytes.size() > kMaxDxfBytes) {
+    throw Error(ErrorKind::Format, dwg ? "the DWG file is too large" : "the DXF file is too large");
+  }
+  const dxf::Tokens tokens = dwg ? dxf::Tokens{} : dxf::tokenize(bytes);
   DxfImport out;
   DxfReport& rep = out.report;
   rep.version = tokens.version.empty() ? "AC1009" : tokens.version;
-  const bool r12 = rep.version < "AC1012";
 
-  Reader rd(tokens, rep);
-  {
+  Reader rd(tokens, rep, dwg);
+  if (dwg) {
+    DRW::Version v = DRW::UNKNOWNV;
+    dwgRW rw("");
+    rw.setReadVersionObserver([](DRW::Version x, void* c) { *static_cast<DRW::Version*>(c) = x; }, &v);
+    const bool ok = rw.readBuffer(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), &rd, true);
+    if (!ok) {
+      throw Error(ErrorKind::Format, v == DRW::UNKNOWNV
+                                         ? std::string("not a DWG file, or a DWG version libdxfrw can't read")
+                                         : "this DWG file (" + versionName(v) + ") couldn't be read (libdxfrw error " +
+                                               std::to_string(static_cast<int>(rw.getError())) + ")");
+    }
+    rep.version = versionName(v);
+  } else {
     dxfRW rw("");
     const std::string content(bytes);
     if (!rw.readBuffer(&rd, true, content)) {
@@ -988,6 +1031,7 @@ DxfImport importDxf(std::string_view bytes) {
                   "not a readable DXF file (libdxfrw error " + std::to_string(static_cast<int>(rw.getError())) + ")");
     }
   }
+  const bool r12 = rep.version < "AC1012";
 
   // ---- entities, in file order
   std::vector<Entity> ents;
@@ -1076,6 +1120,18 @@ DxfImport importDxf(std::string_view bytes) {
     if (r.section == "ENTITIES" && isPaperSpace(r)) {
       rd.paperBlock();
       break;
+    }
+  }
+  // DWG names no dimension's block: a dimension's graphics are the anonymous *D blocks no insert uses.
+  if (dwg) {
+    std::set<std::string> inserted;
+    for (const auto& p : rd.pending) {
+      if (p.e.type == "insert") inserted.insert(p.e.name);
+    }
+    for (const auto& b : rd.blocks) {
+      const bool dimGraphics = dxf::istartsWith(b.name, "*D") && b.name.size() > 2 &&
+                               b.name.find_first_not_of("0123456789", 2) == std::string::npos;
+      if (dimGraphics && !inserted.count(b.name)) rd.dimBlocks.insert(b.name);
     }
   }
   std::map<std::string, EntityId> blockIds;
@@ -1335,16 +1391,32 @@ DxfImport importDxf(std::string_view bytes) {
   ents.push_back(std::move(layer0));
   for (auto& l : layerEnts) ents.push_back(std::move(l));
   for (auto& r : rawTables) ents.push_back(std::move(r));
-  for (auto& b : blockEnts) ents.push_back(std::move(b));
+  std::set<EntityId> owners;
+  for (const auto& e : itemEnts) owners.insert(std::get<Ref>(e.props.at("owner")).id);
+  for (auto& b : blockEnts) {
+    // A DWG file always has a paper space layout: an empty one isn't worth a block.
+    if (dwg && paperIds.count(b.id) && !owners.count(b.id)) continue;
+    ents.push_back(std::move(b));
+  }
   for (auto& e : itemEnts) ents.push_back(std::move(e));
   for (auto& e : objectEnts) ents.push_back(std::move(e));
   out.document = doc::Document::fromEntities(std::move(ents), next);
   return out;
 }
 
+}  // namespace
+
+DxfImport importDxf(std::string_view bytes) { return importDrawing(bytes, false); }
+DxfImport importDwg(std::string_view bytes) { return importDrawing(bytes, true); }
+
 DxfImport importDxfFile(const std::string& path) {
   const std::vector<uint8_t> bytes = readFile(path, kMaxDxfBytes);
   return importDxf(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+}
+
+DxfImport importDwgFile(const std::string& path) {
+  const std::vector<uint8_t> bytes = readFile(path, kMaxDxfBytes);
+  return importDwg(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
 }
 
 }  // namespace aiocad::io

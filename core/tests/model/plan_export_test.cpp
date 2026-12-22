@@ -199,3 +199,50 @@ TEST(PlanExport, DxfOfAPlanIsItsDrawing) {
   EXPECT_EQ(on(g, layers.at("A-AREA-IDEN"), "text").size(), 1u);
   EXPECT_EQ(g.list("insert").size(), 1u);
 }
+
+// DWG (experimental) holds the same drawing as DXF: the same entities on the same layers, with
+// the same geometry.
+TEST(PlanExport, DwgOfAPlanIsItsDrawing) {
+  House h;
+  const std::string dxf = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/plan_export.dxf";
+  const std::string dwg = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/plan_export.dwg";
+  io::exportDxf(h.d, dxf, "AC1027");
+  const io::DxfReport rep = io::exportDwg(h.d, dwg, "AC1027");
+  ASSERT_FALSE(rep.notes.empty());
+  EXPECT_NE(rep.notes[0].find("11 plan objects were written"), std::string::npos) << rep.notes[0];
+  EXPECT_TRUE(rep.leftOut.empty()) << rep.toJson();
+  const io::DxfImport a = io::importDxfFile(dxf), b = io::importDwgFile(dwg);
+  EXPECT_TRUE(b.report.leftOut.empty()) << b.report.toJson();
+  // Per layer and type: how many, and a sum of their numbers (points, sizes, angles, text).
+  auto summary = [](const doc::Document& g) {
+    std::map<std::string, std::pair<size_t, double>> out;
+    const auto layers = layersOf(g);
+    for (const auto& [name, id] : layers) {
+      for (const char* type : {"line", "arc", "circle", "polyline", "hatch", "text", "dimension", "insert"}) {
+        for (const auto& e : on(g, id, type)) {
+          auto& [n, sum] = out[name + "/" + type];
+          ++n;
+          for (const auto& [k, v] : e.props) {
+            if (k == "layer" || k == "owner" || k == "block" || k == "pattern_lines") continue;
+            if (auto x = std::get_if<double>(&v)) sum += *x;
+            if (auto x = std::get_if<doc::Point>(&v)) sum += x->x + 2 * x->y;
+            if (auto x = std::get_if<doc::Points>(&v)) {
+              for (const auto& q : *x) sum += q.x + 2 * q.y + 3 * q.w;
+            }
+            if (auto x = std::get_if<std::string>(&v)) sum += double(x->size());
+          }
+        }
+      }
+    }
+    return out;
+  };
+  const auto sa = summary(*a.document), sb = summary(*b.document);
+  EXPECT_GE(sa.size(), 8u);
+  ASSERT_EQ(sa.size(), sb.size());
+  for (const auto& [key, v] : sa) {
+    SCOPED_TRACE(key);
+    ASSERT_TRUE(sb.count(key));
+    EXPECT_EQ(v.first, sb.at(key).first);
+    EXPECT_NEAR(v.second, sb.at(key).second, 1e-6 * std::max(1.0, std::fabs(v.second)));
+  }
+}

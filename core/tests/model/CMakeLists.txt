@@ -29,6 +29,7 @@ add_executable(aiocad_model_tests
   plan_drawing_test.cpp
   plan_export_test.cpp
   pdf_test.cpp
+  dwg_test.cpp
   region_test.cpp
 )
 target_link_libraries(aiocad_model_tests PRIVATE aiocad_plan aiocad_pdf aiocad_dxf aiocad_draw2d aiocad_io aiocad_jobs aiocad_document aiocad_expr aiocad_geom2d aiocad_miniz GTest::gtest_main)

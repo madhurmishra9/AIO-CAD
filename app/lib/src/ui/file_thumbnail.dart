@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services/file_dialogs.dart';
+
 /// A document's saved thumbnail (`thumb.png`, read without loading the document), or [icon]
 /// while it loads, if the file has none, or when it can't be read.
 class FileThumbnail extends StatefulWidget {
@@ -41,7 +43,7 @@ class _FileThumbnailState extends State<FileThumbnail> {
   void _load() {
     _png = null;
     final core = widget.core;
-    if (core == null || widget.path.toLowerCase().endsWith('.dxf')) return;
+    if (core == null || isDrawingName(widget.path)) return;
     final DateTime modified;
     try {
       final stat = File(widget.path).statSync();

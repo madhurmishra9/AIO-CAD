@@ -504,6 +504,8 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               unawaited(_exportCopy());
                             case 'exportDxf':
                               unawaited(exportDxf(context, ws, s));
+                            case 'exportDwg':
+                              unawaited(exportDwg(context, ws, s));
                             case 'exportPdf':
                               unawaited(exportPdf(context, ws, s, _viewport));
                             case 'exportDrawing':
@@ -535,6 +537,11 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             key: const Key('menu-export-dxf'),
                             value: 'exportDxf',
                             child: Text(l.exportDxf),
+                          ),
+                          PopupMenuItem(
+                            key: const Key('menu-export-dwg'),
+                            value: 'exportDwg',
+                            child: Text(l.exportDwg),
                           ),
                           if (_drafting)
                             PopupMenuItem(

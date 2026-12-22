@@ -2103,14 +2103,14 @@ abstract class AppLocalizations {
   /// No description provided for @dxfImportTitle.
   ///
   /// In en, this message translates to:
-  /// **'DXF import'**
-  String get dxfImportTitle;
+  /// **'{format} import'**
+  String dxfImportTitle(String format);
 
   /// No description provided for @dxfExportTitle.
   ///
   /// In en, this message translates to:
-  /// **'DXF export'**
-  String get dxfExportTitle;
+  /// **'{format} export'**
+  String dxfExportTitle(String format);
 
   /// No description provided for @dxfVersionLine.
   ///
@@ -2163,14 +2163,38 @@ abstract class AppLocalizations {
   /// No description provided for @dxfImportChanged.
   ///
   /// In en, this message translates to:
-  /// **'Some things in the DXF were changed on import.'**
-  String get dxfImportChanged;
+  /// **'Some things in the {format} file were changed on import.'**
+  String dxfImportChanged(String format);
 
   /// No description provided for @dxfImportSummary.
   ///
   /// In en, this message translates to:
-  /// **'{kept, plural, =0{} =1{1 item from the DXF isn\'t shown. } other{{kept} items from the DXF aren\'t shown. }}{leftOut, plural, =0{} =1{1 item wasn\'t imported.} other{{leftOut} items weren\'t imported.}}'**
-  String dxfImportSummary(int kept, int leftOut);
+  /// **'{kept, plural, =0{} =1{1 item from the {format} file isn\'t shown. } other{{kept} items from the {format} file aren\'t shown. }}{leftOut, plural, =0{} =1{1 item wasn\'t imported.} other{{leftOut} items weren\'t imported.}}'**
+  String dxfImportSummary(int kept, int leftOut, String format);
+
+  /// No description provided for @exportDwg.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as DWG (experimental)…'**
+  String get exportDwg;
+
+  /// No description provided for @dwgExportVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'DWG version (via libdxfrw)'**
+  String get dwgExportVersion;
+
+  /// No description provided for @dwgExportNote.
+  ///
+  /// In en, this message translates to:
+  /// **'DWG export is experimental. Check the file in the program it is for.'**
+  String get dwgExportNote;
+
+  /// No description provided for @dwgExported.
+  ///
+  /// In en, this message translates to:
+  /// **'Exported as DWG'**
+  String get dwgExported;
 
   /// No description provided for @groupBuild.
   ///

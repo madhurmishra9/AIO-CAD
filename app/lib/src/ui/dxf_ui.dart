@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// DXF import notice, report dialog and the "Export as DXF" flow (ADR-016).
+// DXF and DWG import notice, report dialog, and the "Export as DXF" and "Export as DWG" flows
+// (ADR-016, ADR-005).
 import 'dart:async';
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
@@ -10,7 +11,7 @@ import '../model/session.dart';
 import '../model/workspace.dart';
 import 'dialogs.dart';
 
-/// Shown above the drawing after a DXF import that couldn't show everything, until dismissed.
+/// Shown above the drawing after a DXF or DWG import that couldn't show everything, until dismissed.
 class DxfImportBanner extends StatelessWidget {
   const DxfImportBanner({super.key, required this.session});
 
@@ -34,12 +35,15 @@ class DxfImportBanner extends StatelessWidget {
             Expanded(
               child: Text(
                 r.keptCount + r.leftOutCount > 0
-                    ? l.dxfImportSummary(r.keptCount, r.leftOutCount).trim()
-                    : l.dxfImportChanged,
+                    ? l.dxfImportSummary(r.keptCount, r.leftOutCount, session.importFormat).trim()
+                    : l.dxfImportChanged(session.importFormat),
                 style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSecondaryContainer),
               ),
             ),
-            TextButton(onPressed: () => unawaited(showDxfReport(context, r, imported: true)), child: Text(l.details)),
+            TextButton(
+              onPressed: () => unawaited(showDxfReport(context, r, imported: true, format: session.importFormat)),
+              child: Text(l.details),
+            ),
             IconButton(
               tooltip: l.dismiss,
               icon: const Icon(Icons.close, size: 20),
@@ -53,7 +57,7 @@ class DxfImportBanner extends StatelessWidget {
 }
 
 /// Lists what an import or export converted, kept and left out.
-Future<void> showDxfReport(BuildContext context, DxfReport r, {required bool imported}) {
+Future<void> showDxfReport(BuildContext context, DxfReport r, {required bool imported, String format = 'DXF'}) {
   final l = AppLocalizations.of(context);
   final theme = Theme.of(context);
   Widget section(String title, String explanation, Map<String, int> counts) => Column(
@@ -68,13 +72,13 @@ Future<void> showDxfReport(BuildContext context, DxfReport r, {required bool imp
   return showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      title: Text(imported ? l.dxfImportTitle : l.dxfExportTitle),
+      title: Text(imported ? l.dxfImportTitle(format) : l.dxfExportTitle(format)),
       content: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(l.dxfVersionLine(dxfVersions[r.version] ?? r.version)),
+            Text(l.dxfVersionLine(drawingVersionName(r.version))),
             Text(imported ? l.dxfConvertedImport(r.converted) : l.dxfConvertedExport(r.converted)),
             if (r.kept.isNotEmpty) section(l.dxfKeptTitle, l.dxfKeptExplanation, r.kept),
             if (r.leftOut.isNotEmpty)
@@ -86,6 +90,43 @@ Future<void> showDxfReport(BuildContext context, DxfReport r, {required bool imp
       actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l.ok))],
     ),
   );
+}
+
+/// Asks for a DWG version, exports through libdxfrw's DWG writer (experimental), and reports
+/// what was written and left out.
+Future<void> exportDwg(BuildContext context, Workspace ws, DocumentSession s) async {
+  final l = AppLocalizations.of(context);
+  final version = await showDialog<String>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: Text(l.dwgExportVersion),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+          child: Text(l.dwgExportNote, style: Theme.of(context).textTheme.bodySmall),
+        ),
+        for (final e in dwgVersions.entries)
+          SimpleDialogOption(
+            key: Key('dwg-version-${e.key}'),
+            onPressed: () => Navigator.of(context).pop(e.key),
+            child: Text(e.key == 'AC1027' ? l.dxfRecommended(e.value) : e.value),
+          ),
+      ],
+    ),
+  );
+  if (version == null || !context.mounted) return;
+  try {
+    final report = await ws.exportDwg(s, version, l.saving);
+    if (report == null || !context.mounted) return;
+    // The report always has the "experimental" note: show it only if something else is in it.
+    if (report.leftOut.isNotEmpty || report.notes.length > 1) {
+      await showDxfReport(context, report, imported: false, format: 'DWG');
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.dwgExported)));
+    }
+  } on Object catch (e) {
+    if (context.mounted) showError(context, e);
+  }
 }
 
 /// Asks for a DXF version, exports, and reports anything that wasn't written.

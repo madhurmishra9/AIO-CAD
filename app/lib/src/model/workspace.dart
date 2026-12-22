@@ -96,7 +96,7 @@ class Workspace extends ChangeNotifier {
 
   /// Opens a file, or switches to it if it is already open.
   Future<DocumentSession> openPath(String path, String loadingLabel) async {
-    if (isDxfName(path)) return importDxf(p.basename(path), loadingLabel, path: path);
+    if (isDrawingName(path)) return importDrawing(p.basename(path), loadingLabel, path: path);
     final absolute = p.absolute(path);
     for (final s in sessions) {
       if (s.path == absolute) {
@@ -117,20 +117,29 @@ class Workspace extends ChangeNotifier {
     return _add(DocumentSession(document: doc, title: p.basenameWithoutExtension(name)));
   }
 
-  /// Imports a DXF file (from [path], or [bytes] the platform handed over) as a new, unsaved
-  /// document named after it: saving asks where to put the .aiocad file, so the DXF is never
-  /// overwritten.
-  Future<DocumentSession> importDxf(String name, String loadingLabel, {String? path, Uint8List? bytes}) async {
+  /// Imports a DXF or DWG file ([name]'s extension says which; from [path], or [bytes] the
+  /// platform handed over) as a new, unsaved document named after it: saving asks where to put
+  /// the .aiocad file, so the DXF or DWG is never overwritten.
+  ///
+  /// Open documents are autosaved first: if a malformed file crashed the reader, only the file
+  /// being opened would be lost, never unsaved work (M3 plan, DWG robustness).
+  Future<DocumentSession> importDrawing(String name, String loadingLabel, {String? path, Uint8List? bytes}) async {
     assert((path == null) != (bytes == null));
-    final job = path != null
-        ? AiocadDocument.importDxf(core, p.absolute(path))
-        : AiocadDocument.importDxfBytes(core, bytes!);
+    await autosaveAll();
+    final dwg = isDwgName(name);
+    final job = switch ((dwg, path)) {
+      (true, final String path) => AiocadDocument.importDwg(core, p.absolute(path)),
+      (true, null) => AiocadDocument.importDwgBytes(core, bytes!),
+      (false, final String path) => AiocadDocument.importDxf(core, p.absolute(path)),
+      (false, null) => AiocadDocument.importDxfBytes(core, bytes!),
+    };
     final r = await presentJob(job, loadingLabel);
     return _add(
       DocumentSession(
         document: r.document,
         title: p.basenameWithoutExtension(name),
         importReport: r.report.hasNotice ? r.report : null,
+        importFormat: dwg ? 'DWG' : 'DXF',
       ),
     );
   }
@@ -143,7 +152,7 @@ class Workspace extends ChangeNotifier {
     if (path == null) throw FileSystemException(f.error ?? 'no data', f.name);
     if (!f.isCopy) return openPath(path, loadingLabel);
     try {
-      if (isDxfName(f.name)) return await importDxf(f.name, loadingLabel, path: path);
+      if (isDrawingName(f.name)) return await importDrawing(f.name, loadingLabel, path: path);
       final doc = await presentJob(AiocadDocument.load(core, p.absolute(path)), loadingLabel);
       return _add(DocumentSession(document: doc, title: p.basenameWithoutExtension(f.name)));
     } finally {
@@ -169,6 +178,22 @@ class Workspace extends ChangeNotifier {
       final layout = await presentJob(s.document.exportPdf(tmp, o), savingLabel);
       final saved = await services.dialogs.exportFile(withExtension(s.title, 'pdf'), await File(tmp).readAsBytes());
       return saved ? layout : null;
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  }
+
+  /// "Export as DWG (experimental)": as [exportDxf], through libdxfrw's DWG writer.
+  Future<DxfReport?> exportDwg(DocumentSession s, String version, String savingLabel) async {
+    final dir = await Directory.systemTemp.createTemp('aiocad_dwg');
+    try {
+      final tmp = p.join(dir.path, 'export.dwg');
+      final report = await presentJob(s.document.exportDwg(tmp, version: version), savingLabel);
+      final saved = await services.dialogs.exportFile(
+        withExtension(s.title, dwgExtension),
+        await File(tmp).readAsBytes(),
+      );
+      return saved ? report : null;
     } finally {
       await dir.delete(recursive: true);
     }

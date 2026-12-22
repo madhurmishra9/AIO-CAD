@@ -248,6 +248,30 @@ class AiocadDocument implements Finalizable {
     }
   }
 
+  /// Imports a DWG file (libdxfrw's DWG reader, ADR-005) on the worker pool. As [importDxf];
+  /// what isn't modelled is left out rather than kept.
+  static AiocadJob<DxfImport> importDwg(AiocadCore core, String path) {
+    final cPath = path.toNativeUtf8();
+    try {
+      return AiocadJob.start(
+          core, (cb, out) => core.raw.ac_job_import_dwg(cPath.cast(), cb, nullptr, out), _takeDxfImport);
+    } finally {
+      calloc.free(cPath);
+    }
+  }
+
+  /// As [importDwg], from bytes.
+  static AiocadJob<DxfImport> importDwgBytes(AiocadCore core, Uint8List bytes) {
+    final buf = calloc<Uint8>(bytes.isEmpty ? 1 : bytes.length);
+    try {
+      buf.asTypedList(bytes.length).setAll(0, bytes);
+      return AiocadJob.start(core,
+          (cb, out) => core.raw.ac_job_import_dwg_bytes(buf, bytes.length, cb, nullptr, out), _takeDxfImport);
+    } finally {
+      calloc.free(buf); // the engine copied the bytes
+    }
+  }
+
   /// The document as `.aiocad` bytes, for destinations that aren't paths. Call [markSaved]
   /// with the token once the bytes are safely stored.
   /// Writes the committed state as DXF to a local path (replaced atomically). [version] is a
@@ -258,6 +282,19 @@ class AiocadDocument implements Finalizable {
     try {
       return AiocadJob.start(
           core, (cb, out) => _raw.ac_job_export_dxf(_p, cPath.cast(), cVersion.cast(), cb, nullptr, out), _report);
+    } finally {
+      calloc.free(cPath);
+      calloc.free(cVersion);
+    }
+  }
+  /// Experimental: writes the committed state as DWG (libdxfrw's DWG writer). [version] is a
+  /// key of [dwgVersions]. As [exportDxf], except that data kept from a DXF file isn't written.
+  AiocadJob<DxfReport> exportDwg(String path, {String version = 'AC1027'}) {
+    final cPath = path.toNativeUtf8();
+    final cVersion = version.toNativeUtf8();
+    try {
+      return AiocadJob.start(
+          core, (cb, out) => _raw.ac_job_export_dwg(_p, cPath.cast(), cVersion.cast(), cb, nullptr, out), _report);
     } finally {
       calloc.free(cPath);
       calloc.free(cVersion);

@@ -12,6 +12,27 @@ const dxfVersions = <String, String>{
   'AC1009': 'AutoCAD R12',
 };
 
+/// The name users know a DXF or DWG version by ("AC1014": "AutoCAD R14"), or the code itself.
+String drawingVersionName(String version) =>
+    dxfVersions[version] ??
+    const {
+      'AC1014': 'AutoCAD R14',
+      'AC1012': 'AutoCAD R13',
+      'AC1006': 'AutoCAD R10',
+      'AC1004': 'AutoCAD R9 or earlier',
+    }[version] ??
+    version;
+
+/// The DWG versions export (experimental, through libdxfrw) can write, newest first.
+const dwgVersions = <String, String>{
+  'AC1032': 'AutoCAD 2018',
+  'AC1027': 'AutoCAD 2013',
+  'AC1024': 'AutoCAD 2010',
+  'AC1021': 'AutoCAD 2007',
+  'AC1018': 'AutoCAD 2004',
+  'AC1015': 'AutoCAD 2000',
+};
+
 /// What a DXF import or export did (ADR-016): entities converted, kept unshown (written back
 /// on export) and left out, by DXF record type, plus notes worth telling the user.
 class DxfReport {

@@ -1951,6 +1951,45 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Experimental: writes the committed state as DWG through libdxfrw's DWG writer, replacing
+  /// `path` atomically. `version` is "AC1032" (R2018), "AC1027" (R2013; NULL or "" means this),
+  /// "AC1024", "AC1021", "AC1018" or "AC1015" (R2000). The report is as for ac_job_export_dxf.
+  int ac_job_export_dwg(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> path,
+    ffi.Pointer<ffi.Char> version,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_export_dwg(doc, path, version, cb, user_data, out);
+  }
+
+  late final _ac_job_export_dwgPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_export_dwg');
+  late final _ac_job_export_dwg = _ac_job_export_dwgPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
   /// Writes the committed state as DXF, replacing `path` atomically. `version` is "AC1032"
   /// (R2018), "AC1027" (R2013; NULL or "" means this), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
   /// Doesn't change the dirty state. The report (ac_job_report) says what was written and left out.
@@ -2022,6 +2061,73 @@ class AiocadCoreBindings {
           ffi.Pointer<ac_document>,
           ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Char>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
+  /// DWG import through libdxfrw's DWG reader (ADR-005): R13-R2018 and the older formats it reads.
+  /// As ac_job_import_dxf, with the same report, except that nothing is kept unshown: what
+  /// AIO-CAD doesn't model is left out. Fails with AC_ERR_FORMAT for a file it can't read.
+  int ac_job_import_dwg(
+    ffi.Pointer<ffi.Char> path,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_import_dwg(path, cb, user_data, out);
+  }
+
+  late final _ac_job_import_dwgPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_import_dwg');
+  late final _ac_job_import_dwg = _ac_job_import_dwgPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ffi.Char>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
+  /// As ac_job_import_dwg, from bytes (copied).
+  int ac_job_import_dwg_bytes(
+    ffi.Pointer<ffi.Uint8> data,
+    int size,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_import_dwg_bytes(data, size, cb, user_data, out);
+  }
+
+  late final _ac_job_import_dwg_bytesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Size,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_import_dwg_bytes');
+  late final _ac_job_import_dwg_bytes = _ac_job_import_dwg_bytesPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ffi.Uint8>,
+          int,
           ac_job_callback,
           ffi.Pointer<ffi.Void>,
           ffi.Pointer<ffi.Pointer<ac_job>>,
@@ -2225,7 +2331,7 @@ class AiocadCoreBindings {
   late final _ac_job_progress = _ac_job_progressPtr
       .asFunction<double Function(ffi.Pointer<ac_job>)>();
 
-  /// A finished DXF or PDF job's report as JSON (see ac_job_import_dxf and ac_pdf_layout), per
+  /// A finished DXF, DWG or PDF job's report as JSON (see ac_job_import_dxf and ac_pdf_layout), per
   /// the string-out convention. AC_ERR_STATE while running or for other jobs; "" if the job failed.
   int ac_job_report(
     ffi.Pointer<ac_job> job,

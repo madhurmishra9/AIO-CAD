@@ -166,8 +166,13 @@ Future<void> openDocument(BuildContext context, Workspace ws) async {
   try {
     final picked = await ws.services.dialogs.pickDocument();
     if (picked == null) return;
-    if (isDxfName(picked.name)) {
-      await ws.importDxf(picked.name, l.opening, path: picked.path, bytes: picked.path == null ? picked.bytes : null);
+    if (isDrawingName(picked.name)) {
+      await ws.importDrawing(
+        picked.name,
+        l.opening,
+        path: picked.path,
+        bytes: picked.path == null ? picked.bytes : null,
+      );
     } else if (picked.path != null) {
       await ws.openPath(picked.path!, l.opening);
     } else if (picked.bytes != null) {

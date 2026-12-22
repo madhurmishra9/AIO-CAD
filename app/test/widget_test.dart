@@ -287,6 +287,37 @@ void main() {
     again.document.dispose();
   }, skip: engineSkip);
 
+  testWidgets('open a DWG; export as DWG (experimental)', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final app = await start(tester, dialogs: dialogs);
+    final fixture = File('../tests/fixtures/dwg/full_r2000.dwg');
+    dialogs.nextPick = PickedDocument(name: 'site.DWG', bytes: fixture.readAsBytesSync());
+    await tester.tap(find.byKey(const Key('openDocument')));
+    await settleUntil(tester, () => app.workspace.active != null, 'the import');
+    final s = app.workspace.active!;
+    expect(s.title, 'site');
+    expect(s.path, isNull); // the DWG is never overwritten
+    expect(s.importFormat, 'DWG');
+    expect(s.document.list('circle'), hasLength(2));
+    expect(s.document.list('dimension'), hasLength(7));
+
+    await tester.tap(find.byKey(const Key('menu')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export-dwg')));
+    await settle(tester);
+    expect(find.text('DWG export is experimental. Check the file in the program it is for.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('dwg-version-AC1018')));
+    await settleUntil(tester, () => dialogs.exported.containsKey('site.dwg'), 'the export');
+    await settle(tester);
+    expect(find.text('Exported as DWG'), findsOneWidget);
+    final bytes = dialogs.exported['site.dwg']!;
+    expect(String.fromCharCodes(bytes.take(6)), 'AC1018');
+    final again = await tester.runAsync(() => AiocadDocument.importDwgBytes(app.workspace.core, bytes).result);
+    expect(again!.report.version, 'AC1018');
+    expect(again.document.list('circle'), hasLength(2));
+    again.document.dispose();
+  }, skip: engineSkip);
+
   testWidgets('files opened from other apps: a copy opens unsaved and is deleted', (tester) async {
     const channel = MethodChannel('io.github.madhurmishra9.aiocad/opened_files');
     final messenger = tester.binding.defaultBinaryMessenger;

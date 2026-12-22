@@ -1100,10 +1100,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dxfExported => 'Exported as DXF';
 
   @override
-  String get dxfImportTitle => 'DXF import';
+  String dxfImportTitle(String format) {
+    return '$format import';
+  }
 
   @override
-  String get dxfExportTitle => 'DXF export';
+  String dxfExportTitle(String format) {
+    return '$format export';
+  }
 
   @override
   String dxfVersionLine(String name) {
@@ -1149,15 +1153,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dxfLeftOutExplanation => 'AIO-CAD doesn\'t support these.';
 
   @override
-  String get dxfImportChanged => 'Some things in the DXF were changed on import.';
+  String dxfImportChanged(String format) {
+    return 'Some things in the $format file were changed on import.';
+  }
 
   @override
-  String dxfImportSummary(int kept, int leftOut) {
+  String dxfImportSummary(int kept, int leftOut, String format) {
     String _temp0 = intl.Intl.pluralLogic(
       kept,
       locale: localeName,
-      other: '$kept items from the DXF aren\'t shown. ',
-      one: '1 item from the DXF isn\'t shown. ',
+      other: '$kept items from the $format file aren\'t shown. ',
+      one: '1 item from the $format file isn\'t shown. ',
       zero: '',
     );
     String _temp1 = intl.Intl.pluralLogic(
@@ -1169,6 +1175,18 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0$_temp1';
   }
+
+  @override
+  String get exportDwg => 'Export as DWG (experimental)…';
+
+  @override
+  String get dwgExportVersion => 'DWG version (via libdxfrw)';
+
+  @override
+  String get dwgExportNote => 'DWG export is experimental. Check the file in the program it is for.';
+
+  @override
+  String get dwgExported => 'Exported as DWG';
 
   @override
   String get groupBuild => 'Build';
