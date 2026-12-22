@@ -45,7 +45,9 @@ std::string formatAngle(double degrees, int precision);
 std::string dimensionText(const doc::Entity& dim, const DimStyle& style);
 
 // The drawn geometry, world mm, arcs tessellated to `tolerance`. Arrowheads are filled with
-// strokes spaced for that tolerance.
-std::vector<Stroke> dimensionStrokes(const doc::Entity& dim, const DimStyle& style, double tolerance);
+// strokes spaced for that tolerance. With `texts`, the text isn't stroked: it is added there as
+// text entities (position, height, rotation, text, alignment) instead.
+std::vector<Stroke> dimensionStrokes(const doc::Entity& dim, const DimStyle& style, double tolerance,
+                                     std::vector<doc::Entity>* texts = nullptr);
 
 }  // namespace aiocad::draw2d

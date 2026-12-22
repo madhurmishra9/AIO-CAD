@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What DXF import and export share (internal to core/src/io/dxf_*.cpp).
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace aiocad::io::dxf {
+
+// $INSUNITS: millimetres per drawing unit, 0 for codes without a length (unitless, or unknown).
+double mmPerUnit(int insunits);
+// The document's units for a file in these units ("mm", "cm", "m", "in", "ft-in").
+std::string documentUnits(int insunits);
+// The $INSUNITS a document's units export as (ft-in drawings export in inches).
+int insunitsOf(std::string_view documentUnits);
+
+// Built-in line types (doc::lineTypes()) by DXF name, case-insensitive: "DASHED", "HIDDEN2",
+// "ACAD_ISO02W100"... nullopt for others. "" for ByLayer and ByBlock.
+std::optional<std::string> builtinLineType(std::string_view dxfName);
+std::string dxfLineTypeName(std::string_view builtin);  // "dashed" -> "DASHED"
+
+// dxf_raw data starts with a comment group recording where it came from, so export can tell
+// whether its coordinates and codes fit the file being written:
+//   999
+//   AIO-CAD dxf_raw AC1027 25.4
+struct RawOrigin {
+  std::string version;  // "AC1027"
+  double mmPerUnit = 1;
+};
+std::string rawHeader(const RawOrigin& o);
+std::optional<RawOrigin> parseRawHeader(std::string_view value);  // the 999 group's value
+
+bool iequals(std::string_view a, std::string_view b);
+bool istartsWith(std::string_view s, std::string_view prefix);
+
+}  // namespace aiocad::io::dxf

@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// DXF import and export through libdxfrw (ADR-016).
+//
+// Import maps what AIO-CAD models (lines, circles, arcs, ellipses, splines, polylines, points,
+// text, dimensions, blocks and inserts, layers and line types) to document entities. Some other
+// entities (hatches, solids, leaders, ray/xline, attribute definitions, ordinate and arc-length
+// dimensions...) are kept verbatim as `dxf_raw` entities: not shown or edited, but written back on
+// export. The rest is left out. The report says what was converted, kept and left out.
+#pragma once
+
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "document/document.h"
+
+namespace aiocad::io {
+
+struct DxfReport {
+  std::string version;                       // "AC1027"...
+  size_t converted = 0;                      // entities that became AIO-CAD entities
+  std::map<std::string, size_t> kept;        // record type -> count kept as dxf_raw (not shown)
+  std::map<std::string, size_t> leftOut;     // record type -> count not imported / not exported
+  std::vector<std::string> notes;            // other things worth telling the user
+  std::string toJson() const;
+};
+
+struct DxfImport {
+  std::unique_ptr<doc::Document> document;
+  DxfReport report;
+};
+
+// Throws Error(Format) if the bytes aren't a DXF file libdxfrw can read.
+DxfImport importDxf(std::string_view bytes);
+DxfImport importDxfFile(const std::string& path);  // UTF-8 path
+
+// "AC1027" (R2013, the default), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
+// Throws Error(InvalidArgument) for another version, Error(Io) if the file can't be written.
+// The file is replaced atomically.
+DxfReport exportDxf(const doc::Document& d, const std::string& path, const std::string& version = "AC1027");
+
+constexpr size_t kMaxDxfBytes = size_t(512) << 20;
+
+}  // namespace aiocad::io

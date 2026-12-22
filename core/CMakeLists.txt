@@ -45,6 +45,11 @@ else()
   add_compile_options(-ffp-contract=off)
 endif()
 
+# Fuzz builds instrument every library for coverage, not only the fuzz targets: without it libFuzzer
+# can't see which inputs reach new parser code.
+if(AIOCAD_FUZZ)
+  add_compile_options(-fsanitize=fuzzer-no-link)
+endif()
 if(AIOCAD_SANITIZE)
   add_compile_options(-fsanitize=${AIOCAD_SANITIZE} -fno-omit-frame-pointer -fno-sanitize-recover=all)
   add_link_options(-fsanitize=${AIOCAD_SANITIZE})
@@ -121,12 +126,19 @@ add_library(aiocad_draw2d STATIC
 target_link_libraries(aiocad_draw2d PUBLIC aiocad_document)
 target_include_directories(aiocad_draw2d PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 
+# DXF import and export (ADR-016) through libdxfrw.
+include(Libdxfrw)
+add_library(aiocad_dxf STATIC src/io/dxf_import.cpp src/io/dxf_export.cpp src/io/dxf_tokens.cpp src/io/dxf_common.cpp
+            src/io/dxf_aci.cpp src/io/dxf_report.cpp)
+target_link_libraries(aiocad_dxf PUBLIC aiocad_document PRIVATE aiocad_io aiocad_draw2d aiocad_dxfrw)
+target_include_directories(aiocad_dxf SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
+
 add_library(aiocad_jobs STATIC src/jobs/job.cpp)
 target_include_directories(aiocad_jobs PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 find_package(Threads REQUIRED)
 target_link_libraries(aiocad_jobs PUBLIC Threads::Threads)
 
-set_target_properties(aiocad_expr aiocad_geom2d aiocad_document aiocad_draw2d aiocad_io aiocad_miniz aiocad_jobs PROPERTIES
+set_target_properties(aiocad_expr aiocad_geom2d aiocad_document aiocad_draw2d aiocad_io aiocad_miniz aiocad_dxf aiocad_jobs PROPERTIES
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON C_VISIBILITY_PRESET hidden)
 
 if(AIOCAD_MODEL_ONLY)
@@ -172,7 +184,7 @@ add_library(aiocad_core SHARED
 target_include_directories(aiocad_core
   PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../bindings"
   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src")
-target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_io aiocad_draw2d aiocad_jobs ${CMAKE_DL_LIBS})
+target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_io aiocad_draw2d aiocad_dxf aiocad_jobs ${CMAKE_DL_LIBS})
 target_compile_definitions(aiocad_core PRIVATE AIOCAD_CORE_BUILD AIOCAD_VERSION="${PROJECT_VERSION}")
 set_target_properties(aiocad_core PROPERTIES
   CXX_VISIBILITY_PRESET hidden

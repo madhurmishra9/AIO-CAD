@@ -47,6 +47,11 @@ struct SaveSnapshot {
   uint64_t seq = 0;  // pass to markSavedAt() once the file is safely written
 };
 
+// Checks one entity against its type: properties, ranges, UTF-8, expressions and references,
+// which `find` resolves (nullptr: missing). Throws Error(InvalidArgument). Document runs it on
+// every entity a transaction touches; importers use it to keep what can't be represented raw.
+void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)>& find);
+
 class Document {
  public:
   // A new document: the settings entity and layer "0".

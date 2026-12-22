@@ -453,6 +453,99 @@ void Document::resolveExpressions(Pending& p) const {
   for (EntityId id : ids) bind(id);
 }
 
+void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)>& find) {
+  const TypeSpec* t = findType(e.type);
+  if (!t) invalid("unknown entity type '" + e.type + "' (#" + std::to_string(e.id) + ")");
+  if (t->singleton && e.id != kDocumentEntity) invalid(describe(e) + ": only one " + t->name + " is allowed");
+  if (e.props.size() != t->props.size()) invalid(describe(e) + " has unknown or missing properties");
+  for (const auto& ps : t->props) {
+    auto it = e.props.find(ps.name);
+    if (it == e.props.end()) invalid(describe(e) + " is missing property '" + ps.name + "'");
+    const Value& v = it->second;
+    if (kindOf(v) != ps.kind) invalid(describe(e) + ": '" + ps.name + "' must be a " + kindName(ps.kind));
+    switch (ps.kind) {
+      case ValueKind::Number: {
+        const double x = std::get<double>(v);
+        if (!std::isfinite(x)) invalid(describe(e) + ": '" + ps.name + "' must be a finite number");
+        if ((ps.unit == Unit::Length || ps.unit == Unit::Angle) && std::fabs(x) > kMaxLength) {
+          invalid(describe(e) + ": '" + ps.name + "' is too large");
+        }
+        if (ps.minExclusive && !(x > *ps.minExclusive)) {
+          invalid(describe(e) + ": '" + ps.name + "' must be greater than " + fmt(*ps.minExclusive));
+        }
+        checkBounds(e, ps, x);
+        break;
+      }
+      case ValueKind::Int: {
+        const int64_t x = std::get<int64_t>(v);
+        checkBounds(e, ps, static_cast<double>(x));
+        if (ps.name == "lineweight" && !validLineWeight(x)) {
+          invalid(describe(e) + ": " + std::to_string(x) + " isn't a DXF line weight");
+        }
+        break;
+      }
+      case ValueKind::Point: checkPoint(e, ps, std::get<Point>(v).x, std::get<Point>(v).y); break;
+      case ValueKind::Points: {
+        const Points& pts = std::get<Points>(v);
+        if (pts.size() > (ps.maxItems ? ps.maxItems : kMaxListItems)) invalid(describe(e) + ": '" + ps.name + "' has too many points");
+        for (const auto& q : pts) {
+          checkPoint(e, ps, q.x, q.y);
+          if (!std::isfinite(q.w)) invalid(describe(e) + ": '" + ps.name + "' must be finite");
+        }
+        break;
+      }
+      case ValueKind::Numbers: {
+        const Numbers& xs = std::get<Numbers>(v);
+        if (xs.size() > (ps.maxItems ? ps.maxItems : kMaxListItems)) invalid(describe(e) + ": '" + ps.name + "' has too many values");
+        for (double x : xs) {
+          if (!std::isfinite(x) || std::fabs(x) > kMaxLength) invalid(describe(e) + ": '" + ps.name + "' must be finite");
+        }
+        break;
+      }
+      case ValueKind::String:
+        if (std::get<std::string>(v).size() > (ps.maxItems ? ps.maxItems : kMaxStringBytes)) {
+          invalid(describe(e) + ": '" + ps.name + "' is too long");
+        }
+        if (!validUtf8(std::get<std::string>(v))) invalid(describe(e) + ": '" + ps.name + "' is not valid UTF-8");
+        if (!ps.choices.empty() &&
+            std::find(ps.choices.begin(), ps.choices.end(), std::get<std::string>(v)) == ps.choices.end()) {
+          invalid(describe(e) + ": '" + std::get<std::string>(v) + "' is not a valid " + ps.name);
+        }
+        break;
+      case ValueKind::Ref: {
+        if (ps.nullable && std::get<Ref>(v).id == kNoEntity) break;
+        const Entity* target = find(std::get<Ref>(v).id);
+        if (!target) invalid(describe(e) + ": '" + ps.name + "' points to a missing entity");
+        if (!ps.refType.empty() && target->type != ps.refType) {
+          invalid(describe(e) + ": '" + ps.name + "' must point to a " + ps.refType);
+        }
+        break;
+      }
+      default: break;
+    }
+  }
+  if (e.name.size() > 255) invalid(describe(e) + ": name is longer than 255 bytes");
+  if (!validUtf8(e.name)) invalid("entity #" + std::to_string(e.id) + ": name is not valid UTF-8");
+  for (const auto& [prop, text] : e.exprs) {
+    const PropSpec* ps = t->prop(prop);
+    if (!ps || ps->kind != ValueKind::Number) invalid(describe(e) + ": '" + prop + "' can't hold an expression");
+    if (text.empty() || text.size() > expr::kMaxLength || !validUtf8(text)) {
+      invalid(describe(e) + ": the expression for '" + prop + "' is empty, too long or not UTF-8");
+    }
+  }
+  if (e.type == "variable" && !expr::validVariableName(e.name)) {
+    invalid("'" + e.name + "' can't name a variable: use letters, digits and _, not starting with a digit, "
+            "and not a unit or function name");
+  }
+  if (t->check) {
+    try {
+      t->check(e);
+    } catch (const Error& err) {
+      invalid(describe(e) + ": " + err.what());
+    }
+  }
+}
+
 void Document::validate(const Pending& p) const {
   // Merged view: committed entities overlaid with the pending ones.
   auto find = [&](EntityId id) -> const Entity* {
@@ -494,97 +587,8 @@ void Document::validate(const Pending& p) const {
     }
     const Entity& e = *pe;
     if (e.id != id) invalid("entity id mismatch for #" + std::to_string(id));
-    const TypeSpec* t = findType(e.type);
-    if (!t) invalid("unknown entity type '" + e.type + "' (#" + std::to_string(id) + ")");
-    if (t->singleton && id != kDocumentEntity) invalid(describe(e) + ": only one " + t->name + " is allowed");
     if (e.type == "layer" || e.type == "block" || e.type == "variable") layersTouched = true;
-    if (e.props.size() != t->props.size()) invalid(describe(e) + " has unknown or missing properties");
-    for (const auto& ps : t->props) {
-      auto it = e.props.find(ps.name);
-      if (it == e.props.end()) invalid(describe(e) + " is missing property '" + ps.name + "'");
-      const Value& v = it->second;
-      if (kindOf(v) != ps.kind) invalid(describe(e) + ": '" + ps.name + "' must be a " + kindName(ps.kind));
-      switch (ps.kind) {
-        case ValueKind::Number: {
-          const double x = std::get<double>(v);
-          if (!std::isfinite(x)) invalid(describe(e) + ": '" + ps.name + "' must be a finite number");
-          if ((ps.unit == Unit::Length || ps.unit == Unit::Angle) && std::fabs(x) > kMaxLength) {
-            invalid(describe(e) + ": '" + ps.name + "' is too large");
-          }
-          if (ps.minExclusive && !(x > *ps.minExclusive)) {
-            invalid(describe(e) + ": '" + ps.name + "' must be greater than " + fmt(*ps.minExclusive));
-          }
-          checkBounds(e, ps, x);
-          break;
-        }
-        case ValueKind::Int: {
-          const int64_t x = std::get<int64_t>(v);
-          checkBounds(e, ps, static_cast<double>(x));
-          if (ps.name == "lineweight" && !validLineWeight(x)) {
-            invalid(describe(e) + ": " + std::to_string(x) + " isn't a DXF line weight");
-          }
-          break;
-        }
-        case ValueKind::Point: checkPoint(e, ps, std::get<Point>(v).x, std::get<Point>(v).y); break;
-        case ValueKind::Points: {
-          const Points& pts = std::get<Points>(v);
-          if (pts.size() > (ps.maxItems ? ps.maxItems : kMaxListItems)) invalid(describe(e) + ": '" + ps.name + "' has too many points");
-          for (const auto& q : pts) {
-            checkPoint(e, ps, q.x, q.y);
-            if (!std::isfinite(q.w)) invalid(describe(e) + ": '" + ps.name + "' must be finite");
-          }
-          break;
-        }
-        case ValueKind::Numbers: {
-          const Numbers& xs = std::get<Numbers>(v);
-          if (xs.size() > (ps.maxItems ? ps.maxItems : kMaxListItems)) invalid(describe(e) + ": '" + ps.name + "' has too many values");
-          for (double x : xs) {
-            if (!std::isfinite(x) || std::fabs(x) > kMaxLength) invalid(describe(e) + ": '" + ps.name + "' must be finite");
-          }
-          break;
-        }
-        case ValueKind::String:
-          if (std::get<std::string>(v).size() > (ps.maxItems ? ps.maxItems : kMaxStringBytes)) {
-            invalid(describe(e) + ": '" + ps.name + "' is too long");
-          }
-          if (!validUtf8(std::get<std::string>(v))) invalid(describe(e) + ": '" + ps.name + "' is not valid UTF-8");
-          if (!ps.choices.empty() &&
-              std::find(ps.choices.begin(), ps.choices.end(), std::get<std::string>(v)) == ps.choices.end()) {
-            invalid(describe(e) + ": '" + std::get<std::string>(v) + "' is not a valid " + ps.name);
-          }
-          break;
-        case ValueKind::Ref: {
-          if (ps.nullable && std::get<Ref>(v).id == kNoEntity) break;
-          const Entity* target = find(std::get<Ref>(v).id);
-          if (!target) invalid(describe(e) + ": '" + ps.name + "' points to a missing entity");
-          if (!ps.refType.empty() && target->type != ps.refType) {
-            invalid(describe(e) + ": '" + ps.name + "' must point to a " + ps.refType);
-          }
-          break;
-        }
-        default: break;
-      }
-    }
-    if (e.name.size() > 255) invalid(describe(e) + ": name is longer than 255 bytes");
-    if (!validUtf8(e.name)) invalid("entity #" + std::to_string(id) + ": name is not valid UTF-8");
-    for (const auto& [prop, text] : e.exprs) {
-      const PropSpec* ps = t->prop(prop);
-      if (!ps || ps->kind != ValueKind::Number) invalid(describe(e) + ": '" + prop + "' can't hold an expression");
-      if (text.empty() || text.size() > expr::kMaxLength || !validUtf8(text)) {
-        invalid(describe(e) + ": the expression for '" + prop + "' is empty, too long or not UTF-8");
-      }
-    }
-    if (e.type == "variable" && !expr::validVariableName(e.name)) {
-      invalid("'" + e.name + "' can't name a variable: use letters, digits and _, not starting with a digit, "
-              "and not a unit or function name");
-    }
-    if (t->check) {
-      try {
-        t->check(e);
-      } catch (const Error& err) {
-        invalid(describe(e) + ": " + err.what());
-      }
-    }
+    validateEntity(e, find);
   }
 
   if (layersTouched) {

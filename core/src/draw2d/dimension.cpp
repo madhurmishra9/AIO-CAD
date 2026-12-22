@@ -79,7 +79,8 @@ double readable(double angle) {
 
 class Builder {
  public:
-  Builder(const DimStyle& s, double tol) : s_(s), tol_(std::max(tol, 1e-6)) {}
+  Builder(const DimStyle& s, double tol, std::vector<doc::Entity>* texts)
+      : s_(s), tol_(std::max(tol, 1e-6)), texts_(texts) {}
 
   void line(Vec2 a, Vec2 b) { out_.push_back({a, b}); }
 
@@ -132,6 +133,10 @@ class Builder {
     e.props["width"] = 0.0;
     const Vec2 off = up * (below ? -s_.textGap : s_.textGap);
     e.props["position"] = doc::Point{on.x + off.x, on.y + off.y};
+    if (texts_) {
+      texts_->push_back(std::move(e));
+      return;
+    }
     for (auto& st : textStrokes(e, tol_)) out_.push_back(std::move(st));
   }
 
@@ -140,6 +145,7 @@ class Builder {
  private:
   const DimStyle& s_;
   double tol_;
+  std::vector<doc::Entity>* texts_;
   std::vector<Stroke> out_;
 };
 
@@ -211,12 +217,13 @@ std::string dimensionText(const doc::Entity& e, const DimStyle& s) {
   return out;
 }
 
-std::vector<Stroke> dimensionStrokes(const doc::Entity& e, const DimStyle& s, double tolerance) {
+std::vector<Stroke> dimensionStrokes(const doc::Entity& e, const DimStyle& s, double tolerance,
+                                     std::vector<doc::Entity>* texts) {
   const doc::Points* pp = pointsOf(e);
   if (!pp) return {};
   const doc::Points& p = *pp;
   const std::string kind = strOr(e, "kind", "aligned");
-  Builder b(s, tolerance);
+  Builder b(s, tolerance, texts);
   const std::string text = dimensionText(e, s);
 
   if (kind == "linear" || kind == "aligned") {
