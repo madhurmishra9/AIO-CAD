@@ -133,12 +133,27 @@ add_library(aiocad_dxf STATIC src/io/dxf_import.cpp src/io/dxf_export.cpp src/io
 target_link_libraries(aiocad_dxf PUBLIC aiocad_document PRIVATE aiocad_io aiocad_draw2d aiocad_dxfrw)
 target_include_directories(aiocad_dxf SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 
+# Vendored: Clipper2 (polygon booleans, offsets, triangulation), see third_party/VENDORED.md.
+set(_clipper "${CMAKE_CURRENT_LIST_DIR}/../third_party/clipper2")
+add_library(aiocad_clipper2 STATIC "${_clipper}/src/clipper.engine.cpp" "${_clipper}/src/clipper.offset.cpp"
+            "${_clipper}/src/clipper.rectclip.cpp" "${_clipper}/src/clipper.triangulation.cpp")
+target_include_directories(aiocad_clipper2 SYSTEM PUBLIC "${_clipper}/include")
+if(NOT MSVC)
+  target_compile_options(aiocad_clipper2 PRIVATE -w)
+endif()
+
+# Plan mode geometry (ADR-019): walls, joins, openings, spaces. No OCCT or Filament.
+add_library(aiocad_plan STATIC src/plan/plan.cpp)
+target_link_libraries(aiocad_plan PUBLIC aiocad_document aiocad_geom2d PRIVATE aiocad_clipper2)
+target_include_directories(aiocad_plan PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+
 add_library(aiocad_jobs STATIC src/jobs/job.cpp)
 target_include_directories(aiocad_jobs PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 find_package(Threads REQUIRED)
 target_link_libraries(aiocad_jobs PUBLIC Threads::Threads)
 
-set_target_properties(aiocad_expr aiocad_geom2d aiocad_document aiocad_draw2d aiocad_io aiocad_miniz aiocad_dxf aiocad_jobs PROPERTIES
+set_target_properties(aiocad_expr aiocad_geom2d aiocad_document aiocad_draw2d aiocad_io aiocad_miniz aiocad_dxf aiocad_jobs
+  aiocad_clipper2 aiocad_plan PROPERTIES
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON C_VISIBILITY_PRESET hidden)
 
 if(AIOCAD_MODEL_ONLY)
