@@ -2,6 +2,7 @@
 // DXF import (ADR-016). libdxfrw reads the file and calls back with what it models; a token
 // pre-pass over the same bytes keeps everything else verbatim as dxf_raw entities.
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <map>
 #include <set>
@@ -639,7 +640,107 @@ class Reader final : public DRW_Interface {
   void addDimOrdinate(const DRW_DimOrdinate* d) override { notModelled(*d, "DIMENSION"); }
   void addDimArc(const DRW_DimArc* d) override { notModelled(*d, "ARC_DIMENSION"); }
   void addLeader(const DRW_Leader* d) override { notModelled(*d, "LEADER"); }
-  void addHatch(const DRW_Hatch* d) override { notModelled(*d, "HATCH"); }
+  void addHatch(const DRW_Hatch* d) override {
+    // Line, arc and polyline boundaries with solid or line pattern fills. Gradients, ellipse and
+    // spline edges, and hatches off the XY plane stay raw (kept for export, not drawn).
+    run(*d, "HATCH", [&](Entity& e) {
+      const auto keepRaw = [](const char* why) { throw Error(ErrorKind::InvalidArgument, why); };
+      if (d->isGradient) keepRaw("gradient");
+      if (std::fabs(d->extPoint.x) >= 1.0 / 64 || std::fabs(d->extPoint.y) >= 1.0 / 64) keepRaw("tilted");
+      const bool mirrored = d->haveExtrusion && d->extPoint.z < 0;
+      e = with(blank("hatch"), e);
+      // Style 2 ("ignore") hatches only the outermost loops.
+      bool outerOnly = false;
+      if (d->hstyle == 2) {
+        for (const auto& l : d->looplist) outerOnly = outerOnly || (l && (l->type & (1 | 16)));
+      }
+      Points v;
+      doc::Numbers loops;
+      const double tol = 1e-6 * f;
+      for (const auto& loop : d->looplist) {
+        if (!loop || (outerOnly && !(loop->type & (1 | 16)))) continue;
+        Points lv;
+        Point end;  // of the last edge
+        auto edge = [&](Point a, Point b, double bulge) {
+          if (!lv.empty()) {
+            if (std::hypot(end.x - a.x, end.y - a.y) > tol && std::hypot(end.x - b.x, end.y - b.y) <= tol) {
+              std::swap(a, b);  // drawn the other way
+              bulge = -bulge;
+            }
+          }
+          if (std::hypot(b.x - a.x, b.y - a.y) <= tol) return;
+          lv.push_back({a.x, a.y, bulge});
+          end = b;
+        };
+        if (loop->type & 2) {
+          const auto* pl = loop->objlist.empty() ? nullptr : dynamic_cast<const DRW_LWPolyline*>(loop->objlist[0].get());
+          if (!pl) continue;
+          for (const auto& q : pl->vertlist) {
+            if (q) lv.push_back({q->x * f, q->y * f, q->bulge});
+          }
+        } else {
+          for (const auto& o : loop->objlist) {
+            if (!o) continue;
+            if (o->eType == DRW::LINE) {
+              const auto* l = static_cast<const DRW_Line*>(o.get());
+              edge(pt(l->basePoint), pt(l->secPoint), 0);
+            } else if (o->eType == DRW::ARC) {
+              const auto* a = static_cast<const DRW_Arc*>(o.get());
+              // Clockwise edges store their angles mirrored (as AutoCAD writes them).
+              double sweep = std::fmod(a->endangle - a->staangle, 2 * geom2d::kPi);
+              if (sweep <= 1e-12) sweep += 2 * geom2d::kPi;
+              const double a0 = a->isccw ? a->staangle : -a->staangle;
+              if (!a->isccw) sweep = -sweep;
+              const Point c = pt(a->basePoint);
+              const double r = a->radious * f;
+              auto at = [&](double t) { return Point{c.x + r * std::cos(t), c.y + r * std::sin(t)}; };
+              if (std::fabs(sweep) >= 2 * geom2d::kPi - 1e-9) {  // a full circle: two halves
+                const double half = sweep / 2;
+                edge(at(a0), at(a0 + half), std::tan(half / 4));
+                edge(at(a0 + half), at(a0 + sweep), std::tan(half / 4));
+              } else {
+                edge(at(a0), at(a0 + sweep), std::tan(sweep / 4));
+              }
+            } else {
+              keepRaw("curved edge");  // ellipse or spline
+            }
+          }
+        }
+        if (lv.size() < 2) continue;
+        loops.push_back(double(lv.size()));
+        v.insert(v.end(), lv.begin(), lv.end());
+      }
+      if (loops.empty()) keepRaw("no boundary");
+      doc::Numbers lines;
+      for (const auto& l : d->patternLines) {
+        if (l.dashList.size() > 64) keepRaw("dashes");
+        double ang = deg(l.angle), bx = l.baseX * f, ox = l.offsetX * f;
+        if (mirrored) {
+          ang = 180 - ang;
+          bx = -bx;
+          ox = -ox;
+        }
+        lines.insert(lines.end(), {ang, bx, l.baseY * f, ox, l.offsetY * f, double(l.dashList.size())});
+        for (double x : l.dashList) lines.push_back(x * f);
+      }
+      if (mirrored) {
+        for (auto& q : v) {
+          q.x = -q.x;
+          q.w = -q.w;
+        }
+      }
+      std::string name = dxf::validUtf8(d->name);
+      std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) { return char(std::toupper(ch)); });
+      if (d->solid || name.empty()) name = "SOLID";
+      if (name.size() > 64) name.resize(64);
+      e.props["vertices"] = v;
+      e.props["loops"] = loops;
+      e.props["pattern"] = name;
+      e.props["scale"] = d->scale > 0 && d->scale <= 1e6 ? d->scale : 1.0;
+      e.props["angle"] = std::remainder(mirrored ? 180 - deg(d->angle) : deg(d->angle), 360.0);
+      e.props["pattern_lines"] = name == "SOLID" ? doc::Numbers{} : lines;
+    });
+  }
   void addViewport(const DRW_Viewport&) override {}
   void addImage(const DRW_Image*) override {}
   void linkImage(const DRW_ImageDef*) override {}

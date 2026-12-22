@@ -5,10 +5,14 @@
 #include <cmath>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 
 #include "document/document.h"
 #include "document/schema.h"
+#include "draw2d/drawing.h"
+#include "draw2d/fill.h"
+#include "draw2d/patterns.h"
 #include "error.h"
 #include "io/atomic_file.h"
 #include "io/dxf.h"
@@ -137,7 +141,7 @@ TEST(Dxf, ImportR2013) {
   EXPECT_TRUE(byText.count("D-01"));  // the attribute
 
   // Kept verbatim, and left out.
-  EXPECT_EQ(r.report.kept.at("HATCH"), 1u);
+  EXPECT_EQ(r.report.kept.at("HATCH"), 2u);  // a gradient and a spline edge
   EXPECT_GE(r.report.kept.at("SOLID"), 1u);  // and in arrow blocks
   EXPECT_EQ(r.report.kept.at("LEADER"), 1u);
   EXPECT_EQ(r.report.kept.at("XLINE"), 1u);
@@ -150,6 +154,111 @@ TEST(Dxf, ImportR2013) {
   bool borderline = false;
   for (const auto& e : ofType(d, "dxf_raw")) borderline = borderline || e.name == "BORDERLINE";
   EXPECT_TRUE(borderline);
+}
+
+double hatchArea(const Entity& e) {
+  double a = 0;
+  for (const auto& p : draw2d::fillPolygons(draw2d::hatchLoops(e, 0.001))) a += draw2d::area(p);
+  return a;
+}
+
+std::optional<Entity> hatchAt(const Document& d, double x) {
+  for (const auto& e : ofType(d, "hatch")) {
+    if (std::fabs(std::get<Points>(e.props.at("vertices")).front().x - x) < 1e-6) return e;
+  }
+  return std::nullopt;
+}
+
+TEST(Dxf, Hatches) {
+  for (const char* version : {"", "AC1027", "AC1015"}) {
+    SCOPED_TRACE(version);
+    auto r = io::importDxfFile(kDir + "full_r2013.dxf");
+    if (*version) {  // through an export
+      const std::string path = tmpPath(std::string("hatches_") + version + ".dxf");
+      io::exportDxf(*r.document, path, version);
+      r = io::importDxfFile(path);
+    }
+    const Document& d = *r.document;
+    // Solid, from a polyline path.
+    const std::optional<Entity> solid = hatchAt(d, 0);
+    ASSERT_TRUE(solid);
+    EXPECT_EQ(p<std::string>(*solid, "pattern"), "SOLID");
+    EXPECT_NEAR(hatchArea(*solid), 100 * 100, 1e-6);
+    // ANSI31 with a half-round end and a round hole: its own lines, in world units.
+    const std::optional<Entity> pat = hatchAt(d, 300);
+    ASSERT_TRUE(pat);
+    EXPECT_EQ(p<std::string>(*pat, "pattern"), "ANSI31");
+    EXPECT_NEAR(p<double>(*pat, "scale"), 10, 1e-9);
+    EXPECT_EQ(p<Numbers>(*pat, "loops").size(), 2u);
+    const auto fams = draw2d::parsePatternLines(p<Numbers>(*pat, "pattern_lines"));
+    ASSERT_EQ(fams.size(), 1u);
+    EXPECT_NEAR(fams[0].angle, 45, 1e-9);
+    EXPECT_NEAR(std::hypot(fams[0].offset.x, fams[0].offset.y), 31.75, 1e-6);  // 3.175 at scale 10
+    const double pi = std::acos(-1.0);
+    EXPECT_NEAR(hatchArea(*pat), 100 * 100 + pi * 50 * 50 / 2 - pi * 20 * 20, 1);
+    // The clockwise arc edge bulges up: a half disc above y = 1200.
+    const std::optional<Entity> half = hatchAt(d, 600);
+    ASSERT_TRUE(half);
+    EXPECT_NEAR(hatchArea(*half), pi * 50 * 50 / 2, 0.5);
+    double top = 0;
+    for (const auto& s : draw2d::hatchLoops(*half, 0.01)) {
+      for (const auto& q : s) top = std::max(top, q.y);
+    }
+    EXPECT_NEAR(top, 1250, 0.1);
+    // The gradient and the spline-edged hatch stay raw.
+    size_t raw = 0;
+    for (const auto& e : ofType(d, "dxf_raw")) raw += p<std::string>(e, "record") == "HATCH";
+    EXPECT_EQ(raw, *version && std::string(version) == "AC1015" ? 0u : 2u);
+  }
+}
+
+TEST(Dxf, NamedPatternsExportTheirLines) {
+  // A library pattern has no lines of its own: the export writes the pattern's, placed.
+  Document d;
+  d.begin("hatch");
+  const EntityId h = d.create("hatch", "");
+  d.set(h, "pattern", std::string("BRICK"));
+  d.set(h, "scale", 2.0);
+  d.set(h, "angle", 30.0);
+  d.commit();
+  const std::string path = tmpPath("named_pattern.dxf");
+  io::exportDxf(d, path, "AC1027");
+  const auto r = io::importDxfFile(path);
+  const auto hs = ofType(*r.document, "hatch");
+  ASSERT_EQ(hs.size(), 1u);
+  EXPECT_EQ(p<std::string>(hs[0], "pattern"), "BRICK");
+  const auto got = draw2d::parsePatternLines(p<Numbers>(hs[0], "pattern_lines"));
+  const auto want = draw2d::placed(draw2d::hatchPattern("brick")->families, 2, 30);
+  ASSERT_EQ(got.size(), want.size());
+  for (size_t i = 0; i < got.size(); ++i) {
+    EXPECT_NEAR(got[i].angle, want[i].angle, 1e-9);
+    EXPECT_NEAR(got[i].offset.x, want[i].offset.x, 1e-9);
+    EXPECT_NEAR(got[i].offset.y, want[i].offset.y, 1e-9);
+    ASSERT_EQ(got[i].dashes.size(), want[i].dashes.size());
+  }
+}
+
+TEST(Dxf, MirroredHatch) {
+  // An extrusion of (0, 0, -1) mirrors x: the hatch lands at x = -10 .. 0, arcs turned over.
+  const std::string dxf =
+      "0\nSECTION\n2\nENTITIES\n0\nHATCH\n5\n2A\n8\n0\n100\nAcDbEntity\n100\nAcDbHatch\n10\n0\n20\n0\n30\n0\n"
+      "210\n0\n220\n0\n230\n-1\n2\nSOLID\n70\n1\n71\n0\n91\n1\n92\n3\n72\n1\n73\n1\n93\n2\n"
+      "10\n0\n20\n0\n42\n1\n10\n10\n20\n0\n42\n0\n97\n0\n75\n0\n76\n1\n98\n0\n0\nENDSEC\n0\nEOF\n";
+  const auto r = io::importDxf(dxf);
+  const auto hs = ofType(*r.document, "hatch");
+  ASSERT_EQ(hs.size(), 1u);
+  double lo = 1e9, hi = -1e9, ylo = 1e9;
+  for (const auto& s : draw2d::hatchLoops(hs[0], 0.01)) {
+    for (const auto& q : s) {
+      lo = std::min(lo, q.x);
+      hi = std::max(hi, q.x);
+      ylo = std::min(ylo, q.y);
+    }
+  }
+  EXPECT_NEAR(lo, -10, 1e-6);
+  EXPECT_NEAR(hi, 0, 1e-6);
+  EXPECT_NEAR(ylo, -5, 0.01);  // bulge 1 from (0,0) to (10,0) in OCS: the half circle below
+  EXPECT_NEAR(hatchArea(hs[0]), std::acos(-1.0) * 25 / 2, 0.05);
 }
 
 TEST(Dxf, BinaryMatchesAscii) {

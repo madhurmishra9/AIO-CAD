@@ -14,6 +14,7 @@
 #include "document/schema.h"
 #include "draw2d/dimension.h"
 #include "draw2d/linetypes.h"
+#include "draw2d/patterns.h"
 #include "error.h"
 #include "io/atomic_file.h"
 #include "io/dxf.h"
@@ -516,7 +517,60 @@ class Writer final : public DRW_Interface {
       return w->writeInsert(&in);
     }
     if (t == "dimension") return writeDimension(e, c);
+    if (t == "hatch" && !r12_) return writeHatch(e, c);  // R12 has no HATCH
     return false;
+  }
+
+  bool writeHatch(const Entity& e, const Common& c) {
+    DRW_Hatch h;
+    copyCommon(c, h);
+    const std::string pattern = str(e, "pattern");
+    const bool solid = pattern.empty() || pattern == "SOLID";
+    h.name = solid ? "SOLID" : pattern;
+    h.solid = solid ? 1 : 0;
+    h.associative = 0;
+    h.hstyle = 0;  // odd parity, as AIO-CAD fills
+    h.scale = num(e, "scale", 1);
+    h.angle = num(e, "angle") * kDegToRad;
+    h.extPoint = DRW_Coord(0, 0, 1);
+    const Points& v = *prop<Points>(e, "vertices");
+    size_t at = 0;
+    for (double n : *prop<doc::Numbers>(e, "loops")) {
+      auto loop = std::make_shared<DRW_HatchLoop>(at == 0 ? (2 | 1) : 2);  // polyline (+ external)
+      auto pl = std::make_shared<DRW_LWPolyline>();
+      for (size_t i = 0; i < size_t(n) && at < v.size(); ++i, ++at) {
+        pl->vertlist.push_back(std::make_shared<DRW_Vertex2D>(v[at].x * s_, v[at].y * s_, v[at].w));
+      }
+      pl->vertexnum = static_cast<int>(pl->vertlist.size());
+      pl->flags = 1;
+      loop->objlist.push_back(pl);
+      loop->update();
+      h.looplist.push_back(loop);
+    }
+    h.loopsnum = static_cast<int>(h.looplist.size());
+    if (!solid) {
+      // The hatch's own lines (from DXF: predefined), else the named pattern's (custom).
+      std::vector<draw2d::PatternFamily> families = draw2d::parsePatternLines(*prop<doc::Numbers>(e, "pattern_lines"));
+      h.hpattern = 1;
+      if (families.empty()) {
+        if (const draw2d::HatchPattern* hp = draw2d::hatchPattern(pattern)) {
+          families = draw2d::placed(hp->families, h.scale > 0 ? h.scale : 1.0, num(e, "angle"));
+          h.hpattern = 2;
+        }
+      }
+      for (const auto& f : families) {
+        DRW_Hatch::PatternLine l;
+        l.angle = f.angle * kDegToRad;
+        l.baseX = f.base.x * s_;
+        l.baseY = f.base.y * s_;
+        l.offsetX = f.offset.x * s_;
+        l.offsetY = f.offset.y * s_;
+        for (double x : f.dashes) l.dashList.push_back(x * s_);
+        h.patternLines.push_back(std::move(l));
+      }
+      h.deflines = static_cast<int>(h.patternLines.size());
+    }
+    return w->writeHatch(&h);
   }
 
   bool writeText(const Entity& e, const Common& c) {
