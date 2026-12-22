@@ -1521,6 +1521,18 @@ class AiocadCoreBindings {
   late final _ac_viewport_destroy = _ac_viewport_destroyPtr
       .asFunction<void Function(ffi.Pointer<ac_viewport>)>();
 
+  /// Frame all visible items ("zoom to fit").
+  int ac_viewport_fit_all(ffi.Pointer<ac_viewport> vp) {
+    return _ac_viewport_fit_all(vp);
+  }
+
+  late final _ac_viewport_fit_allPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ac_viewport>)>>(
+        'ac_viewport_fit_all',
+      );
+  late final _ac_viewport_fit_all = _ac_viewport_fit_allPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>)>();
+
   /// Number of frames produced so far. [any thread]
   int ac_viewport_frame_count(ffi.Pointer<ac_viewport> vp) {
     return _ac_viewport_frame_count(vp);
@@ -1617,7 +1629,7 @@ class AiocadCoreBindings {
   late final _ac_viewport_resize = _ac_viewport_resizePtr
       .asFunction<int Function(ffi.Pointer<ac_viewport>, int, int)>();
 
-  /// Replace the shown part with a box of the given size in mm. [any thread]
+  /// Replace the scene with one box of the given size in mm (M0 test scene; detaches any document).
   int ac_viewport_set_box(
     ffi.Pointer<ac_viewport> vp,
     double w,
@@ -1641,6 +1653,28 @@ class AiocadCoreBindings {
   late final _ac_viewport_set_box = _ac_viewport_set_boxPtr
       .asFunction<
         int Function(ffi.Pointer<ac_viewport>, double, double, double)
+      >();
+
+  /// Show a document: every box, coloured by its own or its layer's colour, hidden when its layer
+  /// is hidden. Follows later edits, undo and redo by itself (meshing runs on the worker pool) and
+  /// frames the scene once the first meshes are in. The viewport keeps its own reference to the
+  /// document. doc = NULL clears the scene.
+  int ac_viewport_set_document(
+    ffi.Pointer<ac_viewport> vp,
+    ffi.Pointer<ac_document> doc,
+  ) {
+    return _ac_viewport_set_document(vp, doc);
+  }
+
+  late final _ac_viewport_set_documentPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Pointer<ac_document>)
+        >
+      >('ac_viewport_set_document');
+  late final _ac_viewport_set_document = _ac_viewport_set_documentPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_viewport>, ffi.Pointer<ac_document>)
       >();
 
   /// Replace the native window (e.g. Android surface recreated). NULL detaches. Blocks until done. [any thread]
@@ -1682,6 +1716,21 @@ class AiocadCoreBindings {
           int,
         )
       >();
+
+  /// Block until the viewport shows the document's current committed state (timeout_ms < 0: no
+  /// limit). AC_ERR_STATE on timeout; AC_OK at once with no document. Tests and screenshots.
+  int ac_viewport_wait_idle(ffi.Pointer<ac_viewport> vp, int timeout_ms) {
+    return _ac_viewport_wait_idle(vp, timeout_ms);
+  }
+
+  late final _ac_viewport_wait_idlePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Int32)
+        >
+      >('ac_viewport_wait_idle');
+  late final _ac_viewport_wait_idle = _ac_viewport_wait_idlePtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>, int)>();
 
   /// Multiply camera distance by factor (>1 zooms out). Schedules a frame. [any thread]
   int ac_viewport_zoom(ffi.Pointer<ac_viewport> vp, double factor) {

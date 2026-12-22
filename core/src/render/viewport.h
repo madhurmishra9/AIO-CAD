@@ -20,6 +20,13 @@ namespace aiocad::render {
 
 enum class Backend { Default, OpenGL, Vulkan, Metal };
 
+// How one item is drawn. Colours are sRGB 0..1 (as shown in the UI); the viewport converts.
+struct ItemStyle {
+  float rgb[3] = {0.357f, 0.498f, 0.710f};
+  bool visible = true;
+  bool operator==(const ItemStyle&) const = default;
+};
+
 struct ViewportDesc {
   Backend backend = Backend::Default;
   void* nativeWindow = nullptr;  // nullptr => offscreen with CPU readback
@@ -38,7 +45,17 @@ class Viewport {
 
   Backend backend() const { return backend_; }
 
+  // Replaces the scene with one mesh and frames it (M0 test scene).
   void setMesh(geom::Mesh mesh);
+
+  // Scene items, keyed by the caller (document entity ids). Edges are drawn with every item.
+  void setItem(uint64_t key, geom::Mesh mesh, const ItemStyle& style);
+  void setItemStyle(uint64_t key, const ItemStyle& style);
+  void removeItem(uint64_t key);
+  void clearItems();
+  // Frames all visible items (all items if none is visible).
+  void fitAll();
+  size_t itemCount();  // blocking (tests, diagnostics)
   void orbit(float yawDeg, float pitchDeg);
   void zoom(float factor);
   void resize(uint32_t w, uint32_t h);

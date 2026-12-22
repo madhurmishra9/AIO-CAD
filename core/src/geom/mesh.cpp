@@ -12,6 +12,9 @@
 #include <BRep_Tool.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
 #include <GProp_GProps.hxx>
+#include <IMeshTools_Parameters.hxx>
+#include <Message_ProgressIndicator.hxx>
+#include <Message_ProgressRange.hxx>
 #include <Poly_Triangulation.hxx>
 #include <Standard_Failure.hxx>
 #include <TopExp.hxx>
@@ -37,7 +40,43 @@ void growBounds(Mesh& m, double x, double y, double z) {
   }
 }
 
+// Bridges OCCT progress reporting and user breaks to aiocad::Progress (meshing is the first
+// 85% of meshShape).
+class OcctProgress : public Message_ProgressIndicator {
+ public:
+  explicit OcctProgress(Progress* p) : p_(p) {}
+  Standard_Boolean UserBreak() override { return p_ && p_->cancelled(); }
+  void Show(const Message_ProgressScope&, const Standard_Boolean) override {
+    if (p_) p_->part(0.0, 0.85, GetPosition());
+  }
+
+ private:
+  Progress* p_;
+};
+
+void checkFinite(double v, const char* what) {
+  if (!std::isfinite(v)) throw Error(ErrorKind::InvalidArgument, std::string(what) + " must be finite");
+}
+
 }  // namespace
+
+TopoDS_Shape makeBoxAt(double x, double y, double z, double width, double depth, double height) {
+  checkFinite(x, "x");
+  checkFinite(y, "y");
+  checkFinite(z, "z");
+  if (!(width > 0 && depth > 0 && height > 0) || !std::isfinite(width) || !std::isfinite(depth) ||
+      !std::isfinite(height)) {
+    throw Error(ErrorKind::InvalidArgument, "box dimensions must be positive and finite");
+  }
+  try {
+    BRepPrimAPI_MakeBox maker(gp_Pnt(x, y, z), width, depth, height);
+    maker.Build();
+    if (!maker.IsDone()) throw Error(ErrorKind::Geometry, "BRepPrimAPI_MakeBox failed");
+    return maker.Shape();
+  } catch (const Standard_Failure& e) {
+    throw Error(ErrorKind::Geometry, std::string("OCCT: ") + e.GetMessageString());
+  }
+}
 
 TopoDS_Shape makeBox(double w, double h, double d) {
   if (!(w > 0 && h > 0 && d > 0) || !std::isfinite(w) || !std::isfinite(h) || !std::isfinite(d)) {
@@ -59,7 +98,7 @@ double volume(const TopoDS_Shape& shape) {
   return props.Mass();
 }
 
-Mesh meshShape(const TopoDS_Shape& shape, const MeshParams& params) {
+Mesh meshShape(const TopoDS_Shape& shape, const MeshParams& params, Progress* progress) {
   if (shape.IsNull()) throw Error(ErrorKind::InvalidArgument, "null shape");
   Mesh m;
   constexpr float inf = std::numeric_limits<float>::infinity();
@@ -69,12 +108,20 @@ Mesh meshShape(const TopoDS_Shape& shape, const MeshParams& params) {
   }
 
   try {
-    BRepMesh_IncrementalMesh mesher(shape, params.linearDeflection, /*isRelative=*/false,
-                                    params.angularDeflection, /*isInParallel=*/true);
+    IMeshTools_Parameters mp;
+    mp.Deflection = params.linearDeflection;
+    mp.Angle = params.angularDeflection;
+    mp.Relative = Standard_False;
+    mp.InParallel = Standard_True;
+    Handle(OcctProgress) indicator = new OcctProgress(progress);
+    BRepMesh_IncrementalMesh mesher(shape, mp, indicator->Start());
+    checkCancel(progress);
     if (!mesher.IsDone()) throw Error(ErrorKind::Geometry, "meshing failed");
 
     // Faces -> triangles. Vertices are per face so normals stay sharp at face borders.
+    int faceCount = 0;
     for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+      if ((++faceCount & 63) == 0) checkCancel(progress);
       const TopoDS_Face& face = TopoDS::Face(ex.Current());
       TopLoc_Location loc;
       Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
@@ -116,7 +163,9 @@ Mesh meshShape(const TopoDS_Shape& shape, const MeshParams& params) {
     // Edges -> line segments (each topological edge once).
     TopTools_IndexedMapOfShape edges;
     TopExp::MapShapes(shape, TopAbs_EDGE, edges);
+    report(progress, 0.92);
     for (int i = 1; i <= edges.Extent(); ++i) {
+      if ((i & 255) == 0) checkCancel(progress);
       const TopoDS_Edge& edge = TopoDS::Edge(edges(i));
       if (BRep_Tool::Degenerated(edge)) continue;
       BRepAdaptor_Curve curve(edge);
@@ -135,6 +184,7 @@ Mesh meshShape(const TopoDS_Shape& shape, const MeshParams& params) {
   if (m.positions.empty()) {
     for (int i = 0; i < 3; ++i) m.boundsMin[i] = m.boundsMax[i] = 0;
   }
+  report(progress, 1.0);
   return m;
 }
 

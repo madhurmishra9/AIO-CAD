@@ -120,7 +120,7 @@ add_library(aiocad_core SHARED
 target_include_directories(aiocad_core
   PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../bindings"
   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src")
-target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_io aiocad_jobs)
+target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_io aiocad_jobs ${CMAKE_DL_LIBS})
 target_compile_definitions(aiocad_core PRIVATE AIOCAD_CORE_BUILD AIOCAD_VERSION="${PROJECT_VERSION}")
 set_target_properties(aiocad_core PROPERTIES
   CXX_VISIBILITY_PRESET hidden
@@ -171,7 +171,8 @@ if(AIOCAD_WITH_RENDER)
     DEPENDS ${_mats} "${CMAKE_CURRENT_LIST_DIR}/cmake/bin2c.cmake"
     COMMENT "Embedding Filament materials"
     VERBATIM)
-  target_sources(aiocad_core PRIVATE src/render/viewport.cpp "${_gen}/aiocad_materials.c")
+  target_sources(aiocad_core PRIVATE src/render/viewport.cpp src/render/document_view.cpp src/render/vulkan_probe.cpp
+    "${_gen}/aiocad_materials.c")
   if(ANDROID)
     target_sources(aiocad_core PRIVATE src/platform/android_jni.cpp)
   endif()

@@ -7,6 +7,8 @@
 
 #include <TopoDS_Shape.hxx>
 
+#include "progress.h"
+
 namespace aiocad::geom {
 
 struct Mesh {
@@ -26,12 +28,15 @@ struct MeshParams {
   double angularDeflection = 0.5;  // rad
 };
 
-// Triangulates every face and polygonises every edge of the shape.
+// Triangulates every face and polygonises every edge of the shape. Reports progress and honours
+// cancellation (Error(Cancelled)) through `progress`, also inside OCCT's mesher.
 // Throws aiocad::Error on failure.
-Mesh meshShape(const TopoDS_Shape& shape, const MeshParams& params = {});
+Mesh meshShape(const TopoDS_Shape& shape, const MeshParams& params = {}, Progress* progress = nullptr);
 
 // A box of size w*h*d (mm) centred at the origin.
 TopoDS_Shape makeBox(double w, double h, double d);
+// A box with its minimum corner at (x, y, z): width along X, depth along Y, height along Z.
+TopoDS_Shape makeBoxAt(double x, double y, double z, double width, double depth, double height);
 
 double volume(const TopoDS_Shape& shape);
 

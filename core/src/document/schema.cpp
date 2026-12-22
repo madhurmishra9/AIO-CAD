@@ -50,6 +50,7 @@ std::vector<TypeSpec> makeTypes() {
                    length("width", 120.0, true),
                    length("depth", 80.0, true),
                    length("height", 40.0, true),
+                   // Minimum corner; width runs along X, depth along Y, height along Z (up).
                    length("x", 0.0, false),
                    length("y", 0.0, false),
                    length("z", 0.0, false),

@@ -2,6 +2,7 @@
 // C ABI implementation (ADR-002). Every function catches all exceptions and converts them.
 #include "aiocad_core.h"
 
+#include <chrono>
 #include <cmath>
 #include <exception>
 #include <memory>
@@ -12,10 +13,12 @@
 #include <Standard_Version.hxx>
 
 #include "capi/guard.h"
+#include "capi/handles.h"
 #include "error.h"
 #include "geom/mesh.h"
 
 #if AIOCAD_WITH_RENDER
+#include "render/document_view.h"
 #include "render/viewport.h"
 #endif
 
@@ -33,6 +36,7 @@ std::string& aiocad::capi::lastError() {
 #if AIOCAD_WITH_RENDER
 struct ac_viewport {
   std::unique_ptr<aiocad::render::Viewport> impl;
+  std::unique_ptr<aiocad::render::DocumentView> view;  // destroyed first (declared last)
 };
 #endif
 
@@ -131,7 +135,37 @@ int32_t ac_viewport_resize(ac_viewport* vp, uint32_t width, uint32_t height) {
 
 int32_t ac_viewport_set_box(ac_viewport* vp, double w, double h, double d) {
   if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
-  return guarded([&] { vp->impl->setMesh(aiocad::geom::meshShape(aiocad::geom::makeBox(w, h, d))); });
+  return guarded([&] {
+    auto mesh = aiocad::geom::meshShape(aiocad::geom::makeBox(w, h, d));
+    vp->view.reset();
+    vp->impl->setMesh(std::move(mesh));
+  });
+}
+
+int32_t ac_viewport_set_document(ac_viewport* vp, ac_document* doc) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  return guarded([&] {
+    vp->view.reset();
+    if (doc) {
+      vp->view = std::make_unique<aiocad::render::DocumentView>(*vp->impl, doc->impl);
+    } else {
+      vp->impl->clearItems();
+    }
+  });
+}
+
+int32_t ac_viewport_fit_all(ac_viewport* vp) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  return guarded([&] { vp->impl->fitAll(); });
+}
+
+int32_t ac_viewport_wait_idle(ac_viewport* vp, int32_t timeout_ms) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  if (!vp->view) return AC_OK;
+  const auto timeout = timeout_ms < 0 ? std::chrono::hours(24 * 365) : std::chrono::milliseconds(timeout_ms);
+  return vp->view->waitIdle(std::chrono::duration_cast<std::chrono::milliseconds>(timeout))
+             ? AC_OK
+             : fail(AC_ERR_STATE, "viewport still updating");
 }
 
 int32_t ac_viewport_orbit(ac_viewport* vp, float yaw_deg, float pitch_deg) {
@@ -185,6 +219,9 @@ int32_t ac_viewport_set_native_window(ac_viewport*, void*, uint64_t, uint32_t, u
 }
 int32_t ac_viewport_resize(ac_viewport*, uint32_t, uint32_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_set_box(ac_viewport*, double, double, double) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_set_document(ac_viewport*, ac_document*) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_fit_all(ac_viewport*) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_wait_idle(ac_viewport*, int32_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_orbit(ac_viewport*, float, float) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_zoom(ac_viewport*, float) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_request_frame(ac_viewport*) { return fail(AC_ERR_RENDER, "built without rendering"); }

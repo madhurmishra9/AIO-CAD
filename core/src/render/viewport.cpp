@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <cstdarg>
 #include <cstdio>
 #include <future>
@@ -14,8 +15,6 @@
 #include <android/native_window.h>
 #include <dlfcn.h>
 #include <sys/system_properties.h>
-#define VK_NO_PROTOTYPES
-#include <vulkan/vulkan.h>
 #endif
 
 #include <filament/Camera.h>
@@ -44,6 +43,7 @@
 #include <utils/EntityManager.h>
 
 #include "error.h"
+#include "render/vulkan_probe.h"
 #include "aiocad_materials.h"  // generated: embedded .filamat packages
 
 namespace aiocad::render {
@@ -57,55 +57,6 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
-#if defined(__ANDROID__)
-// Android default backend (ADR-006): Vulkan when the device has a Vulkan 1.1 driver, which
-// Filament requires; GLES otherwise. Probed with the loader directly, because Filament aborts
-// rather than failing softly when Vulkan is unusable. Result cached for the process.
-bool androidVulkanUsable() {
-  static const bool usable = [] {
-    void* lib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
-    if (!lib) return false;
-    bool ok = false;
-    auto getProc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(lib, "vkGetInstanceProcAddr"));
-    auto version = getProc ? reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
-                                 getProc(nullptr, "vkEnumerateInstanceVersion"))
-                           : nullptr;
-    auto create = getProc ? reinterpret_cast<PFN_vkCreateInstance>(getProc(nullptr, "vkCreateInstance")) : nullptr;
-    uint32_t instanceVersion = 0;
-    if (version && create && version(&instanceVersion) == VK_SUCCESS && instanceVersion >= VK_API_VERSION_1_1) {
-      VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-      app.apiVersion = VK_API_VERSION_1_1;
-      VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
-      info.pApplicationInfo = &app;
-      VkInstance instance = VK_NULL_HANDLE;
-      if (create(&info, nullptr, &instance) == VK_SUCCESS) {
-        auto enumerate = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(
-            getProc(instance, "vkEnumeratePhysicalDevices"));
-        auto props = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
-            getProc(instance, "vkGetPhysicalDeviceProperties"));
-        auto destroy = reinterpret_cast<PFN_vkDestroyInstance>(getProc(instance, "vkDestroyInstance"));
-        uint32_t n = 0;
-        if (enumerate && props && enumerate(instance, &n, nullptr) == VK_SUCCESS && n > 0) {
-          std::vector<VkPhysicalDevice> devices(n);
-          const VkResult listed = enumerate(instance, &n, devices.data());
-          if (listed == VK_SUCCESS || listed == VK_INCOMPLETE) {
-            for (uint32_t k = 0; k < n && !ok; ++k) {
-              VkPhysicalDeviceProperties p{};
-              props(devices[k], &p);
-              ok = p.apiVersion >= VK_API_VERSION_1_1;
-            }
-          }
-        }
-        if (destroy) destroy(instance, nullptr);
-      }
-    }
-    dlclose(lib);
-    return ok;
-  }();
-  return usable;
-}
-#endif
-
 Engine::Backend toFilament(Backend b) {
   switch (b) {
     case Backend::OpenGL: return Engine::Backend::OPENGL;
@@ -114,10 +65,13 @@ Engine::Backend toFilament(Backend b) {
     case Backend::Default: break;
   }
 #if defined(__ANDROID__)
-  return androidVulkanUsable() ? Engine::Backend::VULKAN : Engine::Backend::OPENGL;
+  // Vulkan where the device has a 1.1 driver (Filament's minimum), GLES otherwise (ADR-006).
+  return probeVulkan().usable ? Engine::Backend::VULKAN : Engine::Backend::OPENGL;
 #elif defined(__APPLE__)
   return Engine::Backend::METAL;
 #else
+  // Desktop: Vulkan only. Filament's GL path on drivers without Vulkan exits or crashes the
+  // process (KNOWN_GAPS G13), so without Vulkan the viewport is unavailable instead.
   return Engine::Backend::VULKAN;
 #endif
 }
@@ -190,16 +144,24 @@ struct Viewport::Impl {
   SwapChain* swapChain = nullptr;
   Material* litMat = nullptr;
   Material* edgeMat = nullptr;
-  MaterialInstance* litMi = nullptr;
   MaterialInstance* edgeMi = nullptr;
-  MaterialInstance* unlitMi = nullptr;  // diagnostics: part drawn unlit (debug.aiocad.lit=0)
+  MaterialInstance* unlitMi = nullptr;  // diagnostics: items drawn unlit (debug.aiocad.lit=0)
   IndirectLight* ibl = nullptr;
   ColorGrading* grading = nullptr;
-  utils::Entity cameraEntity, sun, part, edges;
-  VertexBuffer* partVb = nullptr;
-  IndexBuffer* partIb = nullptr;
-  VertexBuffer* edgeVb = nullptr;
-  IndexBuffer* edgeIb = nullptr;
+  utils::Entity cameraEntity, sun;
+
+  struct Item {
+    utils::Entity part, edges;
+    VertexBuffer* partVb = nullptr;
+    IndexBuffer* partIb = nullptr;
+    VertexBuffer* edgeVb = nullptr;
+    IndexBuffer* edgeIb = nullptr;
+    MaterialInstance* mi = nullptr;
+    Box bounds;
+    bool hasBounds = false;
+    bool visible = true;
+  };
+  std::map<uint64_t, Item> items;
 
   bool offscreen = true;
   bool windowMode = false;  // created with a native window: detaching leaves no swapchain (no readback)
@@ -258,108 +220,167 @@ struct Viewport::Impl {
     const double nearP = std::max(0.01, distance - radius * 4.0);
     camera->setProjection(35.0, aspect, nearP, distance + radius * 4.0, Camera::Fov::VERTICAL);
   }
-  void destroyMesh() {
-    auto& em = utils::EntityManager::get();
-    if (!part.isNull()) {
-      scene->remove(part);
-      engine->destroy(part);
-      em.destroy(part);
-      part = {};
-    }
-    if (!edges.isNull()) {
-      scene->remove(edges);
-      engine->destroy(edges);
-      em.destroy(edges);
-      edges = {};
-    }
-    if (partVb) engine->destroy(partVb), partVb = nullptr;
-    if (partIb) engine->destroy(partIb), partIb = nullptr;
-    if (edgeVb) engine->destroy(edgeVb), edgeVb = nullptr;
-    if (edgeIb) engine->destroy(edgeIb), edgeIb = nullptr;
+  static float srgbToLinear(float c) {
+    c = std::clamp(c, 0.0f, 1.0f);
+    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
   }
 
-  void setMesh(geom::Mesh&& m) {
-    destroyMesh();
-    const size_t nv = m.positions.size() / 3;
-    if (nv == 0) return;
-    auto& em = utils::EntityManager::get();
-
-    // Tangent frames from normals (required by lit materials).
-    auto* quats = new std::vector<short4>(nv);
-    {
-      geometry::SurfaceOrientation* so = geometry::SurfaceOrientation::Builder()
-                                             .vertexCount(nv)
-                                             .normals(reinterpret_cast<const float3*>(m.normals.data()))
-                                             .build();
-      so->getQuats(quats->data(), nv);
-      delete so;
+  void applyStyle(Item& it, const ItemStyle& st) {
+    const float3 lin{srgbToLinear(st.rgb[0]), srgbToLinear(st.rgb[1]), srgbToLinear(st.rgb[2])};
+    it.mi->setParameter(unlitMi ? "color" : "baseColor", lin);
+    if (st.visible != it.visible) {
+      for (utils::Entity e : {it.part, it.edges}) {
+        if (e.isNull()) continue;
+        if (st.visible) {
+          scene->addEntity(e);
+        } else {
+          scene->remove(e);
+        }
+      }
+      it.visible = st.visible;
     }
-    auto* pos = new std::vector<float>(std::move(m.positions));
-    auto* idx = new std::vector<uint32_t>(std::move(m.indices));
+  }
 
-    partVb = VertexBuffer::Builder()
-                 .vertexCount(uint32_t(nv))
-                 .bufferCount(2)
-                 .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
-                 .attribute(VertexAttribute::TANGENTS, 1, VertexBuffer::AttributeType::SHORT4)
-                 .normalized(VertexAttribute::TANGENTS)
-                 .build(*engine);
-    partVb->setBufferAt(*engine, 0,
-                        VertexBuffer::BufferDescriptor(pos->data(), pos->size() * sizeof(float),
-                                                       freeVector<float>, pos));
-    partVb->setBufferAt(*engine, 1,
-                        VertexBuffer::BufferDescriptor(quats->data(), quats->size() * sizeof(short4),
-                                                       freeVector<short4>, quats));
-    const size_t ni = idx->size();
-    partIb = IndexBuffer::Builder().indexCount(uint32_t(ni)).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
-    partIb->setBuffer(*engine, IndexBuffer::BufferDescriptor(idx->data(), ni * sizeof(uint32_t),
-                                                             freeVector<uint32_t>, idx));
+  void destroyItem(Item& it) {
+    auto& em = utils::EntityManager::get();
+    for (utils::Entity* e : {&it.part, &it.edges}) {
+      if (e->isNull()) continue;
+      scene->remove(*e);
+      engine->destroy(*e);
+      em.destroy(*e);
+      *e = {};
+    }
+    if (it.partVb) engine->destroy(it.partVb), it.partVb = nullptr;
+    if (it.partIb) engine->destroy(it.partIb), it.partIb = nullptr;
+    if (it.edgeVb) engine->destroy(it.edgeVb), it.edgeVb = nullptr;
+    if (it.edgeIb) engine->destroy(it.edgeIb), it.edgeIb = nullptr;
+    if (it.mi) engine->destroy(it.mi), it.mi = nullptr;
+  }
 
+  void removeItem(uint64_t key) {
+    auto found = items.find(key);
+    if (found == items.end()) return;
+    destroyItem(found->second);
+    items.erase(found);
+  }
+
+  void clearItems() {
+    for (auto& [k, it] : items) destroyItem(it);
+    items.clear();
+  }
+
+  void setItem(uint64_t key, geom::Mesh&& m, const ItemStyle& style) {
+    removeItem(key);
+    Item it;
+    it.visible = true;  // entities are added below; applyStyle hides them if needed
+    it.mi = unlitMi ? edgeMat->createInstance() : litMat->createInstance();
+    it.mi->setPolygonOffset(1.0f, 1.0f);  // keep faces behind their edges
+    const size_t nv = m.positions.size() / 3;
+    auto& em = utils::EntityManager::get();
     const float3 bmin{m.boundsMin[0], m.boundsMin[1], m.boundsMin[2]};
     const float3 bmax{m.boundsMax[0], m.boundsMax[1], m.boundsMax[2]};
     const Box aabb = Box().set(bmin, bmax);
-    part = em.create();
-    RenderableManager::Builder(1)
-        .boundingBox(aabb)
-        .material(0, unlitMi ? unlitMi : litMi)
-        .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, partVb, partIb, 0, ni)
-        .culling(false)
-        .castShadows(false)
-        .receiveShadows(false)
-        .build(*engine, part);
-    scene->addEntity(part);
+    it.bounds = aabb;
+    it.hasBounds = nv > 0;
+
+    if (nv > 0) {
+      // Tangent frames from normals (required by lit materials).
+      auto* quats = new std::vector<short4>(nv);
+      {
+        geometry::SurfaceOrientation* so = geometry::SurfaceOrientation::Builder()
+                                               .vertexCount(nv)
+                                               .normals(reinterpret_cast<const float3*>(m.normals.data()))
+                                               .build();
+        so->getQuats(quats->data(), nv);
+        delete so;
+      }
+      auto* pos = new std::vector<float>(std::move(m.positions));
+      auto* idx = new std::vector<uint32_t>(std::move(m.indices));
+      it.partVb = VertexBuffer::Builder()
+                      .vertexCount(uint32_t(nv))
+                      .bufferCount(2)
+                      .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
+                      .attribute(VertexAttribute::TANGENTS, 1, VertexBuffer::AttributeType::SHORT4)
+                      .normalized(VertexAttribute::TANGENTS)
+                      .build(*engine);
+      it.partVb->setBufferAt(*engine, 0,
+                             VertexBuffer::BufferDescriptor(pos->data(), pos->size() * sizeof(float),
+                                                            freeVector<float>, pos));
+      it.partVb->setBufferAt(*engine, 1,
+                             VertexBuffer::BufferDescriptor(quats->data(), quats->size() * sizeof(short4),
+                                                            freeVector<short4>, quats));
+      const size_t ni = idx->size();
+      it.partIb =
+          IndexBuffer::Builder().indexCount(uint32_t(ni)).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
+      it.partIb->setBuffer(*engine, IndexBuffer::BufferDescriptor(idx->data(), ni * sizeof(uint32_t),
+                                                                  freeVector<uint32_t>, idx));
+      it.part = em.create();
+      RenderableManager::Builder(1)
+          .boundingBox(aabb)
+          .material(0, it.mi)
+          .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, it.partVb, it.partIb, 0, ni)
+          .culling(false)
+          .castShadows(false)
+          .receiveShadows(false)
+          .build(*engine, it.part);
+      scene->addEntity(it.part);
+    }
 
     const size_t ne = m.edgePositions.size() / 3;
     if (ne >= 2) {
       auto* epos = new std::vector<float>(std::move(m.edgePositions));
       auto* eidx = new std::vector<uint32_t>(ne);
-      for (uint32_t i = 0; i < ne; ++i) (*eidx)[i] = i;
-      edgeVb = VertexBuffer::Builder()
-                   .vertexCount(uint32_t(ne))
-                   .bufferCount(1)
-                   .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
-                   .build(*engine);
-      edgeVb->setBufferAt(*engine, 0,
-                          VertexBuffer::BufferDescriptor(epos->data(), epos->size() * sizeof(float),
-                                                         freeVector<float>, epos));
-      edgeIb = IndexBuffer::Builder().indexCount(uint32_t(ne)).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
-      edgeIb->setBuffer(*engine, IndexBuffer::BufferDescriptor(eidx->data(), ne * sizeof(uint32_t),
-                                                               freeVector<uint32_t>, eidx));
-      edges = em.create();
+      for (uint32_t k = 0; k < ne; ++k) (*eidx)[k] = k;
+      it.edgeVb = VertexBuffer::Builder()
+                      .vertexCount(uint32_t(ne))
+                      .bufferCount(1)
+                      .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
+                      .build(*engine);
+      it.edgeVb->setBufferAt(*engine, 0,
+                             VertexBuffer::BufferDescriptor(epos->data(), epos->size() * sizeof(float),
+                                                            freeVector<float>, epos));
+      it.edgeIb =
+          IndexBuffer::Builder().indexCount(uint32_t(ne)).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
+      it.edgeIb->setBuffer(*engine, IndexBuffer::BufferDescriptor(eidx->data(), ne * sizeof(uint32_t),
+                                                                  freeVector<uint32_t>, eidx));
+      it.edges = em.create();
       RenderableManager::Builder(1)
           .boundingBox(aabb)
           .material(0, edgeMi)
-          .geometry(0, RenderableManager::PrimitiveType::LINES, edgeVb, edgeIb, 0, ne)
+          .geometry(0, RenderableManager::PrimitiveType::LINES, it.edgeVb, it.edgeIb, 0, ne)
           .culling(false)
           .castShadows(false)
           .receiveShadows(false)
-          .build(*engine, edges);
-      scene->addEntity(edges);
+          .build(*engine, it.edges);
+      scene->addEntity(it.edges);
     }
+    applyStyle(it, style);
+    items.emplace(key, it);
+  }
 
-    // Frame the part.
-    target = (bmin + bmax) * 0.5f;
-    radius = std::max(1e-3f, length(bmax - bmin) * 0.5f);
+  void fitAll() {
+    bool any = false;
+    float3 lo{0, 0, 0}, hi{0, 0, 0};
+    for (int pass = 0; pass < 2 && !any; ++pass) {
+      for (const auto& [k, it] : items) {
+        if (!it.hasBounds || (pass == 0 && !it.visible)) continue;
+        const float3 a = it.bounds.getMin(), b = it.bounds.getMax();
+        if (!any) {
+          lo = a;
+          hi = b;
+          any = true;
+        } else {
+          lo = min(lo, a);
+          hi = max(hi, b);
+        }
+      }
+    }
+    if (!any) {
+      lo = float3{-50, -50, -50};
+      hi = float3{50, 50, 50};
+    }
+    target = (lo + hi) * 0.5f;
+    radius = std::max(1e-3f, length(hi - lo) * 0.5f);
     distance = radius / std::sin(35.0 * kPi / 360.0) * 1.15;
     updateCamera();
   }
@@ -471,8 +492,51 @@ void Viewport::postAndWait(std::function<void(Impl&)> task) {
 
 void Viewport::setMesh(geom::Mesh mesh) {
   auto shared = std::make_shared<geom::Mesh>(std::move(mesh));
-  post([shared](Impl& i) { i.setMesh(std::move(*shared)); });
+  post([shared](Impl& i) {
+    i.clearItems();
+    ItemStyle style;
+    style.rgb[0] = 0.65f;  // the M0 test part colour
+    style.rgb[1] = 0.77f;
+    style.rgb[2] = 0.89f;
+    i.setItem(0, std::move(*shared), style);
+    i.fitAll();
+  });
   requestFrame();
+}
+
+void Viewport::setItem(uint64_t key, geom::Mesh mesh, const ItemStyle& style) {
+  auto shared = std::make_shared<geom::Mesh>(std::move(mesh));
+  post([key, shared, style](Impl& i) { i.setItem(key, std::move(*shared), style); });
+  requestFrame();
+}
+
+void Viewport::setItemStyle(uint64_t key, const ItemStyle& style) {
+  post([key, style](Impl& i) {
+    auto found = i.items.find(key);
+    if (found != i.items.end()) i.applyStyle(found->second, style);
+  });
+  requestFrame();
+}
+
+void Viewport::removeItem(uint64_t key) {
+  post([key](Impl& i) { i.removeItem(key); });
+  requestFrame();
+}
+
+void Viewport::clearItems() {
+  post([](Impl& i) { i.clearItems(); });
+  requestFrame();
+}
+
+void Viewport::fitAll() {
+  post([](Impl& i) { i.fitAll(); });
+  requestFrame();
+}
+
+size_t Viewport::itemCount() {
+  size_t n = 0;
+  postAndWait([&n](Impl& i) { n = i.items.size(); });
+  return n;
 }
 
 void Viewport::orbit(float yawDeg, float pitchDeg) {
@@ -582,12 +646,12 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
     i.height = std::max(1u, desc.height);
     Engine::Backend wanted = toFilament(desc.backend);
     if (desc.backend == Backend::Default) wanted = debugBackend(wanted);
-    i.engine = Engine::Builder().backend(wanted).build();
-#if !defined(__ANDROID__) && !defined(__APPLE__)
-    if (!i.engine && desc.backend == Backend::Default) {
-      i.engine = Engine::Builder().backend(Engine::Backend::OPENGL).build();  // no Vulkan driver
+    if (wanted == Engine::Backend::VULKAN && !probeVulkan().usable) {
+      // Filament would abort the process; fail softly so the app can say why.
+      throw Error(ErrorKind::Render, "3D viewport unavailable: " + probeVulkan().detail);
     }
-#endif
+    if (wanted == Engine::Backend::VULKAN) logInfo("Vulkan device: %s", probeVulkan().detail.c_str());
+    i.engine = Engine::Builder().backend(wanted).build();
     if (!i.engine) throw Error(ErrorKind::Render, "could not create a Filament engine");
     backend_ = fromFilament(i.engine->getBackend());
     i.readbackBottomUp = i.engine->getBackend() == Engine::Backend::OPENGL;
@@ -624,16 +688,11 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
     i.litMat = Material::Builder().package(AIOCAD_MAT_CAD_LIT, AIOCAD_MAT_CAD_LIT_SIZE).build(*i.engine);
     i.edgeMat = Material::Builder().package(AIOCAD_MAT_CAD_EDGE, AIOCAD_MAT_CAD_EDGE_SIZE).build(*i.engine);
     if (!i.litMat || !i.edgeMat) throw Error(ErrorKind::Render, "material package rejected (version mismatch?)");
-    i.litMi = i.litMat->createInstance();
-    i.litMi->setParameter("baseColor", float3{0.38f, 0.55f, 0.78f});
-    i.litMi->setPolygonOffset(1.0f, 1.0f);  // keep faces behind their edges
     i.edgeMi = i.edgeMat->createInstance();
     i.edgeMi->setParameter("color", float3{0.05f, 0.07f, 0.10f});
 #if defined(__ANDROID__)
     if (!debugSwitch("debug.aiocad.lit")) {
-      i.unlitMi = i.edgeMat->createInstance();
-      i.unlitMi->setParameter("color", float3{0.38f, 0.55f, 0.78f});
-      i.unlitMi->setPolygonOffset(1.0f, 1.0f);
+      i.unlitMi = i.edgeMat->createInstance();  // marker: items use the unlit material
       logInfo("part material: unlit (debug.aiocad.lit=0)");
     }
 #endif
@@ -693,10 +752,9 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
   }
 
   // Teardown on the render thread.
-  i.destroyMesh();
+  i.clearItems();
   Engine* e = i.engine;
   if (i.swapChain) e->destroy(i.swapChain);
-  e->destroy(i.litMi);
   e->destroy(i.edgeMi);
   if (i.unlitMi) e->destroy(i.unlitMi);
   e->destroy(i.litMat);

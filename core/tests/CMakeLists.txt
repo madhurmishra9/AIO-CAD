@@ -14,6 +14,7 @@ add_executable(aiocad_core_tests
   document_capi_test.cpp
   job_capi_test.cpp
   $<$<BOOL:${AIOCAD_WITH_RENDER}>:render_test.cpp>
+  $<$<BOOL:${AIOCAD_WITH_RENDER}>:render_document_test.cpp>
 )
 target_link_libraries(aiocad_core_tests PRIVATE aiocad_geom aiocad_core GTest::gtest_main)
 target_compile_definitions(aiocad_core_tests PRIVATE
@@ -33,3 +34,12 @@ endif()
 
 include(GoogleTest)
 gtest_discover_tests(aiocad_core_tests DISCOVERY_TIMEOUT 60)
+
+if(AIOCAD_WITH_RENDER AND AIOCAD_TARGET_ID STREQUAL "linux")
+  # No Vulkan driver at all: the viewport must fail softly (the probe is per process, so this is
+  # a separate test process).
+  add_test(NAME NoVulkan.ViewportFailsSoftly.no_driver
+           COMMAND aiocad_core_tests --gtest_filter=NoVulkan.ViewportFailsSoftly)
+  set_tests_properties(NoVulkan.ViewportFailsSoftly.no_driver PROPERTIES ENVIRONMENT
+    "AIOCAD_EXPECT_NO_VULKAN=1;VK_ICD_FILENAMES=/nonexistent/icd.json;VK_DRIVER_FILES=/nonexistent/icd.json")
+endif()

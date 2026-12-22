@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 
 import 'core.dart';
+import 'document.dart';
 import 'aiocad_core_bindings.g.dart';
 
 /// Controls one native viewport. Platform glue (Kotlin / GTK) owns the surface and texture;
@@ -73,13 +74,17 @@ class AiocadViewportController extends ChangeNotifier {
       _vp = Pointer<ac_viewport>.fromAddress(result['viewport']! as int);
       _backend = result['backend']! as int;
       _pixelSize = pixelSize;
+      if (_document != null) _applyDocument();
       // Layout may have changed while the platform was creating the surface.
       final wanted = _wantedSize;
       if (wanted != null && wanted != pixelSize) await resize(wanted);
     } on PlatformException catch (e) {
+      final message = e.message ?? '';
       _error = e.code == 'unsupported' || e.code == 'notImplemented'
           ? 'The 3D viewport is not available on this platform yet.'
-          : 'Viewport error: ${e.message}';
+          : message.contains('unavailable')
+              ? message // e.g. "3D viewport unavailable: no Vulkan driver (instance)"
+              : 'Viewport error: $message';
     } on MissingPluginException {
       _error = 'The 3D viewport is not available on this platform yet.';
     } finally {
@@ -111,6 +116,30 @@ class AiocadViewportController extends ChangeNotifier {
     AiocadCore.instance!.raw.ac_viewport_zoom(_vp, factor);
   }
 
+  AiocadDocument? _document;
+
+  /// The document shown (null: none). The viewport follows its edits, undo and redo by itself
+  /// and frames it once meshed. May be called before the viewport exists.
+  AiocadDocument? get document => _document;
+  set document(AiocadDocument? doc) {
+    if (identical(doc, _document)) return;
+    _document = doc;
+    if (_vp != nullptr) _applyDocument();
+  }
+
+  void _applyDocument() {
+    final core = AiocadCore.instance!;
+    final doc = _document;
+    core.check(core.raw.ac_viewport_set_document(_vp, doc == null || doc.isDisposed ? nullptr : doc.handle));
+  }
+
+  /// Frames all visible items ("zoom to fit").
+  void fitAll() {
+    if (_vp == nullptr) return;
+    AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_fit_all(_vp));
+  }
+
+  /// M0 test scene: one box (detaches the document).
   void setBox(double w, double h, double d) {
     if (_vp == nullptr) return;
     AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_box(_vp, w, h, d));

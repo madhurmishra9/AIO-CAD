@@ -288,7 +288,19 @@ AC_API int32_t ac_viewport_set_native_window(ac_viewport* vp, void* native_windo
 /** Resize (offscreen mode, or window mode after the platform resized the surface). [any thread] */
 AC_API int32_t ac_viewport_resize(ac_viewport* vp, uint32_t width, uint32_t height);
 
-/** Replace the shown part with a box of the given size in mm. [any thread] */
+/**
+ * Show a document: every box, coloured by its own or its layer's colour, hidden when its layer
+ * is hidden. Follows later edits, undo and redo by itself (meshing runs on the worker pool) and
+ * frames the scene once the first meshes are in. The viewport keeps its own reference to the
+ * document. doc = NULL clears the scene.
+ */
+AC_API int32_t ac_viewport_set_document(ac_viewport* vp, ac_document* doc);
+/** Frame all visible items ("zoom to fit"). */
+AC_API int32_t ac_viewport_fit_all(ac_viewport* vp);
+/** Block until the viewport shows the document's current committed state (timeout_ms < 0: no
+ * limit). AC_ERR_STATE on timeout; AC_OK at once with no document. Tests and screenshots. */
+AC_API int32_t ac_viewport_wait_idle(ac_viewport* vp, int32_t timeout_ms);
+/** Replace the scene with one box of the given size in mm (M0 test scene; detaches any document). */
 AC_API int32_t ac_viewport_set_box(ac_viewport* vp, double w, double h, double d);
 
 /** Orbit the camera by yaw/pitch in degrees. Schedules a frame. [any thread] */
