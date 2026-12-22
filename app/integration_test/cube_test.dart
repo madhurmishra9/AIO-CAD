@@ -4,12 +4,20 @@
 //
 // Linux:   xvfb-run flutter test integration_test/cube_test.dart -d linux
 // Android: flutter test integration_test/cube_test.dart -d <emulator-or-device>
+// macOS:   flutter test integration_test/cube_test.dart -d macos
+// Windows: flutter test integration_test/cube_test.dart -d windows
+//
+// On a machine without a usable GPU driver (the Windows CI runner), pass
+// --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true: the engine must still load, and the viewport must
+// report "3D viewport unavailable" instead of crashing (docs/KNOWN_GAPS.md G13).
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:aio_cad/main.dart';
 import 'package:aio_cad/src/m0_spike_page.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
+
+const expectNoViewport = bool.fromEnvironment('AIOCAD_EXPECT_NO_VIEWPORT');
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +35,17 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(done(), isTrue, reason: 'timed out waiting for $what (error: ${controller.error})');
+    }
+
+    if (expectNoViewport) {
+      await waitFor(() => controller.error != null, 'the viewport error');
+      expect(controller.error, contains('3D viewport unavailable'));
+      expect(controller.isReady, isFalse);
+      // ignore: avoid_print
+      print('AIOCAD_M0 viewport unavailable as expected: ${controller.error}');
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+      return;
     }
 
     await waitFor(() => controller.isReady, 'viewport creation');

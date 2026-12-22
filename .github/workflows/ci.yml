@@ -200,24 +200,26 @@ jobs:
           cmake -S core -B build/core-macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
           cmake --build build/core-macos
           ctest --test-dir build/core-macos --output-on-failure
-      - name: Core build (iOS device + simulator, build spike)
-        run: |
-          for t in ios iossim; do
-            sysroot=iphoneos; [ "$t" = iossim ] && sysroot=iphonesimulator
-            cmake -S core -B build/core-$t -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=iOS \
-              -DCMAKE_OSX_SYSROOT=$sysroot -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
-              -DAIOCAD_BUILD_TESTS=OFF
-            cmake --build build/core-$t
-          done
-          ls -la build/core-ios build/core-iossim
+      - name: AIOCADCore.xcframework (macOS, iOS, iOS simulator)
+        run: tools/build_apple_framework.sh
       - uses: subosito/flutter-action@v2
         with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
-      - name: Flutter macOS + iOS builds (no codesign)
+      - name: Flutter macOS + iOS builds (Swift Package Manager; no codesign)
         working-directory: app
         run: |
           flutter pub get
           flutter build macos --release
           flutter build ios --release --no-codesign
+          flutter build ios --simulator
+      - name: Integration test on macOS (Metal)
+        working-directory: app
+        run: flutter test integration_test/cube_test.dart -d macos
+      - name: Flutter macOS build with CocoaPods (fallback path)
+        working-directory: app
+        run: |
+          flutter config --no-enable-swift-package-manager
+          flutter build macos --release
+          flutter config --enable-swift-package-manager
 
   # ---------------------------------------------------------------- Windows: core + app build
   windows:
@@ -251,3 +253,7 @@ jobs:
         run: |
           flutter pub get
           flutter build windows --release
+      - name: Integration test on Windows (no GPU on the runner)
+        working-directory: app
+        # Debug build: also checks that a Debug app links the release-built engine (core/CMakeLists.txt).
+        run: flutter test integration_test/cube_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true

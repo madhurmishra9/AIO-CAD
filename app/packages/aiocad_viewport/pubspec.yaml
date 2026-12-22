@@ -27,9 +27,11 @@ flutter:
         pluginClass: AiocadViewportPlugin
       ios:
         pluginClass: AiocadViewportPlugin
+        sharedDarwinSource: true
       linux:
         pluginClass: AiocadViewportPlugin
       macos:
         pluginClass: AiocadViewportPlugin
+        sharedDarwinSource: true
       windows:
         pluginClass: AiocadViewportPluginCApi

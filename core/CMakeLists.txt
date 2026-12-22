@@ -27,6 +27,17 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+# Windows app builds (the Flutter plugin) may be Debug, but Filament and OCCT are release builds
+# with the release CRT (/MD). The core is a DLL with a C ABI, so it can always use /MD too.
+# The Flutter runner's CMake predates policy CMP0091, so rewrite the flags of this directory.
+if(MSVC AND NOT _top)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+  foreach(_v CMAKE_C_FLAGS_DEBUG CMAKE_CXX_FLAGS_DEBUG)
+    string(REPLACE "/MDd" "/MD" ${_v} "${${_v}}")
+    string(REPLACE "/RTC1" "" ${_v} "${${_v}}")
+  endforeach()
+endif()
+
 # Cross-platform floating point consistency (ADR-003).
 if(MSVC)
   add_compile_options(/fp:precise /permissive- /utf-8)
@@ -100,6 +111,7 @@ find_package(OpenCASCADE CONFIG REQUIRED NO_DEFAULT_PATH PATHS "${OpenCASCADE_DI
 set(AIOCAD_OCCT_LIBS TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo TKPrim TKBO TKMesh
                       TKShHealing TKXSBase TKDE TKDESTEP)
 set(AIOCAD_OCCT_LIB_DIR "${OCCT_PREFIX}/lib" CACHE INTERNAL "")
+set(AIOCAD_OCCT_BIN_DIR "${OCCT_PREFIX}/bin" CACHE INTERNAL "")  # Windows DLLs
 
 # ---------------------------------------------------------------- geometry (static, unit-tested directly)
 add_library(aiocad_geom STATIC
@@ -149,6 +161,15 @@ else()
 endif()
 if(AIOCAD_TARGET_ID STREQUAL "linux" OR ANDROID)
   target_link_options(aiocad_core PRIVATE -Wl,--no-undefined)
+endif()
+if(APPLE)
+  # OCCT is static on Apple (tools/build_occt.sh): export only the C ABI and drop unused code.
+  # Header padding lets tools/build_apple_framework.sh rewrite the install name.
+  set(_exports "${CMAKE_CURRENT_BINARY_DIR}/aiocad_core.exports")
+  file(WRITE "${_exports}" "_ac_*\n")
+  target_link_options(aiocad_core PRIVATE "LINKER:-exported_symbols_list,${_exports}" "LINKER:-dead_strip"
+                      "LINKER:-headerpad_max_install_names")
+  set_target_properties(aiocad_core PROPERTIES LINK_DEPENDS "${_exports}")
 endif()
 
 if(AIOCAD_WITH_RENDER)

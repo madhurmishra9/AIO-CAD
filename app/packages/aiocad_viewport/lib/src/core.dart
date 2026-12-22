@@ -51,7 +51,13 @@ class AiocadCore {
     if (path != null) return DynamicLibrary.open(path);
     if (Platform.isAndroid || Platform.isLinux) return DynamicLibrary.open('libaiocad_core.so');
     if (Platform.isWindows) return DynamicLibrary.open('aiocad_core.dll');
-    throw UnsupportedError('The AIO-CAD engine is not bundled for ${Platform.operatingSystem} yet (M1).');
+    if (Platform.isIOS || Platform.isMacOS) {
+      // The plugin links AIOCADCore.framework, so the engine is loaded with the app.
+      final process = DynamicLibrary.process();
+      if (process.providesSymbol('ac_version')) return process;
+      return DynamicLibrary.open('AIOCADCore.framework/AIOCADCore');
+    }
+    throw UnsupportedError('The AIO-CAD engine is not available on ${Platform.operatingSystem}.');
   }
 
   String get version => raw.ac_version().cast<Utf8>().toDartString();

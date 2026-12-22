@@ -25,7 +25,7 @@ set_target_properties(aiocad_core_tests PROPERTIES BUILD_RPATH "$<TARGET_FILE_DI
 if(WIN32)
   # Windows has no RPATH: test discovery runs the exe at build time, so the core and OCCT DLLs
   # must sit next to it.
-  file(GLOB _occt_dlls "${AIOCAD_OCCT_LIB_DIR}/../bin/*.dll")
+  file(GLOB _occt_dlls "${AIOCAD_OCCT_BIN_DIR}/*.dll")
   add_custom_command(TARGET aiocad_core_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:aiocad_core> ${_occt_dlls}
             $<TARGET_FILE_DIR:aiocad_core_tests>

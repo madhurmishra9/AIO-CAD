@@ -2,25 +2,41 @@
 #ifndef FLUTTER_PLUGIN_AIOCAD_VIEWPORT_PLUGIN_H_
 #define FLUTTER_PLUGIN_AIOCAD_VIEWPORT_PLUGIN_H_
 
+#include <flutter/encodable_value.h>
 #include <flutter/method_channel.h>
 #include <flutter/plugin_registrar_windows.h>
-#include <flutter/standard_method_codec.h>
+#include <flutter/texture_registrar.h>
 
+#include <cstdint>
+#include <map>
 #include <memory>
 
 namespace aiocad_viewport {
 
-// M0: the Windows viewport (Filament offscreen + FlutterDesktopPixelBuffer) lands in M1.
-// Until then every call answers "unsupported" and the app shows the viewport as unavailable
-// (docs/KNOWN_GAPS.md G1).
+struct Instance;
+
+// Windows glue for the AIO-CAD viewport (ADR-006): the engine renders offscreen (Vulkan), and
+// each frame is copied into a FlutterDesktopPixelBuffer texture, as on Linux.
 class AiocadViewportPlugin : public flutter::Plugin {
  public:
   static void RegisterWithRegistrar(flutter::PluginRegistrarWindows* registrar);
 
-  AiocadViewportPlugin() = default;
-  ~AiocadViewportPlugin() override = default;
+  explicit AiocadViewportPlugin(flutter::TextureRegistrar* textures);
+  ~AiocadViewportPlugin() override;
   AiocadViewportPlugin(const AiocadViewportPlugin&) = delete;
   AiocadViewportPlugin& operator=(const AiocadViewportPlugin&) = delete;
+
+ private:
+  void HandleMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call,
+                        std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void Create(const flutter::EncodableMap& args, flutter::MethodResult<flutter::EncodableValue>& result);
+  void Resize(const flutter::EncodableMap& args, flutter::MethodResult<flutter::EncodableValue>& result);
+  bool Dispose(int64_t handle);
+
+  flutter::TextureRegistrar* textures_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
+  std::map<int64_t, std::unique_ptr<Instance>> instances_;
+  int64_t next_handle_ = 1;
 };
 
 }  // namespace aiocad_viewport

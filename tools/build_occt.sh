@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Build Open CASCADE (OCCT) as shared libraries for one target (ADR-003, ADR-004).
+# Build Open CASCADE (OCCT) for one target (ADR-003, ADR-004): shared libraries, except on Apple
+# targets, where OCCT is static and linked into AIOCADCore.framework (tools/build_apple_framework.sh).
 #
 # Usage: tools/build_occt.sh --target <linux|android-arm64|android-x86_64|macos|ios|iossim|windows>
-#                            [--jobs N] [--deps-dir DIR] [--clean]
+#                            [--jobs N] [--deps-dir DIR] [--clean] [--print-recipe]
+#
+# --print-recipe prints the build inputs (pin, target, configure options) and exits. CI caches are
+# keyed by its hash, so an edit to this script rebuilds only the targets whose options it changes.
 #
 # Output: $DEPS/occt/<target>/install/{include,lib,...}
 # Environment:
@@ -19,13 +23,15 @@ TARGET=""
 JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 DEPS="${AIOCAD_DEPS:-$ROOT/.deps}"
 CLEAN=0
+PRINT=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --target) TARGET="$2"; shift 2 ;;
     --jobs) JOBS="$2"; shift 2 ;;
     --deps-dir) DEPS="$2"; shift 2 ;;
     --clean) CLEAN=1; shift ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    --print-recipe) PRINT=1; shift ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -35,42 +41,18 @@ SRC="$DEPS/src/occt"
 OUT="$DEPS/occt/$TARGET"
 BUILD="$OUT/build"
 INSTALL="$OUT/install"
-STAMP="$INSTALL/.aiocad-stamp"
-WANT_STAMP="$OCCT_TAG $OCCT_COMMIT $TARGET $(sha256sum "$0" 2>/dev/null | cut -c1-16 || shasum -a 256 "$0" | cut -c1-16)"
-if [[ "$TARGET" == android-* ]]; then
-  # A different NDK means a different libc++: rebuild.
-  : "${ANDROID_NDK_HOME:?ANDROID_NDK_HOME must point at an Android NDK}"
-  WANT_STAMP+=" ndk-$(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_NDK_HOME/source.properties")"
-fi
-
-if [[ $CLEAN -eq 0 && -f "$STAMP" && "$(cat "$STAMP")" == "$WANT_STAMP" ]]; then
-  echo "OCCT $OCCT_TAG for $TARGET is up to date: $INSTALL"
-  exit 0
-fi
-
-# --- source ---------------------------------------------------------------
-if [[ ! -d "$SRC/.git" ]]; then
-  mkdir -p "$DEPS/src"
-  GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --branch "$OCCT_TAG" "$OCCT_REPO" "$SRC"
-fi
-HAVE="$(git -C "$SRC" rev-parse HEAD)"
-if [[ "$HAVE" != "$OCCT_COMMIT" ]]; then
-  echo "OCCT checkout at $HAVE, expected $OCCT_COMMIT ($OCCT_TAG)" >&2
-  exit 1
-fi
-
-rm -rf "$BUILD" "$INSTALL"
-mkdir -p "$BUILD"
 
 # --- common options -------------------------------------------------------
 # Only kernel + modelling + data exchange. Visualization toolkits that DataExchange (XCAF)
 # depends on are pulled in automatically by OCCT's dependency resolution, but without OpenGL,
 # FreeType, Tk or X11.
+LIBTYPE=Shared
+case "$TARGET" in macos|ios|iossim) LIBTYPE=Static ;; esac
 COMMON=(
   -G Ninja
   -DCMAKE_BUILD_TYPE=Release
   -DCMAKE_INSTALL_PREFIX="$INSTALL"
-  -DBUILD_LIBRARY_TYPE=Shared
+  -DBUILD_LIBRARY_TYPE="$LIBTYPE"
   -DBUILD_CPP_STANDARD=C++17
   -DBUILD_MODULE_FoundationClasses=ON
   -DBUILD_MODULE_ModelingData=ON
@@ -103,6 +85,8 @@ case "$TARGET" in
     )
     ;;
   android-arm64|android-x86_64)
+    # The recipe names the NDK by version, so printing it needs no NDK.
+    if [[ $PRINT -eq 1 ]]; then ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-<ndk>}"; fi
     : "${ANDROID_NDK_HOME:?ANDROID_NDK_HOME must point at an Android NDK}"
     ABI=arm64-v8a; [[ "$TARGET" == android-x86_64 ]] && ABI=x86_64
     EXTRA=(
@@ -122,16 +106,16 @@ case "$TARGET" in
     )
     ;;
   ios|iossim)
-    SYSROOT=iphoneos; [[ "$TARGET" == iossim ]] && SYSROOT=iphonesimulator
+    # The simulator slice is universal: Flutter builds every simulator architecture.
+    SYSROOT=iphoneos; ARCHS=arm64
+    [[ "$TARGET" == iossim ]] && { SYSROOT=iphonesimulator; ARCHS="arm64;x86_64"; }
     EXTRA=(
       -DCMAKE_SYSTEM_NAME=iOS
       -DCMAKE_OSX_SYSROOT="$SYSROOT"
-      -DCMAKE_OSX_ARCHITECTURES=arm64
+      -DCMAKE_OSX_ARCHITECTURES="$ARCHS"
       -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0
       -DCMAKE_CXX_FLAGS="$FP_FLAGS" -DCMAKE_C_FLAGS="$FP_FLAGS"
       -DCMAKE_MACOSX_BUNDLE=OFF
-      # TKService's Cocoa code needs Foundation; OCCT only links UIKit on iOS.
-      -DCMAKE_SHARED_LINKER_FLAGS="-framework Foundation"
     )
     ;;
   windows)
@@ -142,6 +126,43 @@ case "$TARGET" in
     ;;
   *) echo "unknown target: $TARGET" >&2; exit 2 ;;
 esac
+
+# Everything that determines the build output, without machine-specific paths.
+recipe() {
+  echo "occt $OCCT_TAG $OCCT_COMMIT"
+  echo "target $TARGET"
+  if [[ "$TARGET" == android-* ]]; then echo "ndk $ANDROID_NDK_VERSION"; fi
+  printf '%s\n' "${COMMON[@]}" "${EXTRA[@]}" | sed -e "s|$INSTALL|<install>|g" -e "s|${ANDROID_NDK_HOME:-<ndk>}|<ndk>|g"
+}
+if [[ $PRINT -eq 1 ]]; then
+  recipe
+  exit 0
+fi
+
+STAMP="$INSTALL/.aiocad-stamp"
+WANT_STAMP="$(recipe)"
+if [[ "$TARGET" == android-* ]]; then
+  # A different NDK build means a different libc++: rebuild.
+  WANT_STAMP+=$'\n'"ndk-installed $(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_NDK_HOME/source.properties")"
+fi
+if [[ $CLEAN -eq 0 && -f "$STAMP" && "$(cat "$STAMP")" == "$WANT_STAMP" ]]; then
+  echo "OCCT $OCCT_TAG for $TARGET is up to date: $INSTALL"
+  exit 0
+fi
+
+# --- source ---------------------------------------------------------------
+if [[ ! -d "$SRC/.git" ]]; then
+  mkdir -p "$DEPS/src"
+  GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --branch "$OCCT_TAG" "$OCCT_REPO" "$SRC"
+fi
+HAVE="$(git -C "$SRC" rev-parse HEAD)"
+if [[ "$HAVE" != "$OCCT_COMMIT" ]]; then
+  echo "OCCT checkout at $HAVE, expected $OCCT_COMMIT ($OCCT_TAG)" >&2
+  exit 1
+fi
+
+rm -rf "$BUILD" "$INSTALL"
+mkdir -p "$BUILD"
 
 START=$(date +%s)
 cmake -S "$SRC" -B "$BUILD" "${COMMON[@]}" "${EXTRA[@]}"

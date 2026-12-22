@@ -48,6 +48,11 @@ flutter build apk --release --split-per-abi --target-platform android-arm64,andr
 flutter build apk --release --target-platform android-arm64
 xvfb-run -a flutter test integration_test/cube_test.dart -d linux
 
+# macOS host only: the engine as AIOCADCore.xcframework, needed before `flutter build ios|macos`
+tools/build_occt.sh --target macos && tools/build_occt.sh --target ios && tools/build_occt.sh --target iossim
+tools/fetch_filament.sh --target macos && tools/fetch_filament.sh --target ios && tools/build_materials.sh
+tools/build_apple_framework.sh   # -> app/packages/aiocad_viewport/darwin/aiocad_viewport/AIOCADCore.xcframework
+
 # regenerate Dart FFI bindings after editing bindings/aiocad_core.h
 cd app/packages/aiocad_viewport && dart run ffigen --config ../../../bindings/ffigen.yaml
 ```
@@ -68,5 +73,7 @@ cd app/packages/aiocad_viewport && dart run ffigen --config ../../../bindings/ff
 - Filament prebuilt Linux libs need glibc ≥ 2.38 (Ubuntu 24.04+). See KNOWN_GAPS G4.
 - `readPixels` returns the bottom row first; `Viewport::publish` flips it.
 - OCCT's Android build: the Android Gradle plugin packages IMPORTED OCCT `.so` files automatically because they are link dependencies of `aiocad_core`.
+- **Apple: OCCT is static** and linked into `AIOCADCore.framework`, which exports only `ac_*`. The plugin's iOS and macOS code is shared (`darwin/`, SwiftPM binary target plus a CocoaPods podspec). The macOS app is **arm64 only** (G14): Filament ships no Intel Mac libraries.
+- **Windows plugin builds the core inside the Flutter runner's CMake**, which predates policy CMP0091, so `core/CMakeLists.txt` forces `/MD` in its own directory. That lets Debug app builds link the release-built Filament and OCCT.
 - No `/dev/kvm` in the cloud dev container: the Android emulator only runs in CI.
 - `flutter` warns about running as root in the container. That's harmless.
