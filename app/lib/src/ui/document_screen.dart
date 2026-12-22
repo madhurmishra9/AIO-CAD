@@ -21,6 +21,7 @@ import 'dialogs.dart' as dialogs show askText;
 import 'dxf_ui.dart';
 import 'draft_panels.dart';
 import 'panels.dart';
+import 'pdf_ui.dart';
 import 'start_screen.dart';
 
 /// Layout breakpoints (logical pixels): phones below [_tablet], side panels from [_tablet].
@@ -503,6 +504,8 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               unawaited(_exportCopy());
                             case 'exportDxf':
                               unawaited(exportDxf(context, ws, s));
+                            case 'exportPdf':
+                              unawaited(exportPdf(context, ws, s, _viewport));
                             case 'exportDrawing':
                               ws.exportAsDrawing(s, l.drawingTitle(s.title));
                             case 'documents':
@@ -533,6 +536,12 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             value: 'exportDxf',
                             child: Text(l.exportDxf),
                           ),
+                          if (_drafting)
+                            PopupMenuItem(
+                              key: const Key('menu-export-pdf'),
+                              value: 'exportPdf',
+                              child: Text(l.exportPdf),
+                            ),
                           if (s.mode == WorkMode.plan)
                             PopupMenuItem(
                               key: const Key('menu-export-drawing'),

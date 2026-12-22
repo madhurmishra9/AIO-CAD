@@ -1990,6 +1990,44 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Writes a one-page PDF of the committed state, replacing `path` atomically. The report
+  /// (ac_job_report) is the layout.
+  int ac_job_export_pdf(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> path,
+    ffi.Pointer<ffi.Char> options,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_export_pdf(doc, path, options, cb, user_data, out);
+  }
+
+  late final _ac_job_export_pdfPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_export_pdf');
+  late final _ac_job_export_pdf = _ac_job_export_pdfPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
   /// DXF import (ADR-016): what AIO-CAD models becomes entities; some other entities are kept
   /// unshown and written back on export; the rest is left out. Take the document with
   /// ac_job_take_document and the report with ac_job_report:
@@ -2137,6 +2175,44 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// The page as a PNG `width_px` wide (64-4096), for the export preview: take it with
+  /// ac_job_take_bytes (save token 0); the report (ac_job_report) is the layout.
+  int ac_job_pdf_preview(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> options,
+    int width_px,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_pdf_preview(doc, options, width_px, cb, user_data, out);
+  }
+
+  late final _ac_job_pdf_previewPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Int32,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_pdf_preview');
+  late final _ac_job_pdf_preview = _ac_job_pdf_previewPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
   /// Fraction done, 0..1. [any thread]
   double ac_job_progress(ffi.Pointer<ac_job> job) {
     return _ac_job_progress(job);
@@ -2149,8 +2225,8 @@ class AiocadCoreBindings {
   late final _ac_job_progress = _ac_job_progressPtr
       .asFunction<double Function(ffi.Pointer<ac_job>)>();
 
-  /// A finished DXF job's report as JSON (see ac_job_import_dxf), per the string-out
-  /// convention. AC_ERR_STATE while running or for other jobs; "" if the job failed.
+  /// A finished DXF or PDF job's report as JSON (see ac_job_import_dxf and ac_pdf_layout), per
+  /// the string-out convention. AC_ERR_STATE while running or for other jobs; "" if the job failed.
   int ac_job_report(
     ffi.Pointer<ac_job> job,
     ffi.Pointer<ffi.Char> buf,
@@ -2381,6 +2457,40 @@ class AiocadCoreBindings {
       );
   late final _ac_occt_version = _ac_occt_versionPtr
       .asFunction<ffi.Pointer<ffi.Char> Function()>();
+
+  /// The page layout for the committed state, per the string-out convention. [any thread]
+  int ac_pdf_layout(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> options,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_pdf_layout(doc, options, buf, capacity, out_len);
+  }
+
+  late final _ac_pdf_layoutPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_pdf_layout');
+  late final _ac_pdf_layout = _ac_pdf_layoutPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
 
   /// Plan to Draft: a new document with the committed state's plan objects as ordinary drawing
   /// entities (lines, arcs, hatches, text, dimensions) on the A-WALL, A-DOOR, A-GLAZ... layers,

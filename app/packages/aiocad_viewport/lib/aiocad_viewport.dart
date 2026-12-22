@@ -17,6 +17,7 @@ export 'src/edit.dart';
 export 'src/expr.dart';
 export 'src/job.dart';
 export 'src/opened_files.dart';
+export 'src/pdf.dart';
 export 'src/plan.dart';
 export 'src/snap.dart';
 export 'src/view2d.dart';

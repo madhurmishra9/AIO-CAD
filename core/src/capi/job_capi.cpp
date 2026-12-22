@@ -8,6 +8,7 @@
 #include "capi/handles.h"
 #include "io/aiocad_file.h"
 #include "io/dxf.h"
+#include "io/pdf.h"
 #include "io/thumbnail.h"
 #include "jobs/job.h"
 
@@ -140,10 +141,52 @@ int32_t ac_job_export_dxf(ac_document* d, const char* path, const char* version,
       cb, user, out);
 }
 
+int32_t ac_pdf_layout(ac_document* d, const char* options, char* buf, size_t capacity, size_t* out_len) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  return guarded([&] {
+    const io::PdfOptions o = io::pdfOptionsFromJson(options ? options : "");
+    copyOut(io::pdfLayoutJson(io::pdfLayout(*d->impl, o)), buf, capacity, out_len);
+  });
+}
+
+int32_t ac_job_export_pdf(ac_document* d, const char* path, const char* options, ac_job_callback cb, void* user,
+                          ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  io::PdfOptions o;
+  if (int32_t st = guarded([&] { o = io::pdfOptionsFromJson(options ? options : ""); }); st != AC_OK) return st;
+  return startJob(
+      [docRef = d->impl, p = std::string(path), o](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        progress.check();
+        s.report = io::pdfLayoutJson(io::exportPdf(*docRef, p, o));
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_pdf_preview(ac_document* d, const char* options, int32_t width, ac_job_callback cb, void* user,
+                           ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  if (width < 64 || width > 4096) return fail(AC_ERR_INVALID_ARGUMENT, "preview width out of range");
+  io::PdfOptions o;
+  if (int32_t st = guarded([&] { o = io::pdfOptionsFromJson(options ? options : ""); }); st != AC_OK) return st;
+  return startJob(
+      [docRef = d->impl, o, width](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        progress.check();
+        io::PdfLayout l;
+        auto b = std::make_unique<ac_bytes>();
+        b->data = io::pdfPreviewPng(*docRef, o, width, &l);
+        s.bytes = std::move(b);
+        s.report = io::pdfLayoutJson(l);
+      },
+      cb, user, out);
+}
+
 int32_t ac_job_report(const ac_job* j, char* buf, size_t capacity, size_t* out_len) {
   if (!j) return fail(AC_ERR_INVALID_ARGUMENT, "null job");
   if (!j->job->finished()) return fail(AC_ERR_STATE, "job still running");
-  if (!j->state->hasReport) return fail(AC_ERR_STATE, "not a DXF job");
+  if (!j->state->hasReport) return fail(AC_ERR_STATE, "not a DXF or PDF job");
   copyOut(finalStatus(j) == AC_OK ? j->state->report : std::string(), buf, capacity, out_len);
   return AC_OK;
 }

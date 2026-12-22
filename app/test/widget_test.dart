@@ -9,6 +9,7 @@ import 'package:aio_cad/src/model/session.dart';
 import 'package:aio_cad/src/model/units.dart';
 import 'package:aio_cad/src/plan/plan_tools.dart' show variableNamed;
 import 'package:aio_cad/src/plan/preview_3d.dart';
+import 'package:aio_cad/src/ui/pdf_ui.dart';
 import 'package:aio_cad/l10n/app_localizations.dart';
 import 'package:aio_cad/src/services/file_dialogs.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
@@ -794,6 +795,47 @@ void main() {
     expect(g.document.getString(texts.single, 'text'), startsWith('Study\n'));
     // The plan itself is untouched.
     expect(doc.list('wall'), hasLength(4));
+  }, skip: engineSkip);
+
+  testWidgets('Export as PDF: a preview of the page, the scale, and the file', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final app = await start(tester, dialogs: dialogs);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    s.edit('walls', () {
+      const pts = [Point2(0, 0), Point2(5000, 0), Point2(5000, 3500), Point2(0, 3500)];
+      for (var i = 0; i < 4; i++) {
+        final w = doc.createEntity('wall');
+        doc.setPoint(w, 'start', pts[i]);
+        doc.setPoint(w, 'end', pts[(i + 1) % 4]);
+      }
+      doc.setPoint(doc.createEntity('room', name: 'Office'), 'label', const Point2(2500, 1750));
+    });
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export-pdf')));
+    await settleUntil(tester, () => find.byKey(const Key('pdf-preview')).evaluate().isNotEmpty, 'the preview');
+    final state = tester.state<PdfExportDialogState>(find.byType(PdfExportDialog));
+    // A plan: 1:100, monochrome, with its schedule, on A3.
+    expect(state.options.scale, 100);
+    expect(state.options.monochrome, isTrue);
+    expect(state.preview!.layout.table, isNotNull);
+    expect(find.text('A3 · 1:100'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pdf-scale')));
+    await settle(tester);
+    await tester.tap(find.text('1:50').last);
+    await settleUntil(tester, () => state.preview!.layout.scale == 50 && !state.loading, 'the 1:50 preview');
+    expect(find.text('A3 · 1:50'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pdf-export')));
+    await settleUntil(tester, () => dialogs.exported.isNotEmpty, 'the export');
+    final bytes = dialogs.exported['${s.title}.pdf']!;
+    expect(String.fromCharCodes(bytes.take(8)), '%PDF-1.4');
+    expect(find.text('PDF exported at 1:50'), findsOneWidget);
   }, skip: engineSkip);
 
   testWidgets('Plan mode: the 3D preview beside the drawing, or in its place on a phone', (tester) async {

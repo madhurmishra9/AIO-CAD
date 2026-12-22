@@ -160,6 +160,20 @@ class Workspace extends ChangeNotifier {
   DocumentSession exportAsDrawing(DocumentSession s, String title) =>
       _add(DocumentSession(document: s.document.asDrawing(), title: title));
 
+  /// "Export as PDF": the core writes a temporary file, the platform dialog saves its bytes.
+  /// Null if the user cancelled the dialog; else the layout (with the scale used).
+  Future<PdfLayout?> exportPdf(DocumentSession s, PdfOptions o, String savingLabel) async {
+    final dir = await Directory.systemTemp.createTemp('aiocad_pdf');
+    try {
+      final tmp = p.join(dir.path, 'export.pdf');
+      final layout = await presentJob(s.document.exportPdf(tmp, o), savingLabel);
+      final saved = await services.dialogs.exportFile(withExtension(s.title, 'pdf'), await File(tmp).readAsBytes());
+      return saved ? layout : null;
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  }
+
   /// "Export as DXF": the core writes a temporary file, the platform dialog saves its bytes.
   /// Null if the user cancelled the dialog.
   Future<DxfReport?> exportDxf(DocumentSession s, String version, String savingLabel) async {

@@ -374,9 +374,29 @@ AC_API int32_t ac_job_import_dxf_bytes(const uint8_t* data, size_t size, ac_job_
  */
 AC_API int32_t ac_job_export_dxf(ac_document* doc, const char* path, const char* version, ac_job_callback cb,
                                  void* user_data, ac_job** out);
-/** A finished DXF job's report as JSON (see ac_job_import_dxf), per the string-out
- * convention. AC_ERR_STATE while running or for other jobs; "" if the job failed. */
+/** A finished DXF or PDF job's report as JSON (see ac_job_import_dxf and ac_pdf_layout), per
+ * the string-out convention. AC_ERR_STATE while running or for other jobs; "" if the job failed. */
 AC_API int32_t ac_job_report(const ac_job* job, char* buf, size_t capacity, size_t* out_len);
+
+/* PDF export at scale (M3). `options` is JSON (NULL or "" for the defaults):
+ *   {"paper":"A3", "landscape":true, "margin":10, "scale":100 (1:100; 0 fits the page),
+ *    "window":[x0,y0,x1,y1] or null (the drawing's extents), "centre":true, "monochrome":true,
+ *    "title":"", "date":"", "schedule":true}
+ * Paper: A0-A4, Letter, Legal, ANSI-B-ANSI-E. A plan is plotted as its drawing (Plan to Draft),
+ * with its room schedule beside it. The layout is JSON, paper mm:
+ *   {"width","height","frame":[x0,y0,x1,y1],"strip":[..],"table":[..]|null,"area":[..],
+ *    "scale":s,"model":[..]|null (the model mm the area shows),"empty":b}
+ */
+/** The page layout for the committed state, per the string-out convention. [any thread] */
+AC_API int32_t ac_pdf_layout(ac_document* doc, const char* options, char* buf, size_t capacity, size_t* out_len);
+/** Writes a one-page PDF of the committed state, replacing `path` atomically. The report
+ * (ac_job_report) is the layout. */
+AC_API int32_t ac_job_export_pdf(ac_document* doc, const char* path, const char* options, ac_job_callback cb,
+                                 void* user_data, ac_job** out);
+/** The page as a PNG `width_px` wide (64-4096), for the export preview: take it with
+ * ac_job_take_bytes (save token 0); the report (ac_job_report) is the layout. */
+AC_API int32_t ac_job_pdf_preview(ac_document* doc, const char* options, int32_t width_px, ac_job_callback cb,
+                                  void* user_data, ac_job** out);
 
 /**
  * The 256 px PNG thumbnail saved in a .aiocad file, reading only that member (for file lists).

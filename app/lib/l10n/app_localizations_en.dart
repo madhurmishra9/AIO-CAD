@@ -1673,4 +1673,57 @@ class AppLocalizationsEn extends AppLocalizations {
   String drawingTitle(String title) {
     return '$title (drawing)';
   }
+
+  @override
+  String get exportPdf => 'Export as PDF…';
+
+  @override
+  String get pdfDialogTitle => 'Export as PDF';
+
+  @override
+  String get pdfPaper => 'Paper';
+
+  @override
+  String get pdfPortrait => 'Portrait';
+
+  @override
+  String get pdfLandscape => 'Landscape';
+
+  @override
+  String get pdfScale => 'Scale';
+
+  @override
+  String get pdfFit => 'Fit to page';
+
+  @override
+  String get pdfArea => 'Area';
+
+  @override
+  String get pdfExtents => 'The whole drawing';
+
+  @override
+  String get pdfCurrentView => 'The current view';
+
+  @override
+  String get pdfMonochrome => 'Black and grey (monochrome)';
+
+  @override
+  String get pdfSchedule => 'Room schedule beside the plan';
+
+  @override
+  String get pdfTitle => 'Title';
+
+  @override
+  String get pdfExport => 'Export';
+
+  @override
+  String get pdfPreview => 'Preview of the page';
+
+  @override
+  String get pdfNothing => 'Nothing visible to print';
+
+  @override
+  String pdfExported(String scale) {
+    return 'PDF exported at $scale';
+  }
 }

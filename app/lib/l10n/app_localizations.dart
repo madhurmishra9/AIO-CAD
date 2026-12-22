@@ -3119,6 +3119,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{title} (drawing)'**
   String drawingTitle(String title);
+
+  /// No description provided for @exportPdf.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as PDF…'**
+  String get exportPdf;
+
+  /// No description provided for @pdfDialogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as PDF'**
+  String get pdfDialogTitle;
+
+  /// No description provided for @pdfPaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Paper'**
+  String get pdfPaper;
+
+  /// No description provided for @pdfPortrait.
+  ///
+  /// In en, this message translates to:
+  /// **'Portrait'**
+  String get pdfPortrait;
+
+  /// No description provided for @pdfLandscape.
+  ///
+  /// In en, this message translates to:
+  /// **'Landscape'**
+  String get pdfLandscape;
+
+  /// No description provided for @pdfScale.
+  ///
+  /// In en, this message translates to:
+  /// **'Scale'**
+  String get pdfScale;
+
+  /// No description provided for @pdfFit.
+  ///
+  /// In en, this message translates to:
+  /// **'Fit to page'**
+  String get pdfFit;
+
+  /// No description provided for @pdfArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Area'**
+  String get pdfArea;
+
+  /// No description provided for @pdfExtents.
+  ///
+  /// In en, this message translates to:
+  /// **'The whole drawing'**
+  String get pdfExtents;
+
+  /// No description provided for @pdfCurrentView.
+  ///
+  /// In en, this message translates to:
+  /// **'The current view'**
+  String get pdfCurrentView;
+
+  /// No description provided for @pdfMonochrome.
+  ///
+  /// In en, this message translates to:
+  /// **'Black and grey (monochrome)'**
+  String get pdfMonochrome;
+
+  /// No description provided for @pdfSchedule.
+  ///
+  /// In en, this message translates to:
+  /// **'Room schedule beside the plan'**
+  String get pdfSchedule;
+
+  /// No description provided for @pdfTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Title'**
+  String get pdfTitle;
+
+  /// No description provided for @pdfExport.
+  ///
+  /// In en, this message translates to:
+  /// **'Export'**
+  String get pdfExport;
+
+  /// No description provided for @pdfPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview of the page'**
+  String get pdfPreview;
+
+  /// No description provided for @pdfNothing.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing visible to print'**
+  String get pdfNothing;
+
+  /// No description provided for @pdfExported.
+  ///
+  /// In en, this message translates to:
+  /// **'PDF exported at {scale}'**
+  String pdfExported(String scale);
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
