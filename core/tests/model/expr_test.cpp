@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <map>
+#include <numbers>
 
 #include "expr/expr.h"
 
@@ -48,7 +49,7 @@ TEST(Expr, Arithmetic) {
   EXPECT_EQ(evaluate("--3").value, 3);
   EXPECT_EQ(evaluate("1.5e3").value, 1500);
   EXPECT_EQ(evaluate(".5").value, 0.5);
-  EXPECT_DOUBLE_EQ(evaluate("pi").value, M_PI);
+  EXPECT_DOUBLE_EQ(evaluate("pi").value, std::numbers::pi);
 }
 
 TEST(Expr, MetricUnits) {
