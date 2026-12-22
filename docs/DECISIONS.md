@@ -190,11 +190,16 @@ Now that the app is GPL-3.0-or-later (ADR-004), LibreDWG can be linked in-proces
 - A *CAD overlay* subsystem in the core:
   - Screen-space wide-line material: each segment expanded to a quad in the vertex shader; dash pattern evaluated in the fragment shader using a per-vertex accumulated length.
   - Instanced/batched vertex buffers, rebuilt per layer when the layer changes.
-  - Text via multi-channel SDF glyph atlases (msdfgen, MIT; FreeType, FTL; HarfBuzz, MIT).
+  - ~~Text via multi-channel SDF glyph atlases (msdfgen, MIT; FreeType, FTL; HarfBuzz, MIT).~~ *Amended in M2:* text is drawn with single-stroke CAD fonts through the same wide-line pipeline (see below).
   - Hatches triangulated on the CPU (Clipper2 + earcut, both permissive) with a pattern shader.
 - Transient UI chrome (snap markers, magnifier loupe, rubber bands, gizmo labels) is drawn by Flutter on top of the texture. Persistent drawing content (including dimension text) is drawn by the engine, so it never lags a frame behind.
 
 **Consequences.** Significant M2 work. It is planned, not hidden. The fallback if the 50k-entity budget is missed is tiling + LOD (merging sub-pixel entities).
+
+**Amendment (M2, 2026-12-22): stroke fonts instead of SDF text.**
+- Drawing text uses LibreCAD's single-stroke `.lff` fonts: `standard.lff` (ISO 3098, GPL-2.0-or-later) and `simplex.lff` (Hershey, public domain), shipped as app assets.
+- Glyphs are polylines, so text goes through the wide-line pipeline: there's no glyph atlas, and FreeType and HarfBuzz aren't needed on five platforms. Text is exact at any zoom, and the same strokes feed PDF and DXF output later.
+- DXF text styles map onto these fonts. TrueType rendering and complex scripts (right-to-left, shaping) are a known gap (KNOWN_GAPS G22), to be revisited with the M6 drawing sheets.
 
 ---
 
@@ -287,6 +292,59 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 
 ---
 
+## ADR-016 — DXF through libdxfrw (LibreCAD's in-tree copy)
+
+**Status:** Accepted (owner decision, M2 plan, 2026-12-22)
+
+**Context.** M2 needs DXF read and write with round-trip fidelity for the brief's entity list, and "unsupported entities must be preserved on save, not silently dropped" (§4.3).
+
+**Decision.**
+- Use **libdxfrw** (GPL-2.0-or-later, compatible with ADR-004), taken from LibreCAD's repository (`libraries/libdxfrw`) at a pinned commit. That copy is maintained, unlike the standalone repository, and has lossless passthrough hooks (`addRawDxfEntity`, `addRawDxfObject`, `addRawDxfSection`, `writeRawDxfObject`).
+- `tools/fetch_libdxfrw.sh` copies the pinned sources into `.deps/`, checked against a SHA-256 of the file list. The core builds them as a static library with our compiler flags, on every platform. They need only the C++ standard library.
+- An adapter (`core/src/io/dxf_*.cpp`) maps libdxfrw's structures to document entities.
+  - Anything we don't model becomes a `dxf_raw` entity that keeps its group codes, layer and owner block, and is written back in its original section and order.
+  - Handles are reassigned on export.
+- Exports are AC1027 (2013). R12 is optional.
+- The import adapter is fuzzed (libFuzzer) with the same size and entity limits as the `.aiocad` loader.
+- CI validates every exported file with ezdxf's `audit` and with LibreCAD's command-line converter. Neither is shipped.
+
+**Alternatives.** Writing our own DXF reader and writer gives narrower coverage of real files. ODA's libraries are proprietary and paid (ruled out by ADR-004). ezdxf is Python, so it isn't usable in the app.
+
+## ADR-017 — 2D geometry model
+
+**Status:** Accepted (M2)
+
+- 2D entities lie in the document's XY plane, in millimetres, as doubles.
+- **Types:**
+  - `point`, `line`, `arc`, `circle`, `ellipse` (major-axis vector, ratio, parameter range) and `spline` (degree, control points, knots, weights, fit points);
+  - `polyline` (vertices with DXF bulges, closed flag);
+  - `text` (`multiline` for MTEXT), `dimension`, `block` and `insert`;
+  - `dxf_raw` and `variable`.
+- **Tools create plain entities:** rectangles, polygons and slots become closed polylines, as in DXF.
+- **Common properties:** layer, colour (0 = by layer), line type, line weight and a construction flag.
+- **Geometry code** lives in `core/src/geom2d/`, with no OCCT types in its interface.
+  - Line, arc and circle operations are analytic.
+  - Ellipse and spline operations use OCCT `Geom2d`, behind the same interface.
+- **Spatial index:** a uniform grid hash, updated from document change events. It serves picking, snapping and culling.
+- **Undo:** every edit tool is one transaction, so undo works unchanged (ADR-013's diff-based transactions).
+
+## ADR-018 — Expressions, units and variables
+
+**Status:** Accepted (M2)
+
+- **Parser:** a recursive-descent parser in `core/src/expr/`.
+  - Operators `+ - * / ^`, parentheses and unary minus.
+  - Length units mm, cm, m, in (`"`) and ft (`'`), including the ft-in forms `4'6"`, `4' 6-1/2"` and `4'-6"`.
+  - Angle units deg and rad, plus `pi`.
+  - Functions sqrt, abs, min, max, round, floor, ceil, sin, cos, tan, asin, acos, atan and atan2, in degrees.
+- **Units:** values carry a dimension (length exponent, angle flag). A bare number in a length field means the document's units.
+- **Errors** carry a character position, so the UI can point at the bad token.
+- **Variables** are `variable` entities with a name and an expression. Names are identifiers and can't shadow units or functions.
+- **Bindings:** a property can be bound to an expression in the `expr` property map of its entity. Changing a variable re-evaluates every dependent binding inside the same transaction, in dependency order, and cycles are rejected with the chain in the message.
+- **Safety:** expressions are pure. There are no assignments, loops or calls into the host, so a file's expressions can't execute code (brief §6). Input is limited to 4 KiB, and nesting to 64 levels.
+
+---
+
 ## Open decisions (recorded, not yet made)
 
 - **ADR-012 (Open, decide before M5, Part mode): persistent naming / topological naming.** Features reference sub-shapes (faces/edges) that are renumbered when upstream features change. Candidate: history-based naming using OCCT `BRepTools_History` / `Generated()`/`Modified()` maps from each algorithm, plus geometric signatures (surface type, normal, centroid, adjacency) for re-matching, with clear errors when matching fails. A spike is required before M5.
@@ -298,5 +356,10 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
     - Every entity, property and reference is validated through `Document::fromEntities`, the same rules as a commit, so a file can't hold a state the editor couldn't produce. Unknown keys are errors, not ignored.
   - **Untrusted input:** default limits of 512 MiB per file and per member, 256 members, 5 M entities and JSON depth 32. CRC-checked extraction. Fuzzed with libFuzzer (`core/fuzz/`, in CI every push).
   - **Reserved for later schemas:** `thumb.png` (M2, G18) and `shapes/*.bin` (OCCT B-rep cache tagged with the OCCT version, M5). Undo history isn't saved.
+  - **Schema 2 (M2):**
+    - It adds the ADR-017 entity types and the value kinds `point`, `points` (x, y, bulge triples) and `numbers`.
+    - It adds layer lock, line type and line weight, variables, and per-entity expression bindings.
+    - `upgrade(1 → 2)` adds the new document and layer properties with their defaults.
+    - It is the last format change made without asking the owner (brief §1.5: after M2, format changes need approval).
   - **Saving:** crash-safe. Write `<file>.tmp`, flush it (`F_FULLFSYNC` on Apple), rename it over the file, then flush the directory. On Windows: `FlushFileBuffers` + `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`. Destinations that aren't paths (SAF, iOS document URIs) use `ac_document_serialize` and then confirm with a save token.
   - **Crash recovery:** a 30 s autosave snapshot to app-private storage (M1 step 7). The append-only command journal is deferred to M5 (G17).
