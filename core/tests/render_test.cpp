@@ -152,7 +152,30 @@ TEST_F(Render, ResizeProducesFramesOfTheNewSizeWithThePartCentred) {
     ASSERT_GE(maxX, 0) << "nothing drawn at " << rw << "x" << rh;
     EXPECT_NEAR((minX + maxX) / 2.0, rw / 2.0, rw * 0.06) << rw << "x" << rh;
     EXPECT_NEAR((minY + maxY) / 2.0, rh / 2.0, rh * 0.06) << rw << "x" << rh;
+    // Framed again at each size, so the whole part is in view: the first fit (at 320 x 240)
+    // would cut a tall, narrow view's sides.
+    EXPECT_GT(minX, 0) << rw << "x" << rh;
+    EXPECT_LT(maxX, int(rw) - 1) << rw << "x" << rh;
+    EXPECT_GT(minY, 0) << rw << "x" << rh;
+    EXPECT_LT(maxY, int(rh) - 1) << rw << "x" << rh;
   }
+}
+
+TEST_F(Render, ResizeKeepsACameraTheUserMoved) {
+  // Zoomed in until the part fills the view: a resize keeps that, rather than framing it again.
+  ASSERT_EQ(ac_viewport_zoom(vp, 0.25f), AC_OK);
+  ASSERT_EQ(ac_viewport_resize(vp, 300, 500), AC_OK);
+  ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK) << ac_last_error();
+  std::vector<uint8_t> img(size_t(300) * 500 * 4);
+  uint32_t w = 0, h = 0;
+  ASSERT_EQ(ac_viewport_copy_rgba(vp, img.data(), img.size(), &w, &h), AC_OK);
+  int edge = 0;  // part pixels on the left and right edges
+  for (uint32_t y = 0; y < 500; ++y)
+    for (uint32_t x : {0u, 299u}) {
+      const uint8_t* p = &img[(size_t(y) * 300 + x) * 4];
+      edge += !(p[0] > 200 && p[1] > 200);
+    }
+  EXPECT_GT(edge, 50) << "the zoomed camera was reframed by the resize";
 }
 
 TEST(RenderApi, RejectsBadArguments) {

@@ -213,6 +213,9 @@ struct Viewport::Impl {
   float3 target{0, 0, 0};
   float radius = 1.f;
   double yaw = -55.0, pitch = 28.0, distance = 3.0;
+  // The 3D camera is where fitAll() put it: a resize frames the scene again (the first fit can come
+  // before the view has its final size, and a phone can turn), until the camera is orbited or zoomed.
+  bool autoFramed = false;
   // Walk camera (plan preview).
   bool walk = false;
   double3 walkEye{0, 0, 0};
@@ -705,6 +708,7 @@ struct Viewport::Impl {
     const double aspect = double(width) / double(std::max(1u, height));
     const double half = std::min(35.0 * kPi / 360.0, std::atan(std::tan(35.0 * kPi / 360.0) * aspect));
     distance = radius / std::sin(half) * 1.15;
+    autoFramed = true;
     updateCamera();
   }
 
@@ -1040,6 +1044,7 @@ void Viewport::orbit(float yawDeg, float pitchDeg) {
   post([yawDeg, pitchDeg](Impl& i) {
     i.yaw = std::fmod(i.yaw + yawDeg, 360.0);
     i.pitch = std::clamp(i.pitch + pitchDeg, -89.0, 89.0);
+    i.autoFramed = false;
     i.updateCamera();
   });
   requestFrame();
@@ -1049,6 +1054,7 @@ void Viewport::zoom(float factor) {
   if (!(factor > 0) || !std::isfinite(factor)) throw Error(ErrorKind::InvalidArgument, "zoom factor must be > 0");
   post([factor](Impl& i) {
     i.distance = std::clamp(i.distance * factor, double(i.radius) * 0.2, double(i.radius) * 200.0);
+    i.autoFramed = false;
     i.updateCamera();
   });
   requestFrame();
@@ -1062,7 +1068,11 @@ void Viewport::resize(uint32_t w, uint32_t h) {
     i.height = h;
     i.view->setViewport({0, 0, w, h});
     if (i.offscreen) i.createSwapChain(nullptr, false);
-    i.updateCamera();
+    if (i.autoFramed && !i.mode2d && !i.walk) {
+      i.fitAll();
+    } else {
+      i.updateCamera();
+    }
   });
   requestFrame();
 }
