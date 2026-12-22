@@ -106,7 +106,7 @@ TEST(Geom2d, EllipseBasics) {
   const auto cl = closest(r, {10, 10});
   // The closest point's normal points at the query.
   const Vec2 tangent = derivativeAt(r, cl.t);
-  EXPECT_NEAR(dot(tangent, Vec2{10, 10} - cl.point), 0, 1e-6);
+  EXPECT_NEAR(dot(tangent, Vec2{10, 10} - cl.point), 0, 1e-9);
 }
 
 TEST(Geom2d, SplineEvaluation) {

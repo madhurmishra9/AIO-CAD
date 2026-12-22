@@ -147,6 +147,7 @@ double characteristicSize(const Curve& c) {
 
 // Minimises |C(t) - p| on [a, b] (golden section).
 Closest minimise(const Curve& c, Vec2 p, double a, double b) {
+  const double a0 = a, b0 = b;
   constexpr double g = 0.6180339887498949;
   double x1 = b - g * (b - a), x2 = a + g * (b - a);
   double f1 = dist(pointAt(c, x1), p), f2 = dist(pointAt(c, x2), p);
@@ -165,9 +166,29 @@ Closest minimise(const Curve& c, Vec2 p, double a, double b) {
       f2 = dist(pointAt(c, x2), p);
     }
   }
-  const double t = 0.5 * (a + b);
-  const Vec2 q = pointAt(c, t);
-  return {t, q, dist(q, p)};
+  // The distance is flat at its minimum, so the search above only pins t to about sqrt(epsilon).
+  // A few Newton steps on the stationarity condition g(t) = C'(t)·(C(t) - p) = 0 (g' by central
+  // differences) make the foot of the perpendicular exact; a step that leaves [lo, hi] or moves
+  // away is rejected.
+  const double lo = a0, hi = b0;
+  double t = 0.5 * (a + b);
+  Vec2 q = pointAt(c, t);
+  double d = dist(q, p);
+  auto slope = [&](double u) { return dot(derivativeAt(c, u), pointAt(c, u) - p); };
+  const double h = 1e-7 * std::max(1.0, hi - lo);
+  for (int i = 0; i < 4; ++i) {
+    const double dg = (slope(t + h) - slope(t - h)) / (2 * h);
+    if (!(std::abs(dg) > 0)) break;
+    const double tn = t - slope(t) / dg;
+    if (!(tn >= lo && tn <= hi)) break;
+    const Vec2 qn = pointAt(c, tn);
+    const double dn = dist(qn, p);
+    if (dn > d + 1e-12 * (1 + d)) break;  // equal to rounding at the minimum
+    t = tn;
+    q = qn;
+    d = dn;
+  }
+  return {t, q, d};
 }
 
 // Roots of f on the curve's range, found from sign changes between samples, refined by bisection.
