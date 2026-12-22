@@ -780,5 +780,9 @@
   "propNorthAngle": "North (degrees from +X; the whole drawing)",
   "propLabel": "Label",
   "propFinish": "Floor finish",
-  "propSize": "Size"
+  "propSize": "Size",
+  "toolAutoDimensions": "Auto dimensions",
+  "toolAutoDimensionsTip": "Auto dimensions (AD): show or hide the wall dimension strings outside the building",
+  "opAutoDimensionsOn": "Show auto dimensions",
+  "opAutoDimensionsOff": "Hide auto dimensions"
 }

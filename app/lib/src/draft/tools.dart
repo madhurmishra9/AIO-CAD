@@ -133,6 +133,7 @@ enum DraftToolKind {
   plot,
   setbacks,
   north,
+  autoDimensions,
 }
 
 abstract class DraftTool {
@@ -259,6 +260,7 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.plot => PlotTool(host),
   DraftToolKind.setbacks => SetbacksTool(host),
   DraftToolKind.north => NorthTool(host),
+  DraftToolKind.autoDimensions => AutoDimensionsTool(host),
 };
 
 /// Consecutive lines, each its own entity and transaction (as AutoCAD's LINE).

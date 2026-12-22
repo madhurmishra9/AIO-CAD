@@ -146,7 +146,7 @@ if(NOT MSVC)
 endif()
 
 # Plan mode geometry (ADR-019): walls, joins, openings, spaces. No OCCT or Filament.
-add_library(aiocad_plan STATIC src/plan/plan.cpp src/plan/drawing.cpp)
+add_library(aiocad_plan STATIC src/plan/plan.cpp src/plan/drawing.cpp src/plan/dimensions.cpp)
 target_link_libraries(aiocad_plan PUBLIC aiocad_document aiocad_geom2d aiocad_draw2d PRIVATE aiocad_clipper2)
 target_include_directories(aiocad_plan PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 

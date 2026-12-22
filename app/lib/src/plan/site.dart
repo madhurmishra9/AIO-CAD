@@ -303,3 +303,28 @@ class NorthTool extends DraftTool {
     return [PreviewCircle(at, 500), PreviewLine(at, cursor)];
   }
 }
+
+/// Auto dimensions: switches the plan's automatic dimension strings on or off (one undo step).
+class AutoDimensionsTool extends DraftTool {
+  AutoDimensionsTool(super.host) {
+    final on = doc.getBool(AC_ENTITY_DOCUMENT, 'auto_dimensions');
+    host.session.edit(
+      on ? l.opAutoDimensionsOff : l.opAutoDimensionsOn,
+      () => doc.setBool(AC_ENTITY_DOCUMENT, 'auto_dimensions', !on),
+    );
+    finish();
+  }
+
+  @override
+  DraftToolKind get kind => DraftToolKind.autoDimensions;
+  @override
+  String get name => l.toolAutoDimensions;
+  @override
+  String get prompt => '';
+  @override
+  Point2? get lastPoint => null;
+  @override
+  void point(Point2 p) {}
+  @override
+  List<Preview> preview(Point2 cursor) => const [];
+}

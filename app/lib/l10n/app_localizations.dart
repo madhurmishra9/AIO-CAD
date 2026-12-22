@@ -3029,6 +3029,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Size'**
   String get propSize;
+
+  /// No description provided for @toolAutoDimensions.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto dimensions'**
+  String get toolAutoDimensions;
+
+  /// No description provided for @toolAutoDimensionsTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto dimensions (AD): show or hide the wall dimension strings outside the building'**
+  String get toolAutoDimensionsTip;
+
+  /// No description provided for @opAutoDimensionsOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Show auto dimensions'**
+  String get opAutoDimensionsOn;
+
+  /// No description provided for @opAutoDimensionsOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide auto dimensions'**
+  String get opAutoDimensionsOff;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

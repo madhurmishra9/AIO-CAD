@@ -12,6 +12,7 @@
 #include "document/geometry.h"
 #include "draw2d/linetypes.h"
 #include "draw2d/patterns.h"
+#include "plan/dimensions.h"
 
 namespace aiocad::plan {
 
@@ -456,6 +457,19 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
       finish(e.id, std::move(b));
     }
   });
+
+  // ---- automatic dimensions, under the document's id (they aren't entities; not picked)
+  const bool* autoDims = document ? prop<bool>(*document, "auto_dimensions") : nullptr;
+  if (!autoDims || *autoDims) {
+    const draw2d::DimStyle ds = planDimStyle(document);
+    Builder b;
+    for (const doc::Entity& dim : autoDimensions(in, plan, ds.textHeight)) {
+      const Style st = weighted(draw2d::styleOf(scene, dim), kLight);
+      const EntityId layer = layerOf(dim);
+      for (auto& s : draw2d::dimensionStrokes(dim, ds, tol)) b.stroke(layer, st, std::move(s));
+    }
+    if (!b.item.parts.empty()) finish(doc::kDocumentEntity, std::move(b));
+  }
   return out;
 }
 

@@ -89,6 +89,7 @@ const toolAliases = {
   'sb': DraftToolKind.setbacks,
   'setbacks': DraftToolKind.setbacks,
   'north': DraftToolKind.north,
+  'ad': DraftToolKind.autoDimensions,
 };
 
 /// A selection box being dragged (world mm). Left to right selects what is inside (window);

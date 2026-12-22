@@ -416,6 +416,8 @@ TEST_F(RenderDraft, PlanSymbols) {
     EXPECT_EQ(ac_document_set_number(doc, id, "thickness", t), AC_OK);
     return id;
   };
+  // The symbols first, without the automatic dimensions (they widen the zoom-to-fit).
+  ASSERT_EQ(ac_document_set_bool(doc, AC_ENTITY_DOCUMENT, "auto_dimensions", 0), AC_OK);
   const uint64_t south = wall(0, 0, 8000, 0, 230);
   wall(8000, 0, 8000, 5000, 230);
   const uint64_t north = wall(8000, 5000, 0, 5000, 230);
@@ -453,6 +455,25 @@ TEST_F(RenderDraft, PlanSymbols) {
   EXPECT_EQ(picked, south);
   ASSERT_EQ(ac_viewport_pick(vp, 2000, 2400, 200, &picked), AC_OK);
   EXPECT_EQ(picked, room);
+
+  // The automatic dimensions: the chain 1000 mm below the south wall's face (text 2.5 x 100),
+  // the overall 625 mm further. Drawn, never picked.
+  ASSERT_EQ(ac_document_begin(doc, "dims"), AC_OK);
+  ASSERT_EQ(ac_document_set_bool(doc, AC_ENTITY_DOCUMENT, "auto_dimensions", 1), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK);
+  ASSERT_EQ(ac_viewport_set_view_2d(vp, 4000, 1500, 32), AC_OK);  // 12.8 m x 9.6 m
+  frame("plan_dimensions");
+  EXPECT_GT(around(3000, -1115, 1, inked), 0);
+  EXPECT_GT(around(3000, -1740, 1, inked), 0);
+  EXPECT_TRUE(paper(at(3000, -1400)));
+  ASSERT_EQ(ac_viewport_pick(vp, 3000, -1115, 20, &picked), AC_OK);
+  EXPECT_EQ(picked, 0u);
+  // Switched off, they go.
+  ASSERT_EQ(ac_document_begin(doc, "dims"), AC_OK);
+  ASSERT_EQ(ac_document_set_bool(doc, AC_ENTITY_DOCUMENT, "auto_dimensions", 0), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK);
+  frame();
+  EXPECT_EQ(around(3000, -1115, 1, inked), 0);
 }
 
 TEST(RenderDraftPatterns, EveryNamedPattern) {

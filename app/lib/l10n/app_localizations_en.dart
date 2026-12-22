@@ -1625,4 +1625,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get propSize => 'Size';
+
+  @override
+  String get toolAutoDimensions => 'Auto dimensions';
+
+  @override
+  String get toolAutoDimensionsTip =>
+      'Auto dimensions (AD): show or hide the wall dimension strings outside the building';
+
+  @override
+  String get opAutoDimensionsOn => 'Show auto dimensions';
+
+  @override
+  String get opAutoDimensionsOff => 'Hide auto dimensions';
 }

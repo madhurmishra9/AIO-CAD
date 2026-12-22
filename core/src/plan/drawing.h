@@ -2,7 +2,8 @@
 // Plan symbols (ADR-019): the 2D drawing of plan objects from a built plan. Walls show their
 // poché and cut faces (no seams where they join), openings their door leaves and swings or
 // window sills and glass, columns their outline, rooms their name and area, plots their
-// boundary and setbacks, north arrows the document's north. One item per plan object, for
+// boundary and setbacks, north arrows the document's north, and the automatic dimensions (one
+// item under the document's id). One item per plan object, for
 // the renderer, picking, snaps, PDF and DXF.
 #pragma once
 

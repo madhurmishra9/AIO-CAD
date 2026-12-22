@@ -539,6 +539,12 @@ List<(String, List<ToolEntry>)> planToolGroups(AppLocalizations l) => [
   (
     l.groupAnnotate,
     [
+      (
+        kind: DraftToolKind.autoDimensions,
+        icon: Icons.straighten,
+        label: l.toolAutoDimensions,
+        tip: l.toolAutoDimensionsTip,
+      ),
       ...annotateTools(l),
       for (final t in drawTools(l))
         if (t.kind == DraftToolKind.text) t,

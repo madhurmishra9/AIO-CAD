@@ -854,5 +854,18 @@ void main() {
       s.undo();
       expect(() => SetbacksTool(host), throwsA(isA<StateError>()));
     });
+
+    test('auto dimensions switch on and off, one undo step', () {
+      final doc = s.document;
+      expect(doc.getBool(AC_ENTITY_DOCUMENT, 'auto_dimensions'), isTrue);
+      d.submit('ad');
+      expect(d.tool, isNull);
+      expect(doc.getBool(AC_ENTITY_DOCUMENT, 'auto_dimensions'), isFalse);
+      expect(doc.undoLabel, 'Hide auto dimensions');
+      d.submit('ad');
+      expect(doc.getBool(AC_ENTITY_DOCUMENT, 'auto_dimensions'), isTrue);
+      s.undo();
+      expect(doc.getBool(AC_ENTITY_DOCUMENT, 'auto_dimensions'), isFalse);
+    });
   });
 }

@@ -8,6 +8,8 @@
 #include <random>
 
 #include "document/document.h"
+#include "draw2d/dimension.h"
+#include "plan/dimensions.h"
 #include "plan/plan.h"
 
 using namespace aiocad;
@@ -432,3 +434,60 @@ TEST(PlanAreas, TwoHundredWallsBuildQuickly) {
   EXPECT_EQ(p.spaces.size(), size_t(n * n));
   EXPECT_LT(ms, 500);
 }
+
+TEST(PlanDimensions, ChainsAndOverallsOutsideEachSide) {
+  // 8 m x 5 m of 230 mm walls on centre lines, split by a 115 mm wall at x = 4000, a 900 mm
+  // door in the south wall centred at 2000 and an 1800 mm window in the north one at 6000.
+  Input in;
+  in.walls = loop({{0, 0}, {8000, 0}, {8000, 5000}, {0, 5000}});
+  in.walls.push_back(wall(5, {4000, 0}, {4000, 5000}, 115));
+  Opening door;
+  door.id = 10;
+  door.wall = 1;
+  door.offset = 2000;
+  door.width = 900;
+  Opening win;
+  win.id = 11;
+  win.wall = 3;  // drawn from (8000, 5000) to (0, 5000): offset 2000 is at x = 6000
+  win.kind = "window";
+  win.offset = 2000;
+  win.width = 1800;
+  in.openings = {door, win};
+  const Plan p = build(in);
+  const auto dims = autoDimensions(in, p, 250);
+
+  // The measured lengths of one side, in order, and the line they're on (its offset outside).
+  auto side = [&](double rotation, double faceCoord, bool horizontal) {
+    std::vector<std::pair<double, double>> out;  // (gap from the face, length)
+    for (const auto& d : dims) {
+      if (std::get<double>(d.props.at("rotation")) != rotation) continue;
+      const auto& pts = std::get<doc::Points>(d.props.at("points"));
+      const double c0 = horizontal ? pts[0].y : pts[0].x;
+      if (std::abs(c0 - faceCoord) > 1e-6) continue;
+      const double line = horizontal ? pts[2].y : pts[2].x;
+      out.emplace_back(std::abs(line - faceCoord), draw2d::dimensionValue(d));
+    }
+    return out;
+  };
+  using V = std::vector<std::pair<double, double>>;
+  // South: the corners, the door's jambs, the internal wall's faces, then the overall.
+  EXPECT_EQ(side(0, -115, true), (V{{1000, 230}, {1000, 1435}, {1000, 900}, {1000, 1492.5}, {1000, 115},
+                                    {1000, 3827.5}, {1000, 230}, {1625, 8230}}));
+  // North: the window instead of the door.
+  EXPECT_EQ(side(0, 5115, true), (V{{1000, 230}, {1000, 3827.5}, {1000, 115}, {1000, 1042.5}, {1000, 1800},
+                                    {1000, 985}, {1000, 230}, {1625, 8230}}));
+  // East and west: wall corners only.
+  EXPECT_EQ(side(90, -115, false), (V{{1000, 230}, {1000, 4770}, {1000, 230}, {1625, 5230}}));
+  EXPECT_EQ(side(90, 8115, false), (V{{1000, 230}, {1000, 4770}, {1000, 230}, {1625, 5230}}));
+  EXPECT_EQ(dims.size(), 8u + 8u + 4u + 4u);
+
+  // A paper-sized style is drawn x100; a plan-sized one as it is.
+  doc::Entity document;
+  document.props["dim_text_height"] = 2.5;
+  EXPECT_DOUBLE_EQ(planDimStyle(&document).textHeight, 250);
+  document.props["dim_text_height"] = 300.0;
+  EXPECT_DOUBLE_EQ(planDimStyle(&document).textHeight, 300);
+  // Nothing to dimension without walls.
+  EXPECT_TRUE(autoDimensions(Input{}, build(Input{}), 250).empty());
+}
+

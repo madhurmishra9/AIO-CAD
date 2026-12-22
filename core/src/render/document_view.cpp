@@ -289,6 +289,7 @@ struct DocumentView::State {
       if (!objects.empty() || replan) {
         const plan::Input in = plan::inputFrom(objects);
         const plan::Plan built = plan::build(in);
+        u.removed.push_back(doc::kDocumentEntity);  // the automatic dimensions, redrawn below
         plan::DrawOptions popt;
         popt.tolerance = opt.tolerance;
         for (auto& pd : plan::draw(s.scene2d, in, built, popt)) {
@@ -644,7 +645,7 @@ doc::EntityId DocumentView::pick(double x, double y, double tolerance) const {
   double bestD = tolerance;
   s.index.query(geom2d::Box2{p, p}.inflated(tolerance), [&](doc::EntityId id, const geom2d::Box2&) {
     const Drawn& d = s.drawn.at(id);
-    if (!s.pickable(d)) return;
+    if (id == doc::kDocumentEntity || !s.pickable(d)) return;  // the automatic dimensions
     const double dist = draw2d::distanceTo(d.item, p, d.area, filter);
     // Ties (overlapping entities) go to the newest, which is drawn on top.
     if (dist < bestD || (dist == bestD && best != doc::kNoEntity && id > best)) {
@@ -663,7 +664,7 @@ std::vector<doc::EntityId> DocumentView::pickBox(const geom2d::Box2& box, bool c
   std::vector<doc::EntityId> out;
   s.index.query(box, [&](doc::EntityId id, const geom2d::Box2&) {
     const Drawn& d = s.drawn.at(id);
-    if (!s.pickable(d)) return;
+    if (id == doc::kDocumentEntity || !s.pickable(d)) return;  // the automatic dimensions
     if (crossing ? draw2d::crosses(d.item, box, filter) : draw2d::inside(d.item, box, filter)) out.push_back(id);
   });
   std::sort(out.begin(), out.end());
