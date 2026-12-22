@@ -290,4 +290,13 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 ## Open decisions (recorded, not yet made)
 
 - **ADR-012 (Open, decide before M5, Part mode): persistent naming / topological naming.** Features reference sub-shapes (faces/edges) that are renumbered when upstream features change. Candidate: history-based naming using OCCT `BRepTools_History` / `Generated()`/`Modified()` maps from each algorithm, plus geometric signatures (surface type, normal, centroid, adjacency) for re-matching, with clear errors when matching fails. A spike is required before M5.
-- **ADR-013 (Open, decide in M1): document schema v1 (`.aiocad`, ADR-014).** Zip (miniz) with `document.json`, `shapes/*.bin` (OCCT binary B-rep cache tagged with the OCCT version), `thumb.png`, plus an app-private append-only command journal for crash recovery. Schema number + migrations from day one.
+- **ADR-013 (Accepted in M1): document schema v1 (`.aiocad`, ADR-014).** Implemented in `core/src/io/aiocad_file.{h,cpp}`.
+  - **Container:** a zip archive (miniz, deflate). Members are written in a fixed order with a fixed timestamp, so identical documents give identical bytes.
+  - **`manifest.json`:** `{"format":"aiocad","schema":1,"app":"<version>"}`. Readers reject another `format`, and a newer `schema` with "saved by a newer version of AIO-CAD … update the app". Older schemas go through an `upgrade(n → n+1)` chain on `document.json` (`kUpgrades`, empty for schema 1).
+  - **`document.json`:** `{"next_id": N, "entities": [{"id", "type", "name", "props": {"<prop>": {"<kind>": value}}}]}`.
+    - Kinds: `number` (JSON double, round-trips exactly), `int`, `bool`, `string` (UTF-8), `colour` (`"#RRGGBBAA"`), `ref` (entity id).
+    - Every entity, property and reference is validated through `Document::fromEntities`, the same rules as a commit, so a file can't hold a state the editor couldn't produce. Unknown keys are errors, not ignored.
+  - **Untrusted input:** default limits of 512 MiB per file and per member, 256 members, 5 M entities and JSON depth 32. CRC-checked extraction. Fuzzed with libFuzzer (`core/fuzz/`, in CI every push).
+  - **Reserved for later schemas:** `thumb.png` (M2, G18) and `shapes/*.bin` (OCCT B-rep cache tagged with the OCCT version, M5). Undo history isn't saved.
+  - **Saving:** crash-safe. Write `<file>.tmp`, flush it (`F_FULLFSYNC` on Apple), rename it over the file, then flush the directory. On Windows: `FlushFileBuffers` + `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`. Destinations that aren't paths (SAF, iOS document URIs) use `ac_document_serialize` and then confirm with a save token.
+  - **Crash recovery:** a 30 s autosave snapshot to app-private storage (M1 step 7). The append-only command journal is deferred to M5 (G17).

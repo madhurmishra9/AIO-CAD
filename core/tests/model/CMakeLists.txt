@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Model tests: document + file format, no OCCT or Filament. Fast, and built under sanitizers in CI.
+include(FetchContent)
+set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+FetchContent_Declare(googletest
+  GIT_REPOSITORY https://github.com/google/googletest.git
+  GIT_TAG ${GOOGLETEST_TAG}
+  GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(googletest)
+
+add_executable(aiocad_model_tests
+  document_test.cpp
+  io_test.cpp
+)
+target_link_libraries(aiocad_model_tests PRIVATE aiocad_io aiocad_document aiocad_miniz GTest::gtest_main)
+target_include_directories(aiocad_model_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../src")
+target_compile_definitions(aiocad_model_tests PRIVATE AIOCAD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}")
+
+include(GoogleTest)
+gtest_discover_tests(aiocad_model_tests DISCOVERY_TIMEOUT 60)

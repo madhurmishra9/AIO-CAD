@@ -169,6 +169,35 @@ AC_API void ac_document_remove_listener(ac_document* doc, uint64_t token);
 AC_API int32_t ac_document_changed_since(const ac_document* doc, uint64_t revision, uint64_t* ids,
                                          size_t capacity, size_t* out_count, int32_t* out_complete);
 
+/* ---------------------------------------------------------------- .aiocad files
+ * Synchronous and safe on any thread; the UI calls them through jobs (ac_job_*) so it never
+ * blocks. Files are untrusted: malformed, damaged or newer files give AC_ERR_FORMAT with a
+ * message for the user. */
+
+/** Highest .aiocad schema this build reads and the one it writes. */
+AC_API int32_t ac_file_schema_version(void);
+/**
+ * Crash-safe save to a local path: writes "<path>.tmp", flushes it, renames it over `path`.
+ * After a crash the file holds the old or the new document, never a mix. Marks the document
+ * saved (edits made while saving keep it dirty). AC_ERR_IO with the OS reason on failure.
+ */
+AC_API int32_t ac_document_save(ac_document* doc, const char* path);
+AC_API int32_t ac_document_load(const char* path, ac_document** out);
+AC_API int32_t ac_document_load_bytes(const uint8_t* data, size_t size, ac_document** out);
+
+/** An immutable byte buffer owned by the core. */
+typedef struct ac_bytes ac_bytes;
+AC_API const uint8_t* ac_bytes_data(const ac_bytes* bytes);
+AC_API size_t ac_bytes_size(const ac_bytes* bytes);
+AC_API void ac_bytes_destroy(ac_bytes* bytes);
+/**
+ * The document as .aiocad bytes, for destinations that aren't paths (Android SAF, iOS document
+ * URIs). Doesn't change the dirty state: once the bytes are safely written, pass
+ * *out_save_token to ac_document_mark_saved.
+ */
+AC_API int32_t ac_document_serialize(ac_document* doc, ac_bytes** out, uint64_t* out_save_token);
+AC_API void ac_document_mark_saved(ac_document* doc, uint64_t save_token);
+
 /* ---------------------------------------------------------------- viewport */
 
 typedef struct ac_viewport ac_viewport;

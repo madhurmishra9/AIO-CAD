@@ -5,6 +5,7 @@
 #include "aiocad_core.h"
 #include "capi/guard.h"
 #include "capi/handles.h"
+#include "io/aiocad_file.h"
 
 using aiocad::Error;
 using aiocad::ErrorKind;
@@ -47,6 +48,12 @@ int32_t setValue(ac_document* d, uint64_t id, const char* prop, T v) {
     if (!prop) throw Error(ErrorKind::InvalidArgument, "prop is null");
     d->impl->set(id, prop, doc::Value(std::move(v)));
   });
+}
+
+void adopt(std::unique_ptr<doc::Document> loaded, ac_document** out) {
+  auto h = std::make_unique<ac_document>();
+  h->impl = std::shared_ptr<doc::Document>(std::move(loaded));
+  *out = h.release();
 }
 
 }  // namespace
@@ -221,6 +228,50 @@ int32_t ac_document_changed_since(const ac_document* d, uint64_t revision, uint6
     if (out_complete) *out_complete = complete ? 1 : 0;
     for (size_t i = 0; ids && i < changed.size() && i < capacity; ++i) ids[i] = changed[i];
   });
+}
+
+// ---------------------------------------------------------------- files
+
+int32_t ac_file_schema_version(void) { return aiocad::io::kSchemaVersion; }
+
+int32_t ac_document_save(ac_document* d, const char* path) {
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  return withDoc(d, [&] { aiocad::io::saveFile(*d->impl, path); });
+}
+
+int32_t ac_document_load(const char* path, ac_document** out) {
+  if (!out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  *out = nullptr;
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  return guarded([&] { adopt(aiocad::io::loadFile(path), out); });
+}
+
+int32_t ac_document_load_bytes(const uint8_t* data, size_t size, ac_document** out) {
+  if (!out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  *out = nullptr;
+  if (!data && size) return fail(AC_ERR_INVALID_ARGUMENT, "null data");
+  return guarded([&] { adopt(aiocad::io::deserialize(data, size), out); });
+}
+
+const uint8_t* ac_bytes_data(const ac_bytes* b) { return b ? b->data.data() : nullptr; }
+size_t ac_bytes_size(const ac_bytes* b) { return b ? b->data.size() : 0; }
+void ac_bytes_destroy(ac_bytes* b) { delete b; }
+
+int32_t ac_document_serialize(ac_document* d, ac_bytes** out, uint64_t* out_save_token) {
+  if (!out || !out_save_token) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  *out = nullptr;
+  *out_save_token = 0;
+  return withDoc(d, [&] {
+    const doc::SaveSnapshot snap = d->impl->snapshotForSave();
+    auto b = std::make_unique<ac_bytes>();
+    b->data = aiocad::io::serialize(snap);
+    *out_save_token = snap.seq;
+    *out = b.release();
+  });
+}
+
+void ac_document_mark_saved(ac_document* d, uint64_t save_token) {
+  if (d) d->impl->markSavedAt(save_token);
 }
 
 }  // extern "C"

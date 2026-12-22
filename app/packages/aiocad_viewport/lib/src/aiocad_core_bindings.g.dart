@@ -82,6 +82,41 @@ class AiocadCoreBindings {
         int Function(double, double, double, ffi.Pointer<ffi.Double>)
       >();
 
+  ffi.Pointer<ffi.Uint8> ac_bytes_data(ffi.Pointer<ac_bytes> bytes) {
+    return _ac_bytes_data(bytes);
+  }
+
+  late final _ac_bytes_dataPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ac_bytes>)
+        >
+      >('ac_bytes_data');
+  late final _ac_bytes_data = _ac_bytes_dataPtr
+      .asFunction<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ac_bytes>)>();
+
+  void ac_bytes_destroy(ffi.Pointer<ac_bytes> bytes) {
+    return _ac_bytes_destroy(bytes);
+  }
+
+  late final _ac_bytes_destroyPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ac_bytes>)>>(
+        'ac_bytes_destroy',
+      );
+  late final _ac_bytes_destroy = _ac_bytes_destroyPtr
+      .asFunction<void Function(ffi.Pointer<ac_bytes>)>();
+
+  int ac_bytes_size(ffi.Pointer<ac_bytes> bytes) {
+    return _ac_bytes_size(bytes);
+  }
+
+  late final _ac_bytes_sizePtr =
+      _lookup<ffi.NativeFunction<ffi.Size Function(ffi.Pointer<ac_bytes>)>>(
+        'ac_bytes_size',
+      );
+  late final _ac_bytes_size = _ac_bytes_sizePtr
+      .asFunction<int Function(ffi.Pointer<ac_bytes>)>();
+
   void ac_document_abort(ffi.Pointer<ac_document> doc) {
     return _ac_document_abort(doc);
   }
@@ -620,6 +655,70 @@ class AiocadCoreBindings {
         )
       >();
 
+  int ac_document_load(
+    ffi.Pointer<ffi.Char> path,
+    ffi.Pointer<ffi.Pointer<ac_document>> out,
+  ) {
+    return _ac_document_load(path, out);
+  }
+
+  late final _ac_document_loadPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ac_document>>,
+          )
+        >
+      >('ac_document_load');
+  late final _ac_document_load = _ac_document_loadPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Pointer<ac_document>>,
+        )
+      >();
+
+  int ac_document_load_bytes(
+    ffi.Pointer<ffi.Uint8> data,
+    int size,
+    ffi.Pointer<ffi.Pointer<ac_document>> out,
+  ) {
+    return _ac_document_load_bytes(data, size, out);
+  }
+
+  late final _ac_document_load_bytesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Size,
+            ffi.Pointer<ffi.Pointer<ac_document>>,
+          )
+        >
+      >('ac_document_load_bytes');
+  late final _ac_document_load_bytes = _ac_document_load_bytesPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ffi.Uint8>,
+          int,
+          ffi.Pointer<ffi.Pointer<ac_document>>,
+        )
+      >();
+
+  void ac_document_mark_saved(ffi.Pointer<ac_document> doc, int save_token) {
+    return _ac_document_mark_saved(doc, save_token);
+  }
+
+  late final _ac_document_mark_savedPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<ac_document>, ffi.Uint64)
+        >
+      >('ac_document_mark_saved');
+  late final _ac_document_mark_saved = _ac_document_mark_savedPtr
+      .asFunction<void Function(ffi.Pointer<ac_document>, int)>();
+
   int ac_document_redo(ffi.Pointer<ac_document> doc) {
     return _ac_document_redo(doc);
   }
@@ -721,6 +820,57 @@ class AiocadCoreBindings {
       >('ac_document_revision');
   late final _ac_document_revision = _ac_document_revisionPtr
       .asFunction<int Function(ffi.Pointer<ac_document>)>();
+
+  /// Crash-safe save to a local path: writes "<path>.tmp", flushes it, renames it over `path`.
+  /// After a crash the file holds the old or the new document, never a mix. Marks the document
+  /// saved (edits made while saving keep it dirty). AC_ERR_IO with the OS reason on failure.
+  int ac_document_save(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> path,
+  ) {
+    return _ac_document_save(doc, path);
+  }
+
+  late final _ac_document_savePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Pointer<ffi.Char>)
+        >
+      >('ac_document_save');
+  late final _ac_document_save = _ac_document_savePtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, ffi.Pointer<ffi.Char>)
+      >();
+
+  /// The document as .aiocad bytes, for destinations that aren't paths (Android SAF, iOS document
+  /// URIs). Doesn't change the dirty state: once the bytes are safely written, pass
+  /// *out_save_token to ac_document_mark_saved.
+  int ac_document_serialize(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Pointer<ac_bytes>> out,
+    ffi.Pointer<ffi.Uint64> out_save_token,
+  ) {
+    return _ac_document_serialize(doc, out, out_save_token);
+  }
+
+  late final _ac_document_serializePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Pointer<ac_bytes>>,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_document_serialize');
+  late final _ac_document_serialize = _ac_document_serializePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Pointer<ac_bytes>>,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
 
   int ac_document_set_bool(
     ffi.Pointer<ac_document> doc,
@@ -936,6 +1086,18 @@ class AiocadCoreBindings {
           ffi.Pointer<ffi.Size>,
         )
       >();
+
+  /// Highest .aiocad schema this build reads and the one it writes.
+  int ac_file_schema_version() {
+    return _ac_file_schema_version();
+  }
+
+  late final _ac_file_schema_versionPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function()>>(
+        'ac_file_schema_version',
+      );
+  late final _ac_file_schema_version = _ac_file_schema_versionPtr
+      .asFunction<int Function()>();
 
   /// Message for the last failure on the calling thread, or "" if none. [any thread]
   ffi.Pointer<ffi.Char> ac_last_error() {
@@ -1291,6 +1453,9 @@ const int AC_VALUE_NUMBER = 0;
 const int AC_VALUE_REF = 5;
 
 const int AC_VALUE_STRING = 3;
+
+/// An immutable byte buffer owned by the core.
+final class ac_bytes extends ffi.Opaque {}
 
 final class ac_document extends ffi.Opaque {}
 

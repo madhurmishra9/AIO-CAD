@@ -12,6 +12,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
@@ -37,6 +38,13 @@ struct Transaction {
   uint64_t seq = 0;  // unique per committed transaction, for dirty tracking
 };
 
+// What a save writes: a consistent copy plus the undo position it represents.
+struct SaveSnapshot {
+  std::vector<Entity> entities;  // ascending ids
+  EntityId nextId = 1;
+  uint64_t seq = 0;  // pass to markSavedAt() once the file is safely written
+};
+
 class Document {
  public:
   // A new document: the settings entity and layer "0".
@@ -56,7 +64,10 @@ class Document {
   EntityId nextId() const;
   uint64_t revision() const;  // increments on every commit, undo and redo
   bool dirty() const;
+  SaveSnapshot snapshotForSave() const;
   void markSaved();  // the current state is what's on disk
+  // The state of `snap` is on disk; the document stays dirty if it changed since.
+  void markSavedAt(uint64_t seq);
   void markDirty();  // e.g. restored from a recovery file
 
   // --- editing (one thread at a time)

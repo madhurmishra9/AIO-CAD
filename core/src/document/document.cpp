@@ -24,6 +24,42 @@ Entity makeEntity(const TypeSpec& t, EntityId id, std::string name) {
 
 [[noreturn]] void invalid(const std::string& msg) { throw Error(ErrorKind::InvalidArgument, msg); }
 
+// Strict UTF-8 (no overlongs, no surrogates, at most U+10FFFF): names and strings are written
+// to JSON files and shown in the UI.
+bool validUtf8(std::string_view s) {
+  size_t i = 0;
+  while (i < s.size()) {
+    const auto c = static_cast<unsigned char>(s[i]);
+    size_t n = 0;
+    uint32_t cp = 0;
+    if (c < 0x80) {
+      ++i;
+      continue;
+    } else if ((c & 0xE0) == 0xC0) {
+      n = 1;
+      cp = c & 0x1F;
+    } else if ((c & 0xF0) == 0xE0) {
+      n = 2;
+      cp = c & 0x0F;
+    } else if ((c & 0xF8) == 0xF0) {
+      n = 3;
+      cp = c & 0x07;
+    } else {
+      return false;
+    }
+    for (size_t k = 1; k <= n; ++k) {
+      if (i + k >= s.size()) return false;
+      const auto cc = static_cast<unsigned char>(s[i + k]);
+      if ((cc & 0xC0) != 0x80) return false;
+      cp = (cp << 6) | (cc & 0x3F);
+    }
+    static constexpr uint32_t kMin[] = {0, 0x80, 0x800, 0x10000};
+    if (cp < kMin[n] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return false;
+    i += n + 1;
+  }
+  return true;
+}
+
 std::string describe(const Entity& e) {
   return e.type + " '" + e.name + "' (#" + std::to_string(e.id) + ")";
 }
@@ -113,6 +149,22 @@ uint64_t Document::currentSeq() const { return undo_.empty() ? 0 : undo_.back().
 bool Document::dirty() const {
   std::shared_lock lock(mutex_);
   return currentSeq() != savedSeq_;
+}
+
+SaveSnapshot Document::snapshotForSave() const {
+  std::lock_guard edit(editMutex_);
+  std::shared_lock lock(mutex_);
+  SaveSnapshot snap;
+  snap.entities.reserve(entities_.size());
+  for (const auto& [id, e] : entities_) snap.entities.push_back(e);
+  snap.nextId = nextId_;
+  snap.seq = currentSeq();
+  return snap;
+}
+
+void Document::markSavedAt(uint64_t seq) {
+  std::unique_lock lock(mutex_);
+  savedSeq_ = seq;
 }
 
 void Document::markSaved() {
@@ -280,6 +332,7 @@ void Document::validate(const Pending& p) const {
           break;
         }
         case ValueKind::String:
+          if (!validUtf8(std::get<std::string>(v))) invalid(describe(e) + ": '" + ps.name + "' is not valid UTF-8");
           if (!ps.choices.empty() &&
               std::find(ps.choices.begin(), ps.choices.end(), std::get<std::string>(v)) == ps.choices.end()) {
             invalid(describe(e) + ": '" + std::get<std::string>(v) + "' is not a valid " + ps.name);
@@ -297,6 +350,7 @@ void Document::validate(const Pending& p) const {
       }
     }
     if (e.name.size() > 255) invalid(describe(e) + ": name is longer than 255 bytes");
+    if (!validUtf8(e.name)) invalid("entity #" + std::to_string(id) + ": name is not valid UTF-8");
   }
 
   if (layersTouched) {

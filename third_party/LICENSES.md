@@ -13,6 +13,8 @@ The manifest required by ADR-004. AIO-CAD itself is GPL-3.0-or-later (`LICENSE`)
 | Flutter engine and framework | 3.50.3 | BSD-3-Clause | — | |
 | Dart package `ffi` | ^2.1 | BSD-3-Clause | — | |
 | Dart package `material_ui` | ^1.1 | BSD-3-Clause | — | |
+| miniz | 3.0.2 | MIT | static (vendored, `third_party/miniz`) | `.aiocad` zip container |
+| nlohmann/json | 3.12.0 | MIT | header-only (vendored, `third_party/nlohmann_json`) | `.aiocad` JSON members |
 
 ## Planned (not yet included)
 
@@ -21,7 +23,6 @@ The manifest required by ADR-004. AIO-CAD itself is GPL-3.0-or-later (`LICENSE`)
 | PlaneGCS (FreeCAD), or SolveSpace libslvs (GPL-3.0-or-later), compared in the M4 plan | LGPL-2.1+ (shared) | M4 |
 | Eigen | MPL-2.0 (header-only) | with PlaneGCS |
 | Clipper2 | BSL-1.0 | M2 |
-| miniz | MIT | M1 |
 | LibreDWG | GPL-3.0-or-later (built from source, all targets; left out of iOS App Store builds) | after M2 (ADR-005) |
 | msdfgen / FreeType / HarfBuzz | MIT / FTL / MIT | M2 |
 

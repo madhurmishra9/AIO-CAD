@@ -112,3 +112,59 @@ TEST(DocumentCApi, ListenerAndChangedSince) {
   ASSERT_EQ(ac_document_list(doc.d, nullptr, nullptr, 0, &count), AC_OK);
   EXPECT_EQ(count, 2u);
 }
+
+TEST(DocumentCApi, SaveLoadAndBytes) {
+  const std::string path = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/capi_roundtrip.aiocad";
+  ac_document* d = nullptr;
+  ASSERT_EQ(ac_document_create(&d), AC_OK);
+  ASSERT_EQ(ac_document_begin(d, "Add box"), AC_OK);
+  uint64_t box = 0;
+  ASSERT_EQ(ac_document_create_entity(d, "box", "Crate", &box), AC_OK);
+  ASSERT_EQ(ac_document_set_number(d, box, "width", 12.5), AC_OK);
+  ASSERT_EQ(ac_document_commit(d), AC_OK);
+  EXPECT_EQ(ac_document_is_dirty(d), 1);
+
+  EXPECT_EQ(ac_document_save(d, path.c_str()), AC_OK) << ac_last_error();
+  EXPECT_EQ(ac_document_is_dirty(d), 0);
+  ac_document* loaded = nullptr;
+  ASSERT_EQ(ac_document_load(path.c_str(), &loaded), AC_OK) << ac_last_error();
+  double w = 0;
+  EXPECT_EQ(ac_document_get_number(loaded, box, "width", &w), AC_OK);
+  EXPECT_EQ(w, 12.5);
+  EXPECT_EQ(ac_document_is_dirty(loaded), 0);
+  EXPECT_EQ(ac_document_can_undo(loaded), 0);  // history isn't saved
+
+  // Bytes: dirty until the caller confirms the write with the token.
+  ASSERT_EQ(ac_document_begin(d, "Resize"), AC_OK);
+  ASSERT_EQ(ac_document_set_number(d, box, "width", 30.0), AC_OK);
+  ASSERT_EQ(ac_document_commit(d), AC_OK);
+  ac_bytes* bytes = nullptr;
+  uint64_t token = 0;
+  ASSERT_EQ(ac_document_serialize(d, &bytes, &token), AC_OK);
+  EXPECT_EQ(ac_document_is_dirty(d), 1);
+  ac_document* fromBytes = nullptr;
+  ASSERT_EQ(ac_document_load_bytes(ac_bytes_data(bytes), ac_bytes_size(bytes), &fromBytes), AC_OK);
+  EXPECT_EQ(ac_document_get_number(fromBytes, box, "width", &w), AC_OK);
+  EXPECT_EQ(w, 30.0);
+  ac_document_mark_saved(d, token);
+  EXPECT_EQ(ac_document_is_dirty(d), 0);
+  ac_bytes_destroy(bytes);
+
+  // Errors.
+  ac_document* none = reinterpret_cast<ac_document*>(1);
+  EXPECT_EQ(ac_document_load((path + ".missing").c_str(), &none), AC_ERR_IO);
+  EXPECT_EQ(none, nullptr);
+  EXPECT_NE(std::string(ac_last_error()).find("Can't open"), std::string::npos);
+  const uint8_t junk[] = {'P', 'K', 3, 4, 0, 0};
+  EXPECT_EQ(ac_document_load_bytes(junk, sizeof junk, &none), AC_ERR_FORMAT);
+  EXPECT_EQ(ac_document_load_bytes(nullptr, 0, &none), AC_ERR_FORMAT);
+  EXPECT_EQ(ac_document_save(d, ""), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_document_save(nullptr, path.c_str()), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_document_save(d, (std::string(AIOCAD_TEST_OUTPUT_DIR) + "/no/such/dir/x.aiocad").c_str()),
+            AC_ERR_IO);
+  EXPECT_EQ(ac_file_schema_version(), 1);
+
+  ac_document_destroy(fromBytes);
+  ac_document_destroy(loaded);
+  ac_document_destroy(d);
+}

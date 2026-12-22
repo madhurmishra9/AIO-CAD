@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The .aiocad document format, schema 1 (ADR-013). A zip archive holding:
+//   manifest.json   {"format": "aiocad", "schema": 1, "app": "<version>"}
+//   document.json   {"next_id": N, "entities": [{"id", "type", "name", "props": {name: {kind: value}}}]}
+// Reserved for later schemas: thumb.png, shapes/ (OCCT B-rep cache, M5).
+// Files are untrusted input: sizes are bounded, everything is validated, and unknown or newer
+// formats are rejected with a readable error.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "document/document.h"
+
+namespace aiocad::io {
+
+constexpr int kSchemaVersion = 1;
+
+struct LoadLimits {
+  size_t maxFileBytes = size_t(512) << 20;   // whole archive
+  size_t maxEntryBytes = size_t(512) << 20;  // any one uncompressed member
+  size_t maxEntries = 256;                   // zip members
+  size_t maxEntities = 5'000'000;
+  int maxJsonDepth = 32;
+};
+
+// Serialises a snapshot to the bytes of a .aiocad file.
+std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap);
+// Parses .aiocad bytes. Throws Error(Format) for anything malformed, unsupported or newer.
+std::unique_ptr<doc::Document> deserialize(const uint8_t* data, size_t size, const LoadLimits& limits = {});
+
+// document.json alone (used by deserialize; exposed for tests and the JSON fuzzer).
+std::string documentJson(const doc::SaveSnapshot& snap);
+std::unique_ptr<doc::Document> documentFromJson(std::string_view json, int schema, const LoadLimits& limits = {});
+
+// Crash-safe save (atomic_file.h); marks the document saved at the snapshot's position.
+void saveFile(doc::Document& doc, const std::string& path);
+std::unique_ptr<doc::Document> loadFile(const std::string& path, const LoadLimits& limits = {});
+
+}  // namespace aiocad::io

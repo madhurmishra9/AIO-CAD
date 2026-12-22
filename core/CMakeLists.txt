@@ -11,6 +11,10 @@ else()
 endif()
 option(AIOCAD_BUILD_TESTS "Build GoogleTest suite" ${_top})
 option(AIOCAD_WITH_RENDER "Build the Filament viewport" ON)
+# Document model + file format only (no OCCT, no Filament): fast sanitizer and fuzzing builds.
+option(AIOCAD_MODEL_ONLY "Build only the model libraries, their tests and fuzzers" OFF)
+option(AIOCAD_FUZZ "Build libFuzzer targets (clang, implies sanitizers)" OFF)
+set(AIOCAD_SANITIZE "" CACHE STRING "Sanitizers for every target, e.g. address,undefined or thread")
 set(AIOCAD_DEPS_DIR "${CMAKE_CURRENT_LIST_DIR}/../.deps" CACHE PATH "Prebuilt dependencies (tools/*.sh output)")
 get_filename_component(AIOCAD_DEPS_DIR "${AIOCAD_DEPS_DIR}" ABSOLUTE)
 
@@ -30,13 +34,55 @@ else()
   add_compile_options(-ffp-contract=off)
 endif()
 
+if(AIOCAD_SANITIZE)
+  add_compile_options(-fsanitize=${AIOCAD_SANITIZE} -fno-omit-frame-pointer -fno-sanitize-recover=all)
+  add_link_options(-fsanitize=${AIOCAD_SANITIZE})
+endif()
+
 # Linux: clang + libc++ to match Filament's prebuilt libraries (ADR-006).
-if(AIOCAD_TARGET_ID STREQUAL "linux")
+if(AIOCAD_TARGET_ID STREQUAL "linux" AND NOT AIOCAD_MODEL_ONLY)
   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR "Linux builds require clang (Filament prebuilts use libc++). Set CXX=clang++.")
   endif()
   add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>)
   add_link_options(-stdlib=libc++)
+endif()
+
+# ---------------------------------------------------------------- model (no OCCT, no Filament)
+add_library(aiocad_document STATIC
+  src/document/schema.cpp
+  src/document/document.cpp
+)
+target_include_directories(aiocad_document PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+
+# Vendored: miniz (zip) and nlohmann/json, see third_party/VENDORED.md.
+add_library(aiocad_miniz STATIC "${CMAKE_CURRENT_LIST_DIR}/../third_party/miniz/miniz.c")
+target_include_directories(aiocad_miniz SYSTEM PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../third_party/miniz")
+target_compile_definitions(aiocad_miniz PUBLIC MINIZ_NO_STDIO)
+if(NOT MSVC)
+  target_compile_options(aiocad_miniz PRIVATE -w)
+endif()
+
+add_library(aiocad_io STATIC
+  src/io/atomic_file.cpp
+  src/io/aiocad_file.cpp
+)
+target_include_directories(aiocad_io SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
+target_link_libraries(aiocad_io PUBLIC aiocad_document PRIVATE aiocad_miniz)
+target_compile_definitions(aiocad_io PRIVATE AIOCAD_VERSION="${PROJECT_VERSION}")
+
+set_target_properties(aiocad_document aiocad_io aiocad_miniz PROPERTIES
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON C_VISIBILITY_PRESET hidden)
+
+if(AIOCAD_MODEL_ONLY)
+  if(AIOCAD_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests/model)
+  endif()
+  if(AIOCAD_FUZZ)
+    add_subdirectory(fuzz)
+  endif()
+  return()
 endif()
 
 # ---------------------------------------------------------------- OCCT
@@ -60,14 +106,6 @@ target_include_directories(aiocad_geom SYSTEM PUBLIC "${OpenCASCADE_INCLUDE_DIR}
 target_link_libraries(aiocad_geom PUBLIC ${AIOCAD_OCCT_LIBS})
 set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
-# ---------------------------------------------------------------- document model (static, no OCCT)
-add_library(aiocad_document STATIC
-  src/document/schema.cpp
-  src/document/document.cpp
-)
-target_include_directories(aiocad_document PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
-set_target_properties(aiocad_document PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
-
 # ---------------------------------------------------------------- core library (the C ABI)
 add_library(aiocad_core SHARED
   src/capi/aiocad_capi.cpp
@@ -76,7 +114,7 @@ add_library(aiocad_core SHARED
 target_include_directories(aiocad_core
   PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../bindings"
   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src")
-target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_document)
+target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_io)
 target_compile_definitions(aiocad_core PRIVATE AIOCAD_CORE_BUILD AIOCAD_VERSION="${PROJECT_VERSION}")
 set_target_properties(aiocad_core PROPERTIES
   CXX_VISIBILITY_PRESET hidden
@@ -141,5 +179,9 @@ endif()
 # ---------------------------------------------------------------- tests
 if(AIOCAD_BUILD_TESTS)
   enable_testing()
+  add_subdirectory(tests/model)
   add_subdirectory(tests)
+endif()
+if(AIOCAD_FUZZ)
+  add_subdirectory(fuzz)
 endif()
