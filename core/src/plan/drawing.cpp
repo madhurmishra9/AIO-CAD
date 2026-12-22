@@ -11,6 +11,7 @@
 #include "document/document.h"
 #include "document/geometry.h"
 #include "draw2d/linetypes.h"
+#include "draw2d/patterns.h"
 
 namespace aiocad::plan {
 
@@ -346,8 +347,15 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
       c.Execute(C::ClipType::Intersection, C::FillRule::NonZero, tree);
       std::vector<draw2d::Polygon> polys;
       collect(tree, polys);
-      // "solid" and, until hatch patterns are named (step 6), any pattern name: poché.
-      for (auto& p : polys) b.fill(layer, filled(base, kWallFillAlpha), std::move(p));
+      // A pattern name draws the pattern in the poché; "solid" (or an unknown name) fills it.
+      const draw2d::HatchPattern* hp = fill == "solid" ? nullptr : draw2d::hatchPattern(fill);
+      std::vector<Stroke> lines;
+      if (hp && draw2d::patternStrokes(polys, draw2d::placed(hp->families, in.walls[i].fillScale, 0),
+                                       draw2d::kMaxPatternSegments, lines)) {
+        for (auto& s : lines) b.stroke(layer, weighted(base, kLight), std::move(s));
+      } else {
+        for (auto& p : polys) b.fill(layer, filled(base, kWallFillAlpha), std::move(p));
+      }
     }
     const Style cut = weighted(base, kCut);
     for (const auto& [a, c] : edges[i]) b.line(layer, cut, a, c);

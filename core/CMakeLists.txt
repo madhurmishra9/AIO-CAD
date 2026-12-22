@@ -122,6 +122,7 @@ add_library(aiocad_draw2d STATIC
   src/draw2d/index.cpp
   src/draw2d/snap.cpp
   src/draw2d/fill.cpp
+  src/draw2d/patterns.cpp
   "${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp"
 )
 target_link_libraries(aiocad_draw2d PUBLIC aiocad_document PRIVATE aiocad_clipper2)

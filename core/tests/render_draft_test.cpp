@@ -454,3 +454,67 @@ TEST_F(RenderDraft, PlanSymbols) {
   ASSERT_EQ(ac_viewport_pick(vp, 2000, 2400, 200, &picked), AC_OK);
   EXPECT_EQ(picked, room);
 }
+
+TEST(RenderDraftPatterns, EveryNamedPattern) {
+  if (std::getenv("AIOCAD_SKIP_RENDER_TESTS")) GTEST_SKIP() << "AIOCAD_SKIP_RENDER_TESTS set";
+  // The pattern library (LibreCAD's tiles as line families), one square each, saved for review.
+  const char* names[] = {"ANSI31", "ANSI37",   "BRICK",    "AR-B816", "AR-BRSTD", "CONCRETE", "EARTH",
+                         "SAND",   "GRASS",    "SQUARE",   "CROSS",   "HEX",      "HONEYCOMB", "AR-PARQ1",
+                         "AR-HBONE", "DOLMIT", "CLAY",     "ANGLE",   "BOX"};
+  ac_viewport_desc d{};
+  d.width = 1000;
+  d.height = 800;
+  ac_viewport* vp = nullptr;
+  ASSERT_EQ(ac_viewport_create(&d, &vp), AC_OK) << ac_last_error();
+  ac_document* doc = nullptr;
+  ASSERT_EQ(ac_document_create(&doc), AC_OK);
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK);
+  ASSERT_EQ(ac_document_begin(doc, "patterns"), AC_OK);
+  const double s = 300, gap = 60;
+  int k = 0;
+  for (const char* n : names) {
+    const double x = (k % 5) * (s + gap), y = -(k / 5) * (s + gap);
+    uint64_t h = 0;
+    ASSERT_EQ(ac_document_create_entity(doc, "hatch", nullptr, &h), AC_OK);
+    const double v[] = {x, y, 0, x + s, y, 0, x + s, y + s, 0, x, y + s, 0};
+    ASSERT_EQ(ac_document_set_points(doc, h, "vertices", v, 4), AC_OK);
+    ASSERT_EQ(ac_document_set_string(doc, h, "pattern", n), AC_OK) << n;
+    const std::string name = n;
+    const bool ansi = name.rfind("ANSI", 0) == 0, dense = name == "SAND" || name == "HONEYCOMB";
+    ASSERT_EQ(ac_document_set_number(doc, h, "scale", ansi ? 6 : dense ? 2 : 1), AC_OK);
+    ASSERT_EQ(ac_document_set_colour(doc, h, "colour", 0x000000FF), AC_OK);
+    ++k;
+  }
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
+  ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK);
+  std::vector<uint8_t> img(size_t(d.width) * d.height * 4);
+  uint32_t w = 0, hh = 0;
+  ASSERT_EQ(ac_viewport_copy_rgba(vp, img.data(), img.size(), &w, &hh), AC_OK);
+  const std::string path = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/hatch_patterns.ppm";
+  if (FILE* f = std::fopen(path.c_str(), "wb")) {
+    std::fprintf(f, "P6\n%u %u\n255\n", w, hh);
+    for (size_t i = 0; i < size_t(w) * hh; ++i) std::fwrite(&img[i * 4], 1, 3, f);
+    std::fclose(f);
+  }
+  ac_view_2d view{};
+  ASSERT_EQ(ac_viewport_get_view_2d(vp, &view), AC_OK);
+  // Every square has ink and paper: patterned, not tinted.
+  for (int i = 0; i < k; ++i) {
+    const double cx = (i % 5) * (s + gap) + s / 2, cy = -(i / 5) * (s + gap) + s / 2;
+    int ink = 0, paper = 0;
+    for (int dy = -30; dy <= 30; ++dy) {
+      for (int dx = -30; dx <= 30; ++dx) {
+        const int px = int((cx - view.cx) / view.mm_per_pixel + w / 2.0) + dx;
+        const int py = int(hh / 2.0 - (cy - view.cy) / view.mm_per_pixel) + dy;
+        const uint8_t* p = &img[(size_t(py) * w + size_t(px)) * 4];
+        (p[0] < 140 ? ink : paper) += p[0] < 140 || p[0] > 200;
+      }
+    }
+    EXPECT_GT(ink, 20) << names[i];
+    EXPECT_GT(paper, 300) << names[i];
+  }
+  ac_viewport_destroy(vp);
+  ac_document_destroy(doc);
+}

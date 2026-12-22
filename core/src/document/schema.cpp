@@ -339,7 +339,8 @@ std::vector<TypeSpec> makeTypes() {
   t.push_back(planObject("wall", "Wall",
                          {point("start", {0, 0}), point("end", {3000, 0}), length("thickness", 230, true),
                           length("height", 3000, true), string("justification", "centre", {"centre", "left", "right"}),
-                          string("fill", "solid", {}, 64)},  // "none", "solid" or a hatch pattern name
+                          string("fill", "solid", {}, 64),  // "none", "solid" or a hatch pattern name
+                          number("fill_scale", 1, 1e-3, 1e6)},  // the pattern's scale
                          checkWall));
   t.push_back(planObject("opening", "Opening",
                          {ref("wall", "wall", false),

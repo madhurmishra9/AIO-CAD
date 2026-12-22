@@ -60,6 +60,7 @@ void add(Input& in, const doc::Entity& e) {
                       : j == "right" ? Wall::Justification::Right
                                      : Wall::Justification::Centre;
     w.fill = str(e, "fill", "solid");
+    w.fillScale = num(e, "fill_scale", 1);
     w.layer = refOf(e, "layer");
     in.walls.push_back(std::move(w));
   } else if (e.type == "opening") {

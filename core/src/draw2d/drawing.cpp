@@ -8,6 +8,7 @@
 #include "document/geometry.h"
 #include "draw2d/dimension.h"
 #include "draw2d/linetypes.h"
+#include "draw2d/patterns.h"
 #include "error.h"
 
 namespace aiocad::draw2d {
@@ -285,9 +286,26 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
     const std::string* pattern = prop<std::string>(e, "pattern");
     const doc::Numbers* lines = prop<doc::Numbers>(e, "pattern_lines");
     Style st = style;
-    if (pattern && *pattern != "SOLID" && lines && !lines->empty()) {
-      // Pattern lines are stored in world units (DXF): through a block they move with it.
-      std::vector<PatternFamily> families = parsePatternLines(*lines);
+    // Stored pattern lines (DXF) are drawn as stored; otherwise a named pattern at the hatch's
+    // scale and angle. An unknown name with no lines shows as a tint.
+    std::vector<PatternFamily> families;
+    const bool patterned = pattern && *pattern != "SOLID";
+    if (patterned && lines && !lines->empty()) {
+      families = parsePatternLines(*lines);
+    } else if (patterned) {
+      if (const HatchPattern* hp = hatchPattern(*pattern)) {
+        const double sc = num(e, "scale");
+        families = placed(hp->families, sc > 0 ? sc : 1.0, num(e, "angle"));
+      }
+    }
+    if (patterned && families.empty()) {
+      out.simplified = true;
+      st.rgba = (st.rgba & 0xFFFFFF00u) | std::min<uint32_t>(st.rgba & 0xFF, kTintAlpha);
+      addPart(out, layer, st, {}, std::move(area));
+      return;
+    }
+    if (patterned) {
+      // In world units: through a block they move with it.
       for (auto& f : families) {
         const Vec2 dir = m.applyVector(geom2d::polar(f.angle * doc::kDegToRad));
         f.angle = geom2d::angleOf(dir) / doc::kDegToRad;
@@ -309,8 +327,7 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
       addPart(out, layer, st, std::move(strokes), {});
       return;
     }
-    // SOLID, or a named pattern whose lines aren't known: filled.
-    addPart(out, layer, st, {}, std::move(area));
+    addPart(out, layer, st, {}, std::move(area));  // SOLID
     return;
   } else {
     return;  // blocks, raw DXF, settings, plan objects

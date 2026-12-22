@@ -31,6 +31,7 @@ struct Wall {
   double height = 3000;
   enum class Justification { Centre, Left, Right } justification = Justification::Centre;  // where the body lies
   std::string fill = "solid";
+  double fillScale = 1;
   EntityId layer = 0;
 };
 
