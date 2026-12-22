@@ -221,6 +221,7 @@ int ensureLibraryBlock(AiocadDocument doc, LibraryItem item, int layer) {
   }
   final block = doc.createEntity('block', name: name);
   doc.setString(block, 'source', item.source);
+  doc.setNumber(block, 'height', item.height); // the 3D preview's height
   for (final s in item.shapes) {
     final int id;
     switch (s) {

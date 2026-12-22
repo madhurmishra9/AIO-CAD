@@ -165,5 +165,7 @@ double area(const Ring& r);
 double perimeter(const Ring& r);
 double area(const Region& r);  // outer minus holes
 bool contains(const Ring& r, Vec2 p);  // even-odd, boundary counts as inside
+// Polygon booleans on the engine's 1 µm grid (non-zero fill): the subjects united, less the clips.
+std::vector<Region> difference(const std::vector<Ring>& subjects, const std::vector<Ring>& clips);
 
 }  // namespace aiocad::plan

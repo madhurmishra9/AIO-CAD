@@ -24,6 +24,7 @@ add_executable(aiocad_model_tests
   thumbnail_test.cpp
   schema3_test.cpp
   plan_test.cpp
+  plan_mesh_test.cpp
   fill_test.cpp
   plan_drawing_test.cpp
   region_test.cpp

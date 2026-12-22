@@ -8,6 +8,7 @@
 
 #include "document/document.h"
 #include "plan/drawing.h"
+#include "plan/mesh.h"
 #include "plan/plan.h"
 
 using namespace aiocad::plan;
@@ -109,6 +110,17 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       for (const auto& f : part.fills) {
         for (const auto& ring : f) mustBeFinite(ring);
       }
+    }
+  }
+  // The 3D preview: finite, and whole triangles indexing real vertices.
+  const aiocad::plan::Model3D m = aiocad::plan::model3d(in, p, {}, 150);
+  for (const auto& mesh : m.parts) {
+    if (mesh.indices.size() % 3 != 0 || mesh.positions.size() != mesh.normals.size()) __builtin_trap();
+    for (float v : mesh.positions) {
+      if (!std::isfinite(v)) __builtin_trap();
+    }
+    for (uint32_t i : mesh.indices) {
+      if (size_t(i) * 3 >= mesh.positions.size()) __builtin_trap();
     }
   }
   return 0;

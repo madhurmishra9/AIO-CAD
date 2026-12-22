@@ -7,21 +7,10 @@
 
 #include <TopoDS_Shape.hxx>
 
+#include "geom/mesh_data.h"
 #include "progress.h"
 
 namespace aiocad::geom {
-
-struct Mesh {
-  std::vector<float> positions;      // xyz per vertex
-  std::vector<float> normals;        // xyz per vertex, unit length
-  std::vector<uint32_t> indices;     // 3 per triangle, counter-clockwise seen from outside
-  std::vector<float> edgePositions;  // xyz pairs: one line segment per 2 vertices
-  float boundsMin[3] = {0, 0, 0};
-  float boundsMax[3] = {0, 0, 0};
-
-  size_t triangleCount() const { return indices.size() / 3; }
-  size_t edgeSegmentCount() const { return edgePositions.size() / 6; }
-};
 
 struct MeshParams {
   double linearDeflection = 0.1;   // mm

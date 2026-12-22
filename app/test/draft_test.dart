@@ -697,6 +697,7 @@ void main() {
       expect(doc.getNumber(first, 'rotation'), closeTo(0, 1e-9)); // its depth points away from the wall
       final block = doc.getRef(first, 'block').id;
       expect(doc.getString(block, 'source'), 'library:bed_double');
+      expect(doc.getNumber(block, 'height'), 500); // shown in 3D
       expect(doc.entityName(block), 'Double bed');
       final layer = doc.getRef(first, 'layer').id;
       expect(doc.entityName(layer), 'A-FURN');

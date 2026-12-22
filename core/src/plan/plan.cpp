@@ -616,6 +616,13 @@ Plan build(const Input& in) {
   return plan;
 }
 
+std::vector<Region> difference(const std::vector<Ring>& subjects, const std::vector<Ring>& clips) {
+  C::Paths64 s, c;
+  for (const Ring& r : subjects) s.push_back(toC(r));
+  for (const Ring& r : clips) c.push_back(toC(r));
+  return regions(C::ClipType::Difference, s, c);
+}
+
 Schedule schedule(const Plan& p) {
   Schedule s;
   s.floorBuiltUpArea = p.floorBuiltUpArea;

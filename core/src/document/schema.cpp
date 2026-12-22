@@ -303,7 +303,8 @@ std::vector<TypeSpec> makeTypes() {
                "Block",
                false,
                {point("base", {0, 0}),
-                string("source", "", {}, 128)}});  // schema 3: "library:<id>" for library blocks
+                string("source", "", {}, 128),  // schema 3: "library:<id>" for library blocks
+                nonNegativeLength("height", 0)}});  // schema 3: the 3D preview's height; 0: none
   // DXF content AIO-CAD doesn't model, kept verbatim for export (ADR-016).
   t.push_back({"dxf_raw",
                "DXF data",
