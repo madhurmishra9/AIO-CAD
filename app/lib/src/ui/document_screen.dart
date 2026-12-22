@@ -131,7 +131,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       builder: (context) => SafeArea(
         child: Wrap(
           children: [
-            for (final t in [...drawTools(l), ...modifyTools(l)])
+            for (final t in [for (final g in toolGroups(l)) ...g.$2])
               SizedBox(
                 width: 96,
                 child: _ToolButton(
@@ -438,6 +438,8 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               unawaited(_switchDocument());
                             case 'units':
                               unawaited(_units());
+                            case 'dimstyle':
+                              unawaited(dimensionStyleDialog(context, s));
                             case 'fit':
                               _viewport.fitAll();
                             case 'close':
@@ -462,6 +464,12 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             value: 'units',
                             child: Text(l.unitsMenu(s.units)),
                           ),
+                          if (_drafting)
+                            PopupMenuItem(
+                              key: const Key('menu-dimstyle'),
+                              value: 'dimstyle',
+                              child: Text(l.dimStyleMenu),
+                            ),
                           PopupMenuItem(value: 'fit', child: Text(l.fitView)),
                           PopupMenuItem(key: const Key('menu-close'), value: 'close', child: Text(l.closeDocument)),
                           PopupMenuItem(value: 'about', child: Text(l.about)),
@@ -814,20 +822,20 @@ class _DraftRail extends StatelessWidget {
   final DraftController draft;
   final ValueChanged<DraftToolKind> onTool;
 
-  /// Height of the labelled single column: tools at 62 px plus the two group headings.
-  static double _columnHeight(int tools) => tools * 64.0 + 2 * 36;
+  /// Height of the labelled single column: tools at 62 px plus the group headings.
+  static double _columnHeight(int tools, int groups) => tools * 64.0 + groups * 36;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme.labelSmall;
-    final groups = [(l.groupDraw, drawTools(l)), (l.groupModify, modifyTools(l))];
+    final groups = toolGroups(l);
     final count = groups.fold(0, (n, g) => n + g.$2.length);
     return LayoutBuilder(
       builder: (context, constraints) {
         // Too short for one labelled column: two columns of icons, names in tooltips.
-        final twoColumns = constraints.maxHeight < _columnHeight(count);
+        final twoColumns = constraints.maxHeight < _columnHeight(count, groups.length);
         return Material(
           color: scheme.surfaceContainerLow,
           child: SizedBox(
@@ -842,7 +850,7 @@ class _DraftRail extends StatelessWidget {
                   children: [
                     for (final (name, tools) in groups) ...[
                       Padding(
-                        padding: const EdgeInsets.only(top: 10, bottom: 4),
+                        padding: EdgeInsets.only(top: twoColumns ? 6 : 10, bottom: twoColumns ? 2 : 4),
                         child: Text(name, textAlign: TextAlign.center, style: text),
                       ),
                       if (twoColumns)
@@ -855,6 +863,7 @@ class _DraftRail extends StatelessWidget {
                                 margin: const EdgeInsets.all(1),
                                 child: IconButton(
                                   key: Key('tool-${t.kind.name}'),
+                                  visualDensity: VisualDensity.compact,
                                   tooltip: t.tip,
                                   icon: Icon(t.icon),
                                   onPressed: () => onTool(t.kind),

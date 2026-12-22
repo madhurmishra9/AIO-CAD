@@ -181,6 +181,7 @@ class ValueField extends StatefulWidget {
     this.numeric = false,
     this.multiline = false,
     this.helper,
+    this.clearOnCommit = false,
   });
 
   final String label;
@@ -191,6 +192,9 @@ class ValueField extends StatefulWidget {
 
   /// Shown under the field (an expression's current value).
   final String? helper;
+
+  /// An action rather than a value (a multiplier): the text goes back to [value] once applied.
+  final bool clearOnCommit;
 
   /// Throws to reject the text; the message is shown under the field.
   final void Function(String text) onCommit;
@@ -238,6 +242,7 @@ class ValueFieldState extends State<ValueField> {
     }
     try {
       widget.onCommit(text);
+      if (widget.clearOnCommit) _text.text = widget.value;
       setState(() => _error = null);
     } on AiocadCoreException catch (e) {
       setState(() => _error = e.message);

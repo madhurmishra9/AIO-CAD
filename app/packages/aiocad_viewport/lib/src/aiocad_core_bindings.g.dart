@@ -117,6 +117,45 @@ class AiocadCoreBindings {
   late final _ac_bytes_size = _ac_bytes_sizePtr
       .asFunction<int Function(ffi.Pointer<ac_bytes>)>();
 
+  /// A dimension's text as drawn (the measured value in the document's units and precision, or its
+  /// override), and what it measures: mm, or degrees for an angular dimension (NaN if degenerate).
+  /// out_value may be null.
+  int ac_dimension_text(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+    ffi.Pointer<ffi.Double> out_value,
+  ) {
+    return _ac_dimension_text(doc, id, buf, capacity, out_len, out_value);
+  }
+
+  late final _ac_dimension_textPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+            ffi.Pointer<ffi.Double>,
+          )
+        >
+      >('ac_dimension_text');
+  late final _ac_dimension_text = _ac_dimension_textPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<ffi.Double>,
+        )
+      >();
+
   void ac_document_abort(ffi.Pointer<ac_document> doc) {
     return _ac_document_abort(doc);
   }

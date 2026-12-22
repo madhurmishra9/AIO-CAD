@@ -331,3 +331,34 @@ TEST_F(RenderDraft, FiftyThousandEntities) {
   EXPECT_LT(editMs, 5000);
   EXPECT_LT(pickMs, 5);
 }
+
+TEST_F(RenderDraft, Dimensions) {
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_begin(doc, "dims"), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, AC_ENTITY_DOCUMENT, "dim_text_height", 8), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, AC_ENTITY_DOCUMENT, "dim_arrow_size", 8), AC_OK);
+  line(0, 0, 160, 0);
+  uint64_t dim = 0;
+  ASSERT_EQ(ac_document_create_entity(doc, "dimension", nullptr, &dim), AC_OK);
+  ASSERT_EQ(ac_document_set_string(doc, dim, "kind", "aligned"), AC_OK);
+  const double pts[] = {0, 0, 0, 160, 0, 0, 80, 40, 0};
+  ASSERT_EQ(ac_document_set_points(doc, dim, "points", pts, 3), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_set_colour(doc, dim, "colour", 0x000000FF), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  frame("draft_dimension");
+
+  EXPECT_TRUE(dark(at(40, 40)) || around(40, 40, 1, dark) > 0);   // the dimension line
+  EXPECT_TRUE(around(0, 20, 1, dark) > 0);                        // an extension line
+  // "160" above the line, centred: ink between y = 41 and 49, little beyond.
+  int ink = 0;
+  for (double y = 41.5; y < 49; y += view.mm_per_pixel) {
+    for (double x = 66; x < 94; x += view.mm_per_pixel) ink += dark(at(x, y));
+  }
+  EXPECT_GT(ink, 30);
+  // The arrowheads are filled: the middle of one is dark.
+  EXPECT_TRUE(around(4, 40, 1, dark) >= 3);
+  uint64_t picked = 0;
+  ASSERT_EQ(ac_viewport_pick(vp, 120, 40.2, 1.0, &picked), AC_OK);
+  EXPECT_EQ(picked, dim);
+}

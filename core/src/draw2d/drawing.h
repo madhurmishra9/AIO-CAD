@@ -66,8 +66,8 @@ struct DrawOptions {
   double ltscale = 1.0;     // the document's line type scale (the viewport applies it)
 };
 
-// The drawing of one entity: lines, curves, polylines, points, text and inserts. Other types
-// (dimensions until M2 step 10, raw DXF, blocks themselves) draw nothing.
+// The drawing of one entity: lines, curves, polylines, points, text, dimensions and inserts.
+// Other types (raw DXF, blocks themselves) draw nothing.
 Item draw(const Scene& scene, const doc::Entity& e, const DrawOptions& opt);
 
 // The resolved style of an entity (through its layer; `byBlock` is the insert's style inside a

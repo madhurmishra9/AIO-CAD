@@ -393,6 +393,14 @@ class AiocadDocument implements Finalizable {
   String entityType(int id) => _core.readString((b, c, l) => _raw.ac_document_entity_type(_p, id, b, c, l));
   String entityName(int id) => _core.readString((b, c, l) => _raw.ac_document_entity_name(_p, id, b, c, l));
 
+  /// A dimension's text as drawn, and what it measures: mm, or degrees for an angular one (NaN
+  /// if its points are degenerate).
+  ({String text, double value}) dimensionText(int id) => using((arena) {
+        final v = arena<Double>();
+        final text = _core.readString((b, c, l) => _raw.ac_dimension_text(_p, id, b, c, l, v));
+        return (text: text, value: v.value);
+      });
+
   ValueKind kindOf(int id, String prop) => using((arena) {
         final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
         final out = arena<Int32>();

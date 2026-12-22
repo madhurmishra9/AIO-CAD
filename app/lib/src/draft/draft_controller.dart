@@ -50,6 +50,20 @@ const toolAliases = {
   'extend': DraftToolKind.extend,
   'f': DraftToolKind.fillet,
   'fillet': DraftToolKind.fillet,
+  'dli': DraftToolKind.dimLinear,
+  'dimlinear': DraftToolKind.dimLinear,
+  'dal': DraftToolKind.dimAligned,
+  'dimaligned': DraftToolKind.dimAligned,
+  'dan': DraftToolKind.dimAngular,
+  'dimangular': DraftToolKind.dimAngular,
+  'dra': DraftToolKind.dimRadius,
+  'dimradius': DraftToolKind.dimRadius,
+  'ddi': DraftToolKind.dimDiameter,
+  'dimdiameter': DraftToolKind.dimDiameter,
+  'mea': DraftToolKind.measure,
+  'measuregeom': DraftToolKind.measure,
+  'di': DraftToolKind.measure,
+  'dist': DraftToolKind.measure,
 };
 
 /// A selection box being dragged (world mm). Left to right selects what is inside (window);

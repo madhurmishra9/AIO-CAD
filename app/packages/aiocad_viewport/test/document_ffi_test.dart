@@ -206,5 +206,28 @@ void main() {
       expect(() => doc.scale([v], 0, Point2.zero), throwsA(isA<AiocadCoreException>()));
       doc.dispose();
     });
+
+    test('dimension text follows the units and precision', () {
+      final doc = AiocadDocument.create(core);
+      late int d, a;
+      doc.edit('dims', () {
+        d = doc.createEntity('dimension');
+        doc.setPoints(d, 'points', const [PointW(0, 0), PointW(3822.7, 0), PointW(0, 500)]);
+        a = doc.createEntity('dimension');
+        doc.setString(a, 'kind', 'angular');
+        doc.setPoints(a, 'points', const [PointW(0, 0), PointW(10, 0), PointW(0, 10), PointW(5, 5)]);
+      });
+      expect(doc.dimensionText(d).text, '3822.7');
+      expect(doc.dimensionText(d).value, closeTo(3822.7, 1e-9));
+      expect(doc.dimensionText(a).text, '90\u00B0');
+      doc.edit('units', () {
+        doc.setString(AC_ENTITY_DOCUMENT, 'units', 'ft-in');
+        doc.setInt(AC_ENTITY_DOCUMENT, 'dim_precision', 1);
+      });
+      expect(doc.dimensionText(d).text, '12\'-6.5"');
+      final line = doc.edit('line', () => doc.createEntity('line'));
+      expect(() => doc.dimensionText(line), throwsA(isA<AiocadCoreException>()));
+      doc.dispose();
+    });
   }, skip: skip);
 }

@@ -287,7 +287,9 @@ class DraftPropertiesPanel extends StatelessWidget {
           num('rotation', l.propRotation, ExprExpect.angle),
         ];
       case 'dimension':
+        final measured = doc.dimensionText(id);
         return [
+          info('${l.propMeasured}: ${measured.text}'),
           ValueField(
             key: Key('prop-text-$id'),
             label: l.propDimText,
@@ -672,3 +674,70 @@ class LayersAndVariables extends StatelessWidget {
     );
   }
 }
+
+/// The document's one dimension style (M2): sizes as expression fields, precision, and a
+/// multiplier for all sizes at once (as AutoCAD's DIMSCALE, but applied to the values).
+Future<void> dimensionStyleDialog(BuildContext context, DocumentSession s) => showDialog<void>(
+  context: context,
+  builder: (context) {
+    final l = AppLocalizations.of(context);
+    const id = AC_ENTITY_DOCUMENT;
+    const sizes = ['dim_text_height', 'dim_arrow_size', 'dim_text_gap', 'dim_ext_offset', 'dim_ext_beyond'];
+    String label(String p) => switch (p) {
+      'dim_text_height' => l.dimTextHeight,
+      'dim_arrow_size' => l.dimArrowSize,
+      'dim_text_gap' => l.dimTextGap,
+      'dim_ext_offset' => l.dimExtOffset,
+      _ => l.dimExtBeyond,
+    };
+    return AlertDialog(
+      title: Text(l.dimStyle),
+      content: SizedBox(
+        width: 360,
+        child: ListenableBuilder(
+          listenable: s,
+          builder: (context, _) => SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final p in sizes) NumberPropField(session: s, id: id, prop: p, label: label(p)),
+                DropdownButtonFormField<int>(
+                  key: const Key('dim_precision'),
+                  initialValue: s.document.getInt(id, 'dim_precision'),
+                  decoration: InputDecoration(labelText: l.dimPrecision, isDense: true),
+                  items: [for (var i = 0; i <= 8; ++i) DropdownMenuItem(value: i, child: Text('$i'))],
+                  onChanged: (v) {
+                    if (v == null) return;
+                    _guard(context, () => s.edit(l.opDimStyle, () => s.document.setInt(id, 'dim_precision', v)));
+                  },
+                ),
+                const SizedBox(height: 8),
+                ValueField(
+                  key: const Key('dimScaleAll'),
+                  label: l.dimScaleAll,
+                  value: '',
+                  helper: l.dimScaleHint,
+                  numeric: true,
+                  clearOnCommit: true,
+                  onCommit: (text) {
+                    if (text.trim().isEmpty) return;
+                    final f = AiocadCore.instance!
+                        .evaluate(text, document: s.document, expect: ExprExpect.number)
+                        .value;
+                    if (!(f > 0)) throw FormatException(l.draftScalePositive);
+                    s.edit(l.opDimStyle, () {
+                      for (final p in sizes) {
+                        s.document.setNumber(id, p, s.document.getNumber(id, p) * f);
+                      }
+                    });
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l.close))],
+    );
+  },
+);

@@ -443,6 +443,35 @@ void main() {
     expect(s.selection, isEmpty);
   }, skip: engineSkip);
 
+  testWidgets('Dimension style: sizes and the multiplier', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    expect(find.byKey(const Key('tool-dimLinear')), findsOneWidget);
+    expect(find.byKey(const Key('tool-measure')), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-dimstyle')));
+    await tabs(tester);
+    final scale = find.descendant(of: find.byKey(const Key('dimScaleAll')), matching: find.byType(EditableText));
+    await tester.enterText(scale, '100');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height'), 250);
+    expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_ext_beyond'), 125);
+    expect(tester.widget<EditableText>(scale).controller.text, ''); // applied once, not on blur
+    final height = find.byKey(const Key('prop-dim_text_height-$AC_ENTITY_DOCUMENT'));
+    await tester.enterText(find.descendant(of: height, matching: find.byType(EditableText)), '300');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height'), 300);
+    s.undo();
+    expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height'), 250);
+  }, skip: engineSkip);
+
   testWidgets('Draft mode on a phone: Draw sheet, keyboard toggle', (tester) async {
     final app = await start(tester, size: const Size(390, 844));
     await tester.tap(find.byKey(const Key('newDocument')));

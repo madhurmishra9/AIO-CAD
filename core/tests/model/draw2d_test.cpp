@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "document/document.h"
+#include "draw2d/dimension.h"
 #include "draw2d/drawing.h"
 #include "draw2d/index.h"
 #include "draw2d/snap.h"
@@ -376,4 +377,102 @@ TEST(Draw2d, Snaps) {
   r = at(1003, 996);
   EXPECT_EQ(r.kind, kSnapNone);
   EXPECT_EQ(r.point, (geom2d::Vec2{1003, 996}));
+}
+
+TEST(Draw2d, DimensionValuesAndText) {
+  EXPECT_EQ(formatLength(1250.5, "mm", 2), "1250.5");
+  EXPECT_EQ(formatLength(1250, "mm", 2), "1250");
+  EXPECT_EQ(formatLength(1234.567, "mm", 2), "1234.57");
+  EXPECT_EQ(formatLength(1250, "cm", 1), "125");
+  EXPECT_EQ(formatLength(2500, "m", 3), "2.5");
+  EXPECT_EQ(formatLength(88.9, "in", 2), "3.5\"");
+  EXPECT_EQ(formatLength(6096, "ft-in", 2), "20'-0\"");
+  EXPECT_EQ(formatLength(3822.7, "ft-in", 2), "12'-6.5\"");
+  EXPECT_EQ(formatLength(304.79, "ft-in", 0), "1'-0\"");  // 11.9996" rounds up to a foot
+  EXPECT_EQ(formatAngle(45, 2), "45\u00B0");
+
+  Document d;
+  d.begin("dims");
+  auto dim = [&](const char* kind, doc::Points p, double rot = 0, const char* text = "") {
+    const auto id = d.create("dimension");
+    d.set(id, "kind", std::string(kind));
+    d.set(id, "points", p);
+    d.set(id, "rotation", rot);
+    d.set(id, "text", std::string(text));
+    return id;
+  };
+  const auto lin = dim("linear", {{0, 0, 0}, {30, 40, 0}, {0, 60, 0}});
+  const auto ver = dim("linear", {{0, 0, 0}, {30, 40, 0}, {-10, 0, 0}}, 90);
+  const auto ali = dim("aligned", {{0, 0, 0}, {30, 40, 0}, {-8, 6, 0}});
+  const auto ang = dim("angular", {{0, 0, 0}, {10, 0, 0}, {0, 10, 0}, {7, 7, 0}});
+  const auto reflex = dim("angular", {{0, 0, 0}, {10, 0, 0}, {0, 10, 0}, {-7, -7, 0}});
+  const auto rad = dim("radial", {{0, 0, 0}, {25, 0, 0}, {10, 10, 0}});
+  const auto dia = dim("diameter", {{-25, 0, 0}, {25, 0, 0}, {0, 0, 0}}, 0, "<> TYP");
+  const auto over = dim("aligned", {{0, 0, 0}, {30, 40, 0}, {-8, 6, 0}}, 0, "WALL");
+  d.commit();
+  const auto e = [&](doc::EntityId id) { return *d.get(id); };
+  EXPECT_DOUBLE_EQ(dimensionValue(e(lin)), 30);
+  EXPECT_DOUBLE_EQ(dimensionValue(e(ver)), 40);
+  EXPECT_DOUBLE_EQ(dimensionValue(e(ali)), 50);
+  EXPECT_NEAR(dimensionValue(e(ang)), 90, 1e-12);
+  EXPECT_NEAR(dimensionValue(e(reflex)), 270, 1e-12);
+  EXPECT_DOUBLE_EQ(dimensionValue(e(rad)), 25);
+  EXPECT_DOUBLE_EQ(dimensionValue(e(dia)), 50);
+
+  const auto docEntity = d.get(doc::kDocumentEntity);
+  DimStyle st = DimStyle::of(docEntity ? &*docEntity : nullptr);
+  EXPECT_EQ(st.textHeight, 2.5);
+  EXPECT_EQ(dimensionText(e(lin), st), "30");
+  EXPECT_EQ(dimensionText(e(ang), st), "90\u00B0");
+  EXPECT_EQ(dimensionText(e(rad), st), "R25");
+  EXPECT_EQ(dimensionText(e(dia), st), "\u00D850 TYP");
+  EXPECT_EQ(dimensionText(e(over), st), "WALL");
+  st.units = "ft-in";
+  EXPECT_EQ(dimensionText(e(ali), st), "0'-1.97\"");
+
+  // Geometry: the linear dimension line sits at y = 60 from x = 0 to 30; extension lines start
+  // the offset away from the measured points and run the overshoot past the line.
+  const auto ls = dimensionStrokes(e(lin), DimStyle{}, 0.01);
+  ASSERT_FALSE(ls.empty());
+  const auto has = [&](geom2d::Vec2 a, geom2d::Vec2 b) {
+    return std::any_of(ls.begin(), ls.end(), [&](const Stroke& s) {
+      return s.size() == 2 && geom2d::dist(s[0], a) < 1e-9 && geom2d::dist(s[1], b) < 1e-9;
+    });
+  };
+  EXPECT_TRUE(has({0, 0.625}, {0, 61.25}));
+  EXPECT_TRUE(has({30, 40.625}, {30, 61.25}));
+  EXPECT_TRUE(has({0, 60}, {30, 60}));
+  const auto box = boxOf(ls);
+  EXPECT_NEAR(box.min.x, 0, 1e-9);  // the arrows point out from inside the extension lines
+  EXPECT_NEAR(box.max.x, 30, 1e-9);
+  EXPECT_GT(box.max.y, 62);  // text above the line: 60 + gap + cap height
+  EXPECT_LT(box.max.y, 60 + 0.625 + 2.5 / 3 + 2.5 + 0.01);  // gap, descender, cap height
+
+  // A short dimension puts its arrows outside.
+  const auto shortDim = [&] {
+    doc::Entity x = e(lin);
+    x.props["points"] = doc::Points{{0, 0, 0}, {4, 0, 0}, {0, 10, 0}};
+    return dimensionStrokes(x, DimStyle{}, 0.01);
+  }();
+  EXPECT_LT(boxOf(shortDim).min.x, -4);
+
+  // Angular: the arc's radius is |p3|; the reflex one goes round the other way.
+  const auto as = dimensionStrokes(e(ang), DimStyle{}, 0.001);
+  const auto rb = boxOf(dimensionStrokes(e(reflex), DimStyle{}, 0.001));
+  EXPECT_NEAR(boxOf(as).min.x, 0, 0.5);  // only the first quadrant (and the arrows)
+  EXPECT_LT(rb.min.x, -9.8);
+  EXPECT_LT(rb.min.y, -9.8);
+
+  // Radial with the text outside: the leader runs from the circle out to it.
+  const auto rs = dimensionStrokes(e(rad), DimStyle{}, 0.01);
+  EXPECT_TRUE(std::any_of(rs.begin(), rs.end(), [](const Stroke& s) {
+    return s.size() == 2 && geom2d::dist(s[0], {0, 0}) < 1e-9 &&
+           geom2d::dist(s[1], geom2d::Vec2{25, 25} / std::sqrt(2.0)) < 1e-9;
+  }));
+
+  // Drawn through the scene with the document's style; picking finds it.
+  const Scene sc = sceneOf(d);
+  const Item it = draw(sc, e(lin), DrawOptions{});
+  EXPECT_FALSE(it.parts.empty());
+  EXPECT_TRUE(it.bounds.contains({15, 60}));
 }

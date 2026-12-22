@@ -393,5 +393,153 @@ void main() {
       d.submit('l');
       expect(d.grips, isEmpty);
     });
+
+    List<PointW> pts(int id) => s.document.getPoints(id, 'points');
+
+    test('linear, aligned and typed-offset dimensions', () {
+      d.submit('dli');
+      d.submit('0,0');
+      d.submit('30,40');
+      // Above the points: horizontal, measuring 30.
+      d.aim(const Point2(15, 60));
+      expect(d.tool!.preview(const Point2(15, 60)).whereType<PreviewLabel>().single.text, '30');
+      d.submit('15,60');
+      final h = all('dimension').single;
+      expect(s.document.getString(h, 'kind'), 'linear');
+      expect(s.document.getNumber(h, 'rotation'), 0);
+      expect(s.document.dimensionText(h).text, '30');
+      // Beside them: vertical. A typed number is the offset from the points, on the cursor side.
+      d.submit('dli');
+      d.submit('0,0');
+      d.submit('30,40');
+      d.aim(const Point2(50, 20));
+      d.submit('10');
+      final v = all('dimension').last;
+      expect(s.document.getNumber(v, 'rotation'), 90);
+      expect(pts(v)[2].x, closeTo(40, 1e-9));
+      expect(s.document.dimensionText(v).text, '40');
+      // The Vertical option overrides the cursor.
+      d.submit('dli');
+      d.submit('0,0');
+      d.submit('30,40');
+      expect(d.submit('v'), isTrue);
+      d.submit('15,60');
+      expect(s.document.getNumber(all('dimension').last, 'rotation'), 90);
+      // Aligned, and by picking a line after Enter.
+      d.submit('dal');
+      d.submit('0,0');
+      d.submit('30,40');
+      d.submit('-8,6');
+      expect(s.document.dimensionText(all('dimension').last).text, '50');
+      final ln = s.edit('line', () {
+        final id = s.document.createEntity('line');
+        s.document.setPoint(id, 'end', const Point2(0, 25.4));
+        return id;
+      });
+      d.submit('dal');
+      d.enter();
+      expect(d.tool!.picksEntity, isTrue);
+      (d.tool as LinearDimTool).pickEntity(ln, const Point2(0, 10));
+      d.submit('-5,10');
+      s.setUnits('Units', 'in');
+      expect(s.document.dimensionText(all('dimension').last).text, '1"');
+      expect(all('dimension'), hasLength(5));
+      s.undo();
+      s.undo();
+      expect(all('dimension'), hasLength(4));
+    });
+
+    test('angular, radius and diameter dimensions', () {
+      int line(Point2 a, Point2 b) => s.edit('line', () {
+        final id = s.document.createEntity('line');
+        s.document.setPoint(id, 'start', a);
+        s.document.setPoint(id, 'end', b);
+        return id;
+      });
+      final a = line(const Point2(0, 0), const Point2(100, 0));
+      final b = line(const Point2(10, 10), const Point2(50, 50));
+      d.submit('dan');
+      final t = d.tool as AngularDimTool;
+      t.pickEntity(a, const Point2(80, 0));
+      t.pickEntity(b, const Point2(40, 40));
+      d.submit('30,10'); // inside the 45° sector
+      final ang = all('dimension').single;
+      expect(s.document.dimensionText(ang).text, '45°');
+      expect(pts(ang)[0].x, closeTo(0, 1e-9)); // the crossing is the vertex
+      // By points, on the other side: the reflex angle.
+      d.submit('dan');
+      d.enter();
+      d.submit('0,0');
+      d.submit('10,0');
+      d.submit('0,10');
+      d.submit('-5,-5');
+      expect(s.document.dimensionText(all('dimension').last).text, '270°');
+      // Parallel lines are refused.
+      d.submit('dan');
+      (d.tool as AngularDimTool).pickEntity(a, const Point2(10, 0));
+      final c = line(const Point2(0, 5), const Point2(10, 5));
+      expect(() => (d.tool as AngularDimTool).pickEntity(c, const Point2(5, 5)), throwsStateError);
+      d.escape();
+
+      final circle = s.edit('circle', () {
+        final id = s.document.createEntity('circle');
+        s.document.setPoint(id, 'centre', const Point2(200, 0));
+        s.document.setNumber(id, 'radius', 12.5);
+        return id;
+      });
+      d.submit('dra');
+      expect(() => (d.tool as RadialDimTool).pickEntity(a, Point2.zero), throwsStateError);
+      (d.tool as RadialDimTool).pickEntity(circle, const Point2(212.5, 0));
+      d.submit('230,20');
+      expect(s.document.dimensionText(all('dimension').last).text, 'R12.5');
+      d.submit('ddi');
+      (d.tool as RadialDimTool).pickEntity(circle, const Point2(212.5, 0));
+      d.submit('200,5');
+      final dia = all('dimension').last;
+      expect(s.document.dimensionText(dia).text, 'Ø25');
+      expect(pts(dia)[0].y, closeTo(-12.5, 1e-9)); // the diameter runs toward the text
+    });
+
+    test('measure distance, angle, area by points and by object', () {
+      d.submit('mea');
+      final m = d.tool as MeasureTool;
+      d.submit('0,0');
+      d.submit('30,40');
+      expect(m.info, 'Distance = 50 mm, ΔX = 30, ΔY = 40, angle 53.1301°');
+      expect(d.tool, same(m)); // it repeats
+      expect(d.submit('a'), isTrue);
+      d.submit('0,0');
+      d.submit('10,0');
+      d.submit('0,-10');
+      expect(m.info, 'Angle = 90°');
+      expect(d.submit('ar'), isTrue);
+      expect(m.mode, MeasureMode.area);
+      for (final p in ['0,0', '100,0', '100,50', '0,50']) {
+        d.submit(p);
+      }
+      d.enter();
+      expect(m.info, 'Area = 5000 mm², perimeter = 300 mm');
+      expect(d.submit('o'), isTrue);
+      expect(m.picksEntity, isTrue);
+      final pl = s.edit('pl', () {
+        final id = s.document.createEntity('polyline');
+        // A 20 × 10 slot: two straight sides and two half circles.
+        s.document.setPoints(id, 'vertices', const [PointW(0, 0), PointW(20, 0, 1), PointW(20, 10), PointW(0, 10, 1)]);
+        s.document.setBool(id, 'closed', true);
+        return id;
+      });
+      m.pickEntity(pl, Point2.zero);
+      final area = 20 * 10 + math.pi * 25;
+      final perimeter = 40 + 2 * math.pi * 5;
+      expect(m.info, 'Area = ${area.toStringAsFixed(2)} mm², perimeter = ${perimeter.toStringAsFixed(3)} mm');
+      s.setUnits('Units', 'm');
+      d.submit('d');
+      d.submit('0,0');
+      d.submit('1.5,2');
+      expect(m.info, startsWith('Distance = 2.5 m'));
+      expect(s.document.canUndo, isTrue);
+      d.escape();
+      expect(d.tool, isNull);
+    });
   });
 }

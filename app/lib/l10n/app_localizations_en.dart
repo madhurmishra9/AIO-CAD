@@ -855,4 +855,172 @@ class AppLocalizationsEn extends AppLocalizations {
   String badExpression(String message) {
     return 'Not a valid value: $message';
   }
+
+  @override
+  String get groupAnnotate => 'Annotate';
+
+  @override
+  String get groupMeasure => 'Measure';
+
+  @override
+  String get toolDimLinear => 'Linear';
+
+  @override
+  String get toolDimAligned => 'Aligned';
+
+  @override
+  String get toolDimAngular => 'Angular';
+
+  @override
+  String get toolDimRadius => 'Radius';
+
+  @override
+  String get toolDimDiameter => 'Diameter';
+
+  @override
+  String get toolMeasure => 'Measure';
+
+  @override
+  String get toolDimLinearTip => 'Linear dimension (DLI): horizontal or vertical';
+
+  @override
+  String get toolDimAlignedTip => 'Aligned dimension (DAL): parallel to the points';
+
+  @override
+  String get toolDimAngularTip => 'Angular dimension (DAN): between two lines';
+
+  @override
+  String get toolDimRadiusTip => 'Radius dimension (DRA)';
+
+  @override
+  String get toolDimDiameterTip => 'Diameter dimension (DDI)';
+
+  @override
+  String get toolMeasureTip => 'Measure (MEA, DI): distance, angle, area';
+
+  @override
+  String get promptDimFirst => 'Specify first extension line origin or <select object>:';
+
+  @override
+  String get promptDimSecond => 'Specify second extension line origin:';
+
+  @override
+  String get promptDimObject => 'Select a line to dimension:';
+
+  @override
+  String get promptDimLocation => 'Specify dimension line location:';
+
+  @override
+  String get promptAngularFirst => 'Select first line or <specify vertex>:';
+
+  @override
+  String get promptAngularSecond => 'Select second line:';
+
+  @override
+  String get promptAngularVertex => 'Specify angle vertex:';
+
+  @override
+  String get promptAngularLeg1 => 'Specify first angle endpoint:';
+
+  @override
+  String get promptAngularLeg2 => 'Specify second angle endpoint:';
+
+  @override
+  String get promptAngularArc => 'Specify dimension arc location:';
+
+  @override
+  String get promptDimCircle => 'Select arc or circle:';
+
+  @override
+  String get promptMeasureArea => 'Specify next point, or press Enter to total:';
+
+  @override
+  String get promptMeasureObject => 'Select a circle, closed polyline or ellipse:';
+
+  @override
+  String get optionHorizontal => 'Horizontal';
+
+  @override
+  String get optionVertical => 'Vertical';
+
+  @override
+  String get optionDistance => 'Distance';
+
+  @override
+  String get optionAngle => 'Angle';
+
+  @override
+  String get optionArea => 'Area';
+
+  @override
+  String get optionObject => 'Object';
+
+  @override
+  String get draftPickLine => 'Pick a line';
+
+  @override
+  String get draftPickCircle => 'Pick a circle or arc';
+
+  @override
+  String get draftPickClosed => 'Pick a circle, closed polyline or full ellipse';
+
+  @override
+  String get draftParallel => 'The lines are parallel';
+
+  @override
+  String get draftPickAwayFromVertex => 'Pick the lines away from where they meet';
+
+  @override
+  String get draftSamePoint => 'That is the same point';
+
+  @override
+  String get propMeasured => 'Measured';
+
+  @override
+  String measureDistance(String distance, String dx, String dy, String angle) {
+    return 'Distance = $distance, ΔX = $dx, ΔY = $dy, angle $angle';
+  }
+
+  @override
+  String measureAngle(String angle) {
+    return 'Angle = $angle';
+  }
+
+  @override
+  String measureArea(String area, String perimeter) {
+    return 'Area = $area, perimeter = $perimeter';
+  }
+
+  @override
+  String get dimStyleMenu => 'Dimension style…';
+
+  @override
+  String get dimStyle => 'Dimension style';
+
+  @override
+  String get dimTextHeight => 'Text height';
+
+  @override
+  String get dimArrowSize => 'Arrow size';
+
+  @override
+  String get dimTextGap => 'Text gap';
+
+  @override
+  String get dimExtOffset => 'Extension line offset';
+
+  @override
+  String get dimExtBeyond => 'Extension beyond dimension line';
+
+  @override
+  String get dimPrecision => 'Decimal places';
+
+  @override
+  String get dimScaleAll => 'Scale all sizes ×';
+
+  @override
+  String get dimScaleHint => 'For a drawing at 1:100, multiply by 100';
+
+  @override
+  String get opDimStyle => 'Change dimension style';
 }

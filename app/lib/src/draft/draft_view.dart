@@ -302,6 +302,8 @@ class _CommandBarState extends State<CommandBar> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (tool?.info case final info?)
+                  SelectableText(info, key: const Key('toolResult'), style: theme.textTheme.titleSmall),
                 Row(
                   children: [
                     Expanded(
@@ -467,6 +469,28 @@ List<ToolEntry> drawTools(AppLocalizations l) => [
   (kind: DraftToolKind.rectangle, icon: Icons.rectangle_outlined, label: l.toolRectangle, tip: l.toolRectangleTip),
   (kind: DraftToolKind.point, icon: Icons.scatter_plot_outlined, label: l.toolPoint, tip: l.toolPointTip),
   (kind: DraftToolKind.text, icon: Icons.text_fields, label: l.toolText, tip: l.toolTextTip),
+];
+
+/// The Annotate tools (dimensions).
+List<ToolEntry> annotateTools(AppLocalizations l) => [
+  (kind: DraftToolKind.dimLinear, icon: Icons.space_bar, label: l.toolDimLinear, tip: l.toolDimLinearTip),
+  (kind: DraftToolKind.dimAligned, icon: Icons.call_made, label: l.toolDimAligned, tip: l.toolDimAlignedTip),
+  (kind: DraftToolKind.dimAngular, icon: Icons.square_foot, label: l.toolDimAngular, tip: l.toolDimAngularTip),
+  (kind: DraftToolKind.dimRadius, icon: Icons.adjust, label: l.toolDimRadius, tip: l.toolDimRadiusTip),
+  (kind: DraftToolKind.dimDiameter, icon: Icons.blur_circular, label: l.toolDimDiameter, tip: l.toolDimDiameterTip),
+];
+
+/// The Measure tool.
+List<ToolEntry> measureTools(AppLocalizations l) => [
+  (kind: DraftToolKind.measure, icon: Icons.straighten, label: l.toolMeasure, tip: l.toolMeasureTip),
+];
+
+/// The tool groups of the rail and the phone sheet.
+List<(String, List<ToolEntry>)> toolGroups(AppLocalizations l) => [
+  (l.groupDraw, drawTools(l)),
+  (l.groupModify, modifyTools(l)),
+  (l.groupAnnotate, annotateTools(l)),
+  (l.groupMeasure, measureTools(l)),
 ];
 
 /// The Modify tools.

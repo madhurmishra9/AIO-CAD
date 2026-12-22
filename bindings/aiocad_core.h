@@ -228,6 +228,14 @@ AC_API int32_t ac_edit_offset(ac_document* doc, uint64_t source, double distance
 AC_API int32_t ac_edit_fillet(ac_document* doc, uint64_t a, double pick_ax, double pick_ay, uint64_t b, double pick_bx,
                               double pick_by, double radius, uint64_t* out_arc);
 
+/**
+ * A dimension's text as drawn (the measured value in the document's units and precision, or its
+ * override), and what it measures: mm, or degrees for an angular dimension (NaN if degenerate).
+ * out_value may be null.
+ */
+AC_API int32_t ac_dimension_text(const ac_document* doc, uint64_t id, char* buf, size_t capacity, size_t* out_len,
+                                 double* out_value);
+
 /* ---------------------------------------------------------------- expressions (ADR-018) */
 
 /* What a field holds (ac_expr_eval `expect`). */

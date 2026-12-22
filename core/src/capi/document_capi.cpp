@@ -5,6 +5,7 @@
 #include "aiocad_core.h"
 #include "capi/guard.h"
 #include "capi/handles.h"
+#include "draw2d/dimension.h"
 #include "expr/expr.h"
 #include "io/aiocad_file.h"
 
@@ -150,6 +151,18 @@ int32_t ac_document_entity_type(const ac_document* d, uint64_t id, char* buf, si
 
 int32_t ac_document_entity_name(const ac_document* d, uint64_t id, char* buf, size_t capacity, size_t* out_len) {
   return withDoc(d, [&] { copyOut(entity(d, id).name, buf, capacity, out_len); });
+}
+
+int32_t ac_dimension_text(const ac_document* d, uint64_t id, char* buf, size_t capacity, size_t* out_len,
+                          double* out_value) {
+  return withDoc(d, [&] {
+    const doc::Entity e = entity(d, id);
+    if (e.type != "dimension") throw Error(ErrorKind::InvalidArgument, "not a dimension");
+    const std::optional<doc::Entity> settings = d->impl->get(doc::kDocumentEntity);
+    const aiocad::draw2d::DimStyle style = aiocad::draw2d::DimStyle::of(settings ? &*settings : nullptr);
+    copyOut(aiocad::draw2d::dimensionText(e, style), buf, capacity, out_len);
+    if (out_value) *out_value = aiocad::draw2d::dimensionValue(e);
+  });
 }
 
 int32_t ac_document_get_kind(const ac_document* d, uint64_t id, const char* prop, int32_t* out_kind) {

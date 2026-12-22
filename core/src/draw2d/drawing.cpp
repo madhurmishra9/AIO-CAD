@@ -6,6 +6,7 @@
 
 #include "document/document.h"
 #include "document/geometry.h"
+#include "draw2d/dimension.h"
 #include "draw2d/linetypes.h"
 #include "error.h"
 
@@ -270,8 +271,10 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
       }
     }
     return;
+  } else if (e.type == "dimension") {
+    strokes = dimensionStrokes(e, DimStyle::of(scene.find(doc::kDocumentEntity)), tol);
   } else {
-    return;  // dimensions (M2 step 10), blocks, raw DXF, settings
+    return;  // blocks, raw DXF, settings
   }
   if (strokes.empty()) return;
   transformStrokes(strokes, m);

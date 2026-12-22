@@ -1637,6 +1637,330 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not a valid value: {message}'**
   String badExpression(String message);
+
+  /// No description provided for @groupAnnotate.
+  ///
+  /// In en, this message translates to:
+  /// **'Annotate'**
+  String get groupAnnotate;
+
+  /// No description provided for @groupMeasure.
+  ///
+  /// In en, this message translates to:
+  /// **'Measure'**
+  String get groupMeasure;
+
+  /// No description provided for @toolDimLinear.
+  ///
+  /// In en, this message translates to:
+  /// **'Linear'**
+  String get toolDimLinear;
+
+  /// No description provided for @toolDimAligned.
+  ///
+  /// In en, this message translates to:
+  /// **'Aligned'**
+  String get toolDimAligned;
+
+  /// No description provided for @toolDimAngular.
+  ///
+  /// In en, this message translates to:
+  /// **'Angular'**
+  String get toolDimAngular;
+
+  /// No description provided for @toolDimRadius.
+  ///
+  /// In en, this message translates to:
+  /// **'Radius'**
+  String get toolDimRadius;
+
+  /// No description provided for @toolDimDiameter.
+  ///
+  /// In en, this message translates to:
+  /// **'Diameter'**
+  String get toolDimDiameter;
+
+  /// No description provided for @toolMeasure.
+  ///
+  /// In en, this message translates to:
+  /// **'Measure'**
+  String get toolMeasure;
+
+  /// No description provided for @toolDimLinearTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Linear dimension (DLI): horizontal or vertical'**
+  String get toolDimLinearTip;
+
+  /// No description provided for @toolDimAlignedTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Aligned dimension (DAL): parallel to the points'**
+  String get toolDimAlignedTip;
+
+  /// No description provided for @toolDimAngularTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Angular dimension (DAN): between two lines'**
+  String get toolDimAngularTip;
+
+  /// No description provided for @toolDimRadiusTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Radius dimension (DRA)'**
+  String get toolDimRadiusTip;
+
+  /// No description provided for @toolDimDiameterTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Diameter dimension (DDI)'**
+  String get toolDimDiameterTip;
+
+  /// No description provided for @toolMeasureTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Measure (MEA, DI): distance, angle, area'**
+  String get toolMeasureTip;
+
+  /// No description provided for @promptDimFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify first extension line origin or <select object>:'**
+  String get promptDimFirst;
+
+  /// No description provided for @promptDimSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify second extension line origin:'**
+  String get promptDimSecond;
+
+  /// No description provided for @promptDimObject.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a line to dimension:'**
+  String get promptDimObject;
+
+  /// No description provided for @promptDimLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify dimension line location:'**
+  String get promptDimLocation;
+
+  /// No description provided for @promptAngularFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Select first line or <specify vertex>:'**
+  String get promptAngularFirst;
+
+  /// No description provided for @promptAngularSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Select second line:'**
+  String get promptAngularSecond;
+
+  /// No description provided for @promptAngularVertex.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify angle vertex:'**
+  String get promptAngularVertex;
+
+  /// No description provided for @promptAngularLeg1.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify first angle endpoint:'**
+  String get promptAngularLeg1;
+
+  /// No description provided for @promptAngularLeg2.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify second angle endpoint:'**
+  String get promptAngularLeg2;
+
+  /// No description provided for @promptAngularArc.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify dimension arc location:'**
+  String get promptAngularArc;
+
+  /// No description provided for @promptDimCircle.
+  ///
+  /// In en, this message translates to:
+  /// **'Select arc or circle:'**
+  String get promptDimCircle;
+
+  /// No description provided for @promptMeasureArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify next point, or press Enter to total:'**
+  String get promptMeasureArea;
+
+  /// No description provided for @promptMeasureObject.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a circle, closed polyline or ellipse:'**
+  String get promptMeasureObject;
+
+  /// No description provided for @optionHorizontal.
+  ///
+  /// In en, this message translates to:
+  /// **'Horizontal'**
+  String get optionHorizontal;
+
+  /// No description provided for @optionVertical.
+  ///
+  /// In en, this message translates to:
+  /// **'Vertical'**
+  String get optionVertical;
+
+  /// No description provided for @optionDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Distance'**
+  String get optionDistance;
+
+  /// No description provided for @optionAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'Angle'**
+  String get optionAngle;
+
+  /// No description provided for @optionArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Area'**
+  String get optionArea;
+
+  /// No description provided for @optionObject.
+  ///
+  /// In en, this message translates to:
+  /// **'Object'**
+  String get optionObject;
+
+  /// No description provided for @draftPickLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a line'**
+  String get draftPickLine;
+
+  /// No description provided for @draftPickCircle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a circle or arc'**
+  String get draftPickCircle;
+
+  /// No description provided for @draftPickClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a circle, closed polyline or full ellipse'**
+  String get draftPickClosed;
+
+  /// No description provided for @draftParallel.
+  ///
+  /// In en, this message translates to:
+  /// **'The lines are parallel'**
+  String get draftParallel;
+
+  /// No description provided for @draftPickAwayFromVertex.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the lines away from where they meet'**
+  String get draftPickAwayFromVertex;
+
+  /// No description provided for @draftSamePoint.
+  ///
+  /// In en, this message translates to:
+  /// **'That is the same point'**
+  String get draftSamePoint;
+
+  /// No description provided for @propMeasured.
+  ///
+  /// In en, this message translates to:
+  /// **'Measured'**
+  String get propMeasured;
+
+  /// No description provided for @measureDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Distance = {distance}, ΔX = {dx}, ΔY = {dy}, angle {angle}'**
+  String measureDistance(String distance, String dx, String dy, String angle);
+
+  /// No description provided for @measureAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'Angle = {angle}'**
+  String measureAngle(String angle);
+
+  /// No description provided for @measureArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Area = {area}, perimeter = {perimeter}'**
+  String measureArea(String area, String perimeter);
+
+  /// No description provided for @dimStyleMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Dimension style…'**
+  String get dimStyleMenu;
+
+  /// No description provided for @dimStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'Dimension style'**
+  String get dimStyle;
+
+  /// No description provided for @dimTextHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Text height'**
+  String get dimTextHeight;
+
+  /// No description provided for @dimArrowSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrow size'**
+  String get dimArrowSize;
+
+  /// No description provided for @dimTextGap.
+  ///
+  /// In en, this message translates to:
+  /// **'Text gap'**
+  String get dimTextGap;
+
+  /// No description provided for @dimExtOffset.
+  ///
+  /// In en, this message translates to:
+  /// **'Extension line offset'**
+  String get dimExtOffset;
+
+  /// No description provided for @dimExtBeyond.
+  ///
+  /// In en, this message translates to:
+  /// **'Extension beyond dimension line'**
+  String get dimExtBeyond;
+
+  /// No description provided for @dimPrecision.
+  ///
+  /// In en, this message translates to:
+  /// **'Decimal places'**
+  String get dimPrecision;
+
+  /// No description provided for @dimScaleAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Scale all sizes ×'**
+  String get dimScaleAll;
+
+  /// No description provided for @dimScaleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'For a drawing at 1:100, multiply by 100'**
+  String get dimScaleHint;
+
+  /// No description provided for @opDimStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'Change dimension style'**
+  String get opDimStyle;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

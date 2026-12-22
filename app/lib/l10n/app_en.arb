@@ -496,5 +496,92 @@
         "type": "String"
       }
     }
-  }
+  },
+  "groupAnnotate": "Annotate",
+  "groupMeasure": "Measure",
+  "toolDimLinear": "Linear",
+  "toolDimAligned": "Aligned",
+  "toolDimAngular": "Angular",
+  "toolDimRadius": "Radius",
+  "toolDimDiameter": "Diameter",
+  "toolMeasure": "Measure",
+  "toolDimLinearTip": "Linear dimension (DLI): horizontal or vertical",
+  "toolDimAlignedTip": "Aligned dimension (DAL): parallel to the points",
+  "toolDimAngularTip": "Angular dimension (DAN): between two lines",
+  "toolDimRadiusTip": "Radius dimension (DRA)",
+  "toolDimDiameterTip": "Diameter dimension (DDI)",
+  "toolMeasureTip": "Measure (MEA, DI): distance, angle, area",
+  "promptDimFirst": "Specify first extension line origin or <select object>:",
+  "promptDimSecond": "Specify second extension line origin:",
+  "promptDimObject": "Select a line to dimension:",
+  "promptDimLocation": "Specify dimension line location:",
+  "promptAngularFirst": "Select first line or <specify vertex>:",
+  "promptAngularSecond": "Select second line:",
+  "promptAngularVertex": "Specify angle vertex:",
+  "promptAngularLeg1": "Specify first angle endpoint:",
+  "promptAngularLeg2": "Specify second angle endpoint:",
+  "promptAngularArc": "Specify dimension arc location:",
+  "promptDimCircle": "Select arc or circle:",
+  "promptMeasureArea": "Specify next point, or press Enter to total:",
+  "promptMeasureObject": "Select a circle, closed polyline or ellipse:",
+  "optionHorizontal": "Horizontal",
+  "optionVertical": "Vertical",
+  "optionDistance": "Distance",
+  "optionAngle": "Angle",
+  "optionArea": "Area",
+  "optionObject": "Object",
+  "draftPickLine": "Pick a line",
+  "draftPickCircle": "Pick a circle or arc",
+  "draftPickClosed": "Pick a circle, closed polyline or full ellipse",
+  "draftParallel": "The lines are parallel",
+  "draftPickAwayFromVertex": "Pick the lines away from where they meet",
+  "draftSamePoint": "That is the same point",
+  "propMeasured": "Measured",
+  "measureDistance": "Distance = {distance}, ΔX = {dx}, ΔY = {dy}, angle {angle}",
+  "@measureDistance": {
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      },
+      "dx": {
+        "type": "String"
+      },
+      "dy": {
+        "type": "String"
+      },
+      "angle": {
+        "type": "String"
+      }
+    }
+  },
+  "measureAngle": "Angle = {angle}",
+  "@measureAngle": {
+    "placeholders": {
+      "angle": {
+        "type": "String"
+      }
+    }
+  },
+  "measureArea": "Area = {area}, perimeter = {perimeter}",
+  "@measureArea": {
+    "placeholders": {
+      "area": {
+        "type": "String"
+      },
+      "perimeter": {
+        "type": "String"
+      }
+    }
+  },
+  "dimStyleMenu": "Dimension style…",
+  "dimStyle": "Dimension style",
+  "dimTextHeight": "Text height",
+  "dimArrowSize": "Arrow size",
+  "dimTextGap": "Text gap",
+  "dimExtOffset": "Extension line offset",
+  "dimExtBeyond": "Extension beyond dimension line",
+  "dimPrecision": "Decimal places",
+  "dimScaleAll": "Scale all sizes ×",
+  "dimScaleHint": "For a drawing at 1:100, multiply by 100",
+  "opDimStyle": "Change dimension style"
 }

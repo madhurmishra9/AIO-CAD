@@ -7,8 +7,10 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
+import 'annotate_tools.dart';
 import 'modify_tools.dart';
 
+export 'annotate_tools.dart';
 export 'modify_tools.dart';
 
 /// Rubber-band shapes the overlay draws while a tool runs (world mm).
@@ -34,21 +36,30 @@ final class PreviewArc extends Preview {
   final double radius, start, sweep;
 }
 
+/// A measured value shown next to the rubber band.
+final class PreviewLabel extends Preview {
+  const PreviewLabel(this.at, this.text);
+  final Point2 at;
+  final String text;
+}
+
 final class PreviewPolyline extends Preview {
   const PreviewPolyline(this.points, {this.closed = false});
   final List<Point2> points;
   final bool closed;
 }
 
-/// A tool option shown as a chip and typed by its keyword (case-insensitive, or its first
-/// letter): "Close", "Undo".
+/// A tool option shown as a chip and typed by its keyword (case-insensitive), its label, or its
+/// abbreviation: the first letter unless given ("ar" for ARea, beside Angle).
 final class ToolOption {
-  const ToolOption(this.keyword, this.label);
+  const ToolOption(this.keyword, this.label, {this.short});
   final String keyword;
   final String label;
+  final String? short;
   bool matches(String text) {
     final t = text.trim().toLowerCase();
-    return t.isNotEmpty && (t == keyword.toLowerCase() || t == label.toLowerCase() || t == keyword[0].toLowerCase());
+    return t.isNotEmpty &&
+        (t == keyword.toLowerCase() || t == label.toLowerCase() || t == (short ?? keyword[0]).toLowerCase());
   }
 }
 
@@ -79,6 +90,12 @@ enum DraftToolKind {
   trim,
   extend,
   fillet,
+  dimLinear,
+  dimAligned,
+  dimAngular,
+  dimRadius,
+  dimDiameter,
+  measure,
 }
 
 abstract class DraftTool {
@@ -92,6 +109,9 @@ abstract class DraftTool {
   String get name;
   String get prompt;
   List<ToolOption> get options => const [];
+
+  /// A result to show above the prompt (Measure).
+  String? get info => null;
 
   /// The previous point: relative input, tracking, perpendicular and tangent snaps start here.
   Point2? get lastPoint;
@@ -164,6 +184,12 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.trim => TrimExtendTool(host, extend: false),
   DraftToolKind.extend => TrimExtendTool(host, extend: true),
   DraftToolKind.fillet => FilletTool(host),
+  DraftToolKind.dimLinear => LinearDimTool(host, aligned: false),
+  DraftToolKind.dimAligned => LinearDimTool(host, aligned: true),
+  DraftToolKind.dimAngular => AngularDimTool(host),
+  DraftToolKind.dimRadius => RadialDimTool(host, diameter: false),
+  DraftToolKind.dimDiameter => RadialDimTool(host, diameter: true),
+  DraftToolKind.measure => MeasureTool(host),
 };
 
 /// Consecutive lines, each its own entity and transaction (as AutoCAD's LINE).

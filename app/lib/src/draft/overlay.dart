@@ -22,6 +22,8 @@ class DraftOverlayPainter extends CustomPainter {
 
   static const snapColour = Color(0xFF00B050);
   static const gripColour = Color(0xFF2F6FED);
+  static const labelBackground = Color(0xE0202833);
+  static const labelText = Color(0xFFFFFFFF);
   static const hotGripColour = Color(0xFFE0402A);
   static const windowColour = Color(0xFF2F6FED);
   static const crossingColour = Color(0xFF1F9D55);
@@ -120,6 +122,21 @@ class DraftOverlayPainter extends CustomPainter {
         final r = radius / view.mmPerLogicalPixel;
         // Screen y points down: angles flip sign.
         canvas.drawArc(Rect.fromCircle(center: c, radius: r), -start, -sweep, false, paint);
+      case PreviewLabel(:final at, :final text):
+        final tp = TextPainter(
+          text: TextSpan(
+            text: text,
+            style: TextStyle(color: labelText, fontSize: 12, fontFeatures: const [FontFeature.tabularFigures()]),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final o = _s(at) + const Offset(10, -24);
+        final r = RRect.fromRectAndRadius(
+          Rect.fromLTWH(o.dx - 4, o.dy - 2, tp.width + 8, tp.height + 4),
+          const Radius.circular(4),
+        );
+        canvas.drawRRect(r, Paint()..color = labelBackground);
+        tp.paint(canvas, o);
       case PreviewPolyline(:final points, :final closed):
         if (points.length < 2) return;
         final path = Path()..moveTo(_s(points.first).dx, _s(points.first).dy);
