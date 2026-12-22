@@ -277,10 +277,15 @@ jobs:
           flutter build ios --simulator
       - name: Integration tests on macOS (Metal)
         working-directory: app
+        # flutter drive, as on the simulator: `flutter test` has reported a passing integration test
+        # on macOS as "no tests ran" (exit 79) too.
         run: |
-          flutter test integration_test/cube_test.dart -d macos
-          flutter test integration_test/document_flow_test.dart -d macos
-          flutter test integration_test/draft_flow_test.dart -d macos
+          rc=0
+          for t in cube_test document_flow_test draft_flow_test; do
+            flutter drive --driver=test_driver/integration_test.dart --target=integration_test/$t.dart -d macos \
+              || { rc=1; echo "::error::$t failed on macOS"; }
+          done
+          exit "$rc"
       - name: Integration tests on the iOS simulator
         working-directory: app
         run: |

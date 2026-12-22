@@ -48,6 +48,8 @@ cp "$ROOT/tests/fixtures/dxf/full_r2013.dxf" "$WORK2/drawing.dxf"
 APP=$!
 sleep 10
 shot linux-drawing.png
-python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/linux-drawing.png" || rc=1
+# Since its hatches are shown (M3) the fixture is taller than it is wide: framed, its line work
+# spans about a quarter of the view's width.
+python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/linux-drawing.png" --min-columns 0.2 || rc=1
 kill -0 $APP 2>/dev/null || { echo "app exited early (see linux-drawing.log)"; rc=1; }
 exit $rc
