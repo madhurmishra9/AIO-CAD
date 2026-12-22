@@ -27,7 +27,13 @@ fi
 
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 # One digest for a tree: per-file digests of every file, sorted by path, hashed again.
-tree_sha() { (cd "$1" && find . -type f ! -name .aiocad-version -print | LC_ALL=C sort | while read -r f; do sha "$f"; done) | sha | cut -d' ' -f1; }
+# One "hash  path" line per file, written out here: MSYS sha256sum marks files "*path" (binary mode),
+# which would make the list, and so the tree hash, differ on Windows.
+tree_sha() {
+  (cd "$1" && find . -type f ! -name .aiocad-version -print | LC_ALL=C sort | while read -r f; do
+    printf '%s  %s\n' "$(sha "$f" | cut -d' ' -f1)" "$f"
+  done) | sha | cut -d' ' -f1
+}
 
 mkdir -p "$DEPS"
 WORK="$DEPS/.libdxfrw-fetch"

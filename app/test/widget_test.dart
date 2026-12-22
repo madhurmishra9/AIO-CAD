@@ -212,8 +212,7 @@ void main() {
 
     dialogs.nextSavePath = p.join(root.path, 'part.aiocad');
     await tester.tap(find.byKey(const Key('save')));
-    await settle(tester);
-    expect(s.isDirty, isFalse);
+    await settleUntil(tester, () => !s.isDirty, 'the save');
     expect(s.title, 'part');
     expect(File(dialogs.nextSavePath!).existsSync(), isTrue);
 
@@ -238,7 +237,7 @@ void main() {
     final fixture = File('../tests/fixtures/dxf/full_r2013.dxf');
     dialogs.nextPick = PickedDocument(name: 'plan.dxf', bytes: fixture.readAsBytesSync());
     await tester.tap(find.byKey(const Key('openDocument')));
-    await settle(tester);
+    await settleUntil(tester, () => app.workspace.active != null, 'the import');
     final s = app.workspace.active!;
     expect(s.title, 'plan');
     expect(s.path, isNull); // saving asks for a new .aiocad file; the DXF is never overwritten
@@ -263,9 +262,7 @@ void main() {
     await tester.tap(find.byKey(const Key('menu-export-dxf')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('dxf-version-AC1009')));
-    for (var i = 0; i < 4 && !dialogs.exported.containsKey('plan.dxf'); i++) {
-      await settle(tester);
-    }
+    await settleUntil(tester, () => find.text('DXF export').evaluate().isNotEmpty, 'the export report');
     expect(dialogs.exported.keys, contains('plan.dxf'));
     // R12 can't carry what was kept from the R2013 file: the report says so.
     expect(find.text('DXF export'), findsOneWidget);
@@ -557,6 +554,21 @@ Finder fieldWithText(String text) => find.byWidgetPredicate((w) => w is Editable
 Future<void> tabs(WidgetTester tester) async {
   for (var i = 0; i < 8; i++) {
     await tester.pump(const Duration(milliseconds: 60));
+  }
+  await settle(tester);
+}
+
+/// Pumps until [done] holds (engine jobs and file I/O finish in real time), failing after [timeout].
+Future<void> settleUntil(
+  WidgetTester tester,
+  bool Function() done,
+  String what, {
+  Duration timeout = const Duration(seconds: 20),
+}) async {
+  final end = DateTime.now().add(timeout);
+  while (!done()) {
+    if (DateTime.now().isAfter(end)) fail('timed out waiting for $what');
+    await settle(tester);
   }
   await settle(tester);
 }
