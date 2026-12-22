@@ -1811,6 +1811,115 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Writes the committed state as DXF, replacing `path` atomically. `version` is "AC1027"
+  /// (R2013; NULL or "" means this), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
+  /// Doesn't change the dirty state. The report (ac_job_report) says what was written and left out.
+  int ac_job_export_dxf(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> path,
+    ffi.Pointer<ffi.Char> version,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_export_dxf(doc, path, version, cb, user_data, out);
+  }
+
+  late final _ac_job_export_dxfPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_export_dxf');
+  late final _ac_job_export_dxf = _ac_job_export_dxfPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
+  /// DXF import (ADR-016): what AIO-CAD models becomes entities; some other entities are kept
+  /// unshown and written back on export; the rest is left out. Take the document with
+  /// ac_job_take_document and the report with ac_job_report:
+  /// {"version":"AC1027","converted":n,"kept":{type:n},"left_out":{type:n},"notes":[...]}
+  /// Fails with AC_ERR_FORMAT for a file that isn't DXF. The progress jumps from 0 to 1, and a
+  /// cancel takes effect once reading has finished.
+  int ac_job_import_dxf(
+    ffi.Pointer<ffi.Char> path,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_import_dxf(path, cb, user_data, out);
+  }
+
+  late final _ac_job_import_dxfPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_import_dxf');
+  late final _ac_job_import_dxf = _ac_job_import_dxfPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ffi.Char>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
+  /// As ac_job_import_dxf, from bytes (copied).
+  int ac_job_import_dxf_bytes(
+    ffi.Pointer<ffi.Uint8> data,
+    int size,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_import_dxf_bytes(data, size, cb, user_data, out);
+  }
+
+  late final _ac_job_import_dxf_bytesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Size,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_import_dxf_bytes');
+  late final _ac_job_import_dxf_bytes = _ac_job_import_dxf_bytesPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ffi.Uint8>,
+          int,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
   /// 1 once the job has finished and its callback has returned, else 0.
   int ac_job_is_finished(ffi.Pointer<ac_job> job) {
     return _ac_job_is_finished(job);
@@ -1899,6 +2008,38 @@ class AiocadCoreBindings {
       );
   late final _ac_job_progress = _ac_job_progressPtr
       .asFunction<double Function(ffi.Pointer<ac_job>)>();
+
+  /// A finished DXF job's report as JSON (see ac_job_import_dxf), per the string-out
+  /// convention. AC_ERR_STATE while running or for other jobs; "" if the job failed.
+  int ac_job_report(
+    ffi.Pointer<ac_job> job,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_job_report(job, buf, capacity, out_len);
+  }
+
+  late final _ac_job_reportPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_job>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_job_report');
+  late final _ac_job_report = _ac_job_reportPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_job>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
 
   /// Crash-safe save of the committed state (see ac_document_save). Can be cancelled until the
   /// file is written.

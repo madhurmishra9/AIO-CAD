@@ -309,6 +309,29 @@ AC_API int32_t ac_job_load_bytes(const uint8_t* data, size_t size, ac_job_callba
 /** ac_document_serialize as a job; take the result with ac_job_take_bytes. */
 AC_API int32_t ac_job_serialize(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
 
+/**
+ * DXF import (ADR-016): what AIO-CAD models becomes entities; some other entities are kept
+ * unshown and written back on export; the rest is left out. Take the document with
+ * ac_job_take_document and the report with ac_job_report:
+ *   {"version":"AC1027","converted":n,"kept":{type:n},"left_out":{type:n},"notes":[...]}
+ * Fails with AC_ERR_FORMAT for a file that isn't DXF. The progress jumps from 0 to 1, and a
+ * cancel takes effect once reading has finished.
+ */
+AC_API int32_t ac_job_import_dxf(const char* path, ac_job_callback cb, void* user_data, ac_job** out);
+/** As ac_job_import_dxf, from bytes (copied). */
+AC_API int32_t ac_job_import_dxf_bytes(const uint8_t* data, size_t size, ac_job_callback cb, void* user_data,
+                                       ac_job** out);
+/**
+ * Writes the committed state as DXF, replacing `path` atomically. `version` is "AC1027"
+ * (R2013; NULL or "" means this), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
+ * Doesn't change the dirty state. The report (ac_job_report) says what was written and left out.
+ */
+AC_API int32_t ac_job_export_dxf(ac_document* doc, const char* path, const char* version, ac_job_callback cb,
+                                 void* user_data, ac_job** out);
+/** A finished DXF job's report as JSON (see ac_job_import_dxf), per the string-out
+ * convention. AC_ERR_STATE while running or for other jobs; "" if the job failed. */
+AC_API int32_t ac_job_report(const ac_job* job, char* buf, size_t capacity, size_t* out_len);
+
 /** Fraction done, 0..1. [any thread] */
 AC_API double ac_job_progress(const ac_job* job);
 /** Ask the job to stop; it then finishes with AC_ERR_CANCELLED unless it was past the point of no

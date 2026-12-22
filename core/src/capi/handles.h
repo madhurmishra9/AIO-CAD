@@ -27,6 +27,8 @@ struct ac_job_state {
   std::shared_ptr<aiocad::doc::Document> document;  // load jobs
   std::unique_ptr<ac_bytes> bytes;                   // serialize jobs
   uint64_t saveToken = 0;
+  bool hasReport = false;  // DXF jobs
+  std::string report;      // JSON, set on success
 };
 
 struct ac_job {

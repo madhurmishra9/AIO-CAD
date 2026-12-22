@@ -7,6 +7,7 @@ import 'package:ffi/ffi.dart';
 
 import 'aiocad_core_bindings.g.dart';
 import 'core.dart';
+import 'dxf.dart';
 import 'job.dart';
 
 export 'aiocad_core_bindings.g.dart'
@@ -82,6 +83,9 @@ enum ValueKind { number, integer, boolean, string, colour, ref, point, points, n
 
 /// The result of [AiocadDocument.serialize]: the file bytes and the token that marks the
 /// document saved once they are safely written ([AiocadDocument.markSaved]).
+/// A DXF import's document and report.
+typedef DxfImport = ({AiocadDocument document, DxfReport report});
+
 typedef SerializedDocument = ({Uint8List bytes, int saveToken});
 
 /// A document in the engine (ADR-013). All calls are cheap and synchronous except [save],
@@ -124,6 +128,38 @@ class AiocadDocument implements Finalizable {
       calloc.free(buf); // the engine copied the bytes
     }
   }
+
+  /// Imports a DXF file on the worker pool. The document is new and not dirty; the report
+  /// says what was converted, kept unshown and left out.
+  static AiocadJob<DxfImport> importDxf(AiocadCore core, String path) {
+    final cPath = path.toNativeUtf8();
+    try {
+      return AiocadJob.start(
+          core, (cb, out) => core.raw.ac_job_import_dxf(cPath.cast(), cb, nullptr, out), _takeDxfImport);
+    } finally {
+      calloc.free(cPath);
+    }
+  }
+
+  /// As [importDxf], from bytes (e.g. read from an Android SAF or iOS document URI).
+  static AiocadJob<DxfImport> importDxfBytes(AiocadCore core, Uint8List bytes) {
+    final buf = calloc<Uint8>(bytes.isEmpty ? 1 : bytes.length);
+    try {
+      buf.asTypedList(bytes.length).setAll(0, bytes);
+      return AiocadJob.start(core,
+          (cb, out) => core.raw.ac_job_import_dxf_bytes(buf, bytes.length, cb, nullptr, out), _takeDxfImport);
+    } finally {
+      calloc.free(buf); // the engine copied the bytes
+    }
+  }
+
+  static DxfImport _takeDxfImport(AiocadCore core, Pointer<ac_job> job) {
+    final report = _report(core, job);
+    return (document: _takeDocument(core, job), report: report);
+  }
+
+  static DxfReport _report(AiocadCore core, Pointer<ac_job> job) =>
+      DxfReport.fromJson(core.readString((buf, cap, len) => core.raw.ac_job_report(job, buf, cap, len)));
 
   static AiocadDocument _takeDocument(AiocadCore core, Pointer<ac_job> job) {
     return using((arena) {
@@ -182,6 +218,20 @@ class AiocadDocument implements Finalizable {
 
   /// The document as `.aiocad` bytes, for destinations that aren't paths. Call [markSaved]
   /// with the token once the bytes are safely stored.
+  /// Writes the committed state as DXF to a local path (replaced atomically). [version] is a
+  /// key of [dxfVersions]. Doesn't change the dirty state: a DXF isn't the document's file.
+  AiocadJob<DxfReport> exportDxf(String path, {String version = 'AC1027'}) {
+    final cPath = path.toNativeUtf8();
+    final cVersion = version.toNativeUtf8();
+    try {
+      return AiocadJob.start(
+          core, (cb, out) => _raw.ac_job_export_dxf(_p, cPath.cast(), cVersion.cast(), cb, nullptr, out), _report);
+    } finally {
+      calloc.free(cPath);
+      calloc.free(cVersion);
+    }
+  }
+
   AiocadJob<SerializedDocument> serialize() {
     return AiocadJob.start(core, (cb, out) => _raw.ac_job_serialize(_p, cb, nullptr, out), (core, job) {
       return using((arena) {

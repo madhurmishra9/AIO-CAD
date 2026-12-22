@@ -7,6 +7,7 @@
 #include "capi/guard.h"
 #include "capi/handles.h"
 #include "io/aiocad_file.h"
+#include "io/dxf.h"
 #include "jobs/job.h"
 
 using aiocad::Progress;
@@ -93,6 +94,57 @@ int32_t ac_job_serialize(ac_document* d, ac_job_callback cb, void* user, ac_job*
         s.bytes = std::move(b);
       },
       cb, user, out);
+}
+
+int32_t ac_job_import_dxf(const char* path, ac_job_callback cb, void* user, ac_job** out) {
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  return startJob(
+      [p = std::string(path)](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        auto r = io::importDxfFile(p);
+        progress.check();
+        s.report = r.report.toJson();
+        s.document = std::move(r.document);
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_import_dxf_bytes(const uint8_t* data, size_t size, ac_job_callback cb, void* user, ac_job** out) {
+  if (!data && size) return fail(AC_ERR_INVALID_ARGUMENT, "null data");
+  std::string copy;
+  const int32_t st = guarded([&] { copy.assign(reinterpret_cast<const char*>(data), size); });
+  if (st != AC_OK) return st;
+  return startJob(
+      [bytes = std::move(copy)](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        auto r = io::importDxf(bytes);
+        progress.check();
+        s.report = r.report.toJson();
+        s.document = std::move(r.document);
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_export_dxf(ac_document* d, const char* path, const char* version, ac_job_callback cb, void* user,
+                          ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  return startJob(
+      [docRef = d->impl, p = std::string(path), v = std::string(version && *version ? version : "AC1027")](
+          ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        progress.check();
+        s.report = io::exportDxf(*docRef, p, v).toJson();
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_report(const ac_job* j, char* buf, size_t capacity, size_t* out_len) {
+  if (!j) return fail(AC_ERR_INVALID_ARGUMENT, "null job");
+  if (!j->job->finished()) return fail(AC_ERR_STATE, "job still running");
+  if (!j->state->hasReport) return fail(AC_ERR_STATE, "not a DXF job");
+  copyOut(finalStatus(j) == AC_OK ? j->state->report : std::string(), buf, capacity, out_len);
+  return AC_OK;
 }
 
 double ac_job_progress(const ac_job* j) { return j ? j->job->fraction() : 0.0; }

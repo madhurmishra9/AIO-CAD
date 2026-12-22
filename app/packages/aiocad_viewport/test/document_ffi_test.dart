@@ -229,5 +229,39 @@ void main() {
       expect(() => doc.dimensionText(line), throwsA(isA<AiocadCoreException>()));
       doc.dispose();
     });
+
+    test('DXF import and export', () async {
+      final fixture = File('../../../tests/fixtures/dxf/basic_r12.dxf');
+      final imported = await AiocadDocument.importDxf(core, fixture.path).result;
+      expect(imported.report.version, 'AC1009');
+      expect(imported.report.converted, greaterThan(0));
+      final doc = imported.document;
+      expect(doc.list('line'), isNotEmpty);
+      expect(doc.isDirty, isFalse);
+
+      final out = '${tmp.path}/out.dxf';
+      final written = await doc.exportDxf(out, version: 'AC1015').result;
+      expect(written.version, 'AC1015');
+      expect(written.converted, imported.report.converted);
+      final again = await AiocadDocument.importDxfBytes(core, File(out).readAsBytesSync()).result;
+      expect(again.document.list('line').length, doc.list('line').length);
+      doc.dispose();
+      again.document.dispose();
+
+      await expectLater(
+        AiocadDocument.importDxfBytes(core, Uint8List.fromList('nonsense'.codeUnits)).result,
+        throwsA(isA<AiocadCoreException>().having((e) => e.status, 'status', AC_ERR_FORMAT)),
+      );
+    });
+
+    test('DXF report JSON', () {
+      final r = DxfReport.fromJson(
+          '{"version":"AC1027","converted":3,"kept":{"HATCH":2},"left_out":{"IMAGE":1},"notes":["n"]}');
+      expect(r.keptCount, 2);
+      expect(r.leftOutCount, 1);
+      expect(r.notes, ['n']);
+      expect(r.hasNotice, isTrue);
+      expect(DxfReport.fromJson('{"version":"AC1009","converted":1}').hasNotice, isFalse);
+    });
   }, skip: skip);
 }

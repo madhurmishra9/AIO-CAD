@@ -12,6 +12,7 @@ library;
 
 export 'src/core.dart';
 export 'src/document.dart';
+export 'src/dxf.dart';
 export 'src/edit.dart';
 export 'src/expr.dart';
 export 'src/job.dart';
