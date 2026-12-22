@@ -159,6 +159,7 @@ struct Viewport::Impl {
   Viewport* owner = nullptr;
   Material* lineMat = nullptr;
   Material* fillMat = nullptr;
+  Material* glassMat = nullptr;  // null on GLES: glass drawn opaque
   float pixelRatio = 1;
 
   // 2D plan view (Draft mode).
@@ -196,6 +197,8 @@ struct Viewport::Impl {
     VertexBuffer* edgeVb = nullptr;
     IndexBuffer* edgeIb = nullptr;
     MaterialInstance* mi = nullptr;
+    bool glass = false;  // mi is a glass instance
+    bool inScene = false;  // visible and in 3D mode: 3D items aren't drawn in the 2D view
     Box bounds;
     bool hasBounds = false;
     bool visible = true;
@@ -274,19 +277,30 @@ struct Viewport::Impl {
   }
 
   void applyStyle(Item& it, const ItemStyle& st) {
-    const float3 lin{srgbToLinear(st.rgb[0]), srgbToLinear(st.rgb[1]), srgbToLinear(st.rgb[2])};
-    it.mi->setParameter(unlitMi ? "color" : "baseColor", lin);
-    if (st.visible != it.visible) {
-      for (utils::Entity e : {it.part, it.edges}) {
-        if (e.isNull()) continue;
-        if (st.visible) {
-          scene->addEntity(e);
-        } else {
-          scene->remove(e);
-        }
-      }
-      it.visible = st.visible;
+    float3 lin{srgbToLinear(st.rgb[0]), srgbToLinear(st.rgb[1]), srgbToLinear(st.rgb[2])};
+    if (it.glass) {
+      const float a = std::clamp(st.alpha, 0.0f, 1.0f);
+      it.mi->setParameter("baseColor", float4{lin * a, a});  // premultiplied
+    } else {
+      // Translucent without a glass material: opaque, mixed halfway to white.
+      if (st.alpha < 1.0f) lin = lin * 0.5f + float3{0.5f};
+      it.mi->setParameter(unlitMi ? "color" : "baseColor", lin);
     }
+    it.visible = st.visible;
+    placeItem(it);
+  }
+  void placeItem(Item& it) {
+    const bool want = it.visible && !mode2d;
+    if (want == it.inScene) return;
+    for (utils::Entity e : {it.part, it.edges}) {
+      if (e.isNull()) continue;
+      if (want) {
+        scene->addEntity(e);
+      } else {
+        scene->remove(e);
+      }
+    }
+    it.inScene = want;
   }
 
   void destroyItem(Item& it) {
@@ -531,9 +545,9 @@ struct Viewport::Impl {
 
   void setItem(uint64_t key, geom::Mesh&& m, const ItemStyle& style) {
     removeItem(key);
-    Item it;
-    it.visible = true;  // entities are added below; applyStyle hides them if needed
-    it.mi = unlitMi ? edgeMat->createInstance() : litMat->createInstance();
+    Item it;  // applyStyle puts its entities in the scene
+    it.glass = style.alpha < 1.0f && glassMat && !unlitMi;
+    it.mi = it.glass ? glassMat->createInstance() : unlitMi ? edgeMat->createInstance() : litMat->createInstance();
     it.mi->setPolygonOffset(1.0f, 1.0f);  // keep faces behind their edges
     const size_t nv = m.positions.size() / 3;
     auto& em = utils::EntityManager::get();
@@ -583,7 +597,6 @@ struct Viewport::Impl {
           .castShadows(false)
           .receiveShadows(false)
           .build(*engine, it.part);
-      scene->addEntity(it.part);
     }
 
     const size_t ne = m.edgePositions.size() / 3;
@@ -612,7 +625,6 @@ struct Viewport::Impl {
           .castShadows(false)
           .receiveShadows(false)
           .build(*engine, it.edges);
-      scene->addEntity(it.edges);
     }
     applyStyle(it, style);
     items.emplace(key, it);
@@ -869,6 +881,7 @@ void Viewport::setMode2D(bool on) {
   post([on](Impl& i) {
     if (i.mode2d == on) return;
     i.mode2d = on;
+    for (auto& [k, it] : i.items) i.placeItem(it);
     if (!on) i.updateGrid();  // hides it
     i.updateCamera();
     if (!on) i.owner->publishView(i);
@@ -1136,6 +1149,9 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
     i.edgeMat = Material::Builder().package(AIOCAD_MAT_CAD_EDGE, AIOCAD_MAT_CAD_EDGE_SIZE).build(*i.engine);
     i.lineMat = Material::Builder().package(AIOCAD_MAT_CAD_LINE, AIOCAD_MAT_CAD_LINE_SIZE).build(*i.engine);
     i.fillMat = Material::Builder().package(AIOCAD_MAT_CAD_FILL, AIOCAD_MAT_CAD_FILL_SIZE).build(*i.engine);
+    if (i.engine->getBackend() != Engine::Backend::OPENGL) {
+      i.glassMat = Material::Builder().package(AIOCAD_MAT_CAD_GLASS, AIOCAD_MAT_CAD_GLASS_SIZE).build(*i.engine);
+    }
     // Drawings far from the origin (site coordinates): batch origins in double precision.
     i.engine->getTransformManager().setAccurateTranslationsEnabled(true);
     if (!i.litMat || !i.edgeMat || !i.lineMat || !i.fillMat) throw Error(ErrorKind::Render, "material package rejected (version mismatch?)");
@@ -1214,6 +1230,7 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
   e->destroy(i.edgeMat);
   e->destroy(i.lineMat);
   e->destroy(i.fillMat);
+  if (i.glassMat) e->destroy(i.glassMat);
   e->destroy(i.ibl);
   if (i.grading) e->destroy(i.grading);
   e->destroy(i.sun);

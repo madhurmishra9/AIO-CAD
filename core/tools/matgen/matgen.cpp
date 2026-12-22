@@ -74,6 +74,29 @@ void material(inout MaterialInputs material) {
       rc = 1;
     }
   }
+  {  // Glass in the plan's 3D preview: lit, translucent, both sides. The colour arrives
+     // premultiplied by its alpha, as Filament's transparent blending expects.
+    MaterialBuilder b;
+    b.name("cad_glass")
+        .shading(MaterialBuilder::Shading::LIT)
+        .blending(MaterialBuilder::BlendingMode::TRANSPARENT)
+        .doubleSided(true)
+        .parameter("baseColor", MaterialBuilder::UniformType::FLOAT4)
+        .material(R"GLSL(
+void material(inout MaterialInputs material) {
+    prepareMaterial(material);
+    material.baseColor = materialParams.baseColor;
+    material.roughness = 0.15;
+    material.metallic = 0.0;
+    material.reflectance = 0.5;
+}
+)GLSL");
+    filamat::Package pkg = common(b).build(js);
+    if (!pkg.isValid() || !write(out + "/cad_glass.filamat", pkg)) {
+      std::fprintf(stderr, "matgen: cad_glass failed\n");
+      rc = 1;
+    }
+  }
   {  // B-rep edges as 1-px lines (wide/dashed lines arrive with the CAD overlay, ADR-007).
     MaterialBuilder b;
     b.name("cad_edge")

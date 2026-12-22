@@ -59,6 +59,10 @@ class RenderDraft : public ::testing::Test {
     const size_t i = (size_t(py) * W + size_t(px)) * 4;
     return {img[i], img[i + 1], img[i + 2]};
   }
+  Rgb at2(uint32_t px, uint32_t py) const {  // the pixel at column px, row py (top first)
+    const size_t i = (size_t(py) * W + size_t(px)) * 4;
+    return {img[i], img[i + 1], img[i + 2]};
+  }
   static bool red(Rgb c) { return c.r > 150 && c.g < 110 && c.b < 110; }
   static bool green(Rgb c) { return c.g > 100 && c.r < 90 && c.b < 110; }
   static bool paper(Rgb c) { return c.r > 200 && c.g > 200 && c.b > 200; }
@@ -474,6 +478,56 @@ TEST_F(RenderDraft, PlanSymbols) {
   ASSERT_EQ(ac_document_commit(doc), AC_OK);
   frame();
   EXPECT_EQ(around(3000, -1115, 1, inked), 0);
+}
+
+TEST_F(RenderDraft, PlanIn3D) {
+  // A 6 m x 4 m room with a door and a window, in the 3D view; then in 2D, where none of it
+  // shows as solids.
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 0), AC_OK);
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_begin(doc, "plan"), AC_OK);
+  auto wall = [&](double x0, double y0, double x1, double y1) {
+    uint64_t id = 0;
+    EXPECT_EQ(ac_document_create_entity(doc, "wall", nullptr, &id), AC_OK);
+    EXPECT_EQ(ac_document_set_point(doc, id, "start", x0, y0), AC_OK);
+    EXPECT_EQ(ac_document_set_point(doc, id, "end", x1, y1), AC_OK);
+    return id;
+  };
+  const uint64_t south = wall(0, 0, 6000, 0);
+  wall(6000, 0, 6000, 4000);
+  wall(6000, 4000, 0, 4000);
+  const uint64_t west = wall(0, 4000, 0, 0);
+  uint64_t door = 0, win = 0;
+  ASSERT_EQ(ac_document_create_entity(doc, "opening", nullptr, &door), AC_OK);
+  ASSERT_EQ(ac_document_set_ref(doc, door, "wall", west), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, door, "offset", 2000), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc, "opening", nullptr, &win), AC_OK);
+  ASSERT_EQ(ac_document_set_ref(doc, win, "wall", south), AC_OK);
+  ASSERT_EQ(ac_document_set_string(doc, win, "kind", "window"), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, win, "width", 2000), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, win, "offset", 3000), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
+  ASSERT_EQ(ac_viewport_fit_all(vp), AC_OK);
+  ASSERT_EQ(ac_viewport_orbit(vp, 30.f, 0.f), AC_OK);
+  frame("plan_3d");
+  auto wallish = [](Rgb c) { return c.r > 150 && c.g > 140 && c.b > 120 && std::abs(c.r - c.b) < 60; };
+  auto bluish = [](Rgb c) { return c.b > c.r + 12; };
+  int walls = 0, glass = 0;
+  for (uint32_t y = 0; y < H; ++y) {
+    for (uint32_t x = 0; x < W; ++x) {
+      const Rgb c = at2(x, y);
+      walls += wallish(c);
+      glass += bluish(c);
+    }
+  }
+  EXPECT_GT(walls, int(W * H / 20));
+  EXPECT_GT(glass, 50);
+  // In 2D the solids leave: only the drawing (lines on paper) is there.
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  ASSERT_EQ(ac_viewport_fit_all(vp), AC_OK);
+  frame("plan_3d_then_2d");
+  EXPECT_TRUE(paper(at(3000, 2000)));
 }
 
 TEST(RenderDraftPatterns, EveryNamedPattern) {

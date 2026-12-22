@@ -24,6 +24,9 @@ enum class Backend { Default, OpenGL, Vulkan, Metal };
 // How one item is drawn. Colours are sRGB 0..1 (as shown in the UI); the viewport converts.
 struct ItemStyle {
   float rgb[3] = {0.357f, 0.498f, 0.710f};
+  // Below 1: translucent (the plan preview's glass). On the GLES backend, where blending renders
+  // wrongly on the emulator (KNOWN_GAPS G16), it is drawn opaque, paler.
+  float alpha = 1.0f;
   bool visible = true;
   bool operator==(const ItemStyle&) const = default;
 };

@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <unordered_map>
 #include <vector>
@@ -18,6 +19,7 @@
 #include "error.h"
 #include "geom/mesh.h"
 #include "plan/drawing.h"
+#include "plan/mesh.h"
 
 namespace aiocad::render {
 
@@ -90,6 +92,8 @@ struct LayerState {
 constexpr float kMmPerPixelWeight = 0.25f;
 constexpr int kMinLevel = -14, kMaxLevel = 10;  // tolerance 2^level mm
 constexpr uint64_t kSelectionKey = UINT64_MAX - 1, kHoverKey = UINT64_MAX - 2;
+// The plan's 3D preview: one viewport item per surface (walls, glass, ...), after the entities' ids.
+constexpr uint64_t kPlanItemKey = UINT64_MAX - 100;
 
 LineStyle lineStyleOf(const draw2d::BatchKey& key, bool visible, double ltscale) {
   LineStyle st;
@@ -184,6 +188,7 @@ struct DocumentView::State {
     std::vector<std::pair<doc::EntityId, Drawn>> items;
     std::unordered_map<doc::EntityId, LayerState> layers;
     bool restyle = false;  // ltscale changed: every batch's pattern
+    std::optional<plan::Model3D> model;  // the plan's 3D preview, when it changed
     bool any() const { return full || restyle || !removed.empty() || !items.empty(); }
   };
 
@@ -195,7 +200,7 @@ struct DocumentView::State {
     bool complete = !s.first2d;
     std::vector<doc::EntityId> changed;
     if (complete) changed = s.doc->changedSince(s.synced2d, &complete);
-    bool redrawAll = false, replan = false;
+    bool redrawAll = false, replan = false, furnish = false;
     std::vector<doc::EntityId> redraw;
     if (!complete) {
       u.full = redrawAll = true;
@@ -224,6 +229,7 @@ struct DocumentView::State {
           redrawAll = redrawAll || !old || !now || !(old->props == now->props);
         } else if (drawnType(type)) {
           redraw.push_back(id);
+          furnish = furnish || type == "insert";
         } else if (planType(type)) {
           replan = true;
         }
@@ -280,15 +286,21 @@ struct DocumentView::State {
       }
     }
     // The plan: rebuilt whole when any plan object, layer or setting changes (7 ms for 200 walls).
-    if (replan || redrawAll || regen) {
+    if (replan || redrawAll || regen || furnish) {
       std::vector<doc::Entity> objects;
       s.scene2d.forEach([&](const doc::Entity& e) {
         if (planType(e.type)) objects.push_back(e);
       });
       std::sort(objects.begin(), objects.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
-      if (!objects.empty() || replan) {
-        const plan::Input in = plan::inputFrom(objects);
-        const plan::Plan built = plan::build(in);
+      const plan::Input in = plan::inputFrom(objects);
+      const plan::Plan built = plan::build(in);
+      const doc::Entity* document = s.scene2d.find(doc::kDocumentEntity);
+      const double* slab = nullptr;
+      if (document) {
+        if (auto it = document->props.find("slab_thickness"); it != document->props.end()) slab = std::get_if<double>(&it->second);
+      }
+      u.model = plan::model3d(in, built, plan::furnitureOf(s.scene2d), slab ? *slab : 0);
+      if ((replan || redrawAll || regen) && (!objects.empty() || replan)) {
         u.removed.push_back(doc::kDocumentEntity);  // the automatic dimensions, redrawn below
         plan::DrawOptions popt;
         popt.tolerance = opt.tolerance;
@@ -482,7 +494,9 @@ struct DocumentView::State {
 
       std::unique_lock lock(s->mutex);
       if (!s->viewport) return;
+      std::optional<plan::Model3D> model = std::move(update.model);
       apply2d(*s, std::move(update));  // also layer visibility, which needs no redraw
+      if (model) show3d(*s, std::move(*model));
       std::map<doc::EntityId, bool> present;
       for (const doc::Entity& b : boxes) {
         present[b.id] = true;
@@ -533,6 +547,24 @@ struct DocumentView::State {
       s->syncQueued = false;
       maybeSettle(*s);
       return;
+    }
+  }
+
+  // Under the lock: the plan's 3D preview, one item per surface.
+  static void show3d(State& s, plan::Model3D&& model) {
+    for (int k = 0; k < plan::kSurfaceCount; ++k) {
+      const uint64_t key = kPlanItemKey + uint64_t(k);
+      geom::Mesh& m = model.parts[k];
+      if (m.indices.empty()) {
+        s.viewport->removeItem(key);
+        continue;
+      }
+      const uint32_t rgba = plan::surfaceColour(plan::Surface(k));
+      ItemStyle style;
+      for (int c = 0; c < 3; ++c) style.rgb[c] = float((rgba >> (24 - 8 * c)) & 0xFF) / 255.0f;
+      style.alpha = float(rgba & 0xFF) / 255.0f;
+      if (plan::Surface(k) == plan::Surface::Glass) m.edgePositions.clear();  // panes without outlines
+      s.viewport->setItem(key, std::move(m), style);
     }
   }
 
