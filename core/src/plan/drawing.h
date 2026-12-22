@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Plan symbols (ADR-019): the 2D drawing of plan objects from a built plan. Walls show their
+// poché and cut faces (no seams where they join), openings their door leaves and swings or
+// window sills and glass, columns their outline, rooms their name and area, plots their
+// boundary and setbacks, north arrows the document's north. One item per plan object, for
+// the renderer, picking, snaps, PDF and DXF.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "draw2d/drawing.h"
+#include "draw2d/snap.h"
+#include "plan/plan.h"
+
+namespace aiocad::plan {
+
+struct DrawOptions {
+  double tolerance = 0.01;   // chordal error, mm
+  double textHeight = 250;   // room labels, mm (2.5 mm at 1:100)
+};
+
+struct Drawing {
+  EntityId id = 0;
+  draw2d::Item item;
+  draw2d::SnapGeometry snap;
+};
+
+// Every plan object in `scene` (walls, openings, columns, rooms, plots, north arrows), drawn
+// from `plan` (built from the same scene).
+std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Plan& plan, const DrawOptions& opt);
+
+// An area in the document's units: m² for metric documents, ft² for inch and ft-in ones.
+std::string formatArea(double mm2, const std::string& units);
+
+// The colour openings that don't fit are drawn in, dashed.
+constexpr uint32_t kProblemColour = 0xD02020FF;
+
+}  // namespace aiocad::plan

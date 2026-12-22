@@ -403,3 +403,54 @@ TEST_F(RenderDraft, SolidAndPatternedHatches) {
   ASSERT_EQ(ac_viewport_pick(vp, 50, 50, 1, &picked), AC_OK);
   EXPECT_EQ(picked, 0u);
 }
+
+TEST_F(RenderDraft, PlanSymbols) {
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_begin(doc, "plan"), AC_OK);
+  auto wall = [&](double x0, double y0, double x1, double y1, double t) {
+    uint64_t id = 0;
+    EXPECT_EQ(ac_document_create_entity(doc, "wall", nullptr, &id), AC_OK);
+    EXPECT_EQ(ac_document_set_point(doc, id, "start", x0, y0), AC_OK);
+    EXPECT_EQ(ac_document_set_point(doc, id, "end", x1, y1), AC_OK);
+    EXPECT_EQ(ac_document_set_number(doc, id, "thickness", t), AC_OK);
+    return id;
+  };
+  const uint64_t south = wall(0, 0, 8000, 0, 230);
+  wall(8000, 0, 8000, 5000, 230);
+  const uint64_t north = wall(8000, 5000, 0, 5000, 230);
+  wall(0, 5000, 0, 0, 230);
+  wall(4000, 0, 4000, 5000, 115);
+  uint64_t door = 0, win = 0, room = 0, column = 0;
+  ASSERT_EQ(ac_document_create_entity(doc, "opening", nullptr, &door), AC_OK);
+  ASSERT_EQ(ac_document_set_ref(doc, door, "wall", south), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, door, "offset", 2000), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc, "opening", nullptr, &win), AC_OK);
+  ASSERT_EQ(ac_document_set_ref(doc, win, "wall", north), AC_OK);
+  ASSERT_EQ(ac_document_set_string(doc, win, "kind", "window"), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, win, "width", 1800), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, win, "offset", 2000), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc, "room", "Living", &room), AC_OK);
+  ASSERT_EQ(ac_document_set_point(doc, room, "label", 2000, 2500), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc, "column", nullptr, &column), AC_OK);
+  ASSERT_EQ(ac_document_set_point(doc, column, "centre", 6000, 2500), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  frame("plan_symbols");
+
+  auto grey = [](Rgb c) { return c.r < 215 && c.r > 60 && std::abs(c.r - c.g) < 25 && std::abs(c.g - c.b) < 30; };
+  auto inked = [](Rgb c) { return c.r < 200; };
+  EXPECT_GT(around(6000, 0, 2, inked), 10);   // the south wall, poché and faces
+  EXPECT_TRUE(paper(at(3000, 1200)));        // inside the room, away from the label
+  EXPECT_EQ(around(2000, 70, 1, grey), 0);   // the door's opening is cut from the wall (off the axis)
+  EXPECT_GT(around(6000, 70, 1, grey), 3);   // the wall's poché beside it
+  EXPECT_GT(around(6000, 2500, 2, inked), 10);  // the column
+  // The door's swing: ink on the arc's 45° point inside the room (leaf 800 mm, hinge at x 1600).
+  const double r = 800, hx = 1600 + 50, hy = 115;
+  EXPECT_GT(around(hx + r * std::cos(0.785), hy + r * std::sin(0.785), 3, inked), 0);
+  // The internal wall is joined: no face line across the south wall's poché at the T.
+  uint64_t picked = 0;
+  ASSERT_EQ(ac_viewport_pick(vp, 6000, 0, 50, &picked), AC_OK);
+  EXPECT_EQ(picked, south);
+  ASSERT_EQ(ac_viewport_pick(vp, 2000, 2400, 200, &picked), AC_OK);
+  EXPECT_EQ(picked, room);
+}

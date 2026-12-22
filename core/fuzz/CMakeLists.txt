@@ -26,7 +26,7 @@ target_compile_options(aiocad_expr_fuzz PRIVATE -fsanitize=fuzzer)
 target_link_options(aiocad_expr_fuzz PRIVATE -fsanitize=fuzzer)
 
 add_executable(aiocad_plan_fuzz plan_fuzz.cpp)
-target_link_libraries(aiocad_plan_fuzz PRIVATE aiocad_plan)
+target_link_libraries(aiocad_plan_fuzz PRIVATE aiocad_plan aiocad_draw2d)
 target_compile_options(aiocad_plan_fuzz PRIVATE -fsanitize=fuzzer)
 target_link_options(aiocad_plan_fuzz PRIVATE -fsanitize=fuzzer)
 

@@ -25,6 +25,7 @@ add_executable(aiocad_model_tests
   schema3_test.cpp
   plan_test.cpp
   fill_test.cpp
+  plan_drawing_test.cpp
 )
 target_link_libraries(aiocad_model_tests PRIVATE aiocad_plan aiocad_dxf aiocad_draw2d aiocad_io aiocad_jobs aiocad_document aiocad_expr aiocad_geom2d aiocad_miniz GTest::gtest_main)
 target_include_directories(aiocad_model_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../src")

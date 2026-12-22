@@ -6,6 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "document/document.h"
+#include "plan/drawing.h"
 #include "plan/plan.h"
 
 using namespace aiocad::plan;
@@ -87,5 +89,27 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   mustBeFinite(p.floorBuiltUpArea);
   const Schedule sch = schedule(p);
   mustBeFinite(sch.builtUpArea);
+
+  // The symbols, through a scene holding the objects.
+  aiocad::draw2d::Scene scene;
+  auto put = [&](aiocad::doc::EntityId eid, const char* type) {
+    aiocad::doc::Entity e;
+    e.id = eid;
+    e.type = type;
+    e.props["layer"] = aiocad::doc::Ref{aiocad::doc::kDefaultLayer};
+    scene.put(e);
+  };
+  for (const auto& w : in.walls) put(w.id, "wall");
+  for (const auto& o : in.openings) put(o.id, "opening");
+  for (const auto& c : in.columns) put(c.id, "column");
+  for (const auto& rm : in.rooms) put(rm.id, "room");
+  for (const auto& dr : draw(scene, in, p, {})) {
+    for (const auto& part : dr.item.parts) {
+      for (const auto& s : part.strokes) mustBeFinite(s);
+      for (const auto& f : part.fills) {
+        for (const auto& ring : f) mustBeFinite(ring);
+      }
+    }
+  }
   return 0;
 }

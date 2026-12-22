@@ -17,6 +17,7 @@
 #include "draw2d/linetypes.h"
 #include "error.h"
 #include "geom/mesh.h"
+#include "plan/drawing.h"
 
 namespace aiocad::render {
 
@@ -65,6 +66,11 @@ bool drawnType(std::string_view type) {
          type == "hatch";
 }
 bool topLevel(const doc::Entity& e) { return refOf(e, "owner") == doc::kNoEntity; }
+// Plan objects (ADR-019) are drawn together: a wall's drawing depends on the walls it joins.
+bool planType(std::string_view type) {
+  return type == "wall" || type == "opening" || type == "column" || type == "room" || type == "plot" ||
+         type == "north_arrow";
+}
 bool straight(std::string_view type) { return type == "line" || type == "point"; }
 
 struct Drawn {
@@ -189,7 +195,7 @@ struct DocumentView::State {
     bool complete = !s.first2d;
     std::vector<doc::EntityId> changed;
     if (complete) changed = s.doc->changedSince(s.synced2d, &complete);
-    bool redrawAll = false;
+    bool redrawAll = false, replan = false;
     std::vector<doc::EntityId> redraw;
     if (!complete) {
       u.full = redrawAll = true;
@@ -218,12 +224,14 @@ struct DocumentView::State {
           redrawAll = redrawAll || !old || !now || !(old->props == now->props);
         } else if (drawnType(type)) {
           redraw.push_back(id);
+        } else if (planType(type)) {
+          replan = true;
         }
         if (now) {
           s.scene2d.put(*now);
         } else {
           s.scene2d.erase(id);
-          if (drawnType(type)) u.removed.push_back(id);
+          if (drawnType(type) || planType(type)) u.removed.push_back(id);
         }
       }
     }
@@ -268,6 +276,30 @@ struct DocumentView::State {
           drawOne(*e);
         } else {
           u.removed.push_back(id);
+        }
+      }
+    }
+    // The plan: rebuilt whole when any plan object, layer or setting changes (7 ms for 200 walls).
+    if (replan || redrawAll || regen) {
+      std::vector<doc::Entity> objects;
+      s.scene2d.forEach([&](const doc::Entity& e) {
+        if (planType(e.type)) objects.push_back(e);
+      });
+      std::sort(objects.begin(), objects.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+      if (!objects.empty() || replan) {
+        const plan::Input in = plan::inputFrom(objects);
+        const plan::Plan built = plan::build(in);
+        plan::DrawOptions popt;
+        popt.tolerance = opt.tolerance;
+        for (auto& pd : plan::draw(s.scene2d, in, built, popt)) {
+          Drawn d;
+          const doc::Entity* e = s.scene2d.find(pd.id);
+          d.item = std::move(pd.item);
+          d.layer = e ? refOf(*e, "layer") : doc::kNoEntity;
+          d.area = e && e->type == "room";
+          d.curved = false;
+          d.snap = std::move(pd.snap);
+          u.items.emplace_back(pd.id, std::move(d));
         }
       }
     }

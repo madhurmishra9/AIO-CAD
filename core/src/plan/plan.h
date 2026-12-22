@@ -124,8 +124,15 @@ struct RoomGeometry {
   std::string problem;  // why it has no space, or shares one
 };
 
+// The space between the corners where three or more walls meet: it belongs to the junction.
+struct Junction {
+  Ring ring;
+  std::vector<size_t> walls;  // indices into Plan::walls, ascending
+};
+
 struct Plan {
   std::vector<WallGeometry> walls;  // in input order
+  std::vector<Junction> junctions;
   std::vector<OpeningGeometry> openings;
   std::vector<Ring> columns;     // in input order
   std::vector<Region> mass;      // all walls united, openings not cut: areas, rooms, 3D

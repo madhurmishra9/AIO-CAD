@@ -530,6 +530,12 @@ Plan build(const Input& in) {
       Ring r = hub;
       if (area(r) < 0) std::reverse(r.begin(), r.end());
       hubs.push_back(toC(r));
+      Junction j;
+      j.ring = std::move(r);
+      for (size_t k : order) j.walls.push_back(ends[k].wall);
+      std::sort(j.walls.begin(), j.walls.end());
+      j.walls.erase(std::unique(j.walls.begin(), j.walls.end()), j.walls.end());
+      plan.junctions.push_back(std::move(j));
     }
   }
 

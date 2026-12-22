@@ -145,8 +145,8 @@ if(NOT MSVC)
 endif()
 
 # Plan mode geometry (ADR-019): walls, joins, openings, spaces. No OCCT or Filament.
-add_library(aiocad_plan STATIC src/plan/plan.cpp)
-target_link_libraries(aiocad_plan PUBLIC aiocad_document aiocad_geom2d PRIVATE aiocad_clipper2)
+add_library(aiocad_plan STATIC src/plan/plan.cpp src/plan/drawing.cpp)
+target_link_libraries(aiocad_plan PUBLIC aiocad_document aiocad_geom2d aiocad_draw2d PRIVATE aiocad_clipper2)
 target_include_directories(aiocad_plan PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 
 add_library(aiocad_jobs STATIC src/jobs/job.cpp)
@@ -201,7 +201,7 @@ add_library(aiocad_core SHARED
 target_include_directories(aiocad_core
   PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../bindings"
   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src")
-target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_io aiocad_draw2d aiocad_dxf aiocad_jobs ${CMAKE_DL_LIBS})
+target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_io aiocad_draw2d aiocad_plan aiocad_dxf aiocad_jobs ${CMAKE_DL_LIBS})
 target_compile_definitions(aiocad_core PRIVATE AIOCAD_CORE_BUILD AIOCAD_VERSION="${PROJECT_VERSION}")
 set_target_properties(aiocad_core PROPERTIES
   CXX_VISIBILITY_PRESET hidden
