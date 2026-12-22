@@ -28,8 +28,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backToDocument => 'Back to the document';
 
   @override
-  String get engineMissing =>
-      'The AIO-CAD engine could not be loaded on this device.';
+  String get engineMissing => 'The AIO-CAD engine could not be loaded on this device.';
 
   @override
   String get newDocument => 'New';
@@ -89,8 +88,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get unsavedMessage =>
-      'Your changes will be lost if you don’t save them.';
+  String get unsavedMessage => 'Your changes will be lost if you don’t save them.';
 
   @override
   String get recoverTitle => 'Recover unsaved changes';
@@ -104,10 +102,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String autosavedAt(DateTime when) {
-    final intl.DateFormat whenDateFormat = intl.DateFormat(
-      'd MMM y, HH:mm',
-      localeName,
-    );
+    final intl.DateFormat whenDateFormat = intl.DateFormat('d MMM y, HH:mm', localeName);
     final String whenString = whenDateFormat.format(when);
 
     return 'Autosaved $whenString';
@@ -121,10 +116,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String openedAt(DateTime when) {
-    final intl.DateFormat whenDateFormat = intl.DateFormat(
-      'd MMM y, HH:mm',
-      localeName,
-    );
+    final intl.DateFormat whenDateFormat = intl.DateFormat('d MMM y, HH:mm', localeName);
     final String whenString = whenDateFormat.format(when);
 
     return 'Opened $whenString';
