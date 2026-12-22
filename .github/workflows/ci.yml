@@ -41,6 +41,10 @@ jobs:
           cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build/core
           ctest --test-dir build/core --output-on-failure
+      - name: 50k-entity draft benchmark (recorded in the job summary; lavapipe, a CPU rasteriser)
+        run: |
+          build/core/tests/aiocad_core_tests --gtest_filter=RenderDraft.FiftyThousandEntities \
+            | grep '\[ benchmark \]' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: DXF exports read back by an independent reader (ezdxf audit)
         run: |
           python3 -m venv "$RUNNER_TEMP/ezdxf"
@@ -254,6 +258,10 @@ jobs:
           cmake -S core -B build/core-macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
           cmake --build build/core-macos
           ctest --test-dir build/core-macos --output-on-failure
+      - name: 50k-entity draft benchmark (recorded in the job summary; Metal)
+        run: |
+          build/core-macos/tests/aiocad_core_tests --gtest_filter=RenderDraft.FiftyThousandEntities \
+            | grep '\[ benchmark \]' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: AIOCADCore.xcframework (macOS, iOS, iOS simulator)
         run: tools/build_apple_framework.sh
       - uses: subosito/flutter-action@v2
