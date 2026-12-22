@@ -503,6 +503,8 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               unawaited(_exportCopy());
                             case 'exportDxf':
                               unawaited(exportDxf(context, ws, s));
+                            case 'exportDrawing':
+                              ws.exportAsDrawing(s, l.drawingTitle(s.title));
                             case 'documents':
                               unawaited(_switchDocument());
                             case 'units':
@@ -531,6 +533,12 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             value: 'exportDxf',
                             child: Text(l.exportDxf),
                           ),
+                          if (s.mode == WorkMode.plan)
+                            PopupMenuItem(
+                              key: const Key('menu-export-drawing'),
+                              value: 'exportDrawing',
+                              child: Text(l.exportDrawing),
+                            ),
                           if (phone && ws.sessions.length > 1)
                             PopupMenuItem(value: 'documents', child: Text(l.switchDocument)),
                           PopupMenuItem(

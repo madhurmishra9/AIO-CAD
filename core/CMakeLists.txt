@@ -133,7 +133,7 @@ target_include_directories(aiocad_draw2d PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 include(Libdxfrw)
 add_library(aiocad_dxf STATIC src/io/dxf_import.cpp src/io/dxf_export.cpp src/io/dxf_tokens.cpp src/io/dxf_common.cpp
             src/io/dxf_aci.cpp src/io/dxf_report.cpp)
-target_link_libraries(aiocad_dxf PUBLIC aiocad_document PRIVATE aiocad_io aiocad_draw2d aiocad_dxfrw)
+target_link_libraries(aiocad_dxf PUBLIC aiocad_document PRIVATE aiocad_io aiocad_draw2d aiocad_plan aiocad_dxfrw)
 target_include_directories(aiocad_dxf SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 
 # Vendored: Clipper2 (polygon booleans, offsets, open-path clipping), see third_party/VENDORED.md.
@@ -146,7 +146,8 @@ if(NOT MSVC)
 endif()
 
 # Plan mode geometry (ADR-019): walls, joins, openings, spaces. No OCCT or Filament.
-add_library(aiocad_plan STATIC src/plan/plan.cpp src/plan/drawing.cpp src/plan/dimensions.cpp src/plan/mesh.cpp src/plan/walk.cpp)
+add_library(aiocad_plan STATIC src/plan/plan.cpp src/plan/drawing.cpp src/plan/dimensions.cpp src/plan/mesh.cpp src/plan/walk.cpp
+            src/plan/to_drawing.cpp)
 target_include_directories(aiocad_plan SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/earcut/include")
 target_link_libraries(aiocad_plan PUBLIC aiocad_document aiocad_geom2d aiocad_draw2d PRIVATE aiocad_clipper2)
 target_include_directories(aiocad_plan PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")

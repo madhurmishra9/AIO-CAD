@@ -793,5 +793,8 @@
   "previewWalkTip": "Walk through at eye height",
   "previewWalkHint": "Stick or WASD to move · drag to look · Esc to stop",
   "previewClose": "Back to the plan",
-  "previewJoystick": "Move: drag the stick"
+  "previewJoystick": "Move: drag the stick",
+  "exportDrawing": "Export as drawing",
+  "drawingTitle": "{title} (drawing)",
+  "@drawingTitle": {"placeholders": {"title": {"type": "String"}}}
 }

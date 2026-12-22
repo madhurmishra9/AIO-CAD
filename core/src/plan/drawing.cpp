@@ -10,6 +10,7 @@
 
 #include "document/document.h"
 #include "document/geometry.h"
+#include "document/schema.h"
 #include "draw2d/linetypes.h"
 #include "draw2d/patterns.h"
 #include "plan/dimensions.h"
@@ -95,9 +96,44 @@ bool near(const Ring& r, Vec2 p, double tol) {
   return false;
 }
 
+// A Draft entity of `type` with every property at its default.
+doc::Entity blank(const char* type) {
+  doc::Entity e;
+  e.type = type;
+  if (const doc::TypeSpec* t = doc::findType(type)) {
+    for (const auto& p : t->props) e.props[p.name] = p.def;
+  }
+  return e;
+}
+
+uint32_t opaque(uint32_t rgba) {
+  // A translucent colour as it shows over white paper.
+  const double a = double(rgba & 0xFF) / 255;
+  auto mix = [&](int shift) {
+    const double c = double((rgba >> shift) & 0xFF);
+    return uint32_t(std::lround(c * a + 255 * (1 - a))) << shift;
+  };
+  return mix(24) | mix(16) | mix(8) | 0xFF;
+}
+
 struct Builder {
   Item item;
   draw2d::SnapGeometry snap;
+  std::vector<Converted>* rec = nullptr;
+  const char* standard = "0";
+  EntityId from = 0;
+
+  doc::Entity& add(doc::Entity e, EntityId layer, const Style& st) {
+    e.props["layer"] = doc::Ref{layer};
+    e.props["colour"] = doc::Colour{opaque(st.rgba)};
+    if (e.props.count("lineweight")) {
+      e.props["lineweight"] = int64_t(std::lround(st.weight * 100));
+      const auto& types = doc::lineTypes();
+      e.props["linetype"] = st.lineType < types.size() ? types[st.lineType] : std::string("continuous");
+    }
+    rec->push_back({std::move(e), standard, from});
+    return rec->back().entity;
+  }
   Part& part(EntityId layer, const Style& st) {
     for (auto& p : item.parts) {
       if (p.layer == layer && p.style == st) return p;
@@ -113,16 +149,71 @@ struct Builder {
   void line(EntityId layer, const Style& st, Vec2 a, Vec2 b, bool snaps = true) {
     stroke(layer, st, {a, b});
     if (snaps && !(a == b)) snap.curves.push_back(geom2d::Line{a, b});
+    if (rec && !(a == b)) {
+      doc::Entity e = blank("line");
+      e.props["start"] = doc::Point{a.x, a.y};
+      e.props["end"] = doc::Point{b.x, b.y};
+      add(std::move(e), layer, st);
+    }
+  }
+  // A closed outline.
+  void outline(EntityId layer, const Style& st, const Ring& r) {
+    if (r.size() < 2) return;
+    stroke(layer, st, closed(r));
+    if (rec) {
+      doc::Entity e = blank("polyline");
+      doc::Points v;
+      for (Vec2 p : r) v.push_back({p.x, p.y, 0});
+      e.props["vertices"] = std::move(v);
+      e.props["closed"] = true;
+      add(std::move(e), layer, st);
+    }
+  }
+  void hatch(EntityId layer, const Style& st, const draw2d::Polygon& p, const std::string& pattern, double scale) {
+    if (!rec || p.empty() || p[0].size() < 3) return;
+    doc::Entity e = blank("hatch");
+    doc::Points v;
+    doc::Numbers loops;
+    for (const Ring& r : p) {
+      if (r.size() < 3) continue;
+      for (Vec2 q : r) v.push_back({q.x, q.y, 0});
+      loops.push_back(double(r.size()));
+    }
+    e.props["vertices"] = std::move(v);
+    e.props["loops"] = std::move(loops);
+    e.props["pattern"] = pattern;
+    e.props["scale"] = scale;
+    add(std::move(e), layer, st);
   }
   void fill(EntityId layer, const Style& st, draw2d::Polygon p) {
     if (p.empty() || p[0].size() < 3) return;
     for (Vec2 v : p[0]) item.bounds.add(v);
+    hatch(layer, st, p, "SOLID", 1);
     part(layer, st).fills.push_back(std::move(p));
   }
   void arc(EntityId layer, const Style& st, const geom2d::Arc& a, double tol) {
     stroke(layer, st, geom2d::tessellate(a, tol, 4096));
     snap.curves.push_back(a);
+    if (rec) {
+      doc::Entity e = blank("arc");
+      e.props["centre"] = doc::Point{a.c.x, a.c.y};
+      e.props["radius"] = a.r;
+      e.props["start_angle"] = a.start / doc::kDegToRad;
+      e.props["end_angle"] = a.end / doc::kDegToRad;
+      add(std::move(e), layer, st);
+    }
   }
+  void circle(EntityId layer, const Style& st, Vec2 c, double r, double tol) {
+    stroke(layer, st, geom2d::tessellate(geom2d::Circle{c, r}, tol, 4096));
+    if (rec) {
+      doc::Entity e = blank("circle");
+      e.props["centre"] = doc::Point{c.x, c.y};
+      e.props["radius"] = r;
+      add(std::move(e), layer, st);
+    }
+  }
+  // Centred text (a room label, the N of a north arrow).
+  void text(EntityId layer, const Style& st, const std::string& s, Vec2 at, double height, double tol);
 };
 
 Style weighted(Style s, float w) {
@@ -142,20 +233,28 @@ Style dashed(Style s, float w) {
   return s;
 }
 
-// Text strokes, centred on `at` (a temporary text entity).
-std::vector<Stroke> label(const std::string& text, Vec2 at, double height, double tol) {
-  doc::Entity t;
-  t.type = "text";
+// A text entity centred on `at`.
+doc::Entity textEntity(const std::string& text, Vec2 at, double height) {
+  doc::Entity t = blank("text");
   t.props["position"] = doc::Point{at.x, at.y};
   t.props["height"] = height;
   t.props["rotation"] = 0.0;
   t.props["text"] = text;
-  t.props["multiline"] = false;
+  t.props["multiline"] = text.find('\n') != std::string::npos;
   t.props["halign"] = std::string("center");
   t.props["valign"] = std::string("middle");
   t.props["font"] = std::string("standard");
   t.props["width"] = 0.0;
-  return draw2d::textStrokes(t, tol);
+  return t;
+}
+
+void Builder::text(EntityId layer, const Style& st, const std::string& s, Vec2 at, double height, double tol) {
+  doc::Entity t = textEntity(s, at, height);
+  // Strokes as before: one line of text per line, as a single-line text draws it.
+  doc::Entity drawn = t;
+  drawn.props["multiline"] = false;
+  for (auto& k : draw2d::textStrokes(drawn, tol)) stroke(layer, st, std::move(k));
+  if (rec) add(std::move(t), layer, st);
 }
 
 // A ring pushed inwards by a distance per edge (edge i runs from vertex i to i + 1), the
@@ -192,7 +291,7 @@ void drawOpening(Builder& b, const Opening& o, const OpeningGeometry& og, const 
     Style st = dashed(base, kSymbol);
     st.rgba = kProblemColour;
     const double from = o.offset - o.width / 2, to = o.offset + o.width / 2;
-    b.stroke(layer, st, closed({at(from, g.right), at(to, g.right), at(to, g.left), at(from, g.left)}));
+    b.outline(layer, st, {at(from, g.right), at(to, g.right), at(to, g.left), at(from, g.left)});
     return;
   }
   const Style sym = weighted(base, kSymbol), light = weighted(base, kLight);
@@ -269,6 +368,14 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
   const doc::Entity* document = scene.find(doc::kDocumentEntity);
   const std::string units = str(document, "units", "mm");
   const double tol = opt.tolerance;
+  // Each plan object's builder; `standard`: the layer its elements go on in a drawing.
+  auto start = [&](EntityId id, const char* standard) {
+    Builder b;
+    b.rec = opt.entities;
+    b.standard = standard;
+    b.from = id;
+    return b;
+  };
   auto finish = [&](EntityId id, Builder&& b) {
     b.item.id = id;
     out.push_back({id, std::move(b.item), std::move(b.snap)});
@@ -319,7 +426,7 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
   for (size_t i = 0; i < nw; ++i) {
     const doc::Entity* e = scene.find(in.walls[i].id);
     if (!e) continue;
-    Builder b;
+    Builder b = start(e->id, "A-WALL");
     const Style base = draw2d::styleOf(scene, *e);
     const EntityId layer = layerOf(*e);
     const std::string fill = in.walls[i].fill;
@@ -354,8 +461,13 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
       if (hp && draw2d::patternStrokes(polys, draw2d::placed(hp->families, in.walls[i].fillScale, 0),
                                        draw2d::kMaxPatternSegments, lines)) {
         for (auto& s : lines) b.stroke(layer, weighted(base, kLight), std::move(s));
+        b.standard = "A-WALL-PATT";
+        for (const auto& p : polys) b.hatch(layer, weighted(base, kLight), p, fill, in.walls[i].fillScale);
+        b.standard = "A-WALL";
       } else {
+        b.standard = "A-WALL-PATT";
         for (auto& p : polys) b.fill(layer, filled(base, kWallFillAlpha), std::move(p));
+        b.standard = "A-WALL";
       }
     }
     const Style cut = weighted(base, kCut);
@@ -373,7 +485,9 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
     const doc::Entity* e = scene.find(o.id);
     auto wi = wallIndex.find(o.wall);
     if (!e) continue;
-    Builder b;
+    const bool glazed = o.kind == "window" || o.kind == "fixed_window" || o.kind == "sliding_window" ||
+                        o.kind == "ventilator";
+    Builder b = start(e->id, glazed ? "A-GLAZ" : "A-DOOR");
     if (wi != wallIndex.end() && plan.walls[wi->second].length > 0) {
       drawOpening(b, o, plan.openings[k], in.walls[wi->second], plan.walls[wi->second], layerOf(*e),
                   draw2d::styleOf(scene, *e), tol);
@@ -385,7 +499,7 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
   for (size_t k = 0; k < in.columns.size(); ++k) {
     const doc::Entity* e = scene.find(in.columns[k].id);
     if (!e) continue;
-    Builder b;
+    Builder b = start(e->id, "A-COLS");
     const Style base = draw2d::styleOf(scene, *e);
     const Ring& r = plan.columns[k];
     b.fill(layerOf(*e), filled(base, kColumnFillAlpha), {r});
@@ -402,13 +516,13 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
     const Room& room = in.rooms[k];
     const doc::Entity* e = scene.find(room.id);
     if (!e) continue;
-    Builder b;
+    Builder b = start(e->id, "A-AREA-IDEN");
     const RoomGeometry& rg = plan.rooms[k];
     std::string text = room.name.empty() ? std::string("Room") : room.name;
     if (rg.space >= 0 && rg.problem.empty()) text += "\n" + formatArea(plan.spaces[size_t(rg.space)].carpetArea, units);
     Style st = weighted(draw2d::styleOf(scene, *e), kLight);
     if (!rg.problem.empty()) st.rgba = kProblemColour;
-    for (auto& s : label(text, room.label, opt.textHeight, tol)) b.stroke(layerOf(*e), st, std::move(s));
+    b.text(layerOf(*e), st, text, room.label, opt.textHeight, tol);
     b.snap.points.push_back({room.label, draw2d::kSnapInsertion});
     finish(room.id, std::move(b));
   }
@@ -420,7 +534,7 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
       if (!v || v->size() < 3) return;
       Ring r;
       for (const auto& p : *v) r.push_back({p.x, p.y});
-      Builder b;
+      Builder b = start(e.id, "C-PROP");
       const Style base = draw2d::styleOf(scene, e);
       for (size_t i = 0, n = r.size(); i < n; ++i) b.line(layerOf(e), weighted(base, kPlot), r[i], r[(i + 1) % n]);
       const doc::Numbers* set = prop<doc::Numbers>(e, "setbacks");
@@ -435,7 +549,7 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
           for (size_t i = 0; i < n; ++i) rev[i] = (*set)[(2 * n - 2 - i) % n];
           by = rev;
         }
-        b.stroke(layerOf(e), dashed(base, kLight), closed(inset(ccw, by)));
+        b.outline(layerOf(e), dashed(base, kLight), inset(ccw, by));
       }
       finish(e.id, std::move(b));
     } else if (e.type == "north_arrow") {
@@ -444,15 +558,15 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
       const Vec2 p{pos->x, pos->y};
       const double s = num(&e, "size", 1000), r = s / 2;
       const Vec2 d = geom2d::polar(num(document, "north_angle", 90) * doc::kDegToRad), q = perp(d);
-      Builder b;
+      Builder b = start(e.id, "A-ANNO-SYMB");
       const Style base = draw2d::styleOf(scene, e);
       const EntityId layer = layerOf(e);
-      b.stroke(layer, weighted(base, kLight), geom2d::tessellate(geom2d::Circle{p, r}, tol, 4096));
+      b.circle(layer, weighted(base, kLight), p, r, tol);
       const Vec2 tip = p + d * (r * 0.9), left = p - d * (r * 0.7) + q * (r * 0.45),
                  right = p - d * (r * 0.7) - q * (r * 0.45), notch = p - d * (r * 0.35);
-      b.stroke(layer, weighted(base, kSymbol), {tip, left, notch, right, tip});
+      b.outline(layer, weighted(base, kSymbol), {tip, left, notch, right});
       b.fill(layer, filled(base, 0xFF), {{tip, notch, right}});
-      for (auto& st : label("N", p + d * (r + s * 0.2), s * 0.25, tol)) b.stroke(layer, weighted(base, kSymbol), std::move(st));
+      b.text(layer, weighted(base, kSymbol), "N", p + d * (r + s * 0.2), s * 0.25, tol);
       b.snap.points.push_back({p, draw2d::kSnapInsertion});
       finish(e.id, std::move(b));
     }
@@ -462,11 +576,18 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
   const bool* autoDims = document ? prop<bool>(*document, "auto_dimensions") : nullptr;
   if (!autoDims || *autoDims) {
     const draw2d::DimStyle ds = planDimStyle(document);
-    Builder b;
+    Builder b = start(doc::kDocumentEntity, "A-ANNO-DIMS");
     for (const doc::Entity& dim : autoDimensions(in, plan, ds.textHeight)) {
       const Style st = weighted(draw2d::styleOf(scene, dim), kLight);
       const EntityId layer = layerOf(dim);
       for (auto& s : draw2d::dimensionStrokes(dim, ds, tol)) b.stroke(layer, st, std::move(s));
+      if (b.rec) {
+        doc::Entity e = blank("dimension");
+        for (const char* k : {"kind", "points", "rotation"}) {
+          if (auto it = dim.props.find(k); it != dim.props.end()) e.props[k] = it->second;
+        }
+        b.add(std::move(e), layer, st);
+      }
     }
     if (!b.item.parts.empty()) finish(doc::kDocumentEntity, std::move(b));
   }

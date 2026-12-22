@@ -16,9 +16,20 @@
 
 namespace aiocad::plan {
 
+// A drawn element as an ordinary Draft entity (Plan to Draft): a line, arc, circle, polyline,
+// hatch, text or dimension. Its `layer` is still the plan object's; `standardLayer` names the
+// layer it goes on in a drawing (A-WALL...). Its colour is explicit (the drawn colour, opaque:
+// fills are blended with white as they show), and so are its line type and weight.
+struct Converted {
+  doc::Entity entity;
+  std::string standardLayer;
+  EntityId from = 0;  // the plan object (kDocumentEntity for automatic dimensions)
+};
+
 struct DrawOptions {
   double tolerance = 0.01;   // chordal error, mm
   double textHeight = 250;   // room labels, mm (2.5 mm at 1:100)
+  std::vector<Converted>* entities = nullptr;  // if set, every element is added here too
 };
 
 struct Drawing {

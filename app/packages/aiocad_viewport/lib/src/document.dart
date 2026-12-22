@@ -107,6 +107,16 @@ class AiocadDocument implements Finalizable {
     });
   }
 
+  /// Plan to Draft: a new document with the committed plan objects as ordinary drawing
+  /// entities on the A-WALL, A-DOOR, A-GLAZ... layers, and everything else copied. Not dirty.
+  AiocadDocument asDrawing() {
+    return using((arena) {
+      final out = arena<Pointer<ac_document>>();
+      _core.check(_core.raw.ac_plan_as_drawing(_p, out, nullptr));
+      return AiocadDocument._(_core, out.value);
+    });
+  }
+
   /// Loads a `.aiocad` file on the worker pool.
   static AiocadJob<AiocadDocument> load(AiocadCore core, String path) {
     final cPath = path.toNativeUtf8();

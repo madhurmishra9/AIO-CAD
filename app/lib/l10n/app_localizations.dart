@@ -3107,6 +3107,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Move: drag the stick'**
   String get previewJoystick;
+
+  /// No description provided for @exportDrawing.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as drawing'**
+  String get exportDrawing;
+
+  /// No description provided for @drawingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{title} (drawing)'**
+  String drawingTitle(String title);
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

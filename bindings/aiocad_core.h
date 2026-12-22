@@ -267,6 +267,14 @@ AC_API int32_t ac_hatch_patterns(char* buf, size_t capacity, size_t* out_len);
 AC_API int32_t ac_plan_info(ac_document* doc, char* buf, size_t capacity, size_t* out_len);
 
 /**
+ * Plan to Draft: a new document with the committed state's plan objects as ordinary drawing
+ * entities (lines, arcs, hatches, text, dimensions) on the A-WALL, A-DOOR, A-GLAZ... layers,
+ * and everything else copied. It isn't dirty and has no history. *out_plan_objects (if not
+ * null) is the number of plan objects converted. [any thread]
+ */
+AC_API int32_t ac_plan_as_drawing(ac_document* doc, ac_document** out, uint64_t* out_plan_objects);
+
+/**
  * A dimension's text as drawn (the measured value in the document's units and precision, or its
  * override), and what it measures: mm, or degrees for an angular dimension (NaN if degenerate).
  * out_value may be null.

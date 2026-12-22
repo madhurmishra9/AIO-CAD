@@ -1665,4 +1665,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get previewJoystick => 'Move: drag the stick';
+
+  @override
+  String get exportDrawing => 'Export as drawing';
+
+  @override
+  String drawingTitle(String title) {
+    return '$title (drawing)';
+  }
 }

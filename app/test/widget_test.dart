@@ -757,6 +757,45 @@ void main() {
     expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height'), 250);
   }, skip: engineSkip);
 
+  testWidgets('Plan mode: Export as drawing opens the plan as lines, hatches and text', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    s.edit('walls', () {
+      const pts = [Point2(0, 0), Point2(4000, 0), Point2(4000, 3000), Point2(0, 3000)];
+      for (var i = 0; i < 4; i++) {
+        final w = doc.createEntity('wall');
+        doc.setPoint(w, 'start', pts[i]);
+        doc.setPoint(w, 'end', pts[(i + 1) % 4]);
+      }
+      final room = doc.createEntity('room', name: 'Study');
+      doc.setPoint(room, 'label', const Point2(2000, 1500));
+    });
+    await settle(tester);
+    expect(find.byKey(const Key('menu-export-drawing')), findsNothing);
+    await tester.tap(find.byKey(const Key('menu')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export-drawing')));
+    await settle(tester);
+    final g = app.workspace.active!;
+    expect(g, isNot(same(s)));
+    expect(g.title, '${s.title} (drawing)');
+    expect(g.mode, WorkMode.draft);
+    expect(g.document.isDirty, isFalse);
+    expect(g.document.list('wall'), isEmpty);
+    final layers = {for (final id in g.document.list('layer')) g.document.entityName(id): id};
+    expect(layers.keys, containsAll(['A-WALL', 'A-WALL-PATT', 'A-AREA-IDEN', 'A-ANNO-DIMS']));
+    final texts = g.document.list('text');
+    expect(texts, hasLength(1));
+    expect(g.document.getString(texts.single, 'text'), startsWith('Study\n'));
+    // The plan itself is untouched.
+    expect(doc.list('wall'), hasLength(4));
+  }, skip: engineSkip);
+
   testWidgets('Plan mode: the 3D preview beside the drawing, or in its place on a phone', (tester) async {
     await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));

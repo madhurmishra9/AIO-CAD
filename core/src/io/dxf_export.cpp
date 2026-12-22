@@ -12,6 +12,7 @@
 
 #include "document/geometry.h"
 #include "document/schema.h"
+#include "plan/to_drawing.h"
 #include "draw2d/dimension.h"
 #include "draw2d/linetypes.h"
 #include "draw2d/patterns.h"
@@ -1202,6 +1203,16 @@ std::filesystem::path asciiFolder(const std::filesystem::path& target) {
 
 DxfReport exportDxf(const doc::Document& d, const std::string& path, const std::string& version) {
   const DRW::Version v = versionOf(version);
+  // A plan is written as its drawing (Plan to Draft): other programs see lines, hatches, text...
+  if (std::vector<doc::Entity> all = d.snapshot(); plan::hasPlanObjects(all)) {
+    const plan::DrawingExport x = plan::asDrawing(std::move(all), d.nextId());
+    DxfReport rep = exportDxf(*x.document, path, version);
+    rep.notes.insert(rep.notes.begin(),
+                     dxf::counted(x.planObjects, "plan object was", "plan objects were") + " written as " +
+                         dxf::counted(x.entities, "drawing entity", "drawing entities") +
+                         " (lines, arcs, hatches, text and dimensions) on the A-WALL, A-DOOR, A-GLAZ... layers.");
+    return rep;
+  }
 
   // libdxfrw opens a narrow path, which Windows reads in the ANSI code page. So write a temporary
   // file in a folder whose path is ASCII, then publish its bytes to the UTF-8 path atomically.

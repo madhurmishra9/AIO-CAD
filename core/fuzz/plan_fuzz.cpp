@@ -5,12 +5,16 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <string>
 
 #include "document/document.h"
+#include "error.h"
 #include "plan/drawing.h"
 #include "plan/mesh.h"
 #include "plan/walk.h"
 #include "plan/plan.h"
+#include "plan/to_drawing.h"
 
 using namespace aiocad::plan;
 
@@ -124,6 +128,53 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       if (size_t(i) * 3 >= mesh.positions.size()) __builtin_trap();
     }
   }
+  // Plan to Draft: the same objects in a document (where it accepts them) convert to a valid
+  // drawing. asDrawing throws only on a bug, which libFuzzer reports as an uncaught exception.
+  {
+    namespace doc = aiocad::doc;
+    doc::Document d;
+    bool made = true;
+    try {
+      d.begin("fuzz");
+      std::map<aiocad::doc::EntityId, doc::EntityId> wallIds;
+      for (const auto& w : in.walls) {
+        const doc::EntityId e = d.create("wall");
+        wallIds[w.id] = e;
+        d.set(e, "start", doc::Point{w.start.x, w.start.y});
+        d.set(e, "end", doc::Point{w.end.x, w.end.y});
+        d.set(e, "thickness", w.thickness);
+        d.set(e, "justification", std::string(w.justification == Wall::Justification::Left    ? "left"
+                                              : w.justification == Wall::Justification::Right ? "right"
+                                                                                               : "centre"));
+      }
+      for (const auto& o : in.openings) {
+        auto it = wallIds.find(o.wall);
+        if (it == wallIds.end() || o.offset < 0) continue;
+        const doc::EntityId e = d.create("opening");
+        d.set(e, "wall", doc::Ref{it->second});
+        d.set(e, "offset", o.offset);
+        d.set(e, "width", o.width);
+        d.set(e, "kind", std::string(o.id % 2 ? "window" : "door"));
+      }
+      for (const auto& c : in.columns) {
+        const doc::EntityId e = d.create("column");
+        d.set(e, "centre", doc::Point{c.centre.x, c.centre.y});
+        d.set(e, "shape", std::string(c.round ? "round" : "rectangle"));
+        d.set(e, "width", c.width);
+        d.set(e, "depth", c.depth);
+        d.set(e, "rotation", c.rotation);
+      }
+      for (const auto& rm : in.rooms) d.set(d.create("room"), "label", doc::Point{rm.label.x, rm.label.y});
+      d.commit();
+    } catch (const aiocad::Error&) {
+      made = false;
+    }
+    if (made) {
+      const aiocad::plan::DrawingExport x = aiocad::plan::asDrawing(d);
+      if (x.planObjects != d.size() - 2 || aiocad::plan::hasPlanObjects(x.document->snapshot())) __builtin_trap();
+    }
+  }
+
   // Walking: a few steps from the start in each direction stay finite.
   const aiocad::plan::Obstacles obstacles = aiocad::plan::obstaclesOf(in, p);
   aiocad::plan::Vec2 at = aiocad::plan::walkStart(p);

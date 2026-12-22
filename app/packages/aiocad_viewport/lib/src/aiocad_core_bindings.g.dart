@@ -2382,6 +2382,37 @@ class AiocadCoreBindings {
   late final _ac_occt_version = _ac_occt_versionPtr
       .asFunction<ffi.Pointer<ffi.Char> Function()>();
 
+  /// Plan to Draft: a new document with the committed state's plan objects as ordinary drawing
+  /// entities (lines, arcs, hatches, text, dimensions) on the A-WALL, A-DOOR, A-GLAZ... layers,
+  /// and everything else copied. It isn't dirty and has no history. *out_plan_objects (if not
+  /// null) is the number of plan objects converted. [any thread]
+  int ac_plan_as_drawing(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Pointer<ac_document>> out,
+    ffi.Pointer<ffi.Uint64> out_plan_objects,
+  ) {
+    return _ac_plan_as_drawing(doc, out, out_plan_objects);
+  }
+
+  late final _ac_plan_as_drawingPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Pointer<ac_document>>,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_plan_as_drawing');
+  late final _ac_plan_as_drawing = _ac_plan_as_drawingPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Pointer<ac_document>>,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
   /// The plan built from the committed state (not an open transaction), as JSON (areas in mm², lengths in mm):
   /// {"rows":[{"room":id,"name":s,"carpet":a,"built_up":a,"perimeter":l}], "carpet":a,
   /// "built_up":a, "floor_built_up":a, "rooms":[{"id":id,"space":i,"problem":s}],

@@ -155,6 +155,11 @@ class Workspace extends ChangeNotifier {
     }
   }
 
+  /// "Export as drawing" (Plan to Draft): the plan as ordinary drawing entities, in a new
+  /// unsaved document named after this one. It opens in Draft mode.
+  DocumentSession exportAsDrawing(DocumentSession s, String title) =>
+      _add(DocumentSession(document: s.document.asDrawing(), title: title));
+
   /// "Export as DXF": the core writes a temporary file, the platform dialog saves its bytes.
   /// Null if the user cancelled the dialog.
   Future<DxfReport?> exportDxf(DocumentSession s, String version, String savingLabel) async {

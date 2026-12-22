@@ -9,6 +9,7 @@
 #include "capi/handles.h"
 #include "error.h"
 #include "plan/plan.h"
+#include "plan/to_drawing.h"
 
 using aiocad::capi::fail;
 using aiocad::capi::guarded;
@@ -25,6 +26,18 @@ nlohmann::json ringJson(const aiocad::plan::Ring& r) {
 }
 
 }  // namespace
+
+int32_t ac_plan_as_drawing(ac_document* d, ac_document** out, uint64_t* out_plan_objects) {
+  if (!d || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  *out = nullptr;
+  return guarded([&] {
+    aiocad::plan::DrawingExport x = aiocad::plan::asDrawing(*d->impl);
+    auto r = new ac_document;
+    r->impl = std::move(x.document);
+    if (out_plan_objects) *out_plan_objects = x.planObjects;
+    *out = r;
+  });
+}
 
 int32_t ac_plan_info(ac_document* d, char* buf, size_t capacity, size_t* out_len) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
