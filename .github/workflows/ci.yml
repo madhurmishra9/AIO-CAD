@@ -44,8 +44,10 @@ jobs:
           if-no-files-found: ignore
       - uses: subosito/flutter-action@v2
         with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
-      - name: Flutter analyze + unit tests
+      - name: Flutter analyze + unit and shell widget tests (with the built engine)
         working-directory: app
+        env:
+          AIOCAD_CORE_LIB: ${{ github.workspace }}/build/core/libaiocad_core.so
         run: |
           flutter pub get
           flutter analyze
@@ -63,8 +65,16 @@ jobs:
         working-directory: app
         env: { CC: clang, CXX: clang++ }
         run: xvfb-run -a flutter test integration_test/cube_test.dart -d linux
-      - name: Linux app screenshot check (cube on screen, orbit changes it)
+      - name: Linux document flow (desktop layout, then phone layout with app storage)
+        working-directory: app
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          xvfb-run -a flutter test integration_test/document_flow_test.dart -d linux
+          xvfb-run -a flutter test integration_test/document_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
+      - name: Linux app screenshot check (a box on screen, orbit changes it)
         run: tools/ci/linux_screenshot_check.sh app/build/linux/x64/release/bundle linux-evidence
+      - name: Linux kill test (kill -9 after the autosave, restart, recover)
+        run: tools/ci/linux_kill_test.sh app/build/linux/x64/release/bundle linux-evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -211,9 +221,23 @@ jobs:
           flutter build macos --release
           flutter build ios --release --no-codesign
           flutter build ios --simulator
-      - name: Integration test on macOS (Metal)
+      - name: Integration tests on macOS (Metal)
         working-directory: app
-        run: flutter test integration_test/cube_test.dart -d macos
+        run: |
+          flutter test integration_test/cube_test.dart -d macos
+          flutter test integration_test/document_flow_test.dart -d macos
+      - name: Integration tests on the iOS simulator
+        working-directory: app
+        run: |
+          udid="$(xcrun simctl list devices available --json | python3 -I -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime in sorted(devices, reverse=True) if "iOS" in runtime
+                     for d in devices[runtime] if d["name"].startswith("iPhone")))')"
+          echo "simulator $udid"
+          xcrun simctl bootstatus "$udid" -b
+          flutter test integration_test/document_flow_test.dart -d "$udid"
+          flutter test integration_test/cube_test.dart -d "$udid"
       - name: Flutter macOS build with CocoaPods (fallback path)
         working-directory: app
         run: |
@@ -256,4 +280,6 @@ jobs:
       - name: Integration test on Windows (no GPU on the runner)
         working-directory: app
         # Debug build: also checks that a Debug app links the release-built engine (core/CMakeLists.txt).
-        run: flutter test integration_test/cube_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+        run: |
+          flutter test integration_test/cube_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+          flutter test integration_test/document_flow_test.dart -d windows
