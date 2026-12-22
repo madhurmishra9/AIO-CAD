@@ -8,9 +8,11 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
 import 'annotate_tools.dart';
+import 'hatch_tool.dart';
 import 'modify_tools.dart';
 
 export 'annotate_tools.dart';
+export 'hatch_tool.dart';
 export 'modify_tools.dart';
 
 /// Rubber-band shapes the overlay draws while a tool runs (world mm).
@@ -70,6 +72,12 @@ abstract interface class ToolHost {
 
   /// Asks for a text and its height (mm) for the Text tool; null if cancelled.
   Future<({String text, double height})?> askText(double defaultHeight);
+
+  /// Asks for a hatch pattern, scale and angle; null if cancelled.
+  Future<HatchFill?> askHatchFill(HatchFill current);
+
+  /// The size of a screen pixel in the drawing (mm): how closely curves need following.
+  double get pixelSize;
 }
 
 enum DraftToolKind {
@@ -80,6 +88,7 @@ enum DraftToolKind {
   rectangle,
   point,
   text,
+  hatch,
   erase,
   move,
   copy,
@@ -144,6 +153,9 @@ abstract class DraftTool {
   /// a radius); Rotate reads an angle and Scale a factor.
   ExprExpect get valueExpect => ExprExpect.length;
 
+  /// Points snap (object snaps, grid, tracking). A tool that picks inside areas turns it off.
+  bool get snaps => true;
+
   /// The next click picks one entity ([pickEntity]) rather than a point.
   bool get picksEntity => false;
 
@@ -174,6 +186,7 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.rectangle => RectangleTool(host),
   DraftToolKind.point => PointTool(host),
   DraftToolKind.text => TextTool(host),
+  DraftToolKind.hatch => HatchTool(host),
   DraftToolKind.erase => EraseTool(host),
   DraftToolKind.move => TransformTool(host, TransformKind.move),
   DraftToolKind.copy => TransformTool(host, TransformKind.copy),

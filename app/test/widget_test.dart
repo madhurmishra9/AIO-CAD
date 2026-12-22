@@ -251,7 +251,7 @@ void main() {
     await tester.tap(find.text('Details'));
     await settle(tester);
     expect(find.text('Kept but not shown'), findsOneWidget);
-    expect(find.text('HATCH: 1'), findsOneWidget);
+    expect(find.text('HATCH: 2'), findsOneWidget);
     expect(find.text('Not imported'), findsOneWidget);
     await tester.tap(find.text('OK'));
     await settle(tester);

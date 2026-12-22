@@ -30,6 +30,14 @@ class _Host implements ToolHost {
 
   @override
   Future<({String text, double height})?> askText(double defaultHeight) async => nextText;
+
+  HatchFill? nextFill;
+
+  @override
+  Future<HatchFill?> askHatchFill(HatchFill current) async => nextFill;
+
+  @override
+  double pixelSize = 0.5;
 }
 
 void main() {
@@ -562,6 +570,76 @@ void main() {
       expect(s.document.canUndo, isTrue);
       d.escape();
       expect(d.tool, isNull);
+    });
+
+    test('Hatch: picks inside areas with islands, the pattern option, closed objects', () async {
+      d.submit('rec');
+      d.submit('0,0');
+      d.submit('@100,100');
+      d.submit('c');
+      d.submit('50,50');
+      d.submit('20');
+      final circle = all('circle').single;
+      s.selection = const [];
+      expect(d.submit('h'), isTrue);
+      expect(d.tool, isA<HatchTool>());
+      expect(d.tool!.snaps, isFalse);
+      expect(d.submit('10,10'), isTrue);
+      final ring = all('hatch').single;
+      expect(s.document.getNumbers(ring, 'loops'), hasLength(2)); // the circle is an island
+      expect(s.document.getString(ring, 'pattern'), 'SOLID');
+      // Nothing closed out there: a message, no hatch, and the tool goes on.
+      d.submit('500,500');
+      expect(d.message, host.strings.draftNoClosedArea);
+      expect(all('hatch'), hasLength(1));
+      // Pattern, then a pick inside the circle.
+      host.nextFill = const HatchFill(pattern: 'BRICK', scale: 2, angle: 30);
+      expect(d.submit('p'), isTrue);
+      await (d.tool as HatchTool).pending;
+      d.submit('50,50');
+      final inner = all('hatch').last;
+      expect(s.document.getString(inner, 'pattern'), 'BRICK');
+      expect(s.document.getNumber(inner, 'scale'), 2);
+      expect(s.document.getNumber(inner, 'angle'), 30);
+      expect(s.document.getNumbers(inner, 'loops'), hasLength(1));
+      d.enter();
+      expect(d.tool, isNull);
+      // Each hatch was one undo step.
+      s.undo();
+      expect(all('hatch'), [ring]);
+      // A selected closed shape is hatched at once, with the last fill.
+      s.selection = [circle];
+      d.start(DraftToolKind.hatch);
+      expect(d.tool, isNull);
+      final byObject = all('hatch').last;
+      expect(byObject, isNot(ring));
+      expect(s.document.getPoints(byObject, 'vertices'), hasLength(2)); // the circle, exactly
+      expect(s.selection, [byObject]);
+      // Objects: a line isn't closed.
+      s.selection = const [];
+      d.submit('line');
+      d.submit('200,0');
+      d.submit('300,0');
+      d.enter();
+      d.submit('h');
+      d.submit('o');
+      expect(d.tool!.selecting, isTrue);
+      s.selection = [all('line').single];
+      d.enter();
+      expect(d.message, contains('closed'));
+      HatchTool.fill = const HatchFill();
+    });
+
+    test('pattern lines follow a scale and angle change', () {
+      // One family: 45°, base (10, 0), offset (0, 5), dashes 3 and -1.
+      final moved = placePatternLines(const [45, 10, 0, 0, 5, 2, 3, -1], 2, 90);
+      expect(moved[0], 135);
+      expect(moved[1], closeTo(0, 1e-12));
+      expect(moved[2], closeTo(20, 1e-12));
+      expect(moved[3], closeTo(-10, 1e-12));
+      expect(moved[4], closeTo(0, 1e-12));
+      expect(moved.sublist(5), [2, 6, -2]);
+      expect(AiocadCore.instance!.hatchPatterns().map((p) => p.name), containsAll(['ANSI31', 'BRICK', 'CONCRETE']));
     });
   });
 }

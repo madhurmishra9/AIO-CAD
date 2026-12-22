@@ -469,6 +469,7 @@ List<ToolEntry> drawTools(AppLocalizations l) => [
   (kind: DraftToolKind.rectangle, icon: Icons.rectangle_outlined, label: l.toolRectangle, tip: l.toolRectangleTip),
   (kind: DraftToolKind.point, icon: Icons.scatter_plot_outlined, label: l.toolPoint, tip: l.toolPointTip),
   (kind: DraftToolKind.text, icon: Icons.text_fields, label: l.toolText, tip: l.toolTextTip),
+  (kind: DraftToolKind.hatch, icon: Icons.texture, label: l.toolHatch, tip: l.toolHatchTip),
 ];
 
 /// The Annotate tools (dimensions).

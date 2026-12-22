@@ -63,6 +63,12 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   Future<({String text, double height})?> askText(double defaultHeight) => showTextDialog(context, s, defaultHeight);
 
   @override
+  Future<HatchFill?> askHatchFill(HatchFill current) => showHatchDialog(context, current);
+
+  @override
+  double get pixelSize => _viewport.view2d.value.mmPerLogicalPixel;
+
+  @override
   void initState() {
     super.initState();
     _viewport.document = s.document;

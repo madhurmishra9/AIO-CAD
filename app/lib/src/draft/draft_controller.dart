@@ -48,6 +48,9 @@ const toolAliases = {
   'trim': DraftToolKind.trim,
   'ex': DraftToolKind.extend,
   'extend': DraftToolKind.extend,
+  'h': DraftToolKind.hatch,
+  'bh': DraftToolKind.hatch,
+  'hatch': DraftToolKind.hatch,
   'f': DraftToolKind.fillet,
   'fillet': DraftToolKind.fillet,
   'dli': DraftToolKind.dimLinear,
@@ -196,7 +199,7 @@ class DraftController extends ChangeNotifier {
   }
 
   void _update() {
-    if (!placesPoints && hotGrip == null) {
+    if ((!placesPoints || !_tool!.snaps) && hotGrip == null) {
       // Selecting and picking work on the raw cursor.
       snap = null;
       _tracked = null;

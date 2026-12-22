@@ -258,3 +258,80 @@ Future<({String text, double height})?> showTextDialog(BuildContext context, Doc
     h.dispose();
   });
 }
+
+/// The Hatch tool's fill: solid or a pattern, with the pattern's scale and angle.
+Future<HatchFill?> showHatchDialog(BuildContext context, HatchFill current) {
+  final l = AppLocalizations.of(context);
+  final patterns = AiocadCore.instance!.hatchPatterns();
+  var pattern = current.pattern;
+  final scale = TextEditingController(text: _plain(current.scale));
+  final angle = TextEditingController(text: _plain(current.angle));
+  String? error;
+  return showDialog<HatchFill>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) {
+        void done() {
+          final s = double.tryParse(scale.text.trim());
+          final a = double.tryParse(angle.text.trim().replaceAll('°', ''));
+          if (s == null || !(s > 0) || a == null) {
+            setState(() => error = l.hatchScalePositive);
+            return;
+          }
+          Navigator.of(context).pop(HatchFill(pattern: pattern, scale: s, angle: a));
+        }
+
+        return AlertDialog(
+          title: Text(l.hatchDialogTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                key: const Key('hatchPattern'),
+                initialValue: pattern,
+                decoration: InputDecoration(labelText: l.hatchPattern),
+                items: [
+                  DropdownMenuItem(value: 'SOLID', child: Text(l.hatchSolidOption)),
+                  for (final p in patterns) DropdownMenuItem(value: p.name, child: Text(p.name)),
+                ],
+                onChanged: (v) => setState(() {
+                  if (v == null) return;
+                  pattern = v;
+                  // A new pattern starts at the scale that suits it.
+                  for (final p in patterns) {
+                    if (p.name == v) scale.text = _plain(p.suggestedScale);
+                  }
+                }),
+              ),
+              if (pattern != 'SOLID') ...[
+                TextField(
+                  key: const Key('hatchScale'),
+                  controller: scale,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(labelText: l.hatchScale, errorText: error),
+                  onSubmitted: (_) => done(),
+                ),
+                TextField(
+                  key: const Key('hatchAngle'),
+                  controller: angle,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                  decoration: InputDecoration(labelText: l.hatchAngle, suffixText: '°'),
+                  onSubmitted: (_) => done(),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l.cancel)),
+            FilledButton(key: const Key('hatchOk'), onPressed: done, child: Text(l.ok)),
+          ],
+        );
+      },
+    ),
+  ).whenComplete(() {
+    scale.dispose();
+    angle.dispose();
+  });
+}
+
+String _plain(double v) => v.toStringAsFixed(6).replaceFirst(RegExp(r'\.?0+$'), '');

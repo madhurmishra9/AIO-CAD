@@ -60,6 +60,7 @@ String typeLabel(AppLocalizations l, String type) => switch (type) {
   'spline' => l.typeSpline,
   'dimension' => l.typeDimension,
   'insert' => l.typeInsert,
+  'hatch' => l.toolHatch,
   _ => type,
 };
 
@@ -297,9 +298,77 @@ class DraftPropertiesPanel extends StatelessWidget {
             onCommit: (t) => s.edit(l.opChange(l.propDimText), () => doc.setString(id, 'text', t)),
           ),
         ];
+      case 'hatch':
+        return _hatch(context, l, id, info, num);
       default:
         return const [];
     }
+  }
+
+  /// Pattern (or solid), scale and angle. A hatch from a drawing file keeps that file's pattern
+  /// lines: a scale or angle change scales or turns them, a new pattern replaces them.
+  List<Widget> _hatch(
+    BuildContext context,
+    AppLocalizations l,
+    int id,
+    Widget Function(String) info,
+    NumberPropField Function(String, String, [ExprExpect]) num,
+  ) {
+    final s = session;
+    final doc = s.document;
+    final pattern = doc.getString(id, 'pattern');
+    final names = [for (final p in AiocadCore.instance!.hatchPatterns()) p.name];
+    final lines = doc.getNumbers(id, 'pattern_lines');
+    Widget placed(String prop, String label, {required bool angle}) {
+      if (lines.isEmpty) return num(prop, label, angle ? ExprExpect.angle : ExprExpect.number);
+      return ValueField(
+        key: Key('prop-$prop-$id'),
+        label: label,
+        value: _trimNum(doc.getNumber(id, prop)),
+        suffix: angle ? '°' : null,
+        onCommit: (text) {
+          final v = double.tryParse(text.replaceAll('°', '').trim());
+          if (v == null || (!angle && !(v > 0))) throw FormatException(l.hatchScalePositive);
+          final old = doc.getNumber(id, prop);
+          s.edit(l.opChange(label), () {
+            final k = angle ? 1.0 : (old > 0 ? v / old : v);
+            doc.setNumbers(id, 'pattern_lines', placePatternLines(lines, k, angle ? v - old : 0));
+            doc.setNumber(id, prop, v);
+          });
+        },
+      );
+    }
+
+    return [
+      info(l.propHatchLoops(doc.getNumbers(id, 'loops').length)),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: DropdownButtonFormField<String>(
+          key: Key('prop-pattern-$id'),
+          initialValue: pattern,
+          decoration: InputDecoration(labelText: l.hatchPattern, isDense: true),
+          items: [
+            DropdownMenuItem(value: 'SOLID', child: Text(l.hatchSolidOption)),
+            for (final n in [if (pattern != 'SOLID' && !names.contains(pattern)) pattern, ...names])
+              DropdownMenuItem(value: n, child: Text(n)),
+          ],
+          onChanged: (v) {
+            if (v == null || v == pattern) return;
+            final suggested = [for (final p in AiocadCore.instance!.hatchPatterns()) if (p.name == v) p.suggestedScale];
+            _guard(context, () => s.edit(l.opChange(l.hatchPattern), () {
+              doc.setString(id, 'pattern', v);
+              doc.setNumbers(id, 'pattern_lines', const []);
+              if (suggested.isNotEmpty) doc.setNumber(id, 'scale', suggested.first);
+            }));
+          },
+        ),
+      ),
+      if (pattern != 'SOLID') ...[
+        if (lines.isNotEmpty) info(l.propHatchForeign),
+        placed('scale', l.hatchScale, angle: false),
+        placed('angle', l.hatchAngle, angle: true),
+      ],
+    ];
   }
 
   /// Layer, colour, line type, line weight and construction, for one or many entities.

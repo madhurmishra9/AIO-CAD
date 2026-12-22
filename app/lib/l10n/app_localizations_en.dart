@@ -670,6 +670,58 @@ class AppLocalizationsEn extends AppLocalizations {
   String get draftNoObject => 'No object there';
 
   @override
+  String get toolHatch => 'Hatch';
+
+  @override
+  String get toolHatchTip => 'Hatch (H): pick inside closed areas, or select closed shapes first';
+
+  @override
+  String promptHatchPick(String pattern) {
+    return 'Pick inside an area to fill with $pattern [Pattern/Objects], or press Enter to finish:';
+  }
+
+  @override
+  String get promptHatchObjects => 'Select closed shapes to hatch, then press Enter:';
+
+  @override
+  String get optionPattern => 'Pattern';
+
+  @override
+  String get optionObjects => 'Objects';
+
+  @override
+  String get hatchSolid => 'solid fill';
+
+  @override
+  String get draftNoClosedArea => 'No closed area around that point';
+
+  @override
+  String get hatchDialogTitle => 'Hatch pattern';
+
+  @override
+  String get hatchPattern => 'Pattern';
+
+  @override
+  String get hatchSolidOption => 'Solid fill';
+
+  @override
+  String get hatchScale => 'Pattern scale';
+
+  @override
+  String get hatchAngle => 'Pattern angle';
+
+  @override
+  String get hatchScalePositive => 'The pattern scale must be more than zero';
+
+  @override
+  String propHatchLoops(int n) {
+    return '$n boundary loops';
+  }
+
+  @override
+  String get propHatchForeign => 'Pattern lines from the drawing file';
+
+  @override
   String get opStretch => 'Stretch';
 
   @override

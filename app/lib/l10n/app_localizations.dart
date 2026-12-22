@@ -1296,6 +1296,102 @@ abstract class AppLocalizations {
   /// **'No object there'**
   String get draftNoObject;
 
+  /// No description provided for @toolHatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Hatch'**
+  String get toolHatch;
+
+  /// No description provided for @toolHatchTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Hatch (H): pick inside closed areas, or select closed shapes first'**
+  String get toolHatchTip;
+
+  /// No description provided for @promptHatchPick.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick inside an area to fill with {pattern} [Pattern/Objects], or press Enter to finish:'**
+  String promptHatchPick(String pattern);
+
+  /// No description provided for @promptHatchObjects.
+  ///
+  /// In en, this message translates to:
+  /// **'Select closed shapes to hatch, then press Enter:'**
+  String get promptHatchObjects;
+
+  /// No description provided for @optionPattern.
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern'**
+  String get optionPattern;
+
+  /// No description provided for @optionObjects.
+  ///
+  /// In en, this message translates to:
+  /// **'Objects'**
+  String get optionObjects;
+
+  /// No description provided for @hatchSolid.
+  ///
+  /// In en, this message translates to:
+  /// **'solid fill'**
+  String get hatchSolid;
+
+  /// No description provided for @draftNoClosedArea.
+  ///
+  /// In en, this message translates to:
+  /// **'No closed area around that point'**
+  String get draftNoClosedArea;
+
+  /// No description provided for @hatchDialogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Hatch pattern'**
+  String get hatchDialogTitle;
+
+  /// No description provided for @hatchPattern.
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern'**
+  String get hatchPattern;
+
+  /// No description provided for @hatchSolidOption.
+  ///
+  /// In en, this message translates to:
+  /// **'Solid fill'**
+  String get hatchSolidOption;
+
+  /// No description provided for @hatchScale.
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern scale'**
+  String get hatchScale;
+
+  /// No description provided for @hatchAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern angle'**
+  String get hatchAngle;
+
+  /// No description provided for @hatchScalePositive.
+  ///
+  /// In en, this message translates to:
+  /// **'The pattern scale must be more than zero'**
+  String get hatchScalePositive;
+
+  /// No description provided for @propHatchLoops.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} boundary loops'**
+  String propHatchLoops(int n);
+
+  /// No description provided for @propHatchForeign.
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern lines from the drawing file'**
+  String get propHatchForeign;
+
   /// No description provided for @opStretch.
   ///
   /// In en, this message translates to:
