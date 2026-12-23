@@ -219,13 +219,19 @@ Now that the app is GPL-3.0-or-later (ADR-004), LibreDWG can be linked in-proces
 
 ## ADR-008 — PlaneGCS as the 2D constraint solver
 
-**Status:** Accepted (M0; integration in M4, ADR-015). To be re-checked in the M4 plan: see the note below.
+**Status:** Accepted (M0); confirmed and revised by the M4 plan (owner approval 2026-12-23)
 
-**Context.** We need a robust 2D geometric constraint solver with DOF analysis, under a licence compatible with ADR-004.
+**Context.** We need a robust 2D geometric constraint solver with DOF analysis, under a licence compatible with ADR-004. The GPL-3 decision allowed SolveSpace's libslvs after all, so the M4 plan measured both on the same sketches (table in `docs/plans/M4.md`).
 
-**Decision.** Vendor PlaneGCS (from FreeCAD's `src/Mod/Sketcher/App/planegcs`, LGPL-2.1+) at a pinned FreeCAD commit, built as its own shared library (`aiocad_planegcs`) with Eigen (MPL-2, header-only). It is wrapped by a small adapter so FreeCAD types never leak into our document model. SolveSpace/libslvs (GPL-3) was rejected for licensing. *Note (2026-12-22):* the app is now GPL-3.0-or-later (ADR-004), so libslvs is allowed after all. The M4 plan compares both solvers on robustness, DOF reporting and mobile performance before integrating either.
+**Decision.** PlaneGCS, from FreeCAD's `src/Mod/Sketcher/App/planegcs` (LGPL-2.1-or-later) at a pinned commit, with Eigen (MPL-2.0, headers only).
+- It solved every solvable test sketch. libslvs failed on sketches of 40 or more connected curves that started 15% away from the solution.
+- It names conflicting and redundant constraints, and reports which values are still free. It has no global state, and it handles ellipses and B-splines.
+- It is slow on large connected sketches, so our adapter merges shared points and coordinates, solves each connected group separately, and drags only the values that are free.
+- FreeCAD types never leak into our document model: only the adapter (`core/src/solver/`) includes them.
 
-**Consequences.** We maintain a minimal patch set (build system only, ideally) in `third_party/patches/planegcs/`.
+**Revision (M4).** It is linked **statically** into the core, not built as its own shared library: the app is GPL-3 with full source (ADR-004), which meets the LGPL's terms. Our patches remove its Boost and FreeCAD includes.
+
+**Consequences.** We maintain a small patch set in `third_party/patches/planegcs/`. If the M4 benchmark misses its target, a sparse solver behind the same adapter is the next step, after asking the owner.
 
 ---
 
@@ -387,6 +393,24 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 
 ---
 
+## ADR-020 — Constraints in the document
+
+**Status:** Accepted (M4 plan, owner approval 2026-12-23)
+
+**Context.** Constraints must share the document, undo history and file format with everything else, and survive edits made by tools that know nothing about them.
+
+**Decision.**
+- **Anchors.** A constraint refers to parts of entities through a new value kind, `anchors`: a list of an entity id and a part (`start`, `end`, `centre`, `mid`, a polyline vertex `v<n>` or segment `s<n>`, or the whole curve).
+- **Geometric rules** are `constraint` entities (a kind and its anchors). **Rules with a number are driving dimensions:** a `dimension` with anchors and `driving` set *is* the distance, angle, radius or diameter constraint, so there is one object to see and edit. Its value is an ordinary number property, so expressions and variables apply (ADR-018).
+- **The solved geometry is stored.** Opening a file never solves. A commit checks the connected groups it touched, solves those that no longer hold, and adds the moved geometry to the same transaction, so one edit is one undo step. A commit that can't be solved is refused, naming the constraints involved.
+- **Conflicting constraints are refused**, not kept in a broken state.
+- **Automatic constraints** while drawing are off by default in Draft, and will be on in M5's sketches.
+- **Hatches** keep anchors to their boundary objects and are recomputed when those change.
+
+**Consequences.** M5's sketches reuse the solver, the entities and the UI. DXF and DWG carry the solved geometry only.
+
+---
+
 ## Open decisions (recorded, not yet made)
 
 - **ADR-012 (Open, decide before M5, Part mode): persistent naming / topological naming.** Features reference sub-shapes (faces/edges) that are renumbered when upstream features change. Candidate: history-based naming using OCCT `BRepTools_History` / `Generated()`/`Modified()` maps from each algorithm, plus geometric signatures (surface type, normal, centroid, adjacency) for re-matching, with clear errors when matching fails. A spike is required before M5.
@@ -409,5 +433,8 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
     - `dxf_raw` gains `handle` (its original handle, in hex), and keeps handle references in its data, so OBJECTS-dependent records survive a round trip (brief §4.3).
     - Blocks gain `source` (`library:<id>`), and the document gains the plan settings.
     - `upgrade(2 → 3)` adds the new properties with their defaults.
+  - **Schema 4 (M4, approved by the owner 2026-12-23):**
+    - It adds the value kind `anchors`, the `constraint` type, and on dimensions `anchors`, `driving`, `length` and `angle`; hatches gain `anchors` (ADR-020).
+    - `upgrade(3 → 4)` adds the new properties, empty, so nothing in an old file changes behaviour.
   - **Saving:** crash-safe. Write `<file>.tmp`, flush it (`F_FULLFSYNC` on Apple), rename it over the file, then flush the directory. On Windows: `FlushFileBuffers` + `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`. Destinations that aren't paths (SAF, iOS document URIs) use `ac_document_serialize` and then confirm with a save token.
   - **Crash recovery:** a 30 s autosave snapshot to app-private storage (M1 step 7). The append-only command journal is deferred to M5 (G17).
