@@ -1,0 +1,51 @@
+diff --git a/src/Standard/Standard_Handle.hxx b/src/Standard/Standard_Handle.hxx
+index 42fb9dd4..c3591cfd 100644
+--- a/src/Standard/Standard_Handle.hxx
++++ b/src/Standard/Standard_Handle.hxx
+@@ -19,6 +19,9 @@
+ #include <Standard_Transient.hxx>
+ #include <Standard_Macro.hxx>
+ 
++//! Throws Standard_NullObject: a null handle was followed.
++[[noreturn]] Standard_EXPORT void Standard_ThrowNullHandle();
++
+ class Standard_Transient;
+ 
+ //! Namespace opencascade is intended for low-level template classes and functions
+@@ -116,10 +119,15 @@ public:
+   T* get() const { return static_cast<T*>(this->entity); }
+ 
+   //! Member access operator (note non-const)
+-  T* operator->() const { return static_cast<T*>(this->entity); }
++  T* operator->() const
++  {
++    if (this->entity == nullptr)
++      Standard_ThrowNullHandle();
++    return static_cast<T*>(this->entity);
++  }
+ 
+   //! Dereferencing operator (note non-const)
+-  T& operator*() const { return *get(); }
++  T& operator*() const { return *operator->(); }
+ 
+   //! Check for equality
+   template <class T2>
+diff --git a/src/Standard/Standard_Transient.cxx b/src/Standard/Standard_Transient.cxx
+index 04e1f4b6..9d5ca5f5 100644
+--- a/src/Standard/Standard_Transient.cxx
++++ b/src/Standard/Standard_Transient.cxx
+@@ -16,8 +16,14 @@
+ 
+ #include <Standard_Type.hxx>
+ #include <Standard_CString.hxx>
++#include <Standard_NullObject.hxx>
+ #include <Standard_ProgramError.hxx>
+ 
++void Standard_ThrowNullHandle()
++{
++  throw Standard_NullObject("a null handle was followed");
++}
++
+ const Handle(Standard_Type)& Standard_Transient::get_type_descriptor()
+ {
+   static const Handle(Standard_Type) THE_TYPE_INSTANCE =
