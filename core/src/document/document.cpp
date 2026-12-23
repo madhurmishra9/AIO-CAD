@@ -181,6 +181,11 @@ EntityId Document::nextId() const {
   return nextId_;
 }
 
+bool Document::anythingAttached() const {
+  std::shared_lock lock(mutex_);
+  return !holders_.empty();
+}
+
 uint64_t Document::revision() const {
   std::shared_lock lock(mutex_);
   return revision_;

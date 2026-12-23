@@ -155,6 +155,12 @@ RuleState analyseGroup(const std::vector<EntityId>& rules, const std::set<Entity
 
 RuleState RuleStates::analyse(const Document& d, const std::function<bool()>& cancelled) {
   std::lock_guard lock(mutex_);
+  if (const uint64_t revision = d.revision(); !d.anythingAttached() && d.revision() == revision) {
+    groups_.clear();
+    RuleState none;
+    none.revision = revision;
+    return none;
+  }
   const Snapshot now(d);
   const RuleView& view = now.view();
   RuleState out;

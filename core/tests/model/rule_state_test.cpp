@@ -217,3 +217,19 @@ TEST(SuggestRules, NearestPart) {
   EXPECT_EQ(nearestPart(d.d, p, {51, 15}, true), "s1");
   EXPECT_THROW(nearestPart(d.d, kDefaultLayer, {0, 0}, false), Error);
 }
+
+// An ordinary drawing pays nothing for constraints: with nothing attached there is nothing to copy.
+TEST(RuleState, ALargeDrawingWithoutConstraints) {
+  Document d;
+  d.begin("draw");
+  for (int i = 0; i < 50000; ++i) d.set(d.create("line"), "end", Point{double(i), 1});
+  d.commit();
+  RuleStates states;
+  const auto t0 = std::chrono::steady_clock::now();
+  const RuleState s = states.analyse(d);
+  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  std::printf("[ benchmark ] constraint state of 50,000 plain lines: %.2f ms\n", ms);
+  EXPECT_EQ(s.revision, d.revision());
+  EXPECT_EQ(s.groups, 0u);
+  EXPECT_TRUE(s.glyphs.empty());
+}

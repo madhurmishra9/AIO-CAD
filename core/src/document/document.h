@@ -75,6 +75,7 @@ class Document {
   // Does a hatch follow its boundary? Free for anything else.
   HatchState hatchState(EntityId id) const;
   std::vector<Entity> snapshot() const;                           // all entities, ascending ids
+  bool anythingAttached() const;  // constraints, dimensions or hatches on objects (committed)
   size_t size() const;
   EntityId nextId() const;
   uint64_t revision() const;  // increments on every commit, undo and redo
