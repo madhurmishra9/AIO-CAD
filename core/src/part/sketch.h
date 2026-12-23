@@ -47,6 +47,7 @@ struct Areas {
     std::string name;     // "12+ 15-": curves around it, and the side it is on (+: their left)
     bool outline = true;  // inside a closed outline but not in one of its holes (even-odd)
   };
+  Frame frame;
   std::vector<Area> areas;
   std::vector<NamedEdge> edges;         // of the faces
   std::vector<geom2d::Vec2> openEnds;  // ends of curves that meet no other

@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Builds the solids of a document from its steps (ADR-021). Steps whose inputs didn't change since
+// the last build aren't run again. A step that fails is skipped and says why; the rest go on.
+#pragma once
+
+#include <deque>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "part/features.h"
+#include "part/sketch.h"
+#include "part/solid.h"
+#include "progress.h"
+
+namespace aiocad::part {
+
+struct SketchState {
+  Frame frame;
+  std::vector<SketchCurve> curves;
+  Areas areas;
+  std::map<EntityId, doc::Entity> entities;  // what is drawn on it
+};
+using SketchPtr = std::shared_ptr<const SketchState>;
+
+struct StepState {
+  EntityId id = 0;
+  std::string type;
+  enum Status { Built, Failed, Suppressed, NotReached } status = NotReached;
+  std::string message;  // why it failed
+  // The property with the references that failed, and which of them; or "" and none.
+  std::string property;
+  std::vector<size_t> bad;
+  EntityId body = 0;       // what it works on
+  SolidPtr before, after;  // that body around this step; null: it has no solid yet
+  SketchPtr sketch;        // of a sketch
+};
+
+struct PartState {
+  uint64_t revision = 0;         // of the document
+  std::vector<StepState> steps;  // in their order
+  std::map<EntityId, SolidPtr> bodies;
+  const StepState* step(EntityId id) const;
+};
+using PartPtr = std::shared_ptr<const PartState>;
+
+// Does a document entity matter to its solids?
+bool concernsParts(const doc::Entity& e);
+
+// One thread at a time.
+class Builder {
+ public:
+  // `entities`: of the document (others than parts' are ignored). Throws Error(Cancelled); what was
+  // built until then is kept for the next time.
+  PartPtr build(const std::vector<doc::Entity>& entities, Progress* progress = nullptr);
+  // How many operations the last build ran, for tests.
+  size_t ran() const { return ran_; }
+
+ private:
+  struct Outcome {
+    SolidPtr solid;
+    std::string message, property;
+    std::vector<size_t> bad;
+  };
+  using Props = decltype(doc::Entity::props);
+  // A result and what it was made from: properties and other results, which are never changed.
+  struct Memo {
+    Props props;
+    std::vector<std::shared_ptr<const void>> from;
+    Outcome outcome;
+  };
+  template <class F>
+  Outcome remember(EntityId step, int slot, Props props, std::vector<std::shared_ptr<const void>> from, F make);
+
+  // The latest results of each operation, newest first: undo and redo find theirs again.
+  static constexpr size_t kKept = 4;
+  std::map<std::pair<EntityId, int>, std::deque<Memo>> memo_;
+  std::map<EntityId, std::deque<SketchPtr>> sketches_;
+  size_t ran_ = 0;
+};
+
+}  // namespace aiocad::part

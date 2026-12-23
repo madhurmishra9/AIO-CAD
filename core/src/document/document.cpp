@@ -278,6 +278,22 @@ std::optional<Entity> Document::getPending(EntityId id) const {
   return *e;
 }
 
+std::vector<EntityId> Document::listPending(std::string_view type) const {
+  std::lock_guard edit(editMutex_);
+  std::shared_lock lock(mutex_);
+  std::vector<EntityId> out;
+  for (const auto& [id, e] : entities_) {
+    if (const Entity* now = lookup(id); now && now->type == type) out.push_back(id);
+  }
+  if (pending_) {
+    for (const auto& [id, e] : pending_->touched) {
+      if (e && e->type == type && !entities_.contains(id)) out.push_back(id);
+    }
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
 Entity& Document::touch(EntityId id) {
   if (!pending_) throw Error(ErrorKind::State, "no open transaction");
   pending_->edited.insert(id);
@@ -324,6 +340,26 @@ EntityId Document::create(std::string_view type, std::string name) {
     if (ps->kind == ValueKind::Ref && std::get<Ref>(v).id == kNoEntity && ps->refType == "layer" && !ps->nullable) {
       const Entity* d = lookup(kDocumentEntity);
       v = d->props.at("current_layer");
+    }
+  }
+  if (t->step) {
+    // Last, or just before the rollback bar.
+    const EntityId bar = std::get<Ref>(lookup(kDocumentEntity)->props.at("rollback")).id;
+    const Entity* stop = bar == kNoEntity ? nullptr : lookup(bar);
+    const double end = stop ? std::get<double>(stop->props.at("order")) : HUGE_VAL;
+    double last = -HUGE_VAL;
+    const auto see = [&](const Entity* s) {
+      if (!s || !findType(s->type)->step) return;
+      const double at = std::get<double>(s->props.at("order"));
+      if (at < end || (at == end && s->id < bar)) last = std::max(last, at);
+    };
+    for (const auto& [eid, _] : entities_) see(lookup(eid));
+    for (const auto& [eid, x] : pending_->touched) see(x && !entities_.contains(eid) ? &*x : nullptr);
+    double& order = std::get<double>(e.props.at("order"));
+    if (last == -HUGE_VAL) {
+      order = stop ? end - 1 : 1;
+    } else {
+      order = stop ? last + (end - last) / 2 : std::floor(last) + 1;
     }
   }
   lock.unlock();

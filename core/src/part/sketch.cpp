@@ -165,6 +165,7 @@ std::vector<SketchCurve> curvesOf(const std::vector<doc::Entity>& entities) {
 
 Areas areasOf(const std::vector<SketchCurve>& curves, const Frame& frame) {
   Areas out;
+  out.frame = frame;
   if (curves.empty()) return out;
   std::vector<TopoDS_Edge> whole;
   geom2d::Box2 box;
@@ -267,11 +268,12 @@ Areas areasOf(const std::vector<SketchCurve>& curves, const Frame& frame) {
 }
 
 namespace {
-std::vector<double> areaHint(const Areas::Area& a) {
+// Where it is in the sketch, which may move, and its size.
+std::vector<double> areaHint(const Areas& areas, size_t i) {
   GProp_GProps g;
-  BRepGProp::SurfaceProperties(a.face, g);
-  const gp_Pnt c = g.CentreOfMass();
-  return {0, c.X(), c.Y(), c.Z(), g.Mass(), 0, 0, 0};
+  BRepGProp::SurfaceProperties(areas.areas[i].face, g);
+  const gp_Vec c(areas.frame.axes.Location(), g.CentreOfMass());
+  return {0, c.Dot(gp_Vec(areas.frame.axes.XDirection())), c.Dot(gp_Vec(areas.frame.axes.YDirection())), 0, g.Mass(), 0, 0, 0};
 }
 }  // namespace
 
@@ -279,7 +281,7 @@ doc::ShapeRef referTo(const Areas& areas, size_t index, doc::EntityId sketch) {
   const Areas::Area& a = areas.areas.at(index);
   doc::ShapeRef r{"area", sketch, a.name, {}, {}};
   const auto same = std::count_if(areas.areas.begin(), areas.areas.end(), [&](const auto& b) { return b.name == a.name; });
-  if (same > 1) r.hint = areaHint(a);
+  if (same > 1) r.hint = areaHint(areas, index);
   return r;
 }
 
@@ -301,9 +303,9 @@ std::vector<size_t> pickAreas(const Areas& areas, const doc::Shapes& refs) {
       double best = 1e300, second = 1e300;
       size_t pick = 0;
       for (size_t i : same) {
-        const auto h = areaHint(areas.areas[i]);
+        const auto h = areaHint(areas, i);
         const double size = std::sqrt(std::abs(h[4]));
-        const double d = std::hypot(h[1] - r.hint[1], h[2] - r.hint[2], h[3] - r.hint[3]) / std::max(size, 1e-9) +
+        const double d = std::hypot(h[1] - r.hint[1], h[2] - r.hint[2]) / std::max(size, 1e-9) +
                          std::abs(h[4] - r.hint[4]) / std::max(1e-12, h[4] + r.hint[4]);
         if (d < best) second = best, best = d, pick = i;
         else second = std::min(second, d);

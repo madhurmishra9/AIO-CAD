@@ -110,7 +110,12 @@ std::vector<Reference> references() {
 
 }  // namespace
 
-class Edits : public testing::TestWithParam<std::pair<const char*, std::function<void(Params&)>>> {};
+struct Edit {
+  const char* first;
+  void (*second)(Params&);
+};
+void PrintTo(const Edit& e, std::ostream* os) { *os << e.first; }
+class Edits : public testing::TestWithParam<Edit> {};
 
 TEST_P(Edits, KeepEveryReference) {
   static const auto base = build({});
@@ -138,18 +143,18 @@ TEST_P(Edits, KeepEveryReference) {
 
 INSTANTIATE_TEST_SUITE_P(
     Part, Edits,
-    testing::Values(std::pair("Nothing", [](Params&) {}), std::pair("Wider", [](Params& p) { p.W = 160; }),
-                    std::pair("AllSizes", [](Params& p) { p.W = 200, p.D = 60, p.H = 25, p.fanR = 12; }),
-                    std::pair("ThickerWall", [](Params& p) { p.t = 3.5; }),
-                    std::pair("WallThickerThanTheCorners", [](Params& p) { p.t = 8, p.inset = 16; }),
-                    std::pair("RounderCorners", [](Params& p) { p.r = 10; }),
-                    std::pair("NotchBeforeTheRounding", [](Params& p) { p.notch = true; }),
-                    std::pair("CornerCutOff", [](Params& p) { p.cutCorner = true, p.inset = 14, p.skipBoss = 2; }),
-                    std::pair("BossDeleted", [](Params& p) { p.skipBoss = 1; }),
-                    std::pair("FanMoved", [](Params& p) { p.fanX = 0.35, p.fanR = 10; }),
-                    std::pair("FanBeforeTheBosses", [](Params& p) { p.fanFirst = true; }),
-                    std::pair("SketchInAnotherOrder", [](Params& p) { p.turned = true; }),
-                    std::pair("NoRounding", [](Params& p) { p.noFillet = true; })),
+    testing::Values(Edit{"Nothing", [](Params&) {}}, Edit{"Wider", [](Params& p) { p.W = 160; }},
+                    Edit{"AllSizes", [](Params& p) { p.W = 200, p.D = 60, p.H = 25, p.fanR = 12; }},
+                    Edit{"ThickerWall", [](Params& p) { p.t = 3.5; }},
+                    Edit{"WallThickerThanTheCorners", [](Params& p) { p.t = 8, p.inset = 16; }},
+                    Edit{"RounderCorners", [](Params& p) { p.r = 10; }},
+                    Edit{"NotchBeforeTheRounding", [](Params& p) { p.notch = true; }},
+                    Edit{"CornerCutOff", [](Params& p) { p.cutCorner = true, p.inset = 14, p.skipBoss = 2; }},
+                    Edit{"BossDeleted", [](Params& p) { p.skipBoss = 1; }},
+                    Edit{"FanMoved", [](Params& p) { p.fanX = 0.35, p.fanR = 10; }},
+                    Edit{"FanBeforeTheBosses", [](Params& p) { p.fanFirst = true; }},
+                    Edit{"SketchInAnotherOrder", [](Params& p) { p.turned = true; }},
+                    Edit{"NoRounding", [](Params& p) { p.noFillet = true; }}),
     [](const auto& info) { return info.param.first; });
 
 // Pieces of one face have one name. A reference to one of them finds it by what is around it or

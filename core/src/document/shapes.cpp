@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 #include <nlohmann/json.hpp>
 
@@ -37,6 +38,25 @@ void checkShapes(const PropSpec& prop, const Shapes& shapes, const std::function
       if (!std::isfinite(x)) bad("'" + prop.name + "' holds an invalid shape");
     }
   }
+}
+
+std::vector<EntityId> stepsNamedIn(std::string_view name) {
+  std::set<EntityId> out;
+  bool start = true;  // of a face's name
+  for (size_t i = 0; i < name.size();) {
+    EntityId id = 0;
+    size_t k = i;
+    while (k < name.size() && name[k] >= '0' && name[k] <= '9' && k - i < 18) id = id * 10 + EntityId(name[k++] - '0');
+    if (k == i) {
+      start = name[i] == '<' || name[i] == '&';
+      ++i;
+      continue;
+    }
+    if (start && k < name.size() && std::string_view("/<#?").find(name[k]) != std::string_view::npos) out.insert(id);
+    start = false;
+    i = k;
+  }
+  return {out.begin(), out.end()};
 }
 
 std::string shapesText(const Shapes& shapes) {

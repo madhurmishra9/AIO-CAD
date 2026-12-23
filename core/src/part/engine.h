@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Keeps a document's solids up to date on a thread of its own. An edit is stored at once and its
+// solids follow; an edit made in the meantime cancels the build under way, whose finished steps
+// are reused.
+#pragma once
+
+#include <chrono>
+#include <condition_variable>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <thread>
+
+#include "document/document.h"
+#include "part/build.h"
+
+namespace aiocad::part {
+
+class Engine {
+ public:
+  explicit Engine(std::shared_ptr<doc::Document> document);
+  // Cancels and waits for the thread.
+  ~Engine();
+  Engine(const Engine&) = delete;
+  Engine& operator=(const Engine&) = delete;
+
+  // The last finished build; never null.
+  PartPtr state() const;
+  // Is a newer one on its way?
+  bool busy() const;
+  double progress() const;
+  // Until the solids are those of the document. False on timeout.
+  bool waitIdle(std::chrono::milliseconds timeout) const;
+
+  // Runs on the engine's thread, after every finished build.
+  using Listener = std::function<void(const PartPtr&)>;
+  uint64_t addListener(Listener fn);
+  // Once this returns the listener isn't running and won't be called again (don't call it from one).
+  void removeListener(uint64_t token);
+
+  // Runs `f` on a state's shapes while nothing else uses OCCT on them: it keeps meshes inside
+  // shapes, so even exports aren't plain reads.
+  void exclusively(const std::function<void()>& f) const;
+
+ private:
+  void changed(const std::vector<EntityId>& ids);
+  void run();
+
+  const std::shared_ptr<doc::Document> document_;
+  uint64_t token_ = 0;
+
+  mutable std::mutex mutex_;  // everything below up to work_
+  mutable std::condition_variable wake_;
+  bool wanted_ = false, building_ = false, stop_ = false;
+  std::shared_ptr<Progress> progress_;
+  PartPtr state_ = std::make_shared<const PartState>();
+  std::thread thread_;  // started when there is something to build
+
+  mutable std::mutex work_;
+  Builder builder_;  // on the thread
+
+  std::mutex listenerMutex_;
+  std::map<uint64_t, Listener> listeners_;
+  uint64_t nextListener_ = 1;
+};
+
+}  // namespace aiocad::part

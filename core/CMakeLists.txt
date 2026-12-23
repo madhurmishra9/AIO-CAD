@@ -76,7 +76,7 @@ add_library(aiocad_document STATIC
   src/document/document.cpp
   src/document/geometry.cpp src/document/anchors.cpp src/document/edit.cpp
   src/document/measure.cpp src/document/constraints.cpp src/document/attachments.cpp
-  src/document/rule_state.cpp src/document/suggest.cpp src/document/shapes.cpp src/document/drag.cpp src/document/infer.cpp src/document/hatching.cpp
+  src/document/rule_state.cpp src/document/suggest.cpp src/document/shapes.cpp src/document/steps.cpp src/document/drag.cpp src/document/infer.cpp src/document/hatching.cpp
 )
 target_link_libraries(aiocad_document PUBLIC aiocad_geom2d aiocad_expr PRIVATE aiocad_solver)
 target_include_directories(aiocad_document PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
@@ -213,8 +213,9 @@ target_link_libraries(aiocad_geom PUBLIC ${AIOCAD_OCCT_LIBS})
 set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
 # ---------------------------------------------------------------- parts: solids from sketches and features (ADR-021)
-add_library(aiocad_part STATIC src/part/solid.cpp src/part/sketch.cpp src/part/features.cpp)
-target_link_libraries(aiocad_part PUBLIC aiocad_geom aiocad_document)
+add_library(aiocad_part STATIC src/part/solid.cpp src/part/sketch.cpp src/part/features.cpp src/part/build.cpp
+  src/part/engine.cpp)
+target_link_libraries(aiocad_part PUBLIC aiocad_geom aiocad_document Threads::Threads)
 set_target_properties(aiocad_part PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
 # ---------------------------------------------------------------- core library (the C ABI)

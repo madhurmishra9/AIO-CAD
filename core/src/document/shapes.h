@@ -28,6 +28,9 @@ constexpr size_t kShapeHintSize = 8;
 // entity's name.
 void checkShapes(const PropSpec& prop, const Shapes& shapes, const std::function<const Entity*(EntityId)>& find);
 
+// The steps whose ids a name holds, ascending. (A shortened one still tells its first.)
+std::vector<EntityId> stepsNamedIn(std::string_view name);
+
 // As JSON text, for the C ABI: [{"kind", "of", "name", "around", "hint"}]. parse throws
 // Error(InvalidArgument).
 std::string shapesText(const Shapes& shapes);
