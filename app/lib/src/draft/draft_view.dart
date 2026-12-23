@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/units.dart';
+import 'constraint_ui.dart';
 import 'draft_controller.dart';
 import 'overlay.dart';
 import 'tools.dart';
@@ -289,10 +290,12 @@ class _CommandBarState extends State<CommandBar> {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     return ListenableBuilder(
-      listenable: d,
+      listenable: Listenable.merge([d, d.host.session]), // the selection's constraints
       builder: (context, _) {
         final tool = d.tool;
-        final message = d.message;
+        final message = d.message ?? d.notice;
+        final rule = d.selectedRule;
+        final constrain = rule != null || d.suggestions.isNotEmpty;
         final at = d.effective;
         final showField = !widget.compact || _keyboard;
         return Material(
@@ -305,56 +308,67 @@ class _CommandBarState extends State<CommandBar> {
               children: [
                 if (tool?.info case final info?)
                   SelectableText(info, key: const Key('toolResult'), style: theme.textTheme.titleSmall),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        message ?? (tool == null ? l.promptCommand : '${tool.name}: ${tool.prompt}'),
-                        key: const Key('prompt'),
-                        style: message != null ? TextStyle(color: theme.colorScheme.error) : null,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    // Options scroll sideways when they don't fit (the Wall tool has six).
-                    if (tool?.options case final options? when options.isNotEmpty)
-                      Flexible(
-                        flex: 2,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              for (final o in options)
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 4),
-                                  child: ActionChip(
-                                    key: Key('option-${o.keyword}'),
-                                    visualDensity: VisualDensity.compact,
-                                    label: Text(o.label),
-                                    onPressed: () => d.submit(o.keyword),
-                                  ),
-                                ),
-                            ],
-                          ),
+                // At least as tall as its chips and buttons: were it to grow with them, the drawing would
+                // shift under the pointer between two clicks.
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          message ??
+                              (tool != null
+                                  ? '${tool.name}: ${tool.prompt}'
+                                  : rule != null
+                                  ? l.promptRule(ruleLabel(l, d.host.session.document.getString(rule, 'kind')))
+                                  : l.promptCommand),
+                          key: const Key('prompt'),
+                          style: d.message != null ? TextStyle(color: theme.colorScheme.error) : null,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                    if (tool != null) ...[
-                      IconButton(
-                        key: const Key('finishTool'),
-                        tooltip: l.finishTool,
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.check),
-                        onPressed: d.enter,
-                      ),
-                      IconButton(
-                        key: const Key('cancelTool'),
-                        tooltip: l.cancelTool,
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.close),
-                        onPressed: d.escape,
-                      ),
+                      if (constrain) Flexible(flex: 3, child: ConstrainBar(key: const Key('constrainBar'), draft: d)),
+                      // Options scroll sideways when they don't fit (the Wall tool has six).
+                      if (tool?.options case final options? when options.isNotEmpty)
+                        Flexible(
+                          flex: 2,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (final o in options)
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 4),
+                                    child: ActionChip(
+                                      key: Key('option-${o.keyword}'),
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text(o.label),
+                                      onPressed: () => d.submit(o.keyword),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (tool != null) ...[
+                        IconButton(
+                          key: const Key('finishTool'),
+                          tooltip: l.finishTool,
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.check),
+                          onPressed: d.enter,
+                        ),
+                        IconButton(
+                          key: const Key('cancelTool'),
+                          tooltip: l.cancelTool,
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.close),
+                          onPressed: d.escape,
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
                 // In a narrow column (a small window, or beside the 3D preview) the field keeps at
                 // least 120 px: the cursor readout goes first, then the toggles scroll sideways.

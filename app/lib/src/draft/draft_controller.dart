@@ -130,7 +130,20 @@ class DraftController extends ChangeNotifier {
   double aperture = 12;
 
   /// The last error or hint, for the prompt line; cleared by the next input.
-  String? message;
+  String? get message => _message;
+  String? _message;
+  set message(String? m) {
+    _message = m;
+    _notice = null;
+    refusedBy = const {};
+  }
+
+  /// Something the last edit did that its author may not expect (constraints it removed).
+  String? get notice => _notice;
+  String? _notice;
+
+  /// The constraints that made the engine refuse the last edit; their glyphs turn red.
+  Set<int> refusedBy = const {};
 
   /// Bumped when a typed point lands, so the overlay can flash it (tests read it too).
   int placed = 0;
@@ -218,6 +231,71 @@ class DraftController extends ChangeNotifier {
     t.cancel();
     _tool = null;
     message = null;
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------------ constraints
+
+  /// The one selected constraint, if nothing else is selected.
+  int? get selectedRule {
+    final id = _tool == null ? host.session.selected : null;
+    return id != null && host.session.document.entityType(id) == 'constraint' ? id : null;
+  }
+
+  List<RuleSuggestion> _suggestions = const [];
+  (int, List<int>)? _suggestedFor;
+
+  /// The constraints that fit the selection, while no tool runs.
+  List<RuleSuggestion> get suggestions {
+    final sel = host.session.selection;
+    if (_tool != null || sel.isEmpty || sel.length > maxGripEntities) return const [];
+    final doc = host.session.document;
+    final key = (doc.revision, sel);
+    final last = _suggestedFor;
+    if (last == null || last.$1 != key.$1 || !listEquals(last.$2, sel)) {
+      _suggestions = doc.suggestRules(sel);
+      _suggestedFor = key;
+    }
+    return _suggestions;
+  }
+
+  /// Adds the suggested constraints, in one transaction. Ones the drawing already keeps, or
+  /// can't, are refused with the constraints they clash with.
+  bool constrain(RuleSuggestion s) {
+    message = null;
+    final session = host.session;
+    final ok = _guard(
+      () => session.edit(host.strings.opConstrain, strict: true, () {
+        for (final anchors in s.each) {
+          final id = session.document.createEntity('constraint');
+          session.document.setString(id, 'kind', s.kind);
+          session.document.setAnchors(id, 'anchors', anchors);
+        }
+      }),
+    );
+    notifyListeners();
+    return ok;
+  }
+
+  /// Replaces the selection (from a glyph or the state chip), as a click in the drawing would.
+  void select(List<int> ids) {
+    message = null;
+    host.session.selection = ids;
+    notifyListeners();
+  }
+
+  /// Selects what the selected constraint is on.
+  void selectRuleObjects() {
+    final rule = selectedRule;
+    if (rule == null) return;
+    select([for (final a in host.session.document.getAnchors(rule, 'anchors')) a.id]);
+  }
+
+  void deleteRule() {
+    final rule = selectedRule;
+    if (rule == null) return;
+    message = null;
+    _guard(() => host.session.erase(host.strings.toolErase, [rule]));
     notifyListeners();
   }
 
@@ -458,8 +536,14 @@ class DraftController extends ChangeNotifier {
 
   /// Runs `f`, turning tool and expression errors into the prompt-line message.
   bool _guard(void Function() f) {
+    final doc = host.session.document;
+    final revision = doc.revision;
     try {
       f();
+      if (doc.revision != revision) {
+        final lost = doc.lostRules;
+        if (lost > 0) _notice = host.strings.rulesRemoved(lost);
+      }
       return true;
     } on ExpressionError catch (e) {
       message = e.message;
@@ -467,6 +551,7 @@ class DraftController extends ChangeNotifier {
       message = e.message;
     } on AiocadCoreException catch (e) {
       message = e.message;
+      if (e.refusedByRules) refusedBy = doc.conflicts.toSet();
     }
     return false;
   }

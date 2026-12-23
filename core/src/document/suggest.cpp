@@ -97,18 +97,11 @@ std::vector<Suggestion> suggestRules(const Document& d, const std::vector<Entity
   }
   if (n == 2 && points == 1 && lines + round + ellipses == 1) offer("point_on_curve", {{whole(p), whole(1 - p)}});
   if (n == 2 && points == 1 && lines == 1) offer("midpoint", {{whole(p), whole(1 - p)}});
-  if (lines == n) {
-    offer("horizontal", single());
-    offer("vertical", single());
-  } else if (n == 2 && points == 2) {
-    offer("horizontal", chain());
-    offer("vertical", chain());
-  }
   if (lines == n && n >= 2) offer("parallel", chain());
   if (lines == 2 && n == 2) offer("perpendicular", chain());
   if (n == 2 && lines + round + ellipses == 2 && lines < 2) offer("tangent", chain());
-  if (n >= 2 && (lines == n || round == n || ellipses == n)) offer("equal", chain());
   if (n >= 2 && round + ellipses == n) offer("concentric", chain());
+  if (n >= 2 && (lines == n || round == n || ellipses == n)) offer("equal", chain());
   if (n == 3 && points == 2 && lines == 1) {
     Anchors as;
     for (size_t i = 0; i < 3; ++i) {
@@ -118,6 +111,13 @@ std::vector<Suggestion> suggestRules(const Document& d, const std::vector<Entity
       if (!isPoint(i)) as.push_back(whole(i));
     }
     offer("symmetric", {as});
+  }
+  if (lines == n) {
+    offer("horizontal", single());
+    offer("vertical", single());
+  } else if (n == 2 && points == 2) {
+    offer("horizontal", chain());
+    offer("vertical", chain());
   }
   if (splines == 0) offer("fixed", single());
   return out;

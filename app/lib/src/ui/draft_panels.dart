@@ -7,6 +7,7 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../draft/constraint_ui.dart';
 import '../model/session.dart';
 import '../plan/plan_panels.dart';
 import '../plan/site.dart';
@@ -62,6 +63,7 @@ String typeLabel(AppLocalizations l, String type) => switch (type) {
   'ellipse' => l.typeEllipse,
   'spline' => l.typeSpline,
   'dimension' => l.typeDimension,
+  'constraint' => l.typeConstraint,
   'insert' => l.typeInsert,
   'hatch' => l.toolHatch,
   'wall' => l.typeWall,
@@ -198,6 +200,21 @@ class DraftPropertiesPanel extends StatelessWidget {
     final doc = s.document;
     final theme = Theme.of(context);
     final children = <Widget>[];
+    if (sel.any((id) => doc.entityType(id) == 'constraint')) {
+      // They have no geometry or style of their own.
+      return ListView(
+        key: const Key('propertiesPanel'),
+        padding: const EdgeInsets.all(16),
+        children: [
+          for (final id in sel)
+            Text(
+              doc.entityType(id) == 'constraint'
+                  ? describeRule(l, doc, id, (t) => typeLabel(l, t))
+                  : l.ruleObject(typeLabel(l, doc.entityType(id)), id),
+            ),
+        ],
+      );
+    }
     if (sel.length == 1) {
       final id = sel.single;
       final type = doc.entityType(id);

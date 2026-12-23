@@ -13,6 +13,13 @@ class AiocadCoreException implements Exception {
   AiocadCoreException(this.status, this.message);
   final int status;
   final String message;
+
+  /// Constraints refused the edit ([AiocadDocument.conflicts] names them).
+  bool get refusedByRules => status == AC_ERR_CONFLICT || refusedAsRedundant;
+
+  /// A new constraint or driving dimension says nothing new ([AiocadDocument.strictRules]).
+  bool get refusedAsRedundant => status == AC_ERR_REDUNDANT;
+
   @override
   String toString() => 'AiocadCoreException($status): $message';
 }

@@ -391,3 +391,18 @@ TEST(Constraints, RandomDimensionChangesHoldAndUndoExactly) {
   for (int i = 0; i < 60; ++i) b.d.redo();
   EXPECT_EQ(b.d.snapshot(), end);
 }
+
+TEST(Constraints, NamesWhatOnlyAPointCouldKeep) {
+  // Parallel and perpendicular at once leave only lines without length: both are named, and
+  // nothing else in the group.
+  Box b;
+  const EntityId l = b.line({0, 200}, {60, 210}), m = b.line({0, 240}, {60, 260});
+  const EntityId joined = b.rule("coincident", {{l, "start"}, {b.top, "start"}});
+  const EntityId par = b.rule("parallel", {{l, ""}, {m, ""}});
+  const Refusal r = refusal(b, [&] { b.rule("perpendicular", {{l, ""}, {m, ""}}); });
+  EXPECT_EQ(r.kind, ErrorKind::Conflict);
+  EXPECT_TRUE(std::count(r.rules.begin(), r.rules.end(), par)) << r.what;
+  EXPECT_FALSE(std::count(r.rules.begin(), r.rules.end(), joined)) << r.what;
+  EXPECT_LE(r.rules.size(), 2u) << r.what;
+  EXPECT_NE(r.what.find("parallel"), std::string::npos) << r.what;
+}

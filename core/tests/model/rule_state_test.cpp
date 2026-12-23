@@ -150,11 +150,11 @@ TEST(SuggestRules, FitTheSelection) {
   });
   EXPECT_EQ(kinds(suggestRules(d.d, {a})), "horizontal vertical fixed");
   const auto two = suggestRules(d.d, {a, b});
-  EXPECT_EQ(kinds(two), "coincident horizontal vertical parallel perpendicular equal fixed");
+  EXPECT_EQ(kinds(two), "coincident parallel perpendicular equal horizontal vertical fixed");
   EXPECT_EQ(of(two, "coincident").each[0], (Anchors{{a, "end"}, {b, "start"}}));
   EXPECT_EQ(of(suggestRules(d.d, {a, b, third}), "parallel").each.size(), 2u);
   EXPECT_EQ(kinds(suggestRules(d.d, {a, c})), "tangent fixed");
-  EXPECT_EQ(kinds(suggestRules(d.d, {c, c2})), "tangent equal concentric fixed");
+  EXPECT_EQ(kinds(suggestRules(d.d, {c, c2})), "tangent concentric equal fixed");
   EXPECT_EQ(kinds(suggestRules(d.d, {a, p})), "coincident point_on_curve midpoint fixed");
   EXPECT_EQ(of(suggestRules(d.d, {a, p}), "point_on_curve").each[0], (Anchors{{p, ""}, {a, ""}}));
   EXPECT_EQ(kinds(suggestRules(d.d, {p, q})), "coincident horizontal vertical fixed");
@@ -178,7 +178,7 @@ TEST(SuggestRules, FitTheSelection) {
   }
   // What is there already isn't offered.
   d.rule("parallel", {{b, ""}, {a, ""}});
-  EXPECT_EQ(kinds(suggestRules(d.d, {a, b})), "coincident horizontal vertical perpendicular equal fixed");
+  EXPECT_EQ(kinds(suggestRules(d.d, {a, b})), "coincident perpendicular equal horizontal vertical fixed");
 }
 
 TEST(SuggestRules, ALineTurnsInsteadOfShrinking) {

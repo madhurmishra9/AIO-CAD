@@ -7,8 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../draft/constraint_ui.dart';
 import '../draft/draft_controller.dart';
 import '../draft/draft_view.dart';
+import '../draft/rule_monitor.dart';
 import '../draft/tools.dart';
 import '../model/session.dart';
 import '../model/units.dart';
@@ -50,6 +52,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     viewport: _viewport,
     evaluate: (text, expect) => AiocadCore.instance!.evaluate(text, document: s.document, expect: expect).value,
   );
+  late final RuleMonitor _rules;
   bool _offsetCursor = false;
 
   Workspace get ws => widget.workspace;
@@ -93,6 +96,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     super.initState();
     _viewport.document = s.document;
     _viewport.mode2d = _drafting;
+    _rules = RuleMonitor(s, viewport: _viewport);
     s.addListener(_rebuild);
   }
 
@@ -105,12 +109,14 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       s.addListener(_rebuild);
       _viewport.document = s.document;
       _viewport.mode2d = _drafting;
+      _rules.session = s;
     }
   }
 
   @override
   void dispose() {
     s.removeListener(_rebuild);
+    _rules.dispose();
     _draft.dispose();
     _commandFocus.dispose();
     _commandText.dispose();
@@ -123,7 +129,16 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   void _rebuild() {
     if (!mounted) return;
     _viewport.mode2d = _drafting;
-    final sel = _drafting ? s.selection : const <int>[];
+    // A selected constraint shows as the objects it is on.
+    final sel = !_drafting
+        ? const <int>[]
+        : [
+            for (final id in s.selection)
+              if (s.document.entityType(id) == 'constraint') ...[
+                for (final a in s.document.getAnchors(id, 'anchors')) a.id,
+              ] else
+                id,
+          ];
     if (!_sameIds(sel, _shownSelection)) {
       _shownSelection = sel;
       _viewport.setSelection(sel);
@@ -349,6 +364,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       Expanded(
         child: _DraftPane(
           draft: _draft,
+          rules: _rules,
           controller: _viewport,
           session: s,
           offsetCursor: _offsetCursor,
@@ -993,6 +1009,7 @@ class _DraftRail extends StatelessWidget {
 class _DraftPane extends StatelessWidget {
   const _DraftPane({
     required this.draft,
+    required this.rules,
     required this.controller,
     required this.session,
     required this.offsetCursor,
@@ -1001,6 +1018,7 @@ class _DraftPane extends StatelessWidget {
 
   final VoidCallback onPointerDown;
   final DraftController draft;
+  final RuleMonitor rules;
   final AiocadViewportController controller;
   final DocumentSession session;
   final bool offsetCursor;
@@ -1020,6 +1038,21 @@ class _DraftPane extends StatelessWidget {
             offsetCursor: offsetCursor,
             onPointerDown: onPointerDown,
           ),
+        ),
+        // Over the drawing, so that a tap on a glyph isn't also a click in it.
+        ClipRect(
+          child: ConstraintGlyphs(
+            draft: draft,
+            monitor: rules,
+            viewport: controller,
+            session: session,
+            typeName: (t) => typeLabel(l, t),
+          ),
+        ),
+        Positioned(
+          left: 12,
+          bottom: 12,
+          child: ConstraintStateChip(monitor: rules, draft: draft),
         ),
         if (empty)
           IgnorePointer(

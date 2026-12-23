@@ -1206,6 +1206,65 @@ Try attempt(Sketch& s, const std::vector<int>& orient, const Targets& targets, c
   return flip ? Try::Flip : Try::Fail;
 }
 
+// Rules that only a shrunk shape could keep together (parallel and perpendicular lines) leave no
+// error behind to name them by. So: the smallest set of rules around the broken ones that can't be
+// kept, found by leaving out one after another. Empty if there is none among the nearest.
+std::vector<int> contradicting(const Sketch& s, const CancelFn& cancelled) {
+  constexpr size_t kMost = 40;
+  std::set<int> points, curves, set;
+  const auto take = [&](int i) {
+    set.insert(i);
+    for (int p : s.rules[size_t(i)].p) points.insert(p);
+    for (int c : s.rules[size_t(i)].c) {
+      if (c < 0) continue;
+      const SketchCurve& k = s.curves[size_t(c)];
+      curves.insert(c);
+      for (int p : {k.a, k.b, k.centre, k.focus}) points.insert(p);
+    }
+    points.erase(-1);
+  };
+  const auto touches = [&](const SketchRule& r) {
+    for (int p : r.p) {
+      if (points.count(p)) return true;
+    }
+    for (int c : r.c) {
+      if (c < 0) continue;
+      const SketchCurve& k = s.curves[size_t(c)];
+      if (curves.count(c)) return true;
+      for (int p : {k.a, k.b, k.centre, k.focus}) {
+        if (points.count(p)) return true;
+      }
+    }
+    return false;
+  };
+  const auto fails = [&](const std::set<int>& rules) {
+    Sketch part = s;
+    part.rules.clear();
+    for (int i : rules) part.rules.push_back(s.rules[size_t(i)]);
+    return attempt(part, orientations(part), {}, cancelled, nullptr) == Try::Fail && !stop(cancelled);
+  };
+
+  for (int i = 0; i < int(s.rules.size()); ++i) {
+    if (!holds(s, s.rules[size_t(i)])) take(i);
+  }
+  while (set.size() <= kMost && !fails(set)) {
+    std::vector<int> next;
+    for (int i = 0; i < int(s.rules.size()); ++i) {
+      if (!set.count(i) && touches(s.rules[size_t(i)])) next.push_back(i);
+    }
+    if (next.empty() || stop(cancelled)) return {};
+    for (int i : next) take(i);
+  }
+  if (set.size() > kMost) return {};
+  for (int i : std::vector<int>(set.begin(), set.end())) {
+    std::set<int> less = set;
+    less.erase(i);
+    if (!less.empty() && fails(less)) set = std::move(less);
+  }
+  // One rule alone doesn't contradict anything.
+  return set.size() > 1 ? std::vector<int>(set.begin(), set.end()) : std::vector<int>{};
+}
+
 }  // namespace
 
 Solution solve(const Sketch& input, const Targets& targets, const CancelFn& cancelled) {
@@ -1261,6 +1320,8 @@ Solution solve(const Sketch& input, const Targets& targets, const CancelFn& canc
     }
     if (t >= 1) return solutionOf(s);
     conflicts.erase(std::remove(conflicts.begin(), conflicts.end(), -1), conflicts.end());
+    if (conflicts.empty() && !flip) conflicts = contradicting(input, cancelled);
+    if (stop(cancelled)) return solutionOf(input, Status::Cancelled);
     Solution out = solutionOf(input, flip && conflicts.empty() ? Status::Flipped : Status::Conflict);
     out.conflicts = std::move(conflicts);
     return out;

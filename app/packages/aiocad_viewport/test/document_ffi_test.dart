@@ -225,6 +225,44 @@ void main() {
       expect(doc.getPoint(line, 'end').x, closeTo(150, 1e-9));
     });
 
+    test('constraints that fit, nearest parts and the state', () async {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      late int a, b;
+      doc.edit('Draw', () {
+        a = doc.createEntity('line');
+        doc.setPoint(a, 'end', const Point2(100, 0));
+        b = doc.createEntity('line');
+        doc.setPoint(b, 'start', const Point2(101, 1));
+        doc.setPoint(b, 'end', const Point2(100, 60));
+      });
+      expect(doc.nearestPart(a, const Point2(90, 5)), Anchor(a, 'end'));
+      expect(doc.nearestPart(a, const Point2(90, 5), curve: true), Anchor(a));
+      expect(doc.suggestRules(const []), isEmpty);
+      final fits = doc.suggestRules([a, b]);
+      expect(fits.map((s) => s.kind), containsAllInOrder(['coincident', 'parallel', 'perpendicular']));
+      expect(fits.first.each, [
+        [Anchor(a, 'end'), Anchor(b, 'start')],
+      ]);
+      expect((await doc.ruleState().result).groups, 0);
+      final rules = <int>[];
+      doc.edit('Constrain', () {
+        for (final kind in ['coincident', 'perpendicular']) {
+          final s = fits.firstWhere((s) => s.kind == kind);
+          rules.add(doc.createEntity('constraint'));
+          doc.setString(rules.last, 'kind', kind);
+          doc.setAnchors(rules.last, 'anchors', s.each.single);
+        }
+      });
+      final state = await doc.ruleState().result;
+      expect(state.revision, doc.revision);
+      expect(state.dof, 5); // eight values, less two and one
+      expect(state.free, {a, b});
+      expect(state.full, isEmpty);
+      expect(state.glyphs.map((g) => g.rule).toSet(), rules.toSet());
+      expect(state.glyphs.first.at.x, closeTo(doc.getPoint(a, 'end').x, 1e-9));
+    });
+
     test('explode and vertices, with constraints', () {
       final doc = AiocadDocument.create(core);
       addTearDown(doc.dispose);

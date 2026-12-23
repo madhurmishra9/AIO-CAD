@@ -3245,6 +3245,192 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'PDF exported at {scale}'**
   String pdfExported(String scale);
+
+  /// No description provided for @ruleCoincident.
+  ///
+  /// In en, this message translates to:
+  /// **'Coincident'**
+  String get ruleCoincident;
+
+  /// No description provided for @rulePointOnCurve.
+  ///
+  /// In en, this message translates to:
+  /// **'Point on curve'**
+  String get rulePointOnCurve;
+
+  /// No description provided for @ruleMidpoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Midpoint'**
+  String get ruleMidpoint;
+
+  /// No description provided for @ruleHorizontal.
+  ///
+  /// In en, this message translates to:
+  /// **'Horizontal'**
+  String get ruleHorizontal;
+
+  /// No description provided for @ruleVertical.
+  ///
+  /// In en, this message translates to:
+  /// **'Vertical'**
+  String get ruleVertical;
+
+  /// No description provided for @ruleParallel.
+  ///
+  /// In en, this message translates to:
+  /// **'Parallel'**
+  String get ruleParallel;
+
+  /// No description provided for @rulePerpendicular.
+  ///
+  /// In en, this message translates to:
+  /// **'Perpendicular'**
+  String get rulePerpendicular;
+
+  /// No description provided for @ruleTangent.
+  ///
+  /// In en, this message translates to:
+  /// **'Tangent'**
+  String get ruleTangent;
+
+  /// No description provided for @ruleEqual.
+  ///
+  /// In en, this message translates to:
+  /// **'Equal'**
+  String get ruleEqual;
+
+  /// No description provided for @ruleConcentric.
+  ///
+  /// In en, this message translates to:
+  /// **'Concentric'**
+  String get ruleConcentric;
+
+  /// No description provided for @ruleSymmetric.
+  ///
+  /// In en, this message translates to:
+  /// **'Symmetric'**
+  String get ruleSymmetric;
+
+  /// No description provided for @ruleFixed.
+  ///
+  /// In en, this message translates to:
+  /// **'Fixed'**
+  String get ruleFixed;
+
+  /// No description provided for @typeConstraint.
+  ///
+  /// In en, this message translates to:
+  /// **'Constraint'**
+  String get typeConstraint;
+
+  /// No description provided for @opConstrain.
+  ///
+  /// In en, this message translates to:
+  /// **'Add constraint'**
+  String get opConstrain;
+
+  /// No description provided for @delete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get delete;
+
+  /// No description provided for @ruleSelectObjects.
+  ///
+  /// In en, this message translates to:
+  /// **'Select objects'**
+  String get ruleSelectObjects;
+
+  /// No description provided for @promptRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Constraint: {kind}'**
+  String promptRule(String kind);
+
+  /// No description provided for @ruleObject.
+  ///
+  /// In en, this message translates to:
+  /// **'{type} #{id}'**
+  String ruleObject(String type, int id);
+
+  /// No description provided for @ruleOn.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind}: {objects}'**
+  String ruleOn(String kind, String objects);
+
+  /// No description provided for @ruleGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} constraints here'**
+  String ruleGroup(int n);
+
+  /// No description provided for @rulesRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 constraint removed} other{{n} constraints removed}}'**
+  String rulesRemoved(int n);
+
+  /// No description provided for @rulesDof.
+  ///
+  /// In en, this message translates to:
+  /// **'DOF {n}'**
+  String rulesDof(int n);
+
+  /// No description provided for @rulesDofTip.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 degree of freedom left} other{{n} degrees of freedom left}}. Tap to select what can still move.'**
+  String rulesDofTip(int n);
+
+  /// No description provided for @rulesFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Fully constrained'**
+  String get rulesFull;
+
+  /// No description provided for @rulesFullTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing that has constraints can move.'**
+  String get rulesFullTip;
+
+  /// No description provided for @rulesConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'Conflict'**
+  String get rulesConflict;
+
+  /// No description provided for @rulesConflictTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Some geometry doesn\'t fit its constraints. Tap to select it.'**
+  String get rulesConflictTip;
+
+  /// No description provided for @rulesTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Too large to check'**
+  String get rulesTooLarge;
+
+  /// No description provided for @rulesTooLargeTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Some geometry joined by constraints is too large to analyse.'**
+  String get rulesTooLargeTip;
+
+  /// No description provided for @rulesShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show constraints'**
+  String get rulesShow;
+
+  /// No description provided for @rulesHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide constraints'**
+  String get rulesHide;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

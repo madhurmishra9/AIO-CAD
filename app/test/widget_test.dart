@@ -656,6 +656,117 @@ void main() {
     expect(find.byKey(const Key('commandBar')), findsNothing);
   }, skip: engineSkip);
 
+  testWidgets('Constraints: chips that fit the selection, glyphs, the state, delete', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    late int a, b;
+    s.edit('Draw', () {
+      a = s.document.createEntity('line');
+      s.document.setPoint(a, 'start', const Point2(0, -40));
+      s.document.setPoint(a, 'end', const Point2(60, -44));
+      b = s.document.createEntity('line');
+      s.document.setPoint(b, 'start', const Point2(0, -100)); // in sight of the default view
+      s.document.setPoint(b, 'end', const Point2(60, -80));
+    });
+    s.mode = WorkMode.draft;
+    await settle(tester);
+    expect(find.byKey(const Key('constrainBar')), findsNothing);
+    expect(find.byKey(const Key('rulesChip')), findsNothing); // an ordinary drawing looks as before
+
+    // The drawing mustn't move when the chips appear: the next click would miss.
+    final drawing = tester.getRect(find.byKey(const Key('viewport')));
+    s.selection = [a, b];
+    await settle(tester);
+    expect(find.byKey(const Key('constrain-parallel')), findsOneWidget);
+    expect(tester.getRect(find.byKey(const Key('viewport'))), drawing);
+    expect(find.byKey(const Key('constrain-tangent')), findsNothing); // two lines
+    await tester.tap(find.byKey(const Key('constrain-parallel')));
+    await settle(tester);
+    final rule = s.document.list('constraint').single;
+    expect(find.text('DOF 7'), findsOneWidget);
+    expect(find.byKey(const Key('constrain-parallel')), findsNothing); // it's there now
+    expect(find.byKey(Key('glyph-$rule')), findsNWidgets(2)); // on each line
+    expect(find.bySemanticsLabel('Parallel: Line #$a, Line #$b'), findsWidgets);
+
+    // Perpendicular contradicts it: refused, naming it, and its glyph turns red.
+    await tester.ensureVisible(find.byKey(const Key('constrain-perpendicular')));
+    await tester.tap(find.byKey(const Key('constrain-perpendicular')));
+    await settle(tester);
+    expect(s.document.list('constraint'), [rule]);
+    expect(find.textContaining('parallel (on #$a and #$b)'), findsOneWidget);
+
+    // The chip selects what can move; hiding takes the glyphs away.
+    s.selection = const [];
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('rulesChip')));
+    await settle(tester);
+    expect(s.selection, [a, b]);
+    await tester.tap(find.byKey(const Key('rulesShown')));
+    await settle(tester);
+    expect(find.byKey(Key('glyph-$rule')), findsNothing);
+    await tester.tap(find.byKey(const Key('rulesShown')));
+    await settle(tester);
+
+    // A glyph selects its constraint; from there to its objects, or delete it.
+    await tester.tap(find.byKey(Key('glyph-$rule')).first);
+    await settle(tester);
+    expect(s.selection, [rule]);
+    expect(find.text('Constraint: Parallel'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ruleObjects')));
+    await settle(tester);
+    expect(s.selection, [a, b]);
+    s.selected = rule;
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('ruleDelete')));
+    await settle(tester);
+    expect(s.document.list('constraint'), isEmpty);
+    expect(find.byKey(const Key('rulesChip')), findsNothing);
+    s.undo();
+    await settle(tester);
+    expect(find.byKey(const Key('rulesChip')), findsOneWidget);
+
+    // Fixing both lines leaves nothing free. Erasing one says what went with it.
+    s.selection = [a, b];
+    await settle(tester);
+    await tester.ensureVisible(find.byKey(const Key('constrain-fixed')));
+    await tester.tap(find.byKey(const Key('constrain-fixed')));
+    await settle(tester);
+    expect(find.text('Fully constrained'), findsOneWidget);
+    s.selection = [a];
+    await tester.enterText(find.byKey(const Key('commandField')), 'e');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.list('line'), [b]);
+    expect(find.text('2 constraints removed'), findsOneWidget);
+    semantics.dispose();
+  }, skip: engineSkip);
+
+  testWidgets('Constraints on a phone: the chips sit in the prompt area', (tester) async {
+    final app = await start(tester, size: const Size(360, 740));
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    late int line, circle;
+    s.edit('Draw', () {
+      line = s.document.createEntity('line');
+      s.document.setPoint(line, 'end', const Point2(60, 0));
+      circle = s.document.createEntity('circle');
+      s.document.setPoint(circle, 'centre', const Point2(30, 25));
+      s.document.setNumber(circle, 'radius', 20);
+    });
+    s.mode = WorkMode.draft;
+    s.selection = [line, circle];
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('constrain-tangent')));
+    await settle(tester);
+    expect(s.document.list('constraint'), hasLength(1));
+    expect(find.text('DOF 6'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, skip: engineSkip);
+
   testWidgets('Draft panels: properties with expressions, variables, layer lock, Delete', (tester) async {
     final app = await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));

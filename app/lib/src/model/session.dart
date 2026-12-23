@@ -209,11 +209,12 @@ class DocumentSession extends ChangeNotifier {
   }
 
   /// One transaction (Draft tools); listeners hear about it at once.
-  R edit<R>(String label, R Function() body) => _edit(label, body);
+  /// [strict]: constraints that say nothing new are refused.
+  R edit<R>(String label, R Function() body, {bool strict = false}) => _edit(label, body, strict: strict);
 
   /// One transaction; listeners hear about it at once (engine change events follow later).
-  R _edit<R>(String label, R Function() body) {
-    final r = document.edit(label, body);
+  R _edit<R>(String label, R Function() body, {bool strict = false}) {
+    final r = document.edit(label, body, strict: strict);
     _changed();
     return r;
   }

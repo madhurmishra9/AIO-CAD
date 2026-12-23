@@ -1744,4 +1744,123 @@ class AppLocalizationsEn extends AppLocalizations {
   String pdfExported(String scale) {
     return 'PDF exported at $scale';
   }
+
+  @override
+  String get ruleCoincident => 'Coincident';
+
+  @override
+  String get rulePointOnCurve => 'Point on curve';
+
+  @override
+  String get ruleMidpoint => 'Midpoint';
+
+  @override
+  String get ruleHorizontal => 'Horizontal';
+
+  @override
+  String get ruleVertical => 'Vertical';
+
+  @override
+  String get ruleParallel => 'Parallel';
+
+  @override
+  String get rulePerpendicular => 'Perpendicular';
+
+  @override
+  String get ruleTangent => 'Tangent';
+
+  @override
+  String get ruleEqual => 'Equal';
+
+  @override
+  String get ruleConcentric => 'Concentric';
+
+  @override
+  String get ruleSymmetric => 'Symmetric';
+
+  @override
+  String get ruleFixed => 'Fixed';
+
+  @override
+  String get typeConstraint => 'Constraint';
+
+  @override
+  String get opConstrain => 'Add constraint';
+
+  @override
+  String get delete => 'Delete';
+
+  @override
+  String get ruleSelectObjects => 'Select objects';
+
+  @override
+  String promptRule(String kind) {
+    return 'Constraint: $kind';
+  }
+
+  @override
+  String ruleObject(String type, int id) {
+    return '$type #$id';
+  }
+
+  @override
+  String ruleOn(String kind, String objects) {
+    return '$kind: $objects';
+  }
+
+  @override
+  String ruleGroup(int n) {
+    return '$n constraints here';
+  }
+
+  @override
+  String rulesRemoved(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n constraints removed',
+      one: '1 constraint removed',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String rulesDof(int n) {
+    return 'DOF $n';
+  }
+
+  @override
+  String rulesDofTip(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n degrees of freedom left',
+      one: '1 degree of freedom left',
+    );
+    return '$_temp0. Tap to select what can still move.';
+  }
+
+  @override
+  String get rulesFull => 'Fully constrained';
+
+  @override
+  String get rulesFullTip => 'Nothing that has constraints can move.';
+
+  @override
+  String get rulesConflict => 'Conflict';
+
+  @override
+  String get rulesConflictTip => 'Some geometry doesn\'t fit its constraints. Tap to select it.';
+
+  @override
+  String get rulesTooLarge => 'Too large to check';
+
+  @override
+  String get rulesTooLargeTip => 'Some geometry joined by constraints is too large to analyse.';
+
+  @override
+  String get rulesShow => 'Show constraints';
+
+  @override
+  String get rulesHide => 'Hide constraints';
 }

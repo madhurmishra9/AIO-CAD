@@ -92,6 +92,16 @@ final class Anchor {
   /// As in the C ABI: `12` or `12:start`.
   @override
   String toString() => part.isEmpty ? '$id' : '$id:$part';
+
+  /// Anchors separated by spaces, as the C ABI gives them.
+  static List<Anchor> parseList(String text) => [
+        for (final a in text.split(' '))
+          if (a.isNotEmpty)
+            switch (a.split(':')) {
+              [final i, final part] => Anchor(int.parse(i), part),
+              _ => Anchor(int.parse(a)),
+            },
+      ];
 }
 
 /// Kinds of property values (`AC_VALUE_*`).
@@ -642,15 +652,7 @@ class AiocadDocument implements Finalizable {
 
   List<Anchor> getAnchors(int id, String prop) => using((arena) {
         final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
-        final t = _core.readString((b, c, l) => _raw.ac_document_get_anchors(_p, id, p, b, c, l));
-        return [
-          for (final a in t.split(' '))
-            if (a.isNotEmpty)
-              switch (a.split(':')) {
-                [final i, final part] => Anchor(int.parse(i), part),
-                _ => Anchor(int.parse(a)),
-              },
-        ];
+        return Anchor.parseList(_core.readString((b, c, l) => _raw.ac_document_get_anchors(_p, id, p, b, c, l)));
       });
 
   /// The value of any property as double, int, bool, String, [RgbaColour], [EntityRef],
