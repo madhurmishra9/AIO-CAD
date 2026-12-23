@@ -325,10 +325,27 @@ jobs:
           logger=$!
           rc=0
           # The viewport is unavailable in the simulator (KNOWN_GAPS G25): the tests expect that.
+          # A launch can hang in the simulator before the app starts (seen once, with nothing logged
+          # for 34 minutes): each run gets 10 minutes, and a run that timed out is tried once more.
+          # A test that fails is not retried.
+          drive() {
+            rm -f "$RUNNER_TEMP/drive_timeout"
+            flutter drive --driver=test_driver/integration_test.dart --target=integration_test/$1.dart -d "$udid" \
+              --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true &
+            local pid=$!
+            ( sleep 600; touch "$RUNNER_TEMP/drive_timeout"; kill "$pid" 2>/dev/null ) &
+            local watchdog=$!
+            wait "$pid"; local r=$?
+            kill "$watchdog" 2>/dev/null || true
+            return "$r"
+          }
           for t in document_flow_test draft_flow_test plan_flow_test cube_test; do
-            flutter drive --driver=test_driver/integration_test.dart --target=integration_test/$t.dart -d "$udid" \
-              --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true \
-              || { rc=1; echo "::error::$t failed on the iOS simulator"; }
+            drive "$t" && continue
+            if [ -f "$RUNNER_TEMP/drive_timeout" ]; then
+              echo "::warning::$t timed out on the iOS simulator; trying once more"
+              drive "$t" && continue
+            fi
+            rc=1; echo "::error::$t failed on the iOS simulator"
           done
           kill "$logger" || true
           if [ "$rc" != 0 ]; then
