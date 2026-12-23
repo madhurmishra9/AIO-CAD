@@ -5,6 +5,7 @@
 #include "aiocad_core.h"
 #include "capi/guard.h"
 #include "capi/handles.h"
+#include "document/anchors.h"
 #include "draw2d/dimension.h"
 #include "expr/expr.h"
 #include "io/aiocad_file.h"
@@ -248,6 +249,18 @@ int32_t ac_document_get_numbers(const ac_document* d, uint64_t id, const char* p
     const auto& xs = std::get<doc::Numbers>(value(e, prop, doc::ValueKind::Numbers));
     *out_count = xs.size();
     for (size_t i = 0; values && i < xs.size() && i < capacity; ++i) values[i] = xs[i];
+  });
+}
+
+int32_t ac_document_set_anchors(ac_document* d, uint64_t id, const char* prop, const char* anchors) {
+  if (!prop || !anchors) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] { d->impl->set(id, prop, doc::parseAnchors(anchors)); });
+}
+int32_t ac_document_get_anchors(const ac_document* d, uint64_t id, const char* prop, char* buf, size_t capacity,
+                                size_t* out_len) {
+  return withDoc(d, [&] {
+    const doc::Entity e = entity(d, id);
+    copyOut(doc::anchorsText(std::get<doc::Anchors>(value(e, prop, doc::ValueKind::Anchors))), buf, capacity, out_len);
   });
 }
 

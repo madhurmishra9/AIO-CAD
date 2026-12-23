@@ -75,8 +75,38 @@ int main(int argc, char** argv) {
   planDoc.set(h, "loops", Numbers{4, 2});
   planDoc.set(h, "pattern", std::string("ANSI31"));
   planDoc.commit();
+  // Schema 4: a line and a rounded corner with constraints, driving dimensions and a hatch on them.
+  Document rules;
+  rules.begin("seed");
+  const EntityId line = rules.create("line");
+  const EntityId ring = rules.create("circle");
+  rules.set(ring, "centre", Point{100, 50});
+  const EntityId corner = rules.create("polyline");
+  rules.set(corner, "vertices", Points{{0, 0, 0}, {-40, 0, -0.41421356237309503}, {-50, 10, 0}, {-50, 60, 0}});
+  const auto constrain = [&](const char* kind, Anchors a) {
+    const EntityId id = rules.create("constraint");
+    rules.set(id, "kind", std::string(kind));
+    rules.set(id, "anchors", std::move(a));
+  };
+  constrain("horizontal", {{line, ""}});
+  constrain("coincident", {{line, "start"}, {corner, "v0"}});
+  constrain("tangent", {{line, ""}, {ring, ""}});
+  constrain("perpendicular", {{corner, "s0"}, {corner, "s2"}});
+  const EntityId dim = rules.create("dimension");
+  rules.set(dim, "anchors", Anchors{{line, ""}});
+  rules.set(dim, "driving", true);
+  rules.set(dim, "length", 100.0);
+  const EntityId dia = rules.create("dimension");
+  rules.set(dia, "kind", std::string("diameter"));
+  rules.set(dia, "points", Points{{50, 50, 0}, {150, 50, 0}, {160, 50, 0}});
+  rules.set(dia, "anchors", Anchors{{ring, ""}});
+  const EntityId fill = rules.create("hatch");
+  rules.set(fill, "vertices", Points{{150, 50, 1}, {50, 50, 1}});
+  rules.set(fill, "loops", Numbers{2});
+  rules.set(fill, "anchors", Anchors{{ring, ""}});
+  rules.commit();
   int n = 0;
-  for (const Document* d : {&empty, &full, &drawing, &planDoc}) {
+  for (const Document* d : {&empty, &full, &drawing, &planDoc, &rules}) {
     const auto snap = d->snapshotForSave();
     const auto bytes = aiocad::io::serialize(snap);
     write(dir + "/load/seed" + std::to_string(n) + ".aiocad", std::string(bytes.begin(), bytes.end()));

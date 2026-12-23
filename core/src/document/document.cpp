@@ -6,6 +6,7 @@
 #include <functional>
 #include <set>
 
+#include "document/anchors.h"
 #include "error.h"
 #include "expr/expr.h"
 
@@ -84,6 +85,16 @@ void checkPoint(const Entity& e, const PropSpec& ps, double x, double y) {
   if (std::fabs(x) > kMaxLength || std::fabs(y) > kMaxLength) invalid(describe(e) + ": '" + ps.name + "' is too far out");
 }
 
+const Anchors* anchorsOf(const Entity& e) {
+  auto it = e.props.find(std::string_view("anchors"));
+  return it == e.props.end() ? nullptr : std::get_if<Anchors>(&it->second);
+}
+
+// A rule the solver keeps: a constraint, or a dimension that drives.
+bool isRule(const Entity& e) {
+  return e.type == "constraint" || (e.type == "dimension" && std::get<bool>(e.props.at("driving")));
+}
+
 expr::Expect expectFor(const PropSpec& ps) {
   switch (ps.unit) {
     case Unit::Length: return expr::Expect::Length;
@@ -126,7 +137,10 @@ std::unique_ptr<Document> Document::fromEntities(std::vector<Entity> entities, E
   } catch (const Error& e) {
     throw Error(ErrorKind::Format, std::string("invalid document: ") + e.what());
   }
-  for (auto& [id, e] : p.touched) d->entities_.emplace(id, std::move(*e));
+  for (auto& [id, e] : p.touched) {
+    d->index(*e, true);
+    d->entities_.emplace(id, std::move(*e));
+  }
   d->nextId_ = nextId;
   return d;
 }
@@ -261,7 +275,7 @@ EntityId Document::create(std::string_view type, std::string name) {
 
   std::shared_lock lock(mutex_);
   const EntityId id = nextId_;
-  if (name.empty() && !t->drawable2d && !t->plan) {
+  if (name.empty() && !t->drawable2d && !t->plan && t->name != "constraint") {
     // "Box 3": the first number not used by an entity of the same type. Drawing entities stay
     // unnamed, as in DXF (a drawing has tens of thousands; the UI labels them by type and id), and
     // so do plan objects (a room is named by the user).
@@ -454,6 +468,67 @@ void Document::resolveExpressions(Pending& p) const {
   for (EntityId id : ids) bind(id);
 }
 
+void Document::index(const Entity& e, bool add) {
+  const Anchors* as = anchorsOf(e);
+  if (!as) return;
+  if (isRule(e)) constraints_ += add ? size_t(1) : size_t(-1);
+  for (const auto& a : *as) {
+    if (add) {
+      holders_[a.id].insert(e.id);
+    } else if (auto h = holders_.find(a.id); h != holders_.end()) {
+      h->second.erase(e.id);
+      if (h->second.empty()) holders_.erase(h);
+    }
+  }
+}
+
+// An edit may remove or reshape something that others are attached to. A constraint on it goes, a
+// dimension goes with a deleted object and is let go otherwise, a hatch keeps its shape.
+void Document::dropLostAnchors(Pending& p) const {
+  auto find = [&](EntityId id) -> const Entity* {
+    auto it = p.touched.find(id);
+    if (it != p.touched.end()) return it->second ? &*it->second : nullptr;
+    auto c = entities_.find(id);
+    return c == entities_.end() ? nullptr : &c->second;
+  };
+  std::set<EntityId> ids;
+  for (const auto& [id, e] : p.touched) {
+    if (auto h = holders_.find(id); h != holders_.end()) ids.insert(h->second.begin(), h->second.end());
+  }
+  for (EntityId id : ids) {
+    const Entity* e = find(id);
+    const Anchors* as = e ? anchorsOf(*e) : nullptr;
+    // Anchors set by this transaction must be right: validate() reports them.
+    if (!as || *as != *anchorsOf(entities_.at(id))) continue;
+    const auto lost = [&](const Anchor& a) { return !resolves(a, find); };
+    bool drop = std::any_of(as->begin(), as->end(), lost);
+    if (!drop && !p.edited.count(id)) {
+      try {
+        checkAnchors(*e, find);  // e.g. a polyline segment that was a line and is now an arc
+      } catch (const Error&) {
+        drop = true;
+      }
+    }
+    if (!drop) continue;
+    const bool deleted = std::any_of(as->begin(), as->end(), [&](const Anchor& a) { return !find(a.id); });
+    if (e->type == "constraint" || (e->type == "dimension" && deleted)) {
+      p.touched[id].reset();
+      continue;
+    }
+    Entity changed = *e;
+    Anchors& left = std::get<Anchors>(changed.props.at("anchors"));
+    if (e->type == "hatch") {
+      std::erase_if(left, lost);
+    } else {
+      left.clear();
+      changed.props["driving"] = false;
+      changed.exprs.erase("length");
+      changed.exprs.erase("angle");
+    }
+    p.touched[id] = std::move(changed);
+  }
+}
+
 void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)>& find) {
   const TypeSpec* t = findType(e.type);
   if (!t) invalid("unknown entity type '" + e.type + "' (#" + std::to_string(e.id) + ")");
@@ -522,6 +597,11 @@ void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)
         }
         break;
       }
+      case ValueKind::Anchors: {
+        const size_t limit = ps.maxItems ? ps.maxItems : kMaxListItems;
+        if (std::get<Anchors>(v).size() > limit) invalid(describe(e) + ": '" + ps.name + "' has too many entries");
+        break;  // checkAnchors() below checks what they refer to
+      }
       default: break;
     }
   }
@@ -541,6 +621,13 @@ void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)
   if (t->check) {
     try {
       t->check(e);
+    } catch (const Error& err) {
+      invalid(describe(e) + ": " + err.what());
+    }
+  }
+  if (t->prop("anchors")) {
+    try {
+      checkAnchors(e, find);
     } catch (const Error& err) {
       invalid(describe(e) + ": " + err.what());
     }
@@ -591,6 +678,13 @@ void Document::validate(const Pending& p) const {
     if (e.type == "layer" || e.type == "block" || e.type == "variable") layersTouched = true;
     validateEntity(e, find);
   }
+
+  size_t rules = constraints_;
+  for (const auto& [id, pe] : p.touched) {
+    if (auto c = entities_.find(id); c != entities_.end() && isRule(c->second)) --rules;
+    if (pe && isRule(*pe)) ++rules;
+  }
+  if (rules > kMaxConstraints) invalid("a document can hold at most " + std::to_string(kMaxConstraints) + " constraints");
 
   if (layersTouched) {
     // Layer, block and variable names are unique and non-empty (DXF requires it for layers and
@@ -645,6 +739,7 @@ void Document::commit() {
     Pending p = std::move(*pending_);
     pending_.reset();
     resolveExpressions(p);  // throws: the pending state is already discarded
+    dropLostAnchors(p);
 
     std::unique_lock lock(mutex_);
     Transaction tx;
@@ -673,6 +768,8 @@ void Document::commit() {
 void Document::applyLocked(const std::vector<Change>& changes, bool forward) {
   for (const auto& c : changes) {
     const auto& state = forward ? c.after : c.before;
+    if (const auto& old = forward ? c.before : c.after) index(*old, false);
+    if (state) index(*state, true);
     if (state) {
       entities_[c.id] = *state;
     } else {

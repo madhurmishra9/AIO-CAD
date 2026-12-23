@@ -78,8 +78,24 @@ final class PointW {
   String toString() => 'PointW($x, $y, $w)';
 }
 
+/// A reference to a part of an entity (`AC_VALUE_ANCHORS` items, ADR-020): `start`, `end`,
+/// `centre`, `mid`, a polyline vertex `v<n>` or segment `s<n>`, or `''` for the whole entity.
+final class Anchor {
+  const Anchor(this.id, [this.part = '']);
+  final int id;
+  final String part;
+  @override
+  bool operator ==(Object other) => other is Anchor && other.id == id && other.part == part;
+  @override
+  int get hashCode => Object.hash(id, part);
+
+  /// As in the C ABI: `12` or `12:start`.
+  @override
+  String toString() => part.isEmpty ? '$id' : '$id:$part';
+}
+
 /// Kinds of property values (`AC_VALUE_*`).
-enum ValueKind { number, integer, boolean, string, colour, ref, point, points, numbers }
+enum ValueKind { number, integer, boolean, string, colour, ref, point, points, numbers, anchors }
 
 /// The result of [AiocadDocument.serialize]: the file bytes and the token that marks the
 /// document saved once they are safely written ([AiocadDocument.markSaved]).
@@ -451,6 +467,12 @@ class AiocadDocument implements Finalizable {
         _core.check(_raw.ac_document_set_numbers(_p, id, p, buf, v.length));
       });
 
+  void setAnchors(int id, String prop, List<Anchor> v) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final t = v.join(' ').toNativeUtf8(allocator: arena).cast<Char>();
+        _core.check(_raw.ac_document_set_anchors(_p, id, p, t));
+      });
+
   /// Binds a number property to an expression such as `wall_t / 2` (ADR-018), or unbinds it
   /// with `''`. The value is computed on commit. Throws [AiocadCoreException] on a syntax error.
   void setExpression(int id, String prop, String text) => using((arena) {
@@ -486,6 +508,8 @@ class AiocadDocument implements Finalizable {
         setPoint(id, prop, v);
       case List<PointW> v:
         setPoints(id, prop, v);
+      case List<Anchor> v:
+        setAnchors(id, prop, v);
       case List<double> v:
         setNumbers(id, prop, v);
       default:
@@ -582,8 +606,21 @@ class AiocadDocument implements Finalizable {
         return List<double>.generate(count.value < n ? count.value : n, (i) => buf[i]);
       });
 
+  List<Anchor> getAnchors(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final t = _core.readString((b, c, l) => _raw.ac_document_get_anchors(_p, id, p, b, c, l));
+        return [
+          for (final a in t.split(' '))
+            if (a.isNotEmpty)
+              switch (a.split(':')) {
+                [final i, final part] => Anchor(int.parse(i), part),
+                _ => Anchor(int.parse(a)),
+              },
+        ];
+      });
+
   /// The value of any property as double, int, bool, String, [RgbaColour], [EntityRef],
-  /// [Point2], `List<PointW>` or `List<double>`.
+  /// [Point2], `List<PointW>`, `List<double>` or `List<Anchor>`.
   Object getValue(int id, String prop) => switch (kindOf(id, prop)) {
         ValueKind.number => getNumber(id, prop),
         ValueKind.integer => getInt(id, prop),
@@ -594,6 +631,7 @@ class AiocadDocument implements Finalizable {
         ValueKind.point => getPoint(id, prop),
         ValueKind.points => getPoints(id, prop),
         ValueKind.numbers => getNumbers(id, prop),
+        ValueKind.anchors => getAnchors(id, prop),
       };
 
   // ------------------------------------------------------------------ undo

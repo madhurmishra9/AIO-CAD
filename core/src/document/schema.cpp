@@ -20,6 +20,7 @@ const char* kindName(ValueKind k) {
     case ValueKind::Point: return "point";
     case ValueKind::Points: return "points";
     case ValueKind::Numbers: return "numbers";
+    case ValueKind::Anchors: return "anchors";
   }
   return "?";
 }
@@ -88,6 +89,12 @@ PropSpec point(std::string name, Point def) { return {std::move(name), ValueKind
 PropSpec points(std::string name, Points def) { return {std::move(name), ValueKind::Points, std::move(def)}; }
 PropSpec numbers(std::string name, Numbers def) { return {std::move(name), ValueKind::Numbers, std::move(def)}; }
 
+PropSpec anchors(size_t max) {
+  PropSpec p{"anchors", ValueKind::Anchors, Anchors{}};
+  p.maxItems = max;
+  return p;
+}
+
 PropSpec ref(std::string name, std::string type, bool nullable, EntityId def = kNoEntity) {
   PropSpec p{std::move(name), ValueKind::Ref, Ref{def}};
   p.refType = std::move(type);
@@ -118,8 +125,6 @@ TypeSpec planObject(std::string name, std::string display, std::vector<PropSpec>
   t.plan = true;
   return t;
 }
-
-bool samePoint(const PointW& a, const PointW& b) { return a.x == b.x && a.y == b.y; }
 
 void checkWall(const Entity& e) {
   if (std::get<Point>(e.props.at("start")) == std::get<Point>(e.props.at("end"))) {
@@ -192,8 +197,8 @@ void checkDimension(const Entity& e) {
   const Points& p = std::get<Points>(e.props.at("points"));
   if (p.size() != need) bad("a " + kind + " dimension needs " + std::to_string(need) + " points");
   if (kind == "angular") {
-    if (samePoint(p[1], p[0]) || samePoint(p[2], p[0])) bad("an angle's legs need points apart from its vertex");
-  } else if (samePoint(p[0], p[1])) {
+    if (samePlace(p[1], p[0]) || samePlace(p[2], p[0])) bad("an angle's legs need points apart from its vertex");
+  } else if (samePlace(p[0], p[1])) {
     bad("its two measured points are the same");
   }
 }
@@ -292,7 +297,10 @@ std::vector<TypeSpec> makeTypes() {
                        {string("kind", "aligned", {"linear", "aligned", "angular", "radial", "diameter"}),
                         points("points", {{0, 0, 0}, {100, 0, 0}, {50, 10, 0}}),
                         angle("rotation", 0),           // linear: the direction of the dimension line
-                        string("text", "", {}, 1024)},  // "": the measured value; "<>" stands for it
+                        string("text", "", {}, 1024),  // "": the measured value; "<>" stands for it
+                        // schema 4 (ADR-020): what it measures, and whether it drives that to
+                        // `length` (mm; a diameter for "diameter") or `angle`
+                        anchors(2), boolean("driving", false), nonNegativeLength("length", 0), angle("angle", 0)},
                        checkDimension));
   t.push_back(drawable("insert", "Insert",
                        {ref("block", "block", false), point("position", {0, 0}), number("scale_x", 1, -1e6, 1e6),
@@ -335,7 +343,8 @@ std::vector<TypeSpec> makeTypes() {
                        {points("vertices", {{0, 0, 0}, {100, 0, 0}, {100, 100, 0}, {0, 100, 0}}),  // w: bulge
                         numbers("loops", {4}),  // vertex count of each closed loop; the first is the outside
                         string("pattern", "SOLID", {}, 64), number("scale", 1, {}, 1e6), angle("angle", 0),
-                        numbers("pattern_lines", {})},  // a DXF hatch's own pattern; empty: by name
+                        numbers("pattern_lines", {}),  // a DXF hatch's own pattern; empty: by name
+                        anchors(10000)},  // schema 4: the objects that bound it; empty: it keeps its shape
                        checkHatch));
   t.push_back(planObject("wall", "Wall",
                          {point("start", {0, 0}), point("end", {3000, 0}), length("thickness", 230, true),
@@ -368,6 +377,16 @@ std::vector<TypeSpec> makeTypes() {
                          checkPlot));
   t.push_back(planObject("north_arrow", "North arrow", {point("position", {0, 0}), length("size", 1000, true)},
                          nullptr));
+  // ---- schema 4: a geometric rule (ADR-020). Rules with a number are driving dimensions.
+  t.push_back({"constraint",
+               "Constraint",
+               false,
+               {
+                   string("kind", "coincident",
+                          {"coincident", "point_on_curve", "horizontal", "vertical", "parallel", "perpendicular",
+                           "tangent", "equal", "concentric", "symmetric", "midpoint", "fixed"}),
+                   anchors(3),
+               }});
   // A named value for expressions (ADR-018). The entity name is the variable name.
   t.push_back({"variable",
                "Variable",

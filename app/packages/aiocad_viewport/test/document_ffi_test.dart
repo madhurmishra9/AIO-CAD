@@ -138,7 +138,7 @@ void main() {
         throwsA(isA<AiocadCoreException>()
             .having((e) => e.status, 'status', anyOf(AC_ERR_CANCELLED, AC_ERR_FORMAT))),
       );
-      expect(core.fileSchemaVersion, 3);
+      expect(core.fileSchemaVersion, 4);
     });
 
     test('drawing values, variables and expressions', () {
@@ -175,6 +175,31 @@ void main() {
       expect(core.isValidVariableName('wall_t'), isTrue);
       expect(core.isValidVariableName('mm'), isFalse);
       doc.dispose();
+    });
+
+    test('anchors and constraints', () {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      late int a, b, c;
+      doc.edit('constrain', () {
+        a = doc.createEntity('line');
+        b = doc.createEntity('line');
+        doc.setPoint(b, 'end', const Point2(100, 50));
+        c = doc.createEntity('constraint');
+        doc.setString(c, 'kind', 'coincident');
+        doc.setValue(c, 'anchors', [Anchor(a, 'start'), Anchor(b, 'start')]);
+      });
+      expect(doc.kindOf(c, 'anchors'), ValueKind.anchors);
+      expect(doc.getValue(c, 'anchors'), [Anchor(a, 'start'), Anchor(b, 'start')]);
+      doc.edit('whole', () {
+        doc.setString(c, 'kind', 'parallel');
+        doc.setAnchors(c, 'anchors', [Anchor(a), Anchor(b)]);
+      });
+      expect(doc.getAnchors(c, 'anchors'), [Anchor(a), Anchor(b)]);
+      doc.edit('delete', () => doc.removeEntity(b));
+      expect(doc.exists(c), isFalse);
+      doc.undo();
+      expect(doc.exists(c), isTrue);
     });
 
     test('2D edits', () {

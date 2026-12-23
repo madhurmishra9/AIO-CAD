@@ -432,6 +432,42 @@ class AiocadCoreBindings {
   late final _ac_document_exists = _ac_document_existsPtr
       .asFunction<int Function(ffi.Pointer<ac_document>, int)>();
 
+  int ac_document_get_anchors(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_document_get_anchors(doc, id, prop, buf, capacity, out_len);
+  }
+
+  late final _ac_document_get_anchorsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_get_anchors');
+  late final _ac_document_get_anchors = _ac_document_get_anchorsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   int ac_document_get_bool(
     ffi.Pointer<ac_document> doc,
     int id,
@@ -1051,6 +1087,38 @@ class AiocadCoreBindings {
           ffi.Pointer<ac_document>,
           ffi.Pointer<ffi.Pointer<ac_bytes>>,
           ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// References to parts of entities (ADR-020), as text: "<id>" or "<id>:<part>", separated by
+  /// spaces. Parts: start, end, centre, mid, v<n> (a polyline vertex) and s<n> (a polyline segment).
+  int ac_document_set_anchors(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Char> anchors,
+  ) {
+    return _ac_document_set_anchors(doc, id, prop, anchors);
+  }
+
+  late final _ac_document_set_anchorsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('ac_document_set_anchors');
+  late final _ac_document_set_anchors = _ac_document_set_anchorsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
         )
       >();
 
@@ -3434,6 +3502,8 @@ const int AC_EXPECT_NUMBER = 1;
 const int AC_OK = 0;
 
 const int AC_SWAPCHAIN_APPLE_CVPIXELBUFFER = 1;
+
+const int AC_VALUE_ANCHORS = 9;
 
 const int AC_VALUE_BOOL = 2;
 

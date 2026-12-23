@@ -74,7 +74,10 @@ void addDefaults(json& d, std::initializer_list<std::string_view> types) {
 // (empty: M2 didn't keep it) and the library source on blocks. New entity types need nothing.
 void upgrade2to3(json& d) { addDefaults(d, {"document", "dxf_raw", "block"}); }
 
-constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3};
+// 3 → 4 (M4, ADR-020): dimensions and hatches can be attached to geometry; old ones aren't.
+void upgrade3to4(json& d) { addDefaults(d, {"dimension", "hatch"}); }
+
+constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3, upgrade3to4};
 static_assert(std::size(kUpgrades) == kSchemaVersion - 1);
 
 json encodeValue(const doc::Value& v) {
@@ -99,6 +102,11 @@ json encodeValue(const doc::Value& v) {
       return {{"points", std::move(a)}};
     }
     case doc::ValueKind::Numbers: return {{"numbers", std::get<doc::Numbers>(v)}};
+    case doc::ValueKind::Anchors: {
+      json a = json::array();
+      for (const auto& x : std::get<doc::Anchors>(v)) a.push_back({x.id, x.part});
+      return {{"anchors", std::move(a)}};
+    }
   }
   return nullptr;
 }
@@ -172,6 +180,19 @@ doc::Value decodeValue(const json& j, const std::string& where) {
   if (kind == "numbers") {
     if (v.is_array() && v.size() > doc::kMaxListItems) bad(where + ": too many numbers");
     return numbersOf(v, 0, "numbers");
+  }
+  if (kind == "anchors") {
+    if (!v.is_array()) bad(where + ": 'anchors' must be an array");
+    if (v.size() > doc::kMaxListItems) bad(where + ": too many anchors");
+    doc::Anchors out;
+    out.reserve(v.size());
+    for (const json& a : v) {
+      if (!a.is_array() || a.size() != 2 || !a[0].is_number_unsigned() || !a[1].is_string()) {
+        bad(where + ": an anchor is an entity id and a part");
+      }
+      out.push_back({a[0].get<uint64_t>(), a[1].get<std::string>()});
+    }
+    return out;
   }
   bad(where + ": unknown value kind '" + kind + "'");
 }

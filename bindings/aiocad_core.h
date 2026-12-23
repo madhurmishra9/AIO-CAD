@@ -95,7 +95,8 @@ enum {
   AC_VALUE_REF = 5,    /* entity id */
   AC_VALUE_POINT = 6,  /* x, y in mm */
   AC_VALUE_POINTS = 7, /* (x, y, w) triples: w is a polyline bulge or a spline weight */
-  AC_VALUE_NUMBERS = 8 /* doubles, e.g. spline knots */
+  AC_VALUE_NUMBERS = 8, /* doubles, e.g. spline knots */
+  AC_VALUE_ANCHORS = 9  /* references to parts of entities (ac_document_set_anchors) */
 };
 
 /* Ids of the entities every document has. */
@@ -162,6 +163,13 @@ AC_API int32_t ac_document_set_numbers(ac_document* doc, uint64_t id, const char
                                        size_t count);
 AC_API int32_t ac_document_get_numbers(const ac_document* doc, uint64_t id, const char* prop, double* values,
                                        size_t capacity, size_t* out_count);
+/**
+ * References to parts of entities (ADR-020), as text: "<id>" or "<id>:<part>", separated by
+ * spaces. Parts: start, end, centre, mid, v<n> (a polyline vertex) and s<n> (a polyline segment).
+ */
+AC_API int32_t ac_document_set_anchors(ac_document* doc, uint64_t id, const char* prop, const char* anchors);
+AC_API int32_t ac_document_get_anchors(const ac_document* doc, uint64_t id, const char* prop, char* buf,
+                                       size_t capacity, size_t* out_len);
 
 /**
  * Bind a number property to an expression (ADR-018), or unbind it with "". The value is computed on

@@ -125,12 +125,16 @@ class Document {
   Entity& touch(EntityId id);                    // copy into the pending set; throws NotFound
   void validate(const Pending& p) const;         // throws InvalidArgument
   void resolveExpressions(Pending& p) const;     // computes variables and bound properties
+  void dropLostAnchors(Pending& p) const;        // what was attached to something that is gone
+  void index(const Entity& e, bool add);         // keeps holders_ and constraints_
   void applyLocked(const std::vector<Change>& changes, bool forward);
   void notify(uint64_t revision, const std::vector<EntityId>& changed);
   uint64_t currentSeq() const;
 
   mutable std::shared_mutex mutex_;  // committed state below
   std::map<EntityId, Entity> entities_;
+  std::map<EntityId, std::set<EntityId>> holders_;  // entity -> what is attached to it (ADR-020)
+  size_t constraints_ = 0;                          // how many constraints and driving dimensions
   EntityId nextId_ = 1;
   uint64_t revision_ = 0;
   std::vector<Transaction> undo_;

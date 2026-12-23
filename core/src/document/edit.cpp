@@ -268,7 +268,10 @@ void transformEntity(Document& d, const Entity& e, const Affine& m) {
 
 EntityId copyEntity(Document& d, const Entity& e) {
   const EntityId id = d.create(e.type);
-  for (const auto& [k, v] : e.props) d.set(id, k, v);
+  for (const auto& [k, v] : e.props) {
+    // A copy isn't attached to what the original is.
+    if (k != "anchors" && k != "driving") d.set(id, k, v);
+  }
   for (const auto& [k, x] : e.exprs) d.setExpression(id, k, x);
   return id;
 }
