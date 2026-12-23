@@ -138,8 +138,7 @@ void main() {
       'bracket',
     );
     await tester.tap(find.byKey(const Key('askTextOk')));
-    await settle(tester);
-    expect(s.isDirty, isFalse);
+    await settleUntil(tester, () => !s.isDirty, 'the save');
     expect(File(p.join(root.path, 'documents', 'bracket.aiocad')).existsSync(), isTrue);
   }, skip: engineSkip);
 
@@ -231,7 +230,7 @@ void main() {
     await settleUntil(tester, () => find.byType(Image).evaluate().isNotEmpty, 'the thumbnail');
 
     await tester.tap(find.text('part'));
-    await settle(tester);
+    await settleUntil(tester, () => app.workspace.active != null, 'the document to open');
     final reopened = app.workspace.active!;
     expect(reopened.document.getNumber(reopened.boxes.single, 'width'), 42);
     expect(reopened.isDirty, isFalse);
