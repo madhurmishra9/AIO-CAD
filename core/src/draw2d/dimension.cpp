@@ -7,6 +7,7 @@
 
 #include "document/document.h"
 #include "document/geometry.h"
+#include "document/measure.h"
 #include "draw2d/drawing.h"
 
 namespace aiocad::draw2d {
@@ -40,22 +41,6 @@ const doc::Points* pointsOf(const doc::Entity& e) {
 }
 
 Vec2 at(const doc::Points& p, size_t i) { return {p[i].x, p[i].y}; }
-
-// The angular sector holding p3: its start angle and CCW sweep (radians), and whether it starts
-// on the p1 leg.
-bool sector(const doc::Points& p, double* start, double* sweep, bool* fromP1 = nullptr) {
-  if (p.size() != 4) return false;
-  const Vec2 v = at(p, 0);
-  if (geom2d::norm(at(p, 1) - v) == 0 || geom2d::norm(at(p, 2) - v) == 0) return false;
-  const double a1 = geom2d::angleOf(at(p, 1) - v), a2 = geom2d::angleOf(at(p, 2) - v);
-  const double a3 = geom2d::norm(at(p, 3) - v) > 0 ? geom2d::angleOf(at(p, 3) - v) : a1;
-  const double s = geom2d::sweep(a1, a2);
-  const bool first = geom2d::sweep(a1, a3) <= s;
-  *start = first ? a1 : a2;
-  *sweep = first ? s : geom2d::sweep(a2, a1);
-  if (fromP1) *fromP1 = first;
-  return true;
-}
 
 std::string fixed(double v, int precision) {
   precision = std::clamp(precision, 0, 8);
@@ -164,18 +149,7 @@ DimStyle DimStyle::of(const doc::Entity* d) {
 }
 
 double dimensionValue(const doc::Entity& e) {
-  const doc::Points* pp = pointsOf(e);
-  const std::string kind = strOr(e, "kind", "aligned");
-  if (!pp) return NAN;
-  const doc::Points& p = *pp;
-  if (kind == "angular") {
-    double start = 0, sweep = 0;
-    return sector(p, &start, &sweep) ? sweep / doc::kDegToRad : NAN;
-  }
-  if (p.size() < 2) return NAN;
-  const Vec2 d = at(p, 1) - at(p, 0);
-  if (kind == "linear") return std::abs(geom2d::dot(d, geom2d::polar(numOr(&e, "rotation", 0) * doc::kDegToRad)));
-  return geom2d::norm(d);  // aligned, radial (centre to circle), diameter (end to end)
+  return pointsOf(e) && e.props.count("kind") && e.props.count("rotation") ? doc::measure(e) : NAN;
 }
 
 std::string formatLength(double mm, const std::string& units, int precision) {
@@ -254,7 +228,7 @@ std::vector<Stroke> dimensionStrokes(const doc::Entity& e, const DimStyle& s, do
   if (kind == "angular") {
     double start = 0, sweep = 0;
     bool fromP1 = true;
-    if (!sector(p, &start, &sweep, &fromP1)) return {};
+    if (!doc::angularSector(p, &start, &sweep, &fromP1)) return {};
     const Vec2 v = at(p, 0);
     const double r = geom2d::dist(at(p, 3), v);
     if (!(r > 0)) return {};

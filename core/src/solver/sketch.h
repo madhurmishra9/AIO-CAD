@@ -13,6 +13,7 @@
 #pragma once
 
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <vector>
 
@@ -61,10 +62,27 @@ enum class Rule {
   Radius,         // c0 = value
 };
 
+// A few point or curve indices; the ones not given are -1.
+template <int N>
+struct Indices {
+  int v[N];
+  constexpr Indices(std::initializer_list<int> given = {}) {
+    int i = 0;
+    for (int x : given) {
+      if (i < N) v[i++] = x;
+    }
+    while (i < N) v[i++] = -1;
+  }
+  constexpr int& operator[](size_t i) { return v[i]; }
+  constexpr int operator[](size_t i) const { return v[i]; }
+  constexpr const int* begin() const { return v; }
+  constexpr const int* end() const { return v + N; }
+};
+
 struct SketchRule {
   Rule rule = Rule::Coincident;
-  int p[3] = {-1, -1, -1};
-  int c[2] = {-1, -1};
+  Indices<3> p;
+  Indices<2> c;
   bool reversed[2] = {false, false};  // Angle: use the line's direction backwards
   double value = 0;                   // mm or radians
 };

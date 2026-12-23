@@ -15,6 +15,8 @@ enum class ErrorKind {
   State,            // call not valid now (e.g. no open transaction)
   Format,           // malformed, unsupported or newer file
   Cancelled,        // job cancelled
+  Conflict,         // constraints prevent the edit (doc::RuleError names them)
+  Redundant,        // a new constraint says nothing new (doc::RuleError names what implies it)
   Internal
 };
 

@@ -258,12 +258,12 @@ class Model {
   // Walks to the nearest least-squares compromise; what doesn't hold there is in conflict.
   std::vector<int> conflicts(const CancelFn& cancelled) {
     index();
-    if (rows_.empty() || unknowns_.empty()) return {};
+    if (rows_.empty()) return {};
     double lambda = 1e-3;
     Eigen::VectorXd r;
     Eigen::MatrixXd j = jacobian(&r);
     double err = r.squaredNorm();
-    const int maxSteps = unknowns_.size() > 400 ? 10 : 200;
+    const int maxSteps = unknowns_.empty() ? 0 : unknowns_.size() > 400 ? 10 : 200;
     for (int k = 0; k < maxSteps && std::isfinite(err); ++k) {
       if (cancelled && cancelled()) break;
       Eigen::MatrixXd a = j.transpose() * j;
@@ -289,7 +289,14 @@ class Model {
     std::set<int> out;
     if (worst < 1e-9) return {};
     for (size_t i = 0; i < rows_.size(); ++i) {
-      if (std::abs(r[Eigen::Index(i)]) > 0.02 * worst && rows_[i].rule >= 0) out.insert(rows_[i].rule);
+      if (!(std::abs(r[Eigen::Index(i)]) > 0.02 * worst) || rows_[i].rule < 0) continue;
+      const int rule = rows_[i].rule;
+      out.insert(rule);
+      if (!rows_[i].params.empty()) continue;
+      // Everything it is about is pinned: by these.
+      for (size_t slot : slotsOf(s_.rules[size_t(rule)])) {
+        for (int e : path(int(slot), ground_)) out.insert(e);
+      }
     }
     if (out.size() == 1) {  // it contradicts what its own points share
       const SketchRule& rule = s_.rules[size_t(*out.begin())];
@@ -506,6 +513,26 @@ class Model {
     scale_ = size > 0 ? 1 / size : 1;
   }
 
+  // The values a rule is about.
+  std::vector<size_t> slotsOf(const SketchRule& r) const {
+    std::vector<size_t> out;
+    const auto add = [&](int p) {
+      if (p >= 0) out.insert(out.end(), {slotX(p), slotY(p)});
+    };
+    for (int p : r.p) add(p);
+    for (int c : r.c) {
+      if (c < 0) continue;
+      const SketchCurve& k = s_.curves[size_t(c)];
+      if (k.kind == CurveKind::Line) {
+        add(k.a), add(k.b);
+      } else {
+        add(k.centre), add(k.focus);
+        out.push_back(slotR(s_, c));
+      }
+    }
+    return out;
+  }
+
   void edge(int a, int b, int rule) {
     edges_[a].push_back({b, rule});
     edges_[b].push_back({a, rule});
@@ -519,6 +546,7 @@ class Model {
     while (!todo.empty() && !came.count(to)) {
       const int at = todo.front();
       todo.pop();
+      if (at == ground_ && from != ground_) continue;  // two fixed values share nothing by that
       const auto it = edges_.find(at);
       if (it == edges_.end()) continue;
       for (auto [next, rule] : it->second) {
@@ -789,6 +817,7 @@ class Model {
     }
     if (!e0 && !e1) {
       GCS::Point a = pt(s_.curves[c0].centre), b = pt(s_.curves[c1].centre);
+      apart(a, b);
       sys_.addConstraintTangentCircumf(a, b, rad(c0), rad(c1), orient < 0, tag);
       return;
     }
@@ -838,6 +867,7 @@ class Model {
           // Its own end is on it already.
           const SketchCurve& c = s_.curves[r.c[0]];
           if (c.a >= 0 && (key(r.p[0]) == key(c.a) || key(r.p[0]) == key(c.b))) break;
+          if (c.kind != CurveKind::Line) apart(pt(r.p[0]), pt(c.centre));
           pointOnCurve(pt(r.p[0]), r.c[0], tag);
           break;
         }
@@ -864,6 +894,10 @@ class Model {
         case Rule::SymmetricLine: {
           GCS::Point a = pt(r.p[0]), b = pt(r.p[1]);
           GCS::Line l = line(r.c[0]);
+          if (key(r.p[0]) == key(r.p[1])) {  // one point: it is its own mirror image on the line
+            sys_.addConstraintPointOnLine(a, l, tag);
+            break;
+          }
           sys_.addConstraintP2PSymmetric(a, b, l, tag);
           break;
         }
@@ -880,7 +914,7 @@ class Model {
         }
         case Rule::Distance: {
           GCS::Point a = pt(r.p[0]), b = pt(r.p[1]);
-          if (std::hypot(*a.x - *b.x, *a.y - *b.y) < 1e-9) nudge(b, a);
+          apart(b, a);
           sys_.addConstraintP2PDistance(a, b, constant(r.value * scale_), tag);
           break;
         }
@@ -927,8 +961,9 @@ class Model {
     }
   }
 
-  // Two points in the same place have no direction to move apart in.
-  void nudge(GCS::Point& p, GCS::Point& other) {
+  // Two points in the same place have no direction to move apart in: give them one.
+  void apart(GCS::Point p, GCS::Point other) {
+    if (std::hypot(*p.x - *other.x, *p.y - *other.y) >= 1e-9) return;
     for (double* v : {p.x, p.y, other.x, other.y}) {
       if (std::find(unknowns_.begin(), unknowns_.end(), v) != unknowns_.end() && p.x != other.x) {
         *v += 1e-6;

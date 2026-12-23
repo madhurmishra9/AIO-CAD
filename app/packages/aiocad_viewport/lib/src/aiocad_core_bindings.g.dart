@@ -283,7 +283,9 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// Validate and apply; on failure nothing changes, the transaction is discarded and an error is returned.
+  /// Apply the transaction: compute expressions, move geometry so that constraints hold (ADR-020),
+  /// validate. On failure nothing changes, the transaction is discarded and an error is returned;
+  /// AC_ERR_CONFLICT if constraints prevent it (ac_document_conflicts names them).
   int ac_document_commit(ffi.Pointer<ac_document> doc) {
     return _ac_document_commit(doc);
   }
@@ -294,6 +296,38 @@ class AiocadCoreBindings {
       );
   late final _ac_document_commit = _ac_document_commitPtr
       .asFunction<int Function(ffi.Pointer<ac_document>)>();
+
+  /// The constraints and dimensions named by the last commit that failed because of them. Writes
+  /// min(count, capacity) ids (may be NULL).
+  int ac_document_conflicts(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_conflicts(doc, ids, capacity, out_count);
+  }
+
+  late final _ac_document_conflictsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_conflicts');
+  late final _ac_document_conflicts = _ac_document_conflictsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
 
   /// New document with the settings entity and layer "0". [any thread]
   int ac_document_create(ffi.Pointer<ffi.Pointer<ac_document>> out) {
@@ -1429,6 +1463,19 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// In an open transaction: refuse new constraints and driving dimensions that say nothing new
+  /// (AC_ERR_REDUNDANT; ac_document_conflicts then names what already implies them).
+  int ac_document_strict_rules(ffi.Pointer<ac_document> doc) {
+    return _ac_document_strict_rules(doc);
+  }
+
+  late final _ac_document_strict_rulesPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ac_document>)>>(
+        'ac_document_strict_rules',
+      );
+  late final _ac_document_strict_rules = _ac_document_strict_rulesPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>)>();
+
   int ac_document_undo(ffi.Pointer<ac_document> doc) {
     return _ac_document_undo(doc);
   }
@@ -1975,6 +2022,39 @@ class AiocadCoreBindings {
       );
   late final _ac_job_cancel = _ac_job_cancelPtr
       .asFunction<void Function(ffi.Pointer<ac_job>)>();
+
+  /// ac_document_commit as a job, for edits with a lot of constrained geometry. Until it finishes,
+  /// reads see the document as it was and edits fail with AC_ERR_STATE. Cancelling discards the
+  /// edit.
+  int ac_job_commit(
+    ffi.Pointer<ac_document> doc,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_commit(doc, cb, user_data, out);
+  }
+
+  late final _ac_job_commitPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_commit');
+  late final _ac_job_commit = _ac_job_commitPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
 
   /// Release the handle. A running job is cancelled; its callback still fires. [any thread]
   void ac_job_destroy(ffi.Pointer<ac_job> job) {
@@ -3475,6 +3555,8 @@ const int AC_ENTITY_DOCUMENT = 1;
 
 const int AC_ERR_CANCELLED = -8;
 
+const int AC_ERR_CONFLICT = -9;
+
 const int AC_ERR_FORMAT = -7;
 
 const int AC_ERR_GEOMETRY = -2;
@@ -3486,6 +3568,8 @@ const int AC_ERR_INVALID_ARGUMENT = -1;
 const int AC_ERR_IO = -4;
 
 const int AC_ERR_NOT_FOUND = -5;
+
+const int AC_ERR_REDUNDANT = -10;
 
 const int AC_ERR_RENDER = -3;
 

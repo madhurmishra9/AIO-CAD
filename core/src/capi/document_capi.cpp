@@ -96,6 +96,19 @@ int32_t ac_document_commit(ac_document* d) {
   return withDoc(d, [&] { d->impl->commit(); });
 }
 
+int32_t ac_document_strict_rules(ac_document* d) {
+  return withDoc(d, [&] { d->impl->strictRules(); });
+}
+
+int32_t ac_document_conflicts(const ac_document* d, uint64_t* ids, size_t capacity, size_t* out_count) {
+  if (!out_count) return fail(AC_ERR_INVALID_ARGUMENT, "out_count is null");
+  return withDoc(d, [&] {
+    const auto all = d->impl->ruleErrors();
+    *out_count = all.size();
+    for (size_t i = 0; ids && i < all.size() && i < capacity; ++i) ids[i] = all[i];
+  });
+}
+
 void ac_document_abort(ac_document* d) {
   if (d) d->impl->abort();
 }

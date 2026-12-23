@@ -25,7 +25,10 @@ bool openEllipse(const geom2d::Ellipse& el) { return geom2d::sweep(el.t0, el.t1)
 // Clamped, open and not drawn as closed: the first and last control points are the curve's ends.
 bool splineEnds(const Entity& e) {
   if (std::get<bool>(e.props.at("closed"))) return false;
-  const auto degree = static_cast<size_t>(std::get<int64_t>(e.props.at("degree")));
+  if (std::get<Points>(e.props.at("poles")).size() < 2) return false;
+  const int64_t d = std::get<int64_t>(e.props.at("degree"));
+  if (d < 1 || d > 10) return false;
+  const auto degree = static_cast<size_t>(d);
   const Numbers& k = std::get<Numbers>(e.props.at("knots"));
   if (k.size() < 2 * (degree + 1)) return false;
   for (size_t i = 1; i <= degree; ++i) {

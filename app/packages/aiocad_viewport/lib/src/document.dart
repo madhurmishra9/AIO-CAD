@@ -400,14 +400,40 @@ class AiocadDocument implements Finalizable {
 
   /// Validates and applies the open transaction. On failure nothing changes, the
   /// transaction is discarded and an [AiocadCoreException] is thrown.
+  ///
+  /// Constraints can refuse an edit: the status is then `AC_ERR_CONFLICT` or `AC_ERR_REDUNDANT`
+  /// (see [strictRules]), and [conflicts] names the constraints involved.
   void commit() => _core.check(_raw.ac_document_commit(_p));
+
+  /// [commit] on a worker thread, for edits with a lot of constrained geometry. Until it
+  /// finishes, reads see the document as it was and edits fail. Cancelling discards the edit.
+  AiocadJob<void> commitJob() =>
+      AiocadJob.start(_core, (cb, out) => _raw.ac_job_commit(_p, cb, nullptr, out), (_, _) {});
+
+  /// In the open transaction: refuse new constraints and driving dimensions that say nothing new.
+  void strictRules() => _core.check(_raw.ac_document_strict_rules(_p));
+
+  /// The constraints and dimensions named by the last commit that failed because of them.
+  List<int> get conflicts => _ids((ids, n, count) => _raw.ac_document_conflicts(_p, ids, n, count));
+
+  List<int> _ids(int Function(Pointer<Uint64> ids, int capacity, Pointer<Size> count) read) => using((arena) {
+        final count = arena<Size>();
+        _core.check(read(nullptr, 0, count));
+        final n = count.value;
+        final ids = arena<Uint64>(n == 0 ? 1 : n);
+        _core.check(read(ids, n, count));
+        return List<int>.generate(count.value < n ? count.value : n, (i) => ids[i]);
+      });
+
   void abort() => _raw.ac_document_abort(_p);
 
   /// Runs [body] in a transaction named [label] and commits it; aborts if [body] throws.
-  R edit<R>(String label, R Function() body) {
+  /// [strict]: see [strictRules].
+  R edit<R>(String label, R Function() body, {bool strict = false}) {
     begin(label);
     final R result;
     try {
+      if (strict) strictRules();
       result = body();
     } catch (_) {
       abort();

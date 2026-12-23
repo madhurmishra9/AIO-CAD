@@ -88,9 +88,19 @@ class Document {
   void setExpression(EntityId id, std::string_view prop, std::string text);
   void rename(EntityId id, std::string name);
   void remove(EntityId id);
-  // Validates the result, then applies it. On failure nothing changes, the transaction is
-  // discarded and Error(InvalidArgument) is thrown.
-  void commit();
+  // Computes expressions, moves geometry so that constraints hold and attached dimensions follow,
+  // validates the result and applies it. On failure nothing changes, the transaction is discarded
+  // and an Error is thrown (InvalidArgument; Conflict or Redundant for constraints: ruleErrors()).
+  // It may run on another thread than the edits: until it returns, reads see the state before it
+  // and edits are refused (State).
+  void commit(const std::function<bool()>& cancelled = {});
+  // In the open transaction: refuse new constraints and driving dimensions that say nothing new.
+  void strictRules();
+  // In the open transaction: this entity is wanted exactly as it is then (it was moved as a whole).
+  // Otherwise constraints may also move the parts of an edited entity that the edit left alone.
+  void keepExact(EntityId id);
+  // The constraints and dimensions named by the last commit that failed because of them.
+  std::vector<EntityId> ruleErrors() const;
   void abort();
   bool inTransaction() const;
   // Reads inside the open transaction (pending state), e.g. to show a just-created entity.
@@ -116,9 +126,12 @@ class Document {
 
  private:
   struct Pending {
+    Pending() : strictRules(false) {}  // (a default member value here isn't portable in an optional)
     std::string label;
     std::map<EntityId, std::optional<Entity>> touched;  // pending state of each touched entity
     std::set<EntityId> edited;  // touched through the public API (not by expression updates)
+    bool strictRules;
+    std::set<EntityId> rigid;   // keepExact()
   };
 
   const Entity* lookup(EntityId id) const;       // pending state if touched, else committed
@@ -126,6 +139,8 @@ class Document {
   void validate(const Pending& p) const;         // throws InvalidArgument
   void resolveExpressions(Pending& p) const;     // computes variables and bound properties
   void dropLostAnchors(Pending& p) const;        // what was attached to something that is gone
+  void keepRules(Pending& p, const std::function<bool()>& cancelled) const;  // constraints (ADR-020)
+  void followGeometry(Pending& p) const;         // attached dimensions
   void index(const Entity& e, bool add);         // keeps holders_ and constraints_
   void applyLocked(const std::vector<Change>& changes, bool forward);
   void notify(uint64_t revision, const std::vector<EntityId>& changed);
@@ -145,6 +160,8 @@ class Document {
 
   mutable std::recursive_mutex editMutex_;  // serialises edit calls; guards pending_
   std::optional<Pending> pending_;
+  std::vector<EntityId> ruleErrors_;
+  bool committing_ = false;  // a commit is running: edits are refused, entities_ doesn't change
 
   std::mutex listenerMutex_;
   std::condition_variable listenerIdle_;

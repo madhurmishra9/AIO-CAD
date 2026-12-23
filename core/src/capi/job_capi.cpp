@@ -85,6 +85,15 @@ int32_t ac_job_load_bytes(const uint8_t* data, size_t size, ac_job_callback cb, 
       cb, user, out);
 }
 
+int32_t ac_job_commit(ac_document* d, ac_job_callback cb, void* user, ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  return startJob(
+      [docRef = d->impl](ac_job_state&, Progress& progress) {
+        docRef->commit([&] { return progress.cancelled(); });
+      },
+      cb, user, out);
+}
+
 int32_t ac_job_serialize(ac_document* d, ac_job_callback cb, void* user, ac_job** out) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
   return startJob(

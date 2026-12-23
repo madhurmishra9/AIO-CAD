@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
+import 'package:aiocad_viewport/src/aiocad_core_bindings.g.dart' show AC_ERR_CONFLICT, AC_ERR_REDUNDANT;
 
 void main() {
   final libPath = Platform.environment['AIOCAD_CORE_LIB'];
@@ -175,6 +176,53 @@ void main() {
       expect(core.isValidVariableName('wall_t'), isTrue);
       expect(core.isValidVariableName('mm'), isFalse);
       doc.dispose();
+    });
+
+    test('constraints solve, refuse and name what is in the way', () async {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      late int line, dim;
+      int rule(String kind, List<Anchor> anchors) {
+        final id = doc.createEntity('constraint');
+        doc.setString(id, 'kind', kind);
+        doc.setAnchors(id, 'anchors', anchors);
+        return id;
+      }
+
+      int drive(double length) {
+        final id = doc.createEntity('dimension');
+        doc.setAnchors(id, 'anchors', [Anchor(line)]);
+        doc.setBool(id, 'driving', true);
+        doc.setNumber(id, 'length', length);
+        return id;
+      }
+
+      doc.edit('Draw', () {
+        line = doc.createEntity('line');
+        rule('fixed', [Anchor(line, 'start')]);
+        rule('horizontal', [Anchor(line)]);
+        dim = drive(100);
+      });
+      doc.edit('Longer', () => doc.setNumber(dim, 'length', 150));
+      expect(doc.getPoint(line, 'end').x, closeTo(150, 1e-9));
+
+      Matcher refused(int status) =>
+          throwsA(isA<AiocadCoreException>().having((e) => e.status, 'status', status));
+      expect(() => doc.edit('Conflict', () => drive(80)), refused(AC_ERR_CONFLICT));
+      expect(doc.conflicts, contains(dim));
+      expect(() => doc.edit('Same', () => drive(150), strict: true), refused(AC_ERR_REDUNDANT));
+      expect(doc.conflicts, [dim]);
+
+      // As a job: the document can be read meanwhile and is changed when it finishes.
+      doc.begin('Job');
+      doc.setNumber(dim, 'length', 175);
+      final job = doc.commitJob();
+      expect(doc.exists(line), isTrue);
+      await job.result;
+      expect(doc.getPoint(line, 'end').x, closeTo(175, 1e-9));
+      expect(doc.conflicts, isEmpty);
+      doc.undo();
+      expect(doc.getPoint(line, 'end').x, closeTo(150, 1e-9));
     });
 
     test('anchors and constraints', () {

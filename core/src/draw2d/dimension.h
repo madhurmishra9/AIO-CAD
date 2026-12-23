@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Dimensions: what they measure, their text, and their drawn geometry (extension lines,
 // dimension line or arc, arrowheads, text), all from definition points and the document's one
-// dimension style. M2 dimensions are not associative (M4): they keep their points.
+// dimension style. An attached dimension's points follow its geometry (document/measure.h).
 //
 // Definition points (the `points` property) by kind:
 //   linear:   p0, p1 the measured points; p2 on the dimension line. `rotation` is the direction

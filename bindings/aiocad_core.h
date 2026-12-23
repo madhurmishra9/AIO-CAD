@@ -44,6 +44,8 @@ enum {
   AC_ERR_STATE = -6,      /* not valid now, e.g. no open transaction, nothing to undo */
   AC_ERR_FORMAT = -7,     /* malformed, unsupported or newer file */
   AC_ERR_CANCELLED = -8,  /* job cancelled */
+  AC_ERR_CONFLICT = -9,   /* constraints prevent the edit: see ac_document_conflicts */
+  AC_ERR_REDUNDANT = -10, /* a new constraint says nothing new: see ac_document_conflicts */
   AC_ERR_INTERNAL = -100
 };
 
@@ -116,8 +118,18 @@ AC_API int32_t ac_document_is_dirty(const ac_document* doc);
 AC_API void ac_document_set_dirty(ac_document* doc, int32_t dirty);
 
 AC_API int32_t ac_document_begin(ac_document* doc, const char* label);
-/** Validate and apply; on failure nothing changes, the transaction is discarded and an error is returned. */
+/**
+ * Apply the transaction: compute expressions, move geometry so that constraints hold (ADR-020),
+ * validate. On failure nothing changes, the transaction is discarded and an error is returned;
+ * AC_ERR_CONFLICT if constraints prevent it (ac_document_conflicts names them).
+ */
 AC_API int32_t ac_document_commit(ac_document* doc);
+/** In an open transaction: refuse new constraints and driving dimensions that say nothing new
+ * (AC_ERR_REDUNDANT; ac_document_conflicts then names what already implies them). */
+AC_API int32_t ac_document_strict_rules(ac_document* doc);
+/** The constraints and dimensions named by the last commit that failed because of them. Writes
+ * min(count, capacity) ids (may be NULL). */
+AC_API int32_t ac_document_conflicts(const ac_document* doc, uint64_t* ids, size_t capacity, size_t* out_count);
 AC_API void ac_document_abort(ac_document* doc);
 
 /** Create an entity with default properties. name may be NULL or "" for an automatic name ("Box 3"). */
@@ -360,6 +372,10 @@ AC_API int32_t ac_job_load(const char* path, ac_job_callback cb, void* user_data
 /** As ac_job_load, from bytes (copied, so the caller may free them at once). */
 AC_API int32_t ac_job_load_bytes(const uint8_t* data, size_t size, ac_job_callback cb, void* user_data,
                                  ac_job** out);
+/** ac_document_commit as a job, for edits with a lot of constrained geometry. Until it finishes,
+ * reads see the document as it was and edits fail with AC_ERR_STATE. Cancelling discards the
+ * edit. */
+AC_API int32_t ac_job_commit(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
 /** ac_document_serialize as a job; take the result with ac_job_take_bytes. */
 AC_API int32_t ac_job_serialize(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
 

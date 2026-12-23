@@ -342,6 +342,7 @@ std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, c
       const Entity e = current(d, id);
       const EntityId target = copy ? copyEntity(d, e) : id;
       transformEntity(d, current(d, target), m);
+      d.keepExact(target);
       copies[id] = target;
       out.push_back(target);
     }
