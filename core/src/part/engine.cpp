@@ -56,7 +56,8 @@ BodyMesh ofSketch(const SketchState& s, EntityId id) {
 
 }  // namespace
 
-Engine::Engine(std::shared_ptr<doc::Document> document) : document_(std::move(document)) {
+Engine::Engine(std::shared_ptr<doc::Document> document, Guard guard)
+    : document_(std::move(document)), guard_(std::move(guard)) {
   token_ = document_->addListener([this](uint64_t, const std::vector<EntityId>& ids) { changed(ids); });
   std::vector<EntityId> all;
   for (const auto& t : doc::allTypes()) {
@@ -118,6 +119,7 @@ void Engine::run() {
     building_ = true;
     const auto progress = progress_ = std::make_shared<Progress>();
     const EntityId drawing = sketch_;
+    const PartPtr last = state_;
     lock.unlock();
 
     PartPtr built;
@@ -125,6 +127,13 @@ void Engine::run() {
       // The revision first: what changes after it wakes this thread again.
       const uint64_t revision = document_->revision();
       const auto entities = document_->snapshot();
+      if (guard_) {
+        const bool adds = std::any_of(entities.begin(), entities.end(), [&](const doc::Entity& e) {
+          const auto* t = doc::findType(e.type);
+          return t && t->step && !last->step(e.id);
+        });
+        guard_(adds ? Moment::BeforeAdding : Moment::Before);
+      }
       std::lock_guard work(work_);
       const PartPtr p = builder_.build(entities, progress.get());
       auto copy = std::make_shared<PartState>(*p);
@@ -147,6 +156,7 @@ void Engine::run() {
     } catch (const Error&) {  // cancelled
     } catch (const std::exception&) {  // out of memory: the old solids stay
     }
+    if (guard_) guard_(Moment::After);
     if (built) {
       lock.lock();
       state_ = built;

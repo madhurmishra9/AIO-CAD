@@ -203,6 +203,25 @@ TEST(Engine, FollowsTheDocument) {
   EXPECT_EQ(engine.state(), before);
 }
 
+TEST(Engine, SaysWhenItBuilds) {
+  using Moment = Engine::Moment;
+  Enclosure e;
+  std::mutex mutex;
+  std::vector<Moment> told;
+  Engine engine(e.d, [&](Moment m) {
+    std::lock_guard lock(mutex);
+    told.push_back(m);
+  });
+  const auto since = [&] {
+    EXPECT_TRUE(engine.waitIdle(std::chrono::seconds(60)));
+    std::lock_guard lock(mutex);
+    return std::exchange(told, {});
+  };
+  EXPECT_EQ(since(), (std::vector{Moment::BeforeAdding, Moment::After}));
+  e.change(e.wall, "expression", std::string("3 mm"));
+  EXPECT_EQ(since(), (std::vector{Moment::Before, Moment::After}));
+}
+
 TEST(Engine, StopsInTheMiddle) {
   for (int i = 0; i < 6; ++i) {
     Enclosure e;

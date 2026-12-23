@@ -252,6 +252,12 @@ abstract class AppLocalizations {
   /// **'Recover'**
   String get recover;
 
+  /// No description provided for @unfinishedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed while building this part, {when}. It opens with nothing built.'**
+  String unfinishedAt(DateTime when);
+
   /// No description provided for @autosavedAt.
   ///
   /// In en, this message translates to:
@@ -4409,6 +4415,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Rolled back to before {name}'**
   String rolledBackBefore(String name);
+
+  /// No description provided for @unfinishedBuild.
+  ///
+  /// In en, this message translates to:
+  /// **'AIO-CAD closed while it was building this part, so nothing is built yet. Drag the rollback bar down one step at a time to find the step, then change or suppress it.'**
+  String get unfinishedBuild;
 
   /// No description provided for @stepProblem.
   ///

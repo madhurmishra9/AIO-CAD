@@ -20,7 +20,13 @@ namespace aiocad::part {
 
 class Engine {
  public:
-  explicit Engine(std::shared_ptr<doc::Document> document);
+  // Runs on the engine's thread around every build: before it with what it adds, steps not in the
+  // last finished one, and after it. OCCT can bring the whole program down, and this lets the next
+  // start know what did.
+  enum class Moment { BeforeAdding, Before, After };
+  using Guard = std::function<void(Moment)>;
+
+  explicit Engine(std::shared_ptr<doc::Document> document, Guard guard = {});
   // Cancels and waits for the thread.
   ~Engine();
   Engine(const Engine&) = delete;
@@ -55,6 +61,7 @@ class Engine {
   BodyMeshPtr meshOf(EntityId id, std::shared_ptr<const void> source, Progress* progress, F make);
 
   const std::shared_ptr<doc::Document> document_;
+  const Guard guard_;
   uint64_t token_ = 0;
 
   mutable std::mutex mutex_;  // everything below up to work_

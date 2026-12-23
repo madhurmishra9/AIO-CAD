@@ -463,6 +463,12 @@ extension DocumentParts on AiocadDocument {
   PartState get partState =>
       PartState.fromJson(core.readString((b, c, l) => core.raw.ac_part_state(handle, b, c, l)));
 
+  /// A file at [path] is there while solids are being built, so that the next start can tell that
+  /// building them ended the app. It holds the document if the build adds a step, and is empty
+  /// otherwise. Set it before anything asks for solids.
+  void guardBuilds(String path) => using((arena) =>
+      core.check(core.raw.ac_part_set_guard(handle, path.toNativeUtf8(allocator: arena).cast())));
+
   /// Whether newer solids are on their way.
   bool get partBusy => core.raw.ac_part_busy(handle, nullptr) != 0;
 

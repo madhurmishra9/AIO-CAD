@@ -53,6 +53,9 @@ class DocumentSession extends ChangeNotifier {
   /// The format of the file this session was imported from: "DXF" or "DWG".
   final String importFormat;
 
+  /// Building its solids ended the app the last time, so it was opened with nothing built.
+  bool unfinishedBuild = false;
+
   void dismissImportReport() {
     importReport = null;
     _changed();

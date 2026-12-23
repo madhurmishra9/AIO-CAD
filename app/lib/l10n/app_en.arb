@@ -48,6 +48,16 @@
   "recoverTitle": "Recover unsaved changes",
   "recoverMessage": "AIO-CAD closed before these documents were saved. Their autosaved copies can be reopened.",
   "recover": "Recover",
+  "unfinishedAt": "Closed while building this part, {when}. It opens with nothing built.",
+  "@unfinishedAt": {
+    "placeholders": {
+      "when": {
+        "type": "DateTime",
+        "format": "d MMM y, HH:mm",
+        "isCustomDateFormat": "true"
+      }
+    }
+  },
   "autosavedAt": "Autosaved {when}",
   "@autosavedAt": {
     "placeholders": {
@@ -1028,6 +1038,7 @@
   "rollToEnd": "Build all",
   "rolledBackBefore": "Rolled back to before {name}",
   "@rolledBackBefore": {"placeholders": {"name": {"type": "String"}}},
+  "unfinishedBuild": "AIO-CAD closed while it was building this part, so nothing is built yet. Drag the rollback bar down one step at a time to find the step, then change or suppress it.",
   "stepProblem": "{name}: {message}",
   "@stepProblem": {"placeholders": {"name": {"type": "String"}, "message": {"type": "String"}}},
   "stepProblems": "{n} steps have a problem. {name}: {message}",

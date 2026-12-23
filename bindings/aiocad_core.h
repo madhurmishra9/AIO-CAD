@@ -328,6 +328,12 @@ AC_API int32_t ac_part_describe(const ac_document* doc, const char* shape, char*
  * such size, or what it works on isn't there.
  */
 AC_API int32_t ac_part_handle(const ac_document* doc, uint64_t step, char* buf, size_t capacity, size_t* out_len);
+/**
+ * A file that is there while solids are being built (NULL or "": none), so that the next start can
+ * tell that building them ended the program. It holds the document if the build adds a step, and is
+ * empty otherwise. Set it before anything asks for solids: this doesn't start building them.
+ */
+AC_API int32_t ac_part_set_guard(ac_document* doc, const char* path);
 /** 1 while newer solids are on their way; *out_progress (may be NULL): 0 to 1. [any thread] */
 AC_API int32_t ac_part_busy(const ac_document* doc, double* out_progress);
 /** Block until the solids are those of the document (timeout_ms < 0: no limit). AC_ERR_STATE on timeout. */

@@ -87,7 +87,7 @@ class StartScreen extends StatelessWidget {
                       key: Key('recovery-${r.key}'),
                       leading: const Icon(Icons.restore),
                       title: Text(r.title),
-                      subtitle: Text(l.autosavedAt(r.savedAt)),
+                      subtitle: Text(r.unfinished ? l.unfinishedAt(r.savedAt) : l.autosavedAt(r.savedAt)),
                       trailing: Wrap(
                         spacing: 4,
                         children: [

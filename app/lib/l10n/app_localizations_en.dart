@@ -101,6 +101,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get recover => 'Recover';
 
   @override
+  String unfinishedAt(DateTime when) {
+    final intl.DateFormat whenDateFormat = intl.DateFormat('d MMM y, HH:mm', localeName);
+    final String whenString = whenDateFormat.format(when);
+
+    return 'Closed while building this part, $whenString. It opens with nothing built.';
+  }
+
+  @override
   String autosavedAt(DateTime when) {
     final intl.DateFormat whenDateFormat = intl.DateFormat('d MMM y, HH:mm', localeName);
     final String whenString = whenDateFormat.format(when);
@@ -2391,6 +2399,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String rolledBackBefore(String name) {
     return 'Rolled back to before $name';
   }
+
+  @override
+  String get unfinishedBuild =>
+      'AIO-CAD closed while it was building this part, so nothing is built yet. Drag the rollback bar down one step at a time to find the step, then change or suppress it.';
 
   @override
   String stepProblem(String name, String message) {

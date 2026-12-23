@@ -3910,6 +3910,27 @@ class AiocadCoreBindings {
   late final _ac_part_remove_listener = _ac_part_remove_listenerPtr
       .asFunction<void Function(ffi.Pointer<ac_document>, int)>();
 
+  /// A file that is there while solids are being built (NULL or "": none), so that the next start can
+  /// tell that building them ended the program. It holds the document if the build adds a step, and is
+  /// empty otherwise. Set it before anything asks for solids: this doesn't start building them.
+  int ac_part_set_guard(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> path,
+  ) {
+    return _ac_part_set_guard(doc, path);
+  }
+
+  late final _ac_part_set_guardPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Pointer<ffi.Char>)
+        >
+      >('ac_part_set_guard');
+  late final _ac_part_set_guard = _ac_part_set_guardPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, ffi.Pointer<ffi.Char>)
+      >();
+
   /// The last finished build, as JSON: {"revision": of the document, "steps": [{"id", "type", "body",
   /// "status": "built" | "failed" | "suppressed" | "waiting" (after the rollback bar), "message",
   /// "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid],

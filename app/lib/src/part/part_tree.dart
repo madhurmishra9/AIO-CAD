@@ -313,6 +313,14 @@ class PartNotices extends StatelessWidget {
                 onPressed: () => s.edit(l.opRollback, () => doc.rollTo(0)),
                 onDeleted: () => s.edit(l.opRollback, () => doc.rollTo(0)),
               ),
+            if (s.unfinishedBuild && doc.rollback != 0)
+              Card(
+                key: const Key('unfinishedBuild'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  child: Text(l.unfinishedBuild),
+                ),
+              ),
             if (failed.isNotEmpty)
               Card(
                 color: scheme.errorContainer,

@@ -23,7 +23,15 @@ struct ac_document {
   // parts(), or null if the document has no steps.
   std::shared_ptr<aiocad::part::Engine> partsIfAny() const;
 
+  // See ac_part_set_guard().
+  void setGuardFile(std::string path);
+
  private:
+  struct GuardFile {
+    std::mutex mutex;
+    std::string path;
+  };
+  const std::shared_ptr<GuardFile> guard = std::make_shared<GuardFile>();
   mutable std::once_flag once;
   mutable std::shared_ptr<aiocad::part::Engine> engine;
 };

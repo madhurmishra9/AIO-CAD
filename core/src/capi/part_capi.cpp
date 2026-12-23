@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // C ABI: parts (bindings/aiocad_core.h, "parts").
-#include <string>
-
 #include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <string>
 
 #include <nlohmann/json.hpp>
 
@@ -12,6 +13,8 @@
 #include "document/box.h"
 #include "document/shapes.h"
 #include "document/steps.h"
+#include "io/aiocad_file.h"
+#include "io/atomic_file.h"
 #include "io/shaded_image.h"
 #include "part/describe.h"
 #include "part/engine.h"
@@ -24,9 +27,40 @@ using aiocad::capi::guarded;
 namespace doc = aiocad::doc;
 namespace part = aiocad::part;
 
+namespace {
+
+// The file is there while solids are built. Failing to write it is no reason not to build them.
+void guardBuild(const std::string& path, const doc::Document& d, part::Engine::Moment m) {
+  const std::filesystem::path file = std::u8string(path.begin(), path.end());
+  std::error_code ignored;
+  try {
+    if (m == part::Engine::Moment::After) {
+      std::filesystem::remove(file, ignored);
+    } else if (m == part::Engine::Moment::BeforeAdding) {
+      aiocad::io::writeFileAtomically(path, aiocad::io::serialize(d.snapshotForSave()));
+    } else {
+      std::ofstream(file, std::ios::binary | std::ios::trunc).flush();
+    }
+  } catch (const std::exception&) {
+    std::filesystem::remove(file, ignored);
+  }
+}
+
+}  // namespace
+
 const std::shared_ptr<part::Engine>& ac_document::parts() const {
-  std::call_once(once, [this] { engine = std::make_shared<part::Engine>(impl); });
+  std::call_once(once, [this] {
+    engine = std::make_shared<part::Engine>(impl, [file = guard, d = impl](part::Engine::Moment m) {
+      std::lock_guard lock(file->mutex);
+      if (!file->path.empty()) guardBuild(file->path, *d, m);
+    });
+  });
   return engine;
+}
+
+void ac_document::setGuardFile(std::string path) {
+  std::lock_guard lock(guard->mutex);
+  guard->path = std::move(path);
 }
 
 std::shared_ptr<part::Engine> ac_document::partsIfAny() const {
@@ -155,6 +189,10 @@ int32_t ac_part_handle(const ac_document* d, uint64_t step, char* buf, size_t ca
                               {"axis", xyz(h.axis)},   {"scale", h.scale}};
     copyOut(j.dump(), buf, capacity, out_len);
   });
+}
+
+int32_t ac_part_set_guard(ac_document* d, const char* path) {
+  return withDoc(d, [&] { d->setGuardFile(path ? path : ""); });
 }
 
 int32_t ac_part_busy(const ac_document* d, double* out_progress) {

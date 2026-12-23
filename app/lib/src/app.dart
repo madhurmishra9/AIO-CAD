@@ -60,6 +60,7 @@ class AiocadAppState extends State<AiocadApp> {
     await workspace.init();
     final ctx = _navigator.currentContext;
     final l = ctx != null && ctx.mounted ? AppLocalizations.of(ctx) : lookupAppLocalizations(const Locale('en'));
+    workspace.rollbackLabel = l.opRollback;
     for (final path in widget.initialPaths) {
       try {
         await workspace.openPath(path, l.opening);

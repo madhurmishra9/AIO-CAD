@@ -15,6 +15,7 @@ import 'package:aio_cad/src/part/part_controller.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 import 'pumps.dart';
 import 'support.dart';
@@ -671,6 +672,51 @@ void main() {
     await tester.pageBack();
     await settle(tester);
     expect(tester.takeException(), isNull);
+  }, skip: engineSkip);
+
+  testWidgets('a part whose rebuild ended the app opens with nothing built', (tester) async {
+    var s = await start(tester);
+    await tap(tester, 'addBox');
+    final recovery = Directory(p.join(root.path, 'recovery')), saved = p.join(root.path, 'Bracket.aiocad');
+    final first = tester.state<AiocadAppState>(find.byType(AiocadApp)).workspace;
+    await tester.runAsync(() => first.save(s, '', path: saved));
+    // The engine has the file while it builds; here it stays, as if it had never finished.
+    await settleUntil(tester, () => !s.document.partBusy, 'the solid');
+    final building = File(p.join(recovery.path, '${s.recoveryKey}.building'));
+    expect(building.existsSync(), isFalse);
+    expect(File(p.join(recovery.path, '${s.recoveryKey}.owner')).existsSync(), isTrue);
+    final document = File(saved).readAsBytesSync();
+    await tester.pumpWidget(const SizedBox());
+    building
+      ..writeAsBytesSync(document)
+      ..setLastModifiedSync(DateTime.now().add(const Duration(seconds: 5)));
+
+    await start(tester);
+    final ws = tester.state<AiocadAppState>(find.byType(AiocadApp)).workspace;
+    final entry = ws.recoveries.single;
+    expect((entry.title, entry.unfinished, entry.originalPath), ('Bracket', true, saved));
+
+    // Its own file is no safer to open.
+    s = (await tester.runAsync(() => ws.openPath(saved, '')))!;
+    expect(s.document.rollback, s.document.steps.first);
+    await tester.runAsync(() => ws.close(s));
+
+    ws.showHome();
+    await settle(tester);
+    expect(find.textContaining('Closed while building this part'), findsOneWidget);
+    await tester.tap(find.byKey(Key('recover-${entry.key}')));
+    await settle(tester);
+    s = ws.active!;
+    final doc = s.document;
+    await settleUntil(tester, () => !doc.partBusy, 'the engine');
+    expect(doc.partState.bodies, isEmpty);
+    expect(building.existsSync(), isFalse);
+    expect(find.byKey(const Key('unfinishedBuild')), findsOneWidget);
+    await tap(tester, 'rolledBack'); // build it all after all
+    await settleUntil(tester, () => !doc.partBusy && doc.partState.bodies.isNotEmpty, 'the solid');
+    expect(find.byKey(const Key('unfinishedBuild')), findsNothing);
+    await tester.runAsync(() => ws.close(s));
+    expect(recovery.listSync().where((f) => p.basename(f.path).startsWith(entry.key)), isEmpty);
   }, skip: engineSkip);
 
   testWidgets('on a phone the bar leaves room for the part', (tester) async {

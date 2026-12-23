@@ -25,6 +25,9 @@ class Workspace extends ChangeNotifier {
   final AppServices services;
   JobPresenter presentJob = _waitForJob;
 
+  /// The undo step of opening a document rolled back.
+  String rollbackLabel = 'Move rollback bar';
+
   final List<DocumentSession> sessions = [];
   DocumentSession? _active;
   bool _showingHome = false;
@@ -82,11 +85,27 @@ class Workspace extends ChangeNotifier {
     _notify();
   }
 
-  DocumentSession _add(DocumentSession s) {
+  /// [unfinished]: building its solids ended the app, so nothing is built until the user moves the
+  /// rollback bar.
+  DocumentSession _add(DocumentSession s, {bool unfinished = false}) {
+    if (unfinished && s.document.steps.isNotEmpty) {
+      s.edit(rollbackLabel, () => s.document.rollTo(s.document.steps.first));
+      s.unfinishedBuild = true;
+    }
+    _guard(s);
     sessions.add(s);
     s.addListener(_notify);
     activate(s);
     return s;
+  }
+
+  /// So that the next start knows it if building this document's solids ends the app.
+  void _guard(DocumentSession s) {
+    try {
+      s.document.guardBuilds(services.recovery.buildGuard(s.recoveryKey, title: s.title, originalPath: s.path));
+    } on FileSystemException catch (e) {
+      debugPrint('AIO-CAD: no guard for "${s.title}": $e');
+    }
   }
 
   DocumentSession newDocument(String Function(int n) untitledTitle) {
@@ -107,7 +126,10 @@ class Workspace extends ChangeNotifier {
     final doc = await presentJob(AiocadDocument.load(core, absolute), loadingLabel);
     await services.recent.add(absolute);
     recent = services.recent.load();
-    return _add(DocumentSession(document: doc, title: p.basenameWithoutExtension(absolute), path: absolute));
+    return _add(
+      DocumentSession(document: doc, title: p.basenameWithoutExtension(absolute), path: absolute),
+      unfinished: recoveries.any((r) => r.unfinished && r.originalPath == absolute),
+    );
   }
 
   /// Opens a copy of a file the platform handed over as bytes (mobile import). It has no path:
@@ -245,11 +267,11 @@ class Workspace extends ChangeNotifier {
     doc.isDirty = true; // the recovered changes are not in the document's own file yet
     final s = DocumentSession(document: doc, title: e.title, path: e.originalPath, recoveryKey: e.key);
     recoveries = recoveries.where((r) => r.key != e.key).toList();
-    return _add(s);
+    return _add(s, unfinished: e.unfinished);
   }
 
   Future<void> discardRecovery(RecoveryEntry e) async {
-    await services.recovery.remove(e.key);
+    await services.recovery.forget(e.key);
     recoveries = recoveries.where((r) => r.key != e.key).toList();
     _notify();
   }
@@ -286,6 +308,7 @@ class Workspace extends ChangeNotifier {
     s.title = p.basenameWithoutExtension(path);
     s.touch();
     await services.recovery.remove(s.recoveryKey);
+    _guard(s);
     s.autosavedRevision = -1;
     await services.recent.add(path);
     recent = services.recent.load();
@@ -302,8 +325,8 @@ class Workspace extends ChangeNotifier {
     if (_active == s) {
       _active = sessions.isEmpty ? null : sessions[i.clamp(0, sessions.length - 1)];
     }
-    await services.recovery.remove(s.recoveryKey);
-    s.dispose();
+    s.dispose(); // which ends a build under way
+    await services.recovery.forget(s.recoveryKey);
     _notify();
   }
 

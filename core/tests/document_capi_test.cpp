@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The document through the C ABI, as the Dart bindings use it.
+#include <filesystem>
 #include <gtest/gtest.h>
 
 #include <cstdlib>
@@ -172,6 +173,33 @@ TEST(DocumentCApi, SaveLoadAndBytes) {
 // tests/fixtures/one_box.aiocad: the document CI opens at launch for the screenshot checks
 // (tools/ci/*_check.sh). tests/fixtures/schema1_one_box.aiocad is the frozen schema 1 copy.
 // Regenerate with AIOCAD_WRITE_FIXTURES=1 build/core/tests/aiocad_core_tests --gtest_filter='*Fixture*'.
+// What the next start finds if building solids ends the program.
+TEST(DocumentCApi, AFileGuardsBuildingSolids) {
+  const std::string path = testing::TempDir() + "guard \u00e9.building";
+  const std::filesystem::path file = std::u8string(path.begin(), path.end());
+  std::filesystem::remove(file);
+  ac_document* d = nullptr;
+  ASSERT_EQ(ac_document_load((std::string(AIOCAD_FIXTURES_DIR) + "/part/enclosure.aiocad").c_str(), &d), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_part_set_guard(d, path.c_str()), AC_OK);
+  EXPECT_FALSE(std::filesystem::exists(file));  // nothing is built yet
+  bool seen = false;
+  while (ac_part_busy(d, nullptr)) {
+    ac_document* copy = nullptr;
+    if (!seen && std::filesystem::exists(file) && ac_document_load(path.c_str(), &copy) == AC_OK) {
+      size_t all = 0, kept = 0;
+      ac_document_list(d, "extrude", nullptr, 0, &all);
+      ac_document_list(copy, "extrude", nullptr, 0, &kept);
+      EXPECT_EQ(kept, all);
+      EXPECT_GT(all, 0u);
+      seen = true;
+    }
+    if (copy) ac_document_destroy(copy);
+  }
+  EXPECT_TRUE(seen);
+  EXPECT_FALSE(std::filesystem::exists(file));
+  ac_document_destroy(d);
+}
+
 TEST(DocumentCApi, OneBoxFixtureLoads) {
   const std::string path = std::string(AIOCAD_FIXTURES_DIR) + "/one_box.aiocad";
   if (std::getenv("AIOCAD_WRITE_FIXTURES") != nullptr) {
