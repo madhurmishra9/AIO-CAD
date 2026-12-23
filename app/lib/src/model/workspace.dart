@@ -325,8 +325,10 @@ class Workspace extends ChangeNotifier {
     if (_active == s) {
       _active = sessions.isEmpty ? null : sessions[i.clamp(0, sessions.length - 1)];
     }
-    s.dispose(); // which ends a build under way
     await services.recovery.forget(s.recoveryKey);
+    // Nothing may be drawn between these two: it would be drawn from a document that is gone. (If
+    // solids are being built, disposing waits for that to end, and the engine removes its file.)
+    s.dispose();
     _notify();
   }
 

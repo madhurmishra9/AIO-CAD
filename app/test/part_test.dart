@@ -674,6 +674,35 @@ void main() {
     expect(tester.takeException(), isNull);
   }, skip: engineSkip);
 
+  testWidgets('closing never draws a document that is gone', (tester) async {
+    final s = await start(tester);
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    final ws = tester.state<AiocadAppState>(find.byType(AiocadApp)).workspace;
+    draftOf(tester)
+      ..submit('line')
+      ..submit('0,0')
+      ..submit('50,20')
+      ..escape();
+    s.selected = s.document.list('line').single; // its grips are drawn from the document
+    await settle(tester);
+    // Frames go on while its files are deleted, and draw everything.
+    await tester.runAsync(() async {
+      var closed = false;
+      final done = ws.close(s).whenComplete(() => closed = true);
+      while (!closed) {
+        for (final o in tester.allRenderObjects) {
+          o.markNeedsPaint();
+        }
+        await tester.pump();
+        await Future<void>.delayed(Duration.zero);
+      }
+      await done;
+    });
+    expect(tester.takeException(), isNull);
+    expect(s.document.isDisposed, isTrue);
+  }, skip: engineSkip);
+
   testWidgets('a part whose rebuild ended the app opens with nothing built', (tester) async {
     var s = await start(tester);
     await tap(tester, 'addBox');
