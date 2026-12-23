@@ -151,11 +151,13 @@ class Viewport {
 
  private:
   struct Impl;  // Filament objects; touched only on the render thread
+  struct Frame;
 
   void post(std::function<void(Impl&)> task);
   void postAndWait(std::function<void(Impl&)> task);
   void threadMain(ViewportDesc desc, std::promise<void>* ready);
-  void publish(Impl& i);  // render thread only
+  void publish(Impl& i, Frame& f);  // render thread only
+  void land(Impl& i);               // waits until the GPU is done with all frames, and publishes them
   void publishView(Impl& i);  // render thread only
   void publishCamera(Impl& i, const double (&eye)[3], double yaw, double pitch, double fov);
   void publishCamera(Impl& i, double distance);

@@ -2,16 +2,18 @@
 #include "render/viewport.h"
 
 #include <algorithm>
-#include <optional>
 #include <array>
-#include <tuple>
+#include <chrono>
 #include <cmath>
-#include <cstdlib>
-#include <cstring>
-#include <map>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
 #include <future>
+#include <map>
+#include <optional>
+#include <tuple>
 #include <vector>
 
 #if defined(__ANDROID__)
@@ -29,6 +31,7 @@
 #include <filament/ColorGrading.h>
 #include <filament/ToneMapper.h>
 #include <filament/Engine.h>
+#include <filament/Fence.h>
 #include <filament/IndexBuffer.h>
 #include <filament/IndirectLight.h>
 #include <filament/LightManager.h>
@@ -149,6 +152,15 @@ const char* filamentVersion() { return AIOCAD_FILAMENT_VERSION; }
 
 constexpr double kFov = 35.0;  // of the orbit camera, vertical, degrees
 
+// A frame that was handed to the GPU. While it draws, tasks run and the next frame is prepared.
+struct Viewport::Frame {
+  uint32_t width = 0, height = 0;
+  std::vector<uint8_t> pixels;  // offscreen: where it is read back to
+  bool done = false;
+  Fence* fence = nullptr;  // window: signals once it was presented
+  std::chrono::steady_clock::time_point since;
+};
+
 struct Viewport::Impl {
   Engine* engine = nullptr;
   Renderer* renderer = nullptr;
@@ -239,11 +251,9 @@ struct Viewport::Impl {
   double3 walkEye{0, 0, 0};
   double walkYaw = 90, walkPitch = 0;
 
-  std::vector<uint8_t> readback;
   // OpenGL returns the bottom row first; Vulkan (verified headless on lavapipe) returns the top
   // row first. Metal/Windows readback paths must be verified when they are enabled (M1).
   bool readbackBottomUp = false;
-  bool readbackDone = false;
   // Window swapchains: the first frames read back the centre pixel and log it, so a device or
   // emulator log shows whether the engine drew into the window (as opposed to the compositor
   // not showing it).
@@ -253,6 +263,7 @@ struct Viewport::Impl {
 
   void createSwapChain(void* window, bool cvPixelBuffer) {
     if (swapChain) {
+      if (owner) owner->land(*this);
       engine->destroy(swapChain);
       swapChain = nullptr;
       engine->flushAndWait();
@@ -830,64 +841,73 @@ struct Viewport::Impl {
     updateCamera();
   }
 
-  static void onReadback(void*, size_t, void* user) { static_cast<Impl*>(user)->readbackDone = true; }
+  // ------------------------------------------------------------------ frames
+  // More would only show an older camera.
+  static constexpr size_t kInFlight = 2;
+  std::deque<std::unique_ptr<Frame>> flying;
+  std::vector<uint8_t> spare;  // a buffer to use again
+
+  static void onReadback(void*, size_t, void* user) { static_cast<Frame*>(user)->done = true; }
   static void onProbe(void*, size_t, void* user) { static_cast<Impl*>(user)->probeDone = true; }
 
-  // Renders one frame. Returns true if a frame was produced.
-  bool renderFrame() {
-    if (!swapChain) return false;
-    for (int attempt = 0; attempt < 4; ++attempt) {
-      if (renderer->beginFrame(swapChain)) {
-        renderer->render(view);
-        if (offscreen) {
-          readback.resize(size_t(width) * height * 4);
-          readbackDone = false;
-          renderer->readPixels(0, 0, width, height,
-                               backend::PixelBufferDescriptor(readback.data(), readback.size(),
-                                                              backend::PixelDataFormat::RGBA,
-                                                              backend::PixelDataType::UBYTE, &onReadback, this));
-        }
-        const bool probing = !offscreen && probeFrames > 0;
-        if (probing) {
-          probeDone = false;
-          renderer->readPixels(width / 2, height / 2, 1, 1,
-                               backend::PixelBufferDescriptor(probe, sizeof(probe), backend::PixelDataFormat::RGBA,
-                                                              backend::PixelDataType::UBYTE, &onProbe, this));
-        }
-        renderer->endFrame();
-        if (!offscreen && !probing) {
-          // Window mode: wait until the driver has presented (eglSwapBuffers/vkQueuePresent ran), so
-          // the image is in the platform's surface when on_frame tells the UI to redraw. Costs a GPU
-          // sync per frame; acceptable for on-demand rendering (KNOWN_GAPS G15).
-          engine->flushAndWait();
-        }
-        if (probing) {
-          --probeFrames;
-          for (int i = 0; i < 100 && !probeDone; ++i) {
-            engine->flushAndWait();
-            engine->pumpMessageQueues();
-          }
-          if (probeDone) {
-            logInfo("window frame probe: centre pixel rgba(%u,%u,%u,%u) of %ux%u", probe[0], probe[1], probe[2],
-                    probe[3], width, height);
-          } else {
-            logInfo("window frame probe: readback did not complete");
-          }
-        }
-        if (offscreen) {
-          // Wait for the GPU and deliver the readback callback on this thread.
-          for (int i = 0; i < 100 && !readbackDone; ++i) {
-            engine->flushAndWait();
-            engine->pumpMessageQueues();
-          }
-          if (!readbackDone) throw Error(ErrorKind::Render, "readPixels did not complete");
-        }
-        return true;
-      }
-      // Frame skipped (GPU behind): drain and retry.
-      engine->flushAndWait();
+  // Hands a frame to the GPU. False if it has no room for one yet (or there is no surface).
+  bool submit() {
+    if (!swapChain || !renderer->beginFrame(swapChain)) return false;
+    auto f = std::make_unique<Frame>();
+    f->width = width, f->height = height;
+    f->since = std::chrono::steady_clock::now();
+    renderer->render(view);
+    if (offscreen) {
+      f->pixels = std::move(spare);
+      f->pixels.resize(size_t(width) * height * 4);
+      renderer->readPixels(0, 0, width, height,
+                           backend::PixelBufferDescriptor(f->pixels.data(), f->pixels.size(),
+                                                          backend::PixelDataFormat::RGBA,
+                                                          backend::PixelDataType::UBYTE, &onReadback, f.get()));
     }
-    return false;
+    const bool probing = !offscreen && probeFrames > 0;
+    if (probing) {
+      probeDone = false;
+      renderer->readPixels(width / 2, height / 2, 1, 1,
+                           backend::PixelBufferDescriptor(probe, sizeof(probe), backend::PixelDataFormat::RGBA,
+                                                          backend::PixelDataType::UBYTE, &onProbe, this));
+    }
+    renderer->endFrame();
+    // Comes after the driver has presented (eglSwapBuffers or vkQueuePresent ran), so that the image is
+    // in the platform's surface when on_frame tells the UI to redraw.
+    if (!offscreen) f->fence = engine->createFence();
+    engine->flush();
+    flying.push_back(std::move(f));
+    if (probing) {
+      --probeFrames;
+      for (int i = 0; i < 100 && !probeDone; ++i) {
+        engine->flushAndWait();
+        engine->pumpMessageQueues();
+      }
+      if (probeDone) {
+        logInfo("window frame probe: centre pixel rgba(%u,%u,%u,%u) of %ux%u", probe[0], probe[1], probe[2],
+                probe[3], width, height);
+      } else {
+        logInfo("window frame probe: readback did not complete");
+      }
+    }
+    return true;
+  }
+
+  // The oldest frame, if the GPU is done with it.
+  std::unique_ptr<Frame> finished() {
+    if (flying.empty()) return nullptr;
+    engine->pumpMessageQueues();  // calls onReadback
+    Frame& f = *flying.front();
+    if (f.fence && f.fence->wait(Fence::Mode::DONT_FLUSH, 0) != Fence::FenceStatus::TIMEOUT_EXPIRED) {
+      engine->destroy(f.fence);
+      f.fence = nullptr;
+      f.done = true;
+    }
+    if (!f.done) return nullptr;
+    auto out = std::move(flying.front());
+    flying.pop_front();
+    return out;
   }
 };
 
@@ -1334,26 +1354,40 @@ void Viewport::renderSync() {
       std::lock_guard<std::mutex> lock(mutex_);
       framePending_ = false;
     }
-    if (!i.renderFrame()) throw Error(ErrorKind::Render, "no frame could be rendered (no surface?)");
-    publish(i);
+    land(i);
+    if (!i.swapChain) throw Error(ErrorKind::Render, "no frame could be rendered (no surface?)");
+    for (int attempt = 0; !i.submit(); ++attempt) {
+      if (attempt == 4) throw Error(ErrorKind::Render, "no frame could be rendered");
+      i.engine->flushAndWait();  // the GPU is behind
+    }
+    land(i);
   });
 }
 
-void Viewport::publish(Impl& i) {
-  if (i.offscreen) {
-    std::lock_guard<std::mutex> lock(frameMutex_);
-    const size_t row = size_t(i.width) * 4;
-    front_.resize(row * i.height);
-    if (i.readbackBottomUp) {
-      for (uint32_t y = 0; y < i.height; ++y) {
-        std::memcpy(front_.data() + row * y, i.readback.data() + row * (i.height - 1 - y), row);
-      }
-    } else {
-      std::memcpy(front_.data(), i.readback.data(), row * i.height);
-    }
-    frontW_ = i.width;
-    frontH_ = i.height;
+void Viewport::land(Impl& i) {
+  // Waiting for the GPU also lets the backend deliver what was read back.
+  for (int k = 0; k < 100 && !i.flying.empty(); ++k) {
+    i.engine->flushAndWait();
+    while (auto f = i.finished()) publish(i, *f);
   }
+  if (!i.flying.empty()) throw Error(ErrorKind::Render, "a frame did not complete");
+}
+
+void Viewport::publish(Impl& i, Frame& f) {
+  if (!f.pixels.empty()) {
+    if (i.readbackBottomUp) {
+      const size_t row = size_t(f.width) * 4;
+      for (uint32_t y = 0; y < f.height / 2; ++y) {
+        std::swap_ranges(f.pixels.data() + row * y, f.pixels.data() + row * (y + 1),
+                         f.pixels.data() + row * (f.height - 1 - y));
+      }
+    }
+    std::lock_guard<std::mutex> lock(frameMutex_);
+    front_.swap(f.pixels);
+    frontW_ = f.width;
+    frontH_ = f.height;
+  }
+  i.spare = std::move(f.pixels);
   const uint64_t n = ++frames_;
   if (onFrame_) onFrame_(n);
 }
@@ -1474,12 +1508,19 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
   impl_ = std::move(impl);
   ready->set_value();
 
+  using Ms = std::chrono::milliseconds;
+  int refused = 0;  // times in a row that the GPU had no room for a frame
   for (;;) {
     std::deque<std::function<void(Impl&)>> tasks;
-    bool frame = false;
     {
       std::unique_lock<std::mutex> lock(mutex_);
-      cv_.wait(lock, [this] { return quit_ || !queue_.empty() || framePending_; });
+      const bool full = i.flying.size() >= Impl::kInFlight || refused > 0;
+      const auto something = [&] { return quit_ || !queue_.empty() || (framePending_ && !full); };
+      if (i.flying.empty() && refused == 0) {
+        cv_.wait(lock, something);
+      } else {
+        cv_.wait_for(lock, Ms(1), something);  // then see whether the GPU is done
+      }
       if (quit_) break;
       tasks.swap(queue_);
     }
@@ -1490,21 +1531,38 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
       } catch (...) {
       }
     }
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      frame = framePending_ && queue_.empty();
-      if (frame) framePending_ = false;
-    }
-    if (frame) {
-      try {
-        if (i.renderFrame()) publish(i);
-      } catch (...) {
-        // Rendering errors are reported via renderSync(); async frames are best effort.
+    // Rendering errors are reported via renderSync(); async frames are best effort.
+    try {
+      while (auto f = i.finished()) publish(i, *f);
+      // Not every backend goes on by itself.
+      if (!i.flying.empty() && std::chrono::steady_clock::now() - i.flying.front()->since > Ms(250)) land(i);
+      bool draw = false;
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        draw = framePending_ && queue_.empty() && i.flying.size() < Impl::kInFlight;
+        if (draw) framePending_ = false;
       }
+      if (draw && !i.submit()) {
+        if (!i.swapChain || ++refused > 100) {
+          refused = 0;  // no surface: there is nothing to draw on
+        } else {
+          if (i.flying.empty()) i.engine->flushAndWait();
+          std::lock_guard<std::mutex> lock(mutex_);
+          framePending_ = true;
+        }
+      } else if (draw) {
+        refused = 0;
+      }
+    } catch (...) {
     }
   }
 
-  // Teardown on the render thread.
+  // Teardown on the render thread. What is still being read back must arrive before its buffers go.
+  onFrame_ = nullptr;
+  try {
+    land(i);
+  } catch (...) {
+  }
   i.clearItems();
   i.clearLines();
   for (auto& g : i.gridLines) i.destroyLines(g);
