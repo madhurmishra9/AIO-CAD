@@ -153,6 +153,9 @@ bool soundAfter(const Solid& s, const std::vector<const Solid*>& from) {
     if (std::none_of(from.begin(), from.end(), [&](const Solid* x) { return x->faces().Contains(f); })) b.Add(fresh, f);
   }
   if (!BRepCheck_Analyzer(fresh).IsValid()) return false;
+  // OCCT calls faces that meet only within a millimetre or two valid if their edge says so. Its good
+  // results stay far below this, whatever their size.
+  if (BRep_Tool::MaxTolerance(fresh, TopAbs_EDGE) > 0.1) return false;
   for (int i = 1; i <= shells.Extent(); ++i) {
     BRepCheck_Shell c(TopoDS::Shell(shells(i)));
     if (c.Closed() != BRepCheck_NoError || c.Orientation() != BRepCheck_NoError) return false;
