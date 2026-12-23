@@ -268,7 +268,10 @@ TEST(Document, FromEntitiesRoundTripAndRejects) {
 
 TEST(Document, ConcurrentReadersSeeCommittedStates) {
   Document d;
-  const EntityId id = addBox(d, 40);  // width == height == 40
+  const EntityId id = addBox(d, 40);
+  d.begin("both");
+  d.set(id, "height", 40.0);  // equal before the reader starts, too
+  d.commit();
   std::atomic<bool> stop{false};
   std::atomic<int> torn{0};
   std::atomic<int> reads{0};
