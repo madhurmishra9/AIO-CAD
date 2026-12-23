@@ -2,6 +2,7 @@
 #include "part/features.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 
@@ -27,16 +28,26 @@
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepTools_History.hxx>
+#include <BRepTools_ReShape.hxx>
+#include <BRep_CurveRepresentation.hxx>
+#include <BRep_GCurve.hxx>
+#include <BRep_ListOfCurveRepresentation.hxx>
+#include <BRep_TEdge.hxx>
+#include <BRep_TVertex.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <Standard_Failure.hxx>
+#include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
+#include <TopTools_MapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <gp_Cylinder.hxx>
 #include <gp_Lin.hxx>
 #include <gp_Pln.hxx>
@@ -110,17 +121,76 @@ Solid carry(Op& op, const TopoDS_Shape& result, const std::vector<const Solid*>&
   return Solid(result, out, step);
 }
 
+struct Past {
+  Handle(BRepTools_History) h;
+  TopTools_ListOfShape Modified(const TopoDS_Shape& x) { return h->Modified(x); }
+  TopTools_ListOfShape Generated(const TopoDS_Shape& x) { return h->Generated(x); }
+  bool IsDeleted(const TopoDS_Shape& x) { return h->IsRemoved(x); }
+};
+
+// Whether two faces may lie on one surface, or two edges on one curve. Yes if in doubt.
+bool mayBeOneFace(const TopoDS_Shape& f, const TopoDS_Shape& g) {
+  const BRepAdaptor_Surface a(TopoDS::Face(f), false), b(TopoDS::Face(g), false);
+  if (a.GetType() > GeomAbs_Torus || b.GetType() > GeomAbs_Torus) return true;  // it may be a plane, say, in disguise
+  if (a.GetType() != b.GetType()) return false;
+  return a.GetType() != GeomAbs_Plane || a.Plane().Axis().IsParallel(b.Plane().Axis(), 0.01);
+}
+bool mayBeOneEdge(const TopoDS_Shape& e, const TopoDS_Shape& f) {
+  const BRepAdaptor_Curve a(TopoDS::Edge(e)), b(TopoDS::Edge(f));
+  if (a.GetType() > GeomAbs_Circle || b.GetType() > GeomAbs_Circle) return true;
+  if (a.GetType() != b.GetType()) return false;
+  return a.GetType() != GeomAbs_Line || a.Line().Direction().IsParallel(b.Line().Direction(), 0.01);
+}
+
+// The shape with edges of their own for some of its faces. `own` then knows what became of what.
+TopoDS_Shape ownEdges(const TopoDS_Shape& shape, const TopTools_IndexedMapOfShape& faces, BRepTools_ReShape& own) {
+  TopTools_MapOfShape copied;
+  for (int i = 1; i <= faces.Extent(); ++i) {
+    for (TopExp_Explorer ex(faces(i), TopAbs_EDGE); ex.More(); ex.Next()) {
+      const TopoDS_Shape e = ex.Current().Located(TopLoc_Location()).Oriented(TopAbs_FORWARD);
+      if (!copied.Add(e)) continue;
+      TopoDS_Shape copy = e.EmptyCopied();
+      for (TopoDS_Iterator v(e); v.More(); v.Next()) BRep_Builder().Add(copy, v.Value());
+      own.Replace(e, copy);
+    }
+  }
+  return own.Apply(shape);
+}
+
+// The solid to merge faces and edges of. OCCT's merger changes edges where they are, in its "safe
+// mode" too: those of the faces it merges, and those of every face beside edges it merges. The solids
+// that `s` was made from have the same edges, so such faces get edges of their own.
+TopoDS_Shape toMerge(const Solid& s, BRepTools_ReShape& own) {
+  TopTools_IndexedMapOfShape faces, inside;
+  for (int i = 1; i <= s.edges().Extent(); ++i) {
+    const auto at = s.facesAt(s.edges()(i));
+    for (size_t j = 1; j < at.size(); ++j) {
+      if (!mayBeOneFace(at[0], at[j])) continue;
+      faces.Add(at[0]), faces.Add(at[j]);
+      inside.Add(s.edges()(i));
+    }
+  }
+  TopTools_IndexedDataMapOfShapeListOfShape around;
+  TopExp::MapShapesAndUniqueAncestors(s.shape(), TopAbs_VERTEX, TopAbs_EDGE, around);
+  for (int i = 1; i <= around.Extent(); ++i) {
+    std::vector<TopoDS_Shape> stay;  // the edges there once the faces are merged
+    for (const TopoDS_Shape& e : around(i)) {
+      if (!inside.Contains(e) && !BRep_Tool::Degenerated(TopoDS::Edge(e))) stay.push_back(e);
+    }
+    if (stay.size() != 2 || !mayBeOneEdge(stay[0], stay[1])) continue;
+    for (const auto& f : s.facesAt(around.FindKey(i))) faces.Add(f);
+  }
+  return faces.IsEmpty() ? s.shape() : ownEdges(s.shape(), faces, own);
+}
+
 // Merges faces that lie on one surface, and edges that lie on one curve.
 Solid unify(const Solid& s, const std::string& step) {
-  ShapeUpgrade_UnifySameDomain u(s.shape(), true, true, false);
+  BRepTools_ReShape own;
+  ShapeUpgrade_UnifySameDomain u(toMerge(s, own), true, true, false);
   u.Build();
-  struct {
-    Handle(BRepTools_History) h;
-    TopTools_ListOfShape Modified(const TopoDS_Shape& x) { return h->Modified(x); }
-    TopTools_ListOfShape Generated(const TopoDS_Shape& x) { return h->Generated(x); }
-    bool IsDeleted(const TopoDS_Shape& x) { return h->IsRemoved(x); }
-  } op{u.History()};
-  return carry(op, tidy(u.Shape()), {&s}, step);
+  Past past{own.History()};
+  past.h->Merge(u.History());
+  return carry(past, tidy(u.Shape()), {&s}, step);
 }
 
 template <class Op>
@@ -336,6 +406,98 @@ Solid upTo(const ProfileOn& profile, const Frame& frame, const gp_Vec& dir, cons
   return Solid(tidy(keep), names, step);
 }
 
+// The curves, ranges and tolerances of a solid's edges, to put back.
+class Kept {
+ public:
+  explicit Kept(const Solid& s) {
+    const auto edges = subShapes(s.shape(), TopAbs_EDGE), vertices = subShapes(s.shape(), TopAbs_VERTEX);
+    for (int i = 1; i <= edges.Extent(); ++i) {
+      E e{Handle(BRep_TEdge)::DownCast(edges(i).TShape())};
+      for (const auto& c : e.edge->Curves()) e.curves.push_back(c), e.copies.push_back(c->Copy());
+      e.tolerance = e.edge->Tolerance();
+      e.flags = flags(*e.edge);
+      edges_.push_back(std::move(e));
+    }
+    for (int i = 1; i <= vertices.Extent(); ++i) {
+      const auto v = Handle(BRep_TVertex)::DownCast(vertices(i).TShape());
+      vertices_.push_back({v, v->Pnt(), v->Tolerance()});
+    }
+  }
+  // Whether anything had changed. Curves that were added do no harm and stay.
+  bool restore() {
+    bool changed = false;
+    for (E& e : edges_) {
+      const auto& now = e.edge->Curves();
+      bool same = e.edge->Tolerance() == e.tolerance && flags(*e.edge) == e.flags;
+      for (size_t i = 0; same && i < e.curves.size(); ++i) {
+        same = std::find(now.begin(), now.end(), e.curves[i]) != now.end() && alike(e.curves[i], e.copies[i]);
+      }
+      if (same) continue;
+      changed = true;
+      e.edge->ChangeCurves().Clear();
+      for (const auto& c : e.copies) e.edge->ChangeCurves().Append(c);
+      e.edge->Tolerance(e.tolerance);
+      e.edge->SameParameter(e.flags[0]), e.edge->SameRange(e.flags[1]), e.edge->Degenerated(e.flags[2]);
+    }
+    for (const V& v : vertices_) {
+      if (v.vertex->Pnt().IsEqual(v.at, 0) && v.vertex->Tolerance() == v.tolerance) continue;
+      changed = true;
+      v.vertex->Pnt(v.at), v.vertex->Tolerance(v.tolerance);
+    }
+    return changed;
+  }
+
+ private:
+  using Curve = Handle(BRep_CurveRepresentation);
+  struct E {
+    Handle(BRep_TEdge) edge;
+    std::vector<Curve> curves, copies;  // they are changed in place too
+    double tolerance = 0;
+    std::array<bool, 3> flags{};
+  };
+  struct V {
+    Handle(BRep_TVertex) vertex;
+    gp_Pnt at;
+    double tolerance;
+  };
+  static std::array<bool, 3> flags(const BRep_TEdge& e) { return {e.SameParameter(), e.SameRange(), e.Degenerated()}; }
+  static bool alike(const Curve& a, const Curve& b) {
+    const auto p = Handle(BRep_GCurve)::DownCast(a), q = Handle(BRep_GCurve)::DownCast(b);
+    if (!p.IsNull() && (p->First() != q->First() || p->Last() != q->Last())) return false;
+    if (a->IsCurve3D() && a->Curve3D() != b->Curve3D()) return false;
+    if (a->IsCurveOnSurface() && a->PCurve() != b->PCurve()) return false;
+    if (a->IsCurveOnClosedSurface() && a->PCurve2() != b->PCurve2()) return false;
+    return !a->IsRegularity() || a->Continuity() == b->Continuity();
+  }
+  std::vector<E> edges_;
+  std::vector<V> vertices_;
+};
+
+// `f` on a body and some of its faces or edges. OCCT's roundings and shells may change the edges of
+// the body they are given, also when they fail, and the body is still needed. If so its edges are put
+// back, and `f` gets a body with edges of its own.
+template <class F>
+Solid unharmed(const Solid& body, const std::vector<TopoDS_Shape>& picked, const std::string& step, F f) {
+  Kept kept(body);
+  try {
+    Solid s = f(body, picked);
+    if (!kept.restore()) return s;
+  } catch (...) {
+    kept.restore();
+    throw;
+  }
+  Past past;
+  BRepTools_ReShape own;
+  const TopoDS_Shape copy = ownEdges(body.shape(), body.faces(), own);
+  past.h = own.History();
+  const Solid mine = carry(past, copy, {&body}, step);
+  std::vector<TopoDS_Shape> there;
+  for (const auto& p : picked) there.push_back(own.Apply(p));
+  Solid s = f(mine, there);
+  if (!sound(s.shape())) bad("failed");  // all of it: faces of the copy may have changed
+  return s;
+}
+
 // Faces whose inward offset by `t` would vanish: convex roundings no larger than that.
 TopTools_ListOfShape vanishing(const Solid& s, double t) {
   TopTools_ListOfShape out;
@@ -400,7 +562,7 @@ Solid thicken(const Solid& s, const std::vector<TopoDS_Shape>& open, double t, c
 template <class Op>
 Solid edgeFeature(const Solid& body, const std::vector<TopoDS_Shape>& edges, double size, EntityId step, Progress* progress,
                   const char* what) {
-  const auto run = [&](const std::vector<TopoDS_Shape>& on) {
+  const auto once = [&](const Solid& body, const std::vector<TopoDS_Shape>& on) {
     Op op(body.shape());
     for (const auto& e : on) {
       if (op.Contour(TopoDS::Edge(e)) == 0) op.Add(size, TopoDS::Edge(e));  // else a tangent neighbour brought it in
@@ -412,6 +574,7 @@ Solid edgeFeature(const Solid& body, const std::vector<TopoDS_Shape>& edges, dou
     if (!soundAfter(s, {&body})) bad("failed");
     return s;
   };
+  const auto run = [&](const std::vector<TopoDS_Shape>& on) { return unharmed(body, on, std::to_string(step), once); };
   const auto fails = [&](const std::vector<TopoDS_Shape>& on) {
     try {
       run(on);
@@ -529,10 +692,10 @@ Solid chamfer(const Solid& body, const std::vector<TopoDS_Shape>& edges, double 
   return edgeFeature<BRepFilletAPI_MakeChamfer>(body, edges, distance, step, progress, "chamfered");
 }
 
-Solid shell(const Solid& body, const std::vector<TopoDS_Shape>& open, double t, EntityId id, Progress* progress) {
+Solid shell(const Solid& of, const std::vector<TopoDS_Shape>& sides, double t, EntityId id, Progress* progress) {
   const std::string failure = "walls of " + number(t) + " mm can't be made here";
   const std::string step = std::to_string(id);
-  return made(failure.c_str(), {&body}, [&]() -> Solid {
+  const auto once = [&](const Solid& body, const std::vector<TopoDS_Shape>& open) -> Solid {
     // OCCT can't offset a rounding to nothing. Hollow out the body without those, and keep what is
     // inside the body as it is.
     const TopTools_ListOfShape gone = vanishing(body, t);
@@ -556,7 +719,8 @@ Solid shell(const Solid& body, const std::vector<TopoDS_Shape>& open, double t, 
     s.learnVolume(body);
     if (!(s.volume() < body.volume() * (1 - 1e-9))) bad(failure);
     return s;
-  });
+  };
+  return made(failure.c_str(), {&of}, [&] { return unharmed(of, sides, step, once); });
 }
 
 }  // namespace aiocad::part

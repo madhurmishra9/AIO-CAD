@@ -15,6 +15,9 @@
 #include <string>
 #include <vector>
 
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
+
 #include "document/document.h"
 #include "document/steps.h"
 #include "error.h"
@@ -52,10 +55,11 @@ void check(const PartState& state, const PartState& fresh) {
   for (const auto& [id, solid] : state.bodies) {
     if (!sound(solid->shape())) wrong("a broken solid", id);
     const double v = volumeOf(solid->shape());
-    // This is about faces taken over from the step before. OCCT's quick integration alone is off by up
-    // to 1e-3 on curved faces with an odd outline.
-    if (std::abs(solid->volume() - v) > 3e-3 * v + 1e-3) {
-      std::fprintf(stderr, "part_fuzz: %.9g by faces, %.9g as a whole\n", solid->volume(), v);
+    // Faces taken over from the step before bring their part of the volume along.
+    GProp_GProps careful;
+    BRepGProp::VolumeProperties(solid->shape(), careful, 1e-5, false, false);
+    if (std::abs(solid->volume() - careful.Mass()) > 1e-3 * v + 1e-3) {
+      std::fprintf(stderr, "part_fuzz: %.9g by faces, %.9g as a whole\n", solid->volume(), careful.Mass());
       wrong("volumes of faces don't add up", id);
     }
     const Solid& other = *fresh.bodies.at(id);
@@ -91,8 +95,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       if (d.snapshot() != before) wrong("a refused edit changed something", 0);
       return;
     }
+    const PartPtr earlier = state;
     state = builder.build(d.snapshot());
     check(*state, *Builder().build(d.snapshot()));
+    // What was made before is still used, and OCCT's operations may change what they are given.
+    for (const auto& [id, solid] : earlier->bodies) {
+      if (!sound(solid->shape())) wrong("an earlier solid was changed", id);
+    }
   };
   const auto references = [&](EntityId body, TopAbs_ShapeEnum kind, int most) {
     const Solid& s = *state->bodies.at(body);

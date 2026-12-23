@@ -174,7 +174,9 @@ double Solid::volume() const {
       BRepGProp_Domain within(f);
       BRepGProp_Vinert g;
       g.SetLocation(origin_);
-      g.Perform(on, within);
+      // The quick way can be off by a hundredth on curved faces with an odd outline.
+      if (BRepAdaptor_Surface(f, false).GetType() == GeomAbs_Plane) g.Perform(on, within);
+      else g.Perform(on, within, 1e-4);
       v = g.Mass();
     }
     sum += v;
