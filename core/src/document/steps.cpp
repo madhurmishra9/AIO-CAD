@@ -2,6 +2,7 @@
 #include "document/steps.h"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <set>
 
