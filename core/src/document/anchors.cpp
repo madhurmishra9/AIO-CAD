@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "document/anchors.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 

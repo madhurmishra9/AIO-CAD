@@ -3,6 +3,7 @@
 // DXF export of a plan through it.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <set>

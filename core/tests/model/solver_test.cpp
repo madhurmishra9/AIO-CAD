@@ -3,10 +3,12 @@
 // known by hand, conflicts, dragging, and random sketches.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include <tuple>
 
 #include "error.h"
 #include "solver/sketch.h"

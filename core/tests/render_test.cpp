@@ -3,11 +3,13 @@
 // On CI/containers this runs on a software Vulkan driver (Mesa lavapipe).
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "aiocad_core.h"

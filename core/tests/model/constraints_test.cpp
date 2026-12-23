@@ -3,6 +3,7 @@
 // and attached dimensions following their geometry.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <random>

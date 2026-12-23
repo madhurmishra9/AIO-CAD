@@ -2,7 +2,9 @@
 // DXF import and export (ADR-016) against the corpus in tests/fixtures/dxf (tools/gen_dxf_corpus.py).
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <map>
 #include <optional>

@@ -2,6 +2,7 @@
 // Plan engine (ADR-019): wall joins, the wall mass, and openings.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>

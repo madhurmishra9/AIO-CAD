@@ -4,10 +4,12 @@
 #include <gtest/gtest.h>
 #include <miniz.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <regex>
 #include <sstream>
