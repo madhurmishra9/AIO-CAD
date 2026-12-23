@@ -718,7 +718,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String propHatchLoops(int n) {
-    return '$n boundary loops';
+    String _temp0 = intl.Intl.pluralLogic(n, locale: localeName, other: '$n boundary loops', one: '1 boundary loop');
+    return '$_temp0';
   }
 
   @override

@@ -397,7 +397,7 @@
   "hatchScale": "Pattern scale",
   "hatchAngle": "Pattern angle",
   "hatchScalePositive": "The pattern scale must be more than zero",
-  "propHatchLoops": "{n} boundary loops",
+  "propHatchLoops": "{n, plural, =1{1 boundary loop} other{{n} boundary loops}}",
   "@propHatchLoops": { "placeholders": { "n": { "type": "int" } } },
   "propHatchForeign": "Pattern lines from the drawing file",
   "opStretch": "Stretch",

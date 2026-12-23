@@ -1389,7 +1389,7 @@ abstract class AppLocalizations {
   /// No description provided for @propHatchLoops.
   ///
   /// In en, this message translates to:
-  /// **'{n} boundary loops'**
+  /// **'{n, plural, =1{1 boundary loop} other{{n} boundary loops}}'**
   String propHatchLoops(int n);
 
   /// No description provided for @propHatchForeign.
