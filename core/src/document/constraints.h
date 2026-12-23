@@ -43,6 +43,9 @@ bool isRule(const Entity& e);
 // "horizontal (line #12)", "dimension 120 (#31)"
 std::string ruleTitle(const Entity& rule);
 
+// Does the geometry satisfy a rule as it is? (Nothing moves, so `fixed` always does.)
+bool ruleHolds(const RuleView& view, EntityId rule);
+
 // Every rule joined to `seed` (a rule or geometry), ascending. Stops at `limit`.
 std::vector<EntityId> connectedRules(const RuleView& view, EntityId seed, size_t limit = 100'000);
 
@@ -110,7 +113,8 @@ class RuleSketch {
 
 // Solves what an edit changed. `touched`: entities created, changed or removed since `before`.
 // `created`: rules that are new or attached differently; with `strict`, ones that say nothing new
-// are refused. `rigid`: see RuleSketch. Returns the entities to change; throws RuleError if the rules can't be kept.
+// are refused. `rigid`: see RuleSketch. Returns the entities to change;
+// throws RuleError if the rules can't be kept.
 std::map<EntityId, Entity> solveRules(const RuleView& before, const RuleView& now, const std::set<EntityId>& touched,
                                       const std::set<EntityId>& created, const std::set<EntityId>& rigid, bool strict,
                                       const solver::CancelFn& cancelled = {});

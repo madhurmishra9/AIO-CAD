@@ -509,6 +509,7 @@ void Document::dropLostAnchors(Pending& p) const {
     }
     if (!drop) continue;
     const bool deleted = std::any_of(as->begin(), as->end(), [&](const Anchor& a) { return !find(a.id); });
+    if (isRule(*e)) ++p.lost;
     if (e->type == "constraint" || (e->type == "dimension" && deleted)) {
       p.touched[id].reset();
       continue;
@@ -527,6 +528,40 @@ void Document::dropLostAnchors(Pending& p) const {
   }
 }
 
+RuleView Document::viewOf(const Pending& p) const {
+  // Attachments the transaction made; ones it removed are found out by looking at the holder.
+  auto added = std::make_shared<std::map<EntityId, std::set<EntityId>>>();
+  for (const auto& [id, e] : p.touched) {
+    if (const Anchors* as = e ? anchorsOf(*e) : nullptr) {
+      for (const auto& a : *as) (*added)[a.id].insert(id);
+    }
+  }
+  return {[this, &p](EntityId id) -> const Entity* {
+            auto it = p.touched.find(id);
+            if (it != p.touched.end()) return it->second ? &*it->second : nullptr;
+            auto c = entities_.find(id);
+            return c == entities_.end() ? nullptr : &c->second;
+          },
+          [this, &p, added](EntityId id) {
+            std::set<EntityId> out;
+            if (auto h = holders_.find(id); h != holders_.end()) out = h->second;
+            if (auto h = added->find(id); h != added->end()) out.insert(h->second.begin(), h->second.end());
+            std::erase_if(out, [&](EntityId h) {
+              auto t = p.touched.find(h);
+              if (t == p.touched.end()) return false;
+              return !t->second || std::none_of(anchorsOf(*t->second)->begin(), anchorsOf(*t->second)->end(),
+                                                [&](const Anchor& a) { return a.id == id; });
+            });
+            return out;
+          }};
+}
+
+RuleView Document::pendingView() const {
+  std::lock_guard edit(editMutex_);
+  if (!pending_) throw Error(ErrorKind::State, "no open transaction");
+  return viewOf(*pending_);
+}
+
 void Document::keepRules(Pending& p, const std::function<bool()>& cancelled) const {
   if (constraints_ == 0 &&
       std::none_of(p.touched.begin(), p.touched.end(), [](const auto& t) { return t.second && isRule(*t.second); })) {
@@ -537,8 +572,6 @@ void Document::keepRules(Pending& p, const std::function<bool()>& cancelled) con
                           return c == entities_.end() ? nullptr : &c->second;
                         },
                         {}};
-  // Attachments made by this transaction; ones it removed are found out by looking at the holder.
-  std::map<EntityId, std::set<EntityId>> added;
   std::set<EntityId> touched, created;
   for (const auto& [id, e] : p.touched) {
     touched.insert(id);
@@ -548,25 +581,8 @@ void Document::keepRules(Pending& p, const std::function<bool()>& cancelled) con
     if (isRule(*e) && (!old || !isRule(*old) || old->props.at("kind") != e->props.at("kind") || *anchorsOf(*old) != *as)) {
       created.insert(id);
     }
-    for (const auto& a : *as) added[a.id].insert(id);
   }
-  const RuleView now{[&](EntityId id) -> const Entity* {
-                       auto it = p.touched.find(id);
-                       if (it != p.touched.end()) return it->second ? &*it->second : nullptr;
-                       return before.find(id);
-                     },
-                     [&](EntityId id) {
-                       std::set<EntityId> out;
-                       if (auto h = holders_.find(id); h != holders_.end()) out = h->second;
-                       if (auto h = added.find(id); h != added.end()) out.insert(h->second.begin(), h->second.end());
-                       std::erase_if(out, [&](EntityId h) {
-                         auto t = p.touched.find(h);
-                         if (t == p.touched.end()) return false;
-                         return !t->second || std::none_of(anchorsOf(*t->second)->begin(), anchorsOf(*t->second)->end(),
-                                                           [&](const Anchor& a) { return a.id == id; });
-                       });
-                       return out;
-                     }};
+  const RuleView now = viewOf(p);
   for (auto& [id, e] : solveRules(before, now, touched, created, p.rigid, p.strictRules, cancelled)) {
     p.touched[id] = std::move(e);
   }
@@ -817,6 +833,23 @@ void Document::keepExact(EntityId id) {
   pending_->rigid.insert(id);
 }
 
+void Document::countLostRule() {
+  std::lock_guard edit(editMutex_);
+  if (!pending_) throw Error(ErrorKind::State, "no open transaction");
+  ++pending_->lost;
+}
+
+size_t Document::lostRules() const {
+  std::lock_guard edit(editMutex_);
+  return lostRules_;
+}
+
+void Document::refuse(const RuleError& e) {
+  std::lock_guard edit(editMutex_);
+  ruleErrors_ = e.rules();
+  throw e;
+}
+
 std::vector<EntityId> Document::ruleErrors() const {
   std::lock_guard edit(editMutex_);
   return ruleErrors_;
@@ -830,6 +863,7 @@ void Document::commit(const std::function<bool()>& cancelled) {
     p = std::move(*pending_);
     pending_.reset();
     ruleErrors_.clear();
+    lostRules_ = 0;
     committing_ = true;
   }
   // From here on the pending state is discarded whatever happens. Solving can take a while (a job
@@ -882,6 +916,7 @@ void Document::commit(const std::function<bool()>& cancelled) {
     for (const auto& c : tx.changes) changed.push_back(c.id);
     undo_.push_back(std::move(tx));
     redo_.clear();
+    lostRules_ = p.lost;
     rev = ++revision_;
     changeLog_.emplace_back(rev, changed);
     if (changeLog_.size() > kChangeLogLimit) changeLog_.pop_front();

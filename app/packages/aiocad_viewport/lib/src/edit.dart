@@ -100,6 +100,30 @@ extension DrawingEdits on AiocadDocument {
         return out.value;
       });
 
+  /// Breaks polylines into lines and arcs, and block inserts into what their block holds.
+  /// Returns the new objects.
+  List<int> explode(List<int> ids) => using((arena) {
+        var capacity = 0;
+        for (final id in ids) {
+          capacity += entityType(id) == 'polyline' ? getPoints(id, 'vertices').length : list().length;
+        }
+        final out = arena<Uint64>(math.max(1, capacity));
+        final count = arena<Size>();
+        core.check(core.raw.ac_edit_explode(handle, _ids(arena, ids), ids.length, out, capacity, count));
+        return List<int>.generate(math.min(count.value, capacity), (i) => out[i]);
+      });
+
+  /// Splits the segment of [polyline] nearest [pick] there. Returns the new vertex's index.
+  int insertVertex(int polyline, Point2 pick) => using((arena) {
+        final out = arena<Size>();
+        core.check(core.raw.ac_edit_insert_vertex(handle, polyline, pick.x, pick.y, out));
+        return out.value;
+      });
+
+  /// Joins the neighbours of a vertex with a straight segment.
+  void removeVertex(int polyline, int index) =>
+      core.check(core.raw.ac_edit_remove_vertex(handle, polyline, index));
+
   /// A hatch on the current layer filling the closed region around [pick] (bounded by
   /// [boundaries], or every visible drawing), with the shapes inside it as islands. Curves are
   /// followed within [tolerance] mm. Returns 0 if no closed region surrounds [pick].

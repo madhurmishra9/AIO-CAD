@@ -225,6 +225,32 @@ void main() {
       expect(doc.getPoint(line, 'end').x, closeTo(150, 1e-9));
     });
 
+    test('explode and vertices, with constraints', () {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      late int p;
+      doc.edit('Draw', () {
+        p = doc.createEntity('polyline');
+        doc.setPoints(p, 'vertices', const [PointW(0, 0), PointW(50, 0), PointW(50, 30), PointW(0, 30)]);
+        doc.setBool(p, 'closed', true);
+        for (final (kind, part) in [('horizontal', 's0'), ('vertical', 's1')]) {
+          final c = doc.createEntity('constraint');
+          doc.setString(c, 'kind', kind);
+          doc.setAnchors(c, 'anchors', [Anchor(p, part)]);
+        }
+      });
+      expect(doc.insertVertex(p, const Point2(20, -1)), 1);
+      expect(doc.getAnchors(doc.list('constraint')[1], 'anchors'), [Anchor(p, 's2')]);
+      doc.removeVertex(p, 2);
+      expect(doc.lostRules, 1); // the vertical side went
+      final pieces = doc.explode([p]);
+      expect(pieces, hasLength(4));
+      expect(doc.exists(p), isFalse);
+      expect(doc.lostRules, 0);
+      expect(doc.list('constraint'), hasLength(5)); // horizontal and four corners
+      expect(() => doc.explode([doc.list('layer').first]), throwsA(isA<AiocadCoreException>()));
+    });
+
     test('anchors and constraints', () {
       final doc = AiocadDocument.create(core);
       addTearDown(doc.dispose);

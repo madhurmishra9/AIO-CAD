@@ -27,6 +27,9 @@
 
 namespace aiocad::doc {
 
+class RuleError;  // document/constraints.h
+struct RuleView;
+
 // One entity's state before and after a transaction; nullopt = did not exist.
 struct Change {
   EntityId id = kNoEntity;
@@ -99,6 +102,15 @@ class Document {
   // In the open transaction: this entity is wanted exactly as it is then (it was moved as a whole).
   // Otherwise constraints may also move the parts of an edited entity that the edit left alone.
   void keepExact(EntityId id);
+  // In the open transaction: a constraint had to go, or a dimension stopped driving, because of
+  // what else was edited (not because it was deleted itself).
+  void countLostRule();
+  // How many did in the last commit.
+  size_t lostRules() const;
+  // Throws `e`, and ruleErrors() names its constraints.
+  [[noreturn]] void refuse(const RuleError& e);
+  // The document with the open transaction applied. Valid until the next change.
+  RuleView pendingView() const;
   // The constraints and dimensions named by the last commit that failed because of them.
   std::vector<EntityId> ruleErrors() const;
   void abort();
@@ -132,6 +144,7 @@ class Document {
     std::set<EntityId> edited;  // touched through the public API (not by expression updates)
     bool strictRules;
     std::set<EntityId> rigid;   // keepExact()
+    size_t lost = 0;            // countLostRule()
   };
 
   const Entity* lookup(EntityId id) const;       // pending state if touched, else committed
@@ -139,6 +152,7 @@ class Document {
   void validate(const Pending& p) const;         // throws InvalidArgument
   void resolveExpressions(Pending& p) const;     // computes variables and bound properties
   void dropLostAnchors(Pending& p) const;        // what was attached to something that is gone
+  RuleView viewOf(const Pending& p) const;       // entities_ with p applied
   void keepRules(Pending& p, const std::function<bool()>& cancelled) const;  // constraints (ADR-020)
   void followGeometry(Pending& p) const;         // attached dimensions
   void index(const Entity& e, bool add);         // keeps holders_ and constraints_
@@ -161,6 +175,7 @@ class Document {
   mutable std::recursive_mutex editMutex_;  // serialises edit calls; guards pending_
   std::optional<Pending> pending_;
   std::vector<EntityId> ruleErrors_;
+  size_t lostRules_ = 0;
   bool committing_ = false;  // a commit is running: edits are refused, entities_ doesn't change
 
   std::mutex listenerMutex_;

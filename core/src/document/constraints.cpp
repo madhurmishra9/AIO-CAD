@@ -113,6 +113,11 @@ std::string ruleTitle(const Entity& e) {
   return kind + " (on " + on + ")";
 }
 
+bool ruleHolds(const RuleView& view, EntityId rule) {
+  const RuleSketch sk({rule}, view);
+  return solver::holds(sk.sketch());
+}
+
 std::vector<EntityId> connectedRules(const RuleView& view, EntityId seed, size_t limit) {
   std::set<EntityId> rules, seen;
   std::vector<EntityId> geometry;

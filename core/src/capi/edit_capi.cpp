@@ -79,6 +79,23 @@ int32_t ac_edit_fillet(ac_document* d, uint64_t a, double ax, double ay, uint64_
   });
 }
 
+int32_t ac_edit_explode(ac_document* d, const uint64_t* ids, size_t count, uint64_t* out_ids, size_t capacity,
+                        size_t* out_count) {
+  if (!ids && count) return fail(AC_ERR_INVALID_ARGUMENT, "ids is null");
+  return withDoc(d, [&] { writeIds(doc::edit::explode(*d->impl, idsOf(ids, count)), out_ids, capacity, out_count); });
+}
+
+int32_t ac_edit_insert_vertex(ac_document* d, uint64_t polyline, double x, double y, size_t* out_index) {
+  return withDoc(d, [&] {
+    const size_t i = doc::edit::insertVertex(*d->impl, polyline, {x, y});
+    if (out_index) *out_index = i;
+  });
+}
+
+int32_t ac_edit_remove_vertex(ac_document* d, uint64_t polyline, size_t index) {
+  return withDoc(d, [&] { doc::edit::removeVertex(*d->impl, polyline, index); });
+}
+
 namespace {
 
 doc::edit::HatchFill fillOf(const char* pattern, double scale, double angle) {

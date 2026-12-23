@@ -413,6 +413,14 @@ class AiocadDocument implements Finalizable {
   /// In the open transaction: refuse new constraints and driving dimensions that say nothing new.
   void strictRules() => _core.check(_raw.ac_document_strict_rules(_p));
 
+  /// How many constraints the last edit removed, and dimensions it stopped from driving, because
+  /// the geometry they were on went or changed (not counting ones deleted themselves).
+  int get lostRules => using((arena) {
+        final out = arena<Size>();
+        _core.check(_raw.ac_document_lost_rules(_p, out));
+        return out.value;
+      });
+
   /// The constraints and dimensions named by the last commit that failed because of them.
   List<int> get conflicts => _ids((ids, n, count) => _raw.ac_document_conflicts(_p, ids, n, count));
 

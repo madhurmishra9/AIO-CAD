@@ -958,6 +958,26 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// How many constraints the last commit removed, and dimensions it stopped from driving, because
+  /// the geometry they were on went or changed (not counting ones that were deleted themselves).
+  int ac_document_lost_rules(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_lost_rules(doc, out_count);
+  }
+
+  late final _ac_document_lost_rulesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Pointer<ffi.Size>)
+        >
+      >('ac_document_lost_rules');
+  late final _ac_document_lost_rules = _ac_document_lost_rulesPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, ffi.Pointer<ffi.Size>)
+      >();
+
   void ac_document_mark_saved(ffi.Pointer<ac_document> doc, int save_token) {
     return _ac_document_mark_saved(doc, save_token);
   }
@@ -1517,6 +1537,44 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Break polylines into lines and arcs, and block inserts into what their block holds. Writes
+  /// min(*out_count, capacity) ids of the new entities.
+  int ac_edit_explode(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    ffi.Pointer<ffi.Uint64> out_ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_edit_explode(doc, ids, count, out_ids, capacity, out_count);
+  }
+
+  late final _ac_edit_explodePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_edit_explode');
+  late final _ac_edit_explode = _ac_edit_explodePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// Lengthen the end of target nearest the pick to the first boundary; *out_extended = 0 if none.
   int ac_edit_extend(
     ffi.Pointer<ac_document> doc,
@@ -1736,6 +1794,40 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Split the polyline segment nearest the pick there; *out_index is the new vertex.
+  int ac_edit_insert_vertex(
+    ffi.Pointer<ac_document> doc,
+    int polyline,
+    double pick_x,
+    double pick_y,
+    ffi.Pointer<ffi.Size> out_index,
+  ) {
+    return _ac_edit_insert_vertex(doc, polyline, pick_x, pick_y, out_index);
+  }
+
+  late final _ac_edit_insert_vertexPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_edit_insert_vertex');
+  late final _ac_edit_insert_vertex = _ac_edit_insert_vertexPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// A new entity offset from source by distance (> 0) towards the side point.
   int ac_edit_offset(
     ffi.Pointer<ac_document> doc,
@@ -1772,6 +1864,24 @@ class AiocadCoreBindings {
           ffi.Pointer<ffi.Uint64>,
         )
       >();
+
+  /// Join the neighbours of a vertex with a straight segment.
+  int ac_edit_remove_vertex(
+    ffi.Pointer<ac_document> doc,
+    int polyline,
+    int index,
+  ) {
+    return _ac_edit_remove_vertex(doc, polyline, index);
+  }
+
+  late final _ac_edit_remove_vertexPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64, ffi.Size)
+        >
+      >('ac_edit_remove_vertex');
+  late final _ac_edit_remove_vertex = _ac_edit_remove_vertexPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int, int)>();
 
   /// Move, rotate, uniformly scale or mirror entities by x' = a·x + b·y + tx, y' = c·x + d·y + ty,
   /// which must be a similarity; or transformed copies when copy != 0. label (may be NULL) names the

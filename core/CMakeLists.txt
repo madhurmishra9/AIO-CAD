@@ -75,7 +75,7 @@ add_library(aiocad_document STATIC
   src/document/schema.cpp
   src/document/document.cpp
   src/document/geometry.cpp src/document/anchors.cpp src/document/edit.cpp
-  src/document/measure.cpp src/document/constraints.cpp
+  src/document/measure.cpp src/document/constraints.cpp src/document/attachments.cpp
 )
 target_link_libraries(aiocad_document PUBLIC aiocad_geom2d aiocad_expr PRIVATE aiocad_solver)
 target_include_directories(aiocad_document PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")

@@ -127,6 +127,9 @@ AC_API int32_t ac_document_commit(ac_document* doc);
 /** In an open transaction: refuse new constraints and driving dimensions that say nothing new
  * (AC_ERR_REDUNDANT; ac_document_conflicts then names what already implies them). */
 AC_API int32_t ac_document_strict_rules(ac_document* doc);
+/** How many constraints the last commit removed, and dimensions it stopped from driving, because
+ * the geometry they were on went or changed (not counting ones that were deleted themselves). */
+AC_API int32_t ac_document_lost_rules(const ac_document* doc, size_t* out_count);
 /** The constraints and dimensions named by the last commit that failed because of them. Writes
  * min(count, capacity) ids (may be NULL). */
 AC_API int32_t ac_document_conflicts(const ac_document* doc, uint64_t* ids, size_t capacity, size_t* out_count);
@@ -247,6 +250,15 @@ AC_API int32_t ac_edit_offset(ac_document* doc, uint64_t source, double distance
 /** Fillet two lines, arcs or circles (radius >= 0; 0 makes a sharp corner and *out_arc = 0). */
 AC_API int32_t ac_edit_fillet(ac_document* doc, uint64_t a, double pick_ax, double pick_ay, uint64_t b, double pick_bx,
                               double pick_by, double radius, uint64_t* out_arc);
+/** Break polylines into lines and arcs, and block inserts into what their block holds. Writes
+ * min(*out_count, capacity) ids of the new entities. */
+AC_API int32_t ac_edit_explode(ac_document* doc, const uint64_t* ids, size_t count, uint64_t* out_ids,
+                               size_t capacity, size_t* out_count);
+/** Split the polyline segment nearest the pick there; *out_index is the new vertex. */
+AC_API int32_t ac_edit_insert_vertex(ac_document* doc, uint64_t polyline, double pick_x, double pick_y,
+                                     size_t* out_index);
+/** Join the neighbours of a vertex with a straight segment. */
+AC_API int32_t ac_edit_remove_vertex(ac_document* doc, uint64_t polyline, size_t index);
 
 /* ---------------------------------------------------------------- hatches (M3) */
 /*
