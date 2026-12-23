@@ -123,6 +123,7 @@ class Trial {
     } catch (const RuleError&) {
       return false;  // it would change a value that an expression sets
     }
+    if (!valid(moved, group)) return false;
     solver::Sketch at = was;
     for (size_t i = 0; i < s.points.size(); ++i) at.points[i].at = s.points[i];
     for (size_t i = 0; i < s.radii.size(); ++i) {
@@ -138,6 +139,22 @@ class Trial {
       if (needed[id] <= 0) drop(id);
     }
     for (auto& [id, e] : moved) own_[id] = std::move(e);
+    return true;
+  }
+
+  // What a commit asks of solved geometry: a polyline's segment that a constraint is on may not
+  // shrink to nothing, for one.
+  bool valid(const std::map<EntityId, Entity>& moved, const std::vector<EntityId>& group) const {
+    const auto find = [&](EntityId id) {
+      const auto it = moved.find(id);
+      return it != moved.end() ? &it->second : view_.find(id);
+    };
+    try {
+      for (const auto& [_, e] : moved) validateEntity(e, find);
+      for (EntityId id : group) checkAnchors(*find(id), find);
+    } catch (const Error&) {
+      return false;
+    }
     return true;
   }
 
