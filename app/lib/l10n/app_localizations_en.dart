@@ -1794,6 +1794,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get typeConstraint => 'Constraint';
 
   @override
+  String get constraintsList => 'Constraints';
+
+  @override
   String get opConstrain => 'Add constraint';
 
   @override

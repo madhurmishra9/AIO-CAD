@@ -1,6 +1,6 @@
 # AIO-CAD architecture
 
-Status: M3 (Plan mode). This document describes what exists **now** and the intended shape. Sections marked *(planned)* aren't built yet.
+Status: M4 (constraints). This document describes what exists **now** and the intended shape. Sections marked *(planned)* aren't built yet.
 
 ## Layers
 
@@ -25,7 +25,7 @@ Status: M3 (Plan mode). This document describes what exists **now** and the inte
 ├──────────────────────── C ABI: bindings/aiocad_core.h ────────────────────────┤
 │  ac_* functions, opaque handles, int32 status codes, no exceptions             │
 ├──────────────────────── aiocad_core (core/, C++20) ───────────────────────────┤
-│  document/ entities, schema 3 types, transactions, undo/redo, listeners        │
+│  document/ entities, schema 4 types, transactions, undo/redo, listeners        │
 │  expr/     expressions with units, variables, dependency order (M2)            │
 │  geom2d/   2D curves, intersections, edits (trim, extend, offset, fillet),     │
 │            regions (M2)                                                        │
@@ -40,12 +40,13 @@ Status: M3 (Plan mode). This document describes what exists **now** and the inte
 │  render/   Filament viewport (own render thread), DocumentView (3D boxes,      │
 │            2D drawings, plan meshes), Vulkan probe                             │
 │  capi/     ABI implementation, error translation                               │
-│  sketch/ solver/ (constraints, M4)   Part modelling (M5)        (planned)      │
+│  solver/   constraints on 2D geometry: PlaneGCS adapter, analysis, drags (M4)  │
+│  Part modelling (M5)                                            (planned)      │
 ├─────────────────────────────── third party ────────────────────────────────────┤
 │  OCCT 7.9.3 (shared; static inside AIOCADCore.framework on Apple)              │
 │  Filament 1.82.0 (static)   miniz, nlohmann/json, Clipper2, earcut (vendored)  │
 │  libdxfrw (LibreCAD's fork, fetched and pinned)   GoogleTest (tests only)      │
-│  PlaneGCS or libslvs (M4)                                                      │
+│  PlaneGCS from FreeCAD and Eigen (fetched, pinned and patched; static)         │
 └────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -80,7 +81,7 @@ Materials are compiled at build time (`tools/build_materials.sh` → `core/tools
 
 The Linux core is built with clang + libc++ (Filament's prebuilts require it). The Flutter runner and the GTK plugin use the system C++ runtime and talk to the core only through the C ABI. All of them share one process symbol scope, though, and libstdc++ and libc++abi define the same Itanium ABI names (`__cxa_throw`, the personality routine, `std::exception_ptr`). So the runner links libc++abi and libc++ as its first dependencies, and every C++ exception, the engine's and the runner's, goes through libc++abi.
 
-## Document model (M1, schema 3 since M3)
+## Document model (M1, schema 4 since M4)
 
 - **Entities:** a `Document` holds entities by 64-bit id. Ids are monotonic, never reused, and saved in the file. Each entity has a type, a name and typed properties: number with a unit kind, int, bool, string, colour, and ref. Each type's schema validates them (`core/src/document/schema.cpp`). M1 types: `document` (units, current layer), `layer` (visible, locked, colour) and `box` (width, depth, height, x, y, z in mm, layer, colour; 0 means "by layer").
 - **Transactions:** every change is a transaction of before/after entity snapshots, so one undo/redo mechanism serves every entity type. A label names it in the UI. A revision counter and the changed ids drive listeners: the viewport's `DocumentView`, and Dart's `AiocadDocument.changes`.
@@ -103,6 +104,14 @@ The Linux core is built with clang + libc++ (Filament's prebuilts require it). T
 - Plan objects are **semantic**: `wall`, `opening`, `room`, `column`, `plot`, `north_arrow` store what was chosen (a wall from here to there, `wall_ext` thick). `plan::build` derives the geometry after every change: wall outlines with their joins (Clipper2 unions), openings cut into them, enclosed spaces and their areas (carpet, built-up), the schedule. Derived geometry is never saved and never in the undo history.
 - The same derived plan feeds the 2D symbols (`plan/drawing`), the automatic dimensions, the 3D preview meshes (earcut for slabs, `plan/mesh`) and the walk camera's collision (`plan/walk`).
 - **Plan to Draft** (`plan/to_drawing`) converts plan objects into ordinary drawing entities on `A-…` layers. *Export as drawing*, DXF, DWG and PDF export of a plan, and the plan's thumbnail all go through it, so other programs see lines, hatches, text and dimensions.
+
+## Constraints (M4, ADR-008, ADR-020)
+
+- **In the document:** a `constraint` entity has a kind and `anchors` (an object and a part of it: an end, the centre, a polyline's corner or side). A rule with a number is a `dimension` with anchors and `driving` set; its value is an ordinary property, so expressions and variables drive it. Hatches have anchors to their boundary too.
+- **Commit order:** expressions are evaluated → anchors that lost their part are dropped (`document/attachments.cpp`) → constraints the edit touched are checked, and solved where they no longer hold (`keepRules`) → dimensions and hatches follow (`followGeometry`) → the result is validated and becomes one undo step. What was edited is kept as typed; the rest gives way. If that can't be done the commit is refused, and `ac_document_conflicts` names what is in the way. Opening a file never solves.
+- **Solver adapter** (`solver/`): it knows nothing about documents. It merges shared points and coordinates, splits the rest into connected groups, solves each with PlaneGCS, and refuses a mirrored solution. Degrees of freedom, redundancy and what is still free come from our own analysis; drags use a small solver of our own that moves only free values.
+- **In the app** (`lib/src/draft/constraint_ui.dart`, `rule_tools.dart`, `dim_tools.dart`): chips offer the constraints that fit the selection, glyphs show the ones there are, and the state chip and colours show what can still move. `RuleStates` works this out in the core on a worker thread after each change.
+- **Limits:** 100,000 constraints per document, 3,000 values per connected group (G36).
 
 ## Interchange (M2–M3)
 

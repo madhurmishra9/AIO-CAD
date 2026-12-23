@@ -3342,6 +3342,12 @@ abstract class AppLocalizations {
   /// **'Constraint'**
   String get typeConstraint;
 
+  /// No description provided for @constraintsList.
+  ///
+  /// In en, this message translates to:
+  /// **'Constraints'**
+  String get constraintsList;
+
   /// No description provided for @opConstrain.
   ///
   /// In en, this message translates to:

@@ -838,6 +838,7 @@
   "ruleSymmetric": "Symmetric",
   "ruleFixed": "Fixed",
   "typeConstraint": "Constraint",
+  "constraintsList": "Constraints",
   "opConstrain": "Add constraint",
   "delete": "Delete",
   "ruleSelectObjects": "Select objects",

@@ -637,33 +637,81 @@ class DraftPropertiesPanel extends StatelessWidget {
   }
 }
 
-/// What the drawing holds, by type, with Select all.
-class DraftObjectsPanel extends StatelessWidget {
-  const DraftObjectsPanel({super.key, required this.session});
+/// What the drawing holds, by type, with Select all; and each constraint, to reach the ones whose
+/// glyphs are small, crowded or hidden.
+class DraftObjectsPanel extends StatefulWidget {
+  const DraftObjectsPanel({super.key, required this.session, this.onPicked});
 
   final DocumentSession session;
+
+  /// After a constraint is chosen: a sheet over the drawing closes to show it.
+  final VoidCallback? onPicked;
+
+  @override
+  State<DraftObjectsPanel> createState() => _DraftObjectsPanelState();
+}
+
+class _DraftObjectsPanelState extends State<DraftObjectsPanel> {
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final s = session;
+    final s = widget.session;
+    final doc = s.document;
     final counts = [
       for (final t in draftTypes)
-        if (s.document.list(t).isNotEmpty) (type: t, ids: s.document.list(t)),
+        if (doc.list(t).isNotEmpty) (type: t, ids: doc.list(t)),
     ];
     if (counts.isEmpty) return ListView(padding: const EdgeInsets.all(16), children: [Text(l.draftNoObjects)]);
-    return ListView(
+    final rules = [
+      ...doc.list('constraint'),
+      for (final id in doc.list('dimension'))
+        if (doc.getBool(id, 'driving')) id,
+    ];
+    final selected = s.selection.toSet();
+    return CustomScrollView(
       key: const Key('objectsPanel'),
-      children: [
-        for (final c in counts)
-          ListTile(
-            key: Key('objects-${c.type}'),
-            title: Text(typeLabel(l, c.type)),
-            subtitle: Text('${c.ids.length}'),
-            trailing: TextButton(
-              key: Key('select-${c.type}'),
-              onPressed: () => s.selection = [...s.selection, ...c.ids],
-              child: Text(l.selectAll),
+      primary: true,
+      slivers: [
+        SliverList.list(
+          children: [
+            for (final c in counts)
+              ListTile(
+                key: Key('objects-${c.type}'),
+                title: Text(typeLabel(l, c.type)),
+                subtitle: Text('${c.ids.length}'),
+                trailing: TextButton(
+                  key: Key('select-${c.type}'),
+                  onPressed: () => s.selection = [...s.selection, ...c.ids],
+                  child: Text(l.selectAll),
+                ),
+              ),
+            if (rules.isNotEmpty)
+              Semantics(
+                expanded: _open,
+                child: ListTile(
+                  key: const Key('objects-constraint'),
+                  title: Text(l.constraintsList),
+                  subtitle: Text('${rules.length}'),
+                  trailing: Icon(_open ? Icons.expand_less : Icons.expand_more),
+                  onTap: () => setState(() => _open = !_open),
+                ),
+              ),
+          ],
+        ),
+        if (_open)
+          SliverList.builder(
+            itemCount: rules.length,
+            itemBuilder: (context, i) => ListTile(
+              key: Key('constraint-${rules[i]}'),
+              contentPadding: const EdgeInsetsDirectional.only(start: 32, end: 16),
+              title: Text(describeRule(l, doc, rules[i], (t) => typeLabel(l, t))),
+              selected: selected.contains(rules[i]),
+              onTap: () {
+                s.selection = [rules[i]];
+                widget.onPicked?.call();
+              },
             ),
           ),
       ],

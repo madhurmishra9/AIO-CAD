@@ -642,7 +642,9 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           onOffsetCursor: () => setState(() => _offsetCursor = !_offsetCursor),
                           onBox: _addBox,
                           onObjects: () =>
-                              _showSheet((_) => _drafting ? DraftObjectsPanel(session: s) : ObjectsPanel(session: s)),
+                              _showSheet((context) => _drafting
+                                  ? DraftObjectsPanel(session: s, onPicked: () => Navigator.of(context).pop())
+                                  : ObjectsPanel(session: s)),
                           onProperties: () => _showSheet(
                             (_) => _drafting ? DraftPropertiesPanel(session: s) : PropertiesPanel(session: s),
                           ),

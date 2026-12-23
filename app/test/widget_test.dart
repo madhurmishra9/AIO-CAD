@@ -906,6 +906,21 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('rulesChip')), findsOneWidget);
 
+    // The Objects panel lists every constraint, also with the glyphs hidden.
+    s.selection = const [];
+    await tester.tap(find.byKey(const Key('objectsTab')));
+    await settle(tester);
+    await settle(tester); // the tab slides in
+    expect(find.byKey(Key('constraint-$rule')), findsNothing);
+    await tester.tap(find.byKey(const Key('objects-constraint')));
+    await settle(tester);
+    final row = find.byKey(Key('constraint-$rule'));
+    expect(find.descendant(of: row, matching: find.text('Parallel: Line #$a, Line #$b')), findsOneWidget);
+    await tester.tap(row);
+    await settle(tester);
+    expect(s.selection, [rule]);
+    expect(find.text('Constraint: Parallel'), findsOneWidget);
+
     // Fixing both lines leaves nothing free. Erasing one says what went with it.
     s.selection = [a, b];
     await settle(tester);
@@ -999,6 +1014,19 @@ void main() {
     await settle(tester);
     expect(s.document.list('constraint'), hasLength(1));
     expect(find.text('DOF 6'), findsOneWidget);
+
+    // Choosing it in the list of objects closes the sheet, to show it.
+    s.selection = const [];
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('objectsSheet')));
+    await settle(tester);
+    await settle(tester); // the sheet slides in
+    await tester.tap(find.byKey(const Key('objects-constraint')));
+    await settle(tester);
+    await tester.tap(find.byKey(Key('constraint-${s.document.list('constraint').single}')));
+    await settle(tester);
+    expect(s.selection, s.document.list('constraint'));
+    await settleUntil(tester, () => find.byKey(const Key('objectsPanel')).evaluate().isEmpty, 'the sheet to close');
 
     // The number field shows by itself for a dimension's size.
     s.selection = [circle];

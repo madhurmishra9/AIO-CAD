@@ -20,7 +20,9 @@ extension WorkModeView on WorkMode {
 }
 
 /// Entity types drawn in Draft mode.
-const draftTypes = ['line', 'circle', 'arc', 'ellipse', 'spline', 'polyline', 'point', 'text', 'dimension', 'insert'];
+const draftTypes = [
+  'line', 'circle', 'arc', 'ellipse', 'spline', 'polyline', 'point', 'text', 'dimension', 'hatch', 'insert', //
+];
 
 /// Plan mode objects (ADR-019).
 const planTypes = ['wall', 'opening', 'room', 'column', 'plot', 'north_arrow'];
