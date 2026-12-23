@@ -98,6 +98,14 @@ const toolAliases = {
   'gcsymmetric': DraftToolKind.ruleSymmetric,
   'gcf': DraftToolKind.ruleFixed,
   'gcfix': DraftToolKind.ruleFixed,
+  'autoconstrain': DraftToolKind.autoConstrain,
+  'gcauto': DraftToolKind.autoConstrain,
+  'x': DraftToolKind.explode,
+  'explode': DraftToolKind.explode,
+  'av': DraftToolKind.addVertex,
+  'addvertex': DraftToolKind.addVertex,
+  'rv': DraftToolKind.removeVertex,
+  'removevertex': DraftToolKind.removeVertex,
   'mea': DraftToolKind.measure,
   'measuregeom': DraftToolKind.measure,
   'di': DraftToolKind.measure,
@@ -156,6 +164,10 @@ class DraftController extends ChangeNotifier {
 
   bool osnap = true;
   bool ortho = false;
+
+  /// Keep what drawing implies as constraints. Off unless asked for: most drawings shouldn't
+  /// resist being edited.
+  bool auto = false;
   bool polar = false;
   bool gridSnap = false;
   Set<SnapKind> snapKinds = SnapKind.defaults;
@@ -439,7 +451,10 @@ class DraftController extends ChangeNotifier {
     message = null;
     if (t != null && placesPoints) {
       final p = effective;
-      t.snap = snap;
+      t
+        ..snap = snap
+        ..tracked = _tracked != null
+        ..auto = auto;
       _guard(() => t.point(p));
     } else {
       final id = viewport.pickAt(screen, radius: aperture / 2);
@@ -624,7 +639,10 @@ class DraftController extends ChangeNotifier {
       _update();
       return ok;
     }
-    tool?.snap = null;
+    tool
+      ?..snap = null
+      ..tracked = false
+      ..auto = auto;
     PointInput? input;
     if (tool != null && !_guard(() => input = parsePointInput(t, evaluate, single: tool.valueExpect))) {
       notifyListeners();
@@ -663,9 +681,11 @@ class DraftController extends ChangeNotifier {
           tool.point((last ?? const Point2(0, 0)) + delta);
         case DistanceInput(:final distance):
           // Direct distance along the tracked direction when tracking holds it.
+          tool.tracked = _tracked != null;
           tool.value(distance, effective);
         case null:
           // A word: neither option nor alias; maybe a variable, as a distance.
+          tool.tracked = _tracked != null;
           tool.value(evaluate(t, tool.valueExpect), effective);
       }
     });
@@ -706,7 +726,8 @@ class DraftController extends ChangeNotifier {
     return false;
   }
 
-  void toggle({bool? osnap, bool? ortho, bool? polar, bool? gridSnap}) {
+  void toggle({bool? osnap, bool? ortho, bool? polar, bool? gridSnap, bool? auto}) {
+    if (auto != null) this.auto = auto;
     if (osnap != null) this.osnap = osnap;
     if (ortho != null) {
       this.ortho = ortho;

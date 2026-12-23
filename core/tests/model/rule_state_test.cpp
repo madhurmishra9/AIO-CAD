@@ -83,6 +83,15 @@ TEST(RuleState, NamesRedundantAndBrokenConstraints) {
   ASSERT_EQ(s.redundant.size(), 1u);
   EXPECT_EQ(s.redundant[0].rule, again);
   EXPECT_EQ(s.redundant[0].impliedBy.size(), 2u);
+  b.edit([&] { b.d.remove(again); });
+  // Opposite sides of a rectangle are equal, though the gradient of that is zero.
+  const EntityId equal = b.rule("equal", {{b.top, ""}, {b.bottom, ""}});
+  s = states.analyse(b.d);
+  ASSERT_EQ(s.redundant.size(), 1u);
+  EXPECT_EQ(s.redundant[0].rule, equal);
+  EXPECT_GE(s.redundant[0].impliedBy.size(), 4u);
+  EXPECT_EQ(s.dof, 0);
+  b.edit([&] { b.d.remove(equal); });
 
   // A file made elsewhere, whose geometry doesn't fit its constraints.
   auto all = b.d.snapshot();

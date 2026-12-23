@@ -326,6 +326,77 @@ class TrimExtendTool extends DraftTool {
   List<Preview> preview(Point2 cursor) => const [];
 }
 
+/// Breaks polylines into lines and arcs, and blocks into their objects. Constraints stay with the
+/// pieces they are about.
+class ExplodeTool extends SelectionTool {
+  ExplodeTool(super.host) {
+    if (!selecting) selected();
+  }
+
+  @override
+  DraftToolKind get kind => DraftToolKind.explode;
+  @override
+  String get name => l.toolExplode;
+  @override
+  String get prompt => selectPrompt;
+  @override
+  Point2? get lastPoint => null;
+
+  @override
+  void selected() {
+    final ids = [
+      for (final id in objects)
+        if (const {'polyline', 'insert'}.contains(doc.entityType(id))) id,
+    ];
+    finish();
+    if (ids.isEmpty) throw StateError(l.draftNothingToExplode);
+    host.session.selection = host.session.edit(name, () => doc.explode(ids));
+  }
+
+  @override
+  void point(Point2 p) {}
+
+  @override
+  List<Preview> preview(Point2 cursor) => const [];
+}
+
+/// Adds a corner to a polyline where it is clicked, or removes the one nearest the click.
+class VertexTool extends DraftTool {
+  VertexTool(super.host, {required this.add});
+
+  final bool add;
+
+  @override
+  DraftToolKind get kind => add ? DraftToolKind.addVertex : DraftToolKind.removeVertex;
+  @override
+  String get name => add ? l.toolAddVertex : l.toolRemoveVertex;
+  @override
+  String get prompt => add ? l.promptAddVertex : l.promptRemoveVertex;
+  @override
+  Point2? get lastPoint => null;
+  @override
+  bool get picksEntity => true;
+
+  @override
+  void pickEntity(int id, Point2 at) {
+    if (doc.entityType(id) != 'polyline') throw StateError(l.draftPickPolyline);
+    host.session.edit(name, () {
+      if (add) {
+        doc.insertVertex(id, at);
+      } else {
+        doc.removeVertex(id, int.parse(doc.nearestPart(id, at).part.substring(1)));
+      }
+    });
+    host.session.selection = [id]; // its grips show the corners
+  }
+
+  @override
+  void point(Point2 p) {}
+
+  @override
+  List<Preview> preview(Point2 cursor) => const [];
+}
+
 /// Fillet: [Radius] option, then two objects.
 class FilletTool extends DraftTool {
   FilletTool(super.host);

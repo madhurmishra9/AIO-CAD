@@ -11,6 +11,7 @@
 
 #include "document/geometry.h"
 #include "document/measure.h"
+#include "document/snapshot.h"
 
 namespace aiocad::doc {
 
@@ -31,52 +32,39 @@ RuleDrag::RuleDrag(const Document& d, EntityId id, const std::string& grip, cons
   if (!part) throw Error(ErrorKind::InvalidArgument, "'" + grip + "' isn't a grip");
   grip_ = *part;
 
-  // One state of the document, however long this takes.
-  std::vector<Entity> all;
-  do {
-    revision_ = d.revision();
-    all = d.snapshot();
-  } while (d.revision() != revision_);
-  std::map<EntityId, const Entity*> byId;
-  for (const Entity& e : all) {
-    byId[e.id] = &e;
-    if (const Anchors* as = anchorsOf(e)) {
-      for (const Anchor& a : *as) holders_[a.id].insert(e.id);
-    }
-  }
-  view_.holders = [this](EntityId i) {
-    const auto it = holders_.find(i);
-    return it == holders_.end() ? std::set<EntityId>{} : it->second;
-  };
-  view_.find = [&byId](EntityId i) -> const Entity* {
-    const auto it = byId.find(i);
-    return it == byId.end() ? nullptr : it->second;
-  };
-  const std::vector<EntityId> group = connectedRules(view_, id);
-  if (!byId.count(id) || group.empty()) throw Error(ErrorKind::InvalidArgument, "nothing constrains #" + std::to_string(id));
+  const Snapshot now(d);
+  revision_ = now.revision();
+  const RuleView& all = now.view();
+  const std::vector<EntityId> group = connectedRules(all, id);
+  if (!all.find(id) || group.empty()) throw Error(ErrorKind::InvalidArgument, "nothing constrains #" + std::to_string(id));
   // From here on only the group matters.
   const auto keep = [&](EntityId i) {
-    if (const Entity* e = view_.find(i)) entities_.emplace(i, *e);
+    if (const Entity* e = all.find(i)) entities_.emplace(i, *e);
   };
   for (EntityId r : group) {
     keep(r);
-    for (const Anchor& a : *anchorsOf(*byId.at(r))) {
-      if (entities_.count(a.id)) continue;
-      const Entity& e = *byId.at(a.id);
+    for (const Anchor& a : *anchorsOf(*all.find(r))) {
+      if (holders_.count(a.id)) continue;
+      const Entity& e = *all.find(a.id);
       keep(a.id);
+      holders_[a.id] = all.holders(a.id);
       if (const auto l = e.props.find("layer"); l != e.props.end()) keep(std::get<Ref>(l->second).id);
-      for (EntityId h : view_.holders(a.id)) {
-        const Entity& on = *byId.at(h);
+      for (EntityId h : holders_[a.id]) {
+        const Entity& on = *all.find(h);
         if (on.type != "dimension") continue;
         keep(h);
         for (const Anchor& b : *anchorsOf(on)) keep(b.id);  // its other end may be elsewhere
       }
     }
   }
-  view_.find = [this](EntityId i) -> const Entity* {
-    const auto it = entities_.find(i);
-    return it == entities_.end() ? nullptr : &it->second;
-  };
+  view_ = {[this](EntityId i) -> const Entity* {
+             const auto it = entities_.find(i);
+             return it == entities_.end() ? nullptr : &it->second;
+           },
+           [this](EntityId i) {
+             const auto it = holders_.find(i);
+             return it == holders_.end() ? std::set<EntityId>{} : it->second;
+           }};
 
   sketch_ = std::make_unique<RuleSketch>(group, view_);
   sketch_->complete();

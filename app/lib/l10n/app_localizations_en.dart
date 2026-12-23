@@ -1817,6 +1817,88 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dragHeld => 'Its constraints hold it where it is.';
 
   @override
+  String get autoToggle => 'Constrain while drawing: snapped ends stay together, straight lines stay straight';
+
+  @override
+  String get toolAutoConstrain => 'Constrain automatically';
+
+  @override
+  String get toolAutoConstrainTip =>
+      'Constrain automatically (AUTOCONSTRAIN, GCAUTO): find what a selection nearly keeps';
+
+  @override
+  String get promptAutoConstrain => 'Choose what to add';
+
+  @override
+  String get toolExplode => 'Explode';
+
+  @override
+  String get toolExplodeTip => 'Explode (X): polylines into lines and arcs, blocks into their objects';
+
+  @override
+  String get toolAddVertex => 'Add corner';
+
+  @override
+  String get toolAddVertexTip => 'Add corner (AV): click a polyline where the corner goes';
+
+  @override
+  String get toolRemoveVertex => 'Remove corner';
+
+  @override
+  String get toolRemoveVertexTip => 'Remove corner (RV): click a polyline near the corner';
+
+  @override
+  String get promptAddVertex => 'Click a polyline where the new corner goes';
+
+  @override
+  String get promptRemoveVertex => 'Click a polyline near the corner to remove';
+
+  @override
+  String get draftPickPolyline => 'Pick a polyline';
+
+  @override
+  String get draftNothingToExplode => 'Only polylines and blocks can be exploded';
+
+  @override
+  String get autoRulesTitle => 'Constrain automatically';
+
+  @override
+  String get autoRulesDistance => 'Ends touch within';
+
+  @override
+  String get autoRulesAngle => 'Directions match within';
+
+  @override
+  String get autoRulesNone => 'Nothing to add: the selection isn\'t close to any constraint it doesn\'t have yet.';
+
+  @override
+  String autoRulesAdd(int n) {
+    String _temp0 = intl.Intl.pluralLogic(n, locale: localeName, other: 'Add $n', one: 'Add 1', zero: 'Add');
+    return '$_temp0';
+  }
+
+  @override
+  String get autoRulesMoves => 'Adding them moves the geometry a little, so that they hold exactly.';
+
+  @override
+  String get lostRulesTitle => 'Remove constraints?';
+
+  @override
+  String lostRulesMessage(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other:
+          '$n constraints are on these objects. Objects in a block can\'t have constraints, so they will be removed.',
+      one: '1 constraint is on these objects. Objects in a block can\'t have constraints, so it will be removed.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get lostRulesAction => 'Remove and make block';
+
+  @override
   String rulesRemoved(int n) {
     String _temp0 = intl.Intl.pluralLogic(
       n,

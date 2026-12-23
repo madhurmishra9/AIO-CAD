@@ -656,6 +656,60 @@ void main() {
     expect(find.byKey(const Key('commandBar')), findsNothing);
   }, skip: engineSkip);
 
+  testWidgets('Constrain automatically lists what it found; Auto is a toggle', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    s.mode = WorkMode.draft;
+    await settle(tester);
+    final ids = s.edit('draw', () {
+      int line(Point2 a, Point2 b) {
+        final id = doc.createEntity('line');
+        doc.setPoint(id, 'start', a);
+        doc.setPoint(id, 'end', b);
+        return id;
+      }
+
+      return [
+        line(const Point2(0, 0), const Point2(100, 0.4)),
+        line(const Point2(100.2, 0), const Point2(150, 60)),
+      ];
+    });
+    s.selection = ids;
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('commandField')), 'gcauto');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(find.text('Add 2'), findsOneWidget);
+    // Without one kind it searches again; the row stays to switch it back on.
+    await tester.tap(find.byKey(const Key('rules:horizontal')));
+    await settle(tester);
+    expect(find.text('Add 1'), findsOneWidget);
+    expect(find.byKey(const Key('rules:horizontal')), findsOneWidget);
+    // A tighter tolerance finds nothing.
+    await tester.enterText(find.byKey(const Key('rulesDistance')), '0.1');
+    await settle(tester);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('rulesAdd'))).onPressed, isNull);
+    await tester.enterText(find.byKey(const Key('rulesDistance')), '0.5');
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('rulesAdd')));
+    await settle(tester);
+    expect([for (final id in doc.list('constraint')) doc.getString(id, 'kind')], ['coincident']);
+    expect(find.byKey(const Key('rulesAdd')), findsNothing);
+
+    // Auto: a rectangle typed in keeps its shape.
+    await tester.tap(find.byKey(const Key('toggle-autoRules')));
+    await settle(tester);
+    for (final text in ['rec', '0,100', '80,150']) {
+      await tester.enterText(find.byKey(const Key('commandField')), text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+    expect(doc.list('constraint'), hasLength(5));
+  }, skip: engineSkip);
+
   testWidgets('Constraints: chips that fit the selection, glyphs, the state, delete', (tester) async {
     final semantics = tester.ensureSemantics();
     final app = await start(tester);

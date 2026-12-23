@@ -453,6 +453,13 @@ class _CommandBarState extends State<CommandBar> {
                         on: d.gridSnap,
                         onChanged: (v) => d.toggle(gridSnap: v),
                       ),
+                      _Toggle(
+                        keyName: 'autoRules',
+                        icon: Icons.add_link,
+                        tooltip: l.autoToggle,
+                        on: d.auto,
+                        onChanged: (v) => d.toggle(auto: v),
+                      ),
                     ];
                     final fixed = (widget.compact ? 48.0 : 0.0) + toggles.length * 40.0;
                     final readout = showField && !widget.compact && box.maxWidth - fixed - 170 >= 120;
@@ -610,6 +617,12 @@ List<ToolEntry> constrainTools(AppLocalizations l) => [
       label: ruleLabel(l, ruleOfTool[kind]!),
       tip: l.toolRuleTip(ruleLabel(l, ruleOfTool[kind]!), command),
     ),
+  (
+    kind: DraftToolKind.autoConstrain,
+    icon: Icons.auto_fix_high,
+    label: l.toolAutoConstrain,
+    tip: l.toolAutoConstrainTip,
+  ),
   (kind: DraftToolKind.driveLinear, icon: Icons.space_bar, label: l.toolDriveLinear, tip: l.toolDriveLinearTip),
   (kind: DraftToolKind.driveAligned, icon: Icons.call_made, label: l.toolDriveAligned, tip: l.toolDriveAlignedTip),
   (kind: DraftToolKind.driveAngular, icon: Icons.square_foot, label: l.toolDriveAngular, tip: l.toolDriveAngularTip),
@@ -707,6 +720,14 @@ List<ToolEntry> modifyTools(AppLocalizations l) => [
   (kind: DraftToolKind.trim, icon: Icons.content_cut, label: l.toolTrim, tip: l.toolTrimTip),
   (kind: DraftToolKind.extend, icon: Icons.east, label: l.toolExtend, tip: l.toolExtendTip),
   (kind: DraftToolKind.fillet, icon: Icons.rounded_corner, label: l.toolFillet, tip: l.toolFilletTip),
+  (kind: DraftToolKind.explode, icon: Icons.call_split, label: l.toolExplode, tip: l.toolExplodeTip),
+  (kind: DraftToolKind.addVertex, icon: Icons.add_location_alt_outlined, label: l.toolAddVertex, tip: l.toolAddVertexTip),
+  (
+    kind: DraftToolKind.removeVertex,
+    icon: Icons.wrong_location_outlined,
+    label: l.toolRemoveVertex,
+    tip: l.toolRemoveVertexTip,
+  ),
   (kind: DraftToolKind.erase, icon: Icons.delete_outline, label: l.toolErase, tip: l.toolEraseTip),
 ];
 

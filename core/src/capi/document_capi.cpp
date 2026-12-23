@@ -6,6 +6,7 @@
 #include "capi/guard.h"
 #include "capi/handles.h"
 #include "document/anchors.h"
+#include "document/infer.h"
 #include "document/suggest.h"
 #include "draw2d/dimension.h"
 #include "expr/expr.h"
@@ -112,6 +113,19 @@ int32_t ac_document_suggest_rules(const ac_document* d, const uint64_t* ids, siz
       text += "\n";
     }
     copyOut(text, buf, capacity, out_len);
+  });
+}
+
+int32_t ac_document_add_fitting_rules(ac_document* d, const char* rules, size_t* out_added) {
+  if (!rules) return fail(AC_ERR_INVALID_ARGUMENT, "rules is null");
+  return withDoc(d, [&] {
+    const std::vector<doc::NewRule> fit = doc::fittingRules(d->impl->pendingView(), doc::parseRules(rules), 1e-6);
+    for (const doc::NewRule& r : fit) {
+      const doc::EntityId id = d->impl->create("constraint");
+      d->impl->set(id, "kind", r.kind);
+      d->impl->set(id, "anchors", r.anchors);
+    }
+    if (out_added) *out_added = fit.size();
   });
 }
 

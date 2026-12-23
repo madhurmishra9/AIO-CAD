@@ -373,8 +373,10 @@ class Model {
         if (!record && !std::binary_search(independent.begin(), independent.end(), i)) continue;
         Eigen::VectorXd v = jac.row(i).transpose();
         const double size = v.norm();
+        // PlaneGCS gives equal lengths a gradient of 1e-10 where it is zero.
+        const bool some = size > 1e-8 && std::isfinite(size);
         Eigen::VectorXd c = Eigen::VectorXd::Zero(rank);
-        if (size > 1e-12 && std::isfinite(size)) {
+        if (some) {
           v /= size;
           for (int pass = 0; pass < 2; ++pass) {
             const Eigen::VectorXd d = q.leftCols(rank).transpose() * v;
@@ -382,7 +384,7 @@ class Model {
             c += d;
           }
         }
-        const double left = size > 1e-12 && std::isfinite(size) ? v.norm() : 0;
+        const double left = some ? v.norm() : 0;
         if (left > 1e-7 && rank < q.cols()) {
           q.col(rank) = v / left;
           l.row(rank).head(rank) = c.transpose();
@@ -391,7 +393,17 @@ class Model {
           ++rank;
         } else if (record) {
           std::set<int> by;
-          if (rank > 0 && size > 1e-12) {
+          if (const int rule = rows_[size_t(i)].rule; !some && rule >= 0 && s_.rules[size_t(rule)].rule == Rule::Equal) {
+            // The lengths are the same by the values the lines' points share: name what shares them.
+            const auto slots = slotsOf(s_.rules[size_t(rule)]);
+            for (auto a = slots.begin(); a != slots.end(); ++a) {
+              for (auto b = std::next(a); b != slots.end(); ++b) {
+                if (classOf_[size_t(*a)] != classOf_[size_t(*b)]) continue;
+                for (int e : path(int(*a), int(*b))) by.insert(e);
+              }
+            }
+          }
+          if (rank > 0 && some) {
             const Eigen::VectorXd k =
                 l.topLeftCorner(rank, rank).transpose().template triangularView<Eigen::Upper>().solve(c);
             for (Eigen::Index t = 0; t < rank; ++t) {

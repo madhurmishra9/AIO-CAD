@@ -135,6 +135,12 @@ AC_API int32_t ac_document_strict_rules(ac_document* doc);
  */
 AC_API int32_t ac_document_suggest_rules(const ac_document* doc, const uint64_t* ids, size_t count, char* buf,
                                          size_t capacity, size_t* out_len);
+/**
+ * In an open transaction: add those of `rules` (lines as ac_document_suggest_rules gives them) that
+ * hold as things are and say something new. *out_added (may be NULL): how many. For constraints
+ * that come with drawing something; the rest are left out without an error.
+ */
+AC_API int32_t ac_document_add_fitting_rules(ac_document* doc, const char* rules, size_t* out_added);
 /** The part of an entity nearest (x, y), as in anchors: a point of it or, with curve != 0, a
  * line, circle, arc or ellipse. AC_ERR_INVALID_ARGUMENT if it has none. */
 AC_API int32_t ac_document_nearest_part(const ac_document* doc, uint64_t id, double x, double y, int32_t curve,
@@ -441,6 +447,14 @@ AC_API int32_t ac_job_load_bytes(const uint8_t* data, size_t size, ac_job_callba
  * reads see the document as it was and edits fail with AC_ERR_STATE. Cancelling discards the
  * edit. */
 AC_API int32_t ac_job_commit(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
+/**
+ * Find the constraints that geometry nearly keeps: ends within `distance` (mm) touch, directions
+ * within `angle` degrees are the same, and so on. `skip`: constraint kinds not to look for,
+ * separated by spaces (may be NULL). The result (ac_job_report) has lines like
+ * ac_document_suggest_rules. They can all be added together; that moves geometry a little.
+ */
+AC_API int32_t ac_job_infer_rules(ac_document* doc, const uint64_t* ids, size_t count, double distance, double angle,
+                                  const char* skip, ac_job_callback cb, void* user_data, ac_job** out);
 /**
  * The state of the constraints. The report (ac_job_report) is JSON: "revision", "dof" (degrees of
  * freedom), "groups", "skipped" (groups too large to analyse), entity ids in "free", "full" (fully

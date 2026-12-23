@@ -24,6 +24,7 @@ import 'dxf_ui.dart';
 import 'draft_panels.dart';
 import 'panels.dart';
 import 'pdf_ui.dart';
+import 'rules_dialog.dart';
 import 'start_screen.dart';
 
 /// Layout breakpoints (logical pixels): phones below [_tablet], side panels from [_tablet].
@@ -76,6 +77,15 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
 
   @override
   Future<HatchFill?> askHatchFill(HatchFill current) => showHatchDialog(context, current);
+
+  @override
+  Future<List<RuleSuggestion>?> reviewRules(List<int> ids) => showRulesDialog(context, s, ids);
+
+  @override
+  Future<bool> confirmLostRules(int n) {
+    final l = AppLocalizations.of(context);
+    return confirm(context, title: l.lostRulesTitle, message: l.lostRulesMessage(n), action: l.lostRulesAction);
+  }
 
   @override
   Future<LibraryPick?> pickLibraryItem({required bool symbols}) async {

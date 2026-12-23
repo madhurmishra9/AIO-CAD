@@ -3372,6 +3372,144 @@ abstract class AppLocalizations {
   /// **'Its constraints hold it where it is.'**
   String get dragHeld;
 
+  /// No description provided for @autoToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Constrain while drawing: snapped ends stay together, straight lines stay straight'**
+  String get autoToggle;
+
+  /// No description provided for @toolAutoConstrain.
+  ///
+  /// In en, this message translates to:
+  /// **'Constrain automatically'**
+  String get toolAutoConstrain;
+
+  /// No description provided for @toolAutoConstrainTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Constrain automatically (AUTOCONSTRAIN, GCAUTO): find what a selection nearly keeps'**
+  String get toolAutoConstrainTip;
+
+  /// No description provided for @promptAutoConstrain.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose what to add'**
+  String get promptAutoConstrain;
+
+  /// No description provided for @toolExplode.
+  ///
+  /// In en, this message translates to:
+  /// **'Explode'**
+  String get toolExplode;
+
+  /// No description provided for @toolExplodeTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Explode (X): polylines into lines and arcs, blocks into their objects'**
+  String get toolExplodeTip;
+
+  /// No description provided for @toolAddVertex.
+  ///
+  /// In en, this message translates to:
+  /// **'Add corner'**
+  String get toolAddVertex;
+
+  /// No description provided for @toolAddVertexTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Add corner (AV): click a polyline where the corner goes'**
+  String get toolAddVertexTip;
+
+  /// No description provided for @toolRemoveVertex.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove corner'**
+  String get toolRemoveVertex;
+
+  /// No description provided for @toolRemoveVertexTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove corner (RV): click a polyline near the corner'**
+  String get toolRemoveVertexTip;
+
+  /// No description provided for @promptAddVertex.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a polyline where the new corner goes'**
+  String get promptAddVertex;
+
+  /// No description provided for @promptRemoveVertex.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a polyline near the corner to remove'**
+  String get promptRemoveVertex;
+
+  /// No description provided for @draftPickPolyline.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a polyline'**
+  String get draftPickPolyline;
+
+  /// No description provided for @draftNothingToExplode.
+  ///
+  /// In en, this message translates to:
+  /// **'Only polylines and blocks can be exploded'**
+  String get draftNothingToExplode;
+
+  /// No description provided for @autoRulesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Constrain automatically'**
+  String get autoRulesTitle;
+
+  /// No description provided for @autoRulesDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Ends touch within'**
+  String get autoRulesDistance;
+
+  /// No description provided for @autoRulesAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'Directions match within'**
+  String get autoRulesAngle;
+
+  /// No description provided for @autoRulesNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to add: the selection isn\'t close to any constraint it doesn\'t have yet.'**
+  String get autoRulesNone;
+
+  /// No description provided for @autoRulesAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =0{Add} =1{Add 1} other{Add {n}}}'**
+  String autoRulesAdd(int n);
+
+  /// No description provided for @autoRulesMoves.
+  ///
+  /// In en, this message translates to:
+  /// **'Adding them moves the geometry a little, so that they hold exactly.'**
+  String get autoRulesMoves;
+
+  /// No description provided for @lostRulesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove constraints?'**
+  String get lostRulesTitle;
+
+  /// No description provided for @lostRulesMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 constraint is on these objects. Objects in a block can\'t have constraints, so it will be removed.} other{{n} constraints are on these objects. Objects in a block can\'t have constraints, so they will be removed.}}'**
+  String lostRulesMessage(int n);
+
+  /// No description provided for @lostRulesAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove and make block'**
+  String get lostRulesAction;
+
   /// No description provided for @rulesRemoved.
   ///
   /// In en, this message translates to:

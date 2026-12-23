@@ -8,6 +8,7 @@
 #include "document/anchors.h"
 #include "document/constraints.h"
 #include "document/geometry.h"
+#include "document/snapshot.h"
 
 namespace aiocad::doc {
 
@@ -153,27 +154,14 @@ RuleState analyseGroup(const std::vector<EntityId>& rules, const std::set<Entity
 
 RuleState RuleStates::analyse(const Document& d, const std::function<bool()>& cancelled) {
   std::lock_guard lock(mutex_);
+  const Snapshot now(d);
+  const RuleView& view = now.view();
   RuleState out;
-  out.revision = d.revision();  // read first: at worst the state is newer than it says
-  const std::vector<Entity> all = d.snapshot();
-  std::unordered_map<EntityId, const Entity*> byId;
-  std::unordered_map<EntityId, std::set<EntityId>> holders;
-  byId.reserve(all.size());
+  out.revision = now.revision();
   std::vector<EntityId> rules;
-  for (const Entity& e : all) {
-    byId[e.id] = &e;
-    if (!e.props.count("anchors") || !isRule(e)) continue;
-    rules.push_back(e.id);
-    for (const auto& a : anchorsOf(e)) holders[a.id].insert(e.id);
+  for (const Entity& e : now.entities()) {
+    if (e.props.count("anchors") && isRule(e)) rules.push_back(e.id);
   }
-  const RuleView view{[&](EntityId id) -> const Entity* {
-                        const auto it = byId.find(id);
-                        return it == byId.end() ? nullptr : it->second;
-                      },
-                      [&](EntityId id) {
-                        const auto it = holders.find(id);
-                        return it == holders.end() ? std::set<EntityId>{} : it->second;
-                      }};
   std::map<EntityId, Group> kept;
   std::set<EntityId> seen;
   for (EntityId seed : rules) {

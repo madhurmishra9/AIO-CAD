@@ -167,6 +167,36 @@ class AiocadCoreBindings {
   late final _ac_document_abort = _ac_document_abortPtr
       .asFunction<void Function(ffi.Pointer<ac_document>)>();
 
+  /// In an open transaction: add those of `rules` (lines as ac_document_suggest_rules gives them) that
+  /// hold as things are and say something new. *out_added (may be NULL): how many. For constraints
+  /// that come with drawing something; the rest are left out without an error.
+  int ac_document_add_fitting_rules(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> rules,
+    ffi.Pointer<ffi.Size> out_added,
+  ) {
+    return _ac_document_add_fitting_rules(doc, rules, out_added);
+  }
+
+  late final _ac_document_add_fitting_rulesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_add_fitting_rules');
+  late final _ac_document_add_fitting_rules = _ac_document_add_fitting_rulesPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   int ac_document_add_listener(
     ffi.Pointer<ac_document> doc,
     ac_document_callback cb,
@@ -2746,6 +2776,65 @@ class AiocadCoreBindings {
         int Function(
           ffi.Pointer<ffi.Uint8>,
           int,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
+  /// Find the constraints that geometry nearly keeps: ends within `distance` (mm) touch, directions
+  /// within `angle` degrees are the same, and so on. `skip`: constraint kinds not to look for,
+  /// separated by spaces (may be NULL). The result (ac_job_report) has lines like
+  /// ac_document_suggest_rules. They can all be added together; that moves geometry a little.
+  int ac_job_infer_rules(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    double distance,
+    double angle,
+    ffi.Pointer<ffi.Char> skip,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_infer_rules(
+      doc,
+      ids,
+      count,
+      distance,
+      angle,
+      skip,
+      cb,
+      user_data,
+      out,
+    );
+  }
+
+  late final _ac_job_infer_rulesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_infer_rules');
+  late final _ac_job_infer_rules = _ac_job_infer_rulesPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          double,
+          double,
+          ffi.Pointer<ffi.Char>,
           ac_job_callback,
           ffi.Pointer<ffi.Void>,
           ffi.Pointer<ffi.Pointer<ac_job>>,

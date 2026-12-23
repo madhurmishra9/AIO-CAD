@@ -13,6 +13,16 @@ final class RuleSuggestion {
   const RuleSuggestion(this.kind, this.each);
   final String kind;
   final List<List<Anchor>> each;
+
+  /// The engine's text: a line per kind, tabs between its constraints.
+  static List<RuleSuggestion> parse(String text) => [
+        for (final line in text.split('\n'))
+          if (line.split('\t') case [final kind, ...final each] when each.isNotEmpty)
+            RuleSuggestion(kind, [for (final a in each) Anchor.parseList(a)]),
+      ];
+  static String format(List<RuleSuggestion> rules) => [
+        for (final r in rules) [r.kind, for (final a in r.each) a.join(' ')].join('\t'),
+      ].join('\n');
 }
 
 /// Where a constraint's glyph goes (world mm). A constraint can have several.
@@ -81,6 +91,34 @@ extension DocumentRules on AiocadDocument {
   /// Does a constraint or driving dimension hold [id]?
   bool isConstrained(int id) => core.raw.ac_document_is_constrained(handle, id) != 0;
 
+  /// Adds, in the open transaction, those of [rules] that hold as things are and say something
+  /// new: constraints that come with drawing something. Returns how many.
+  int addFittingRules(List<RuleSuggestion> rules) => using((arena) {
+        final n = arena<Size>();
+        core.check(core.raw.ac_document_add_fitting_rules(
+            handle, RuleSuggestion.format(rules).toNativeUtf8(allocator: arena).cast(), n));
+        return n.value;
+      });
+
+  /// Finds the constraints that [ids] nearly keep: ends within [distance] mm touch, directions
+  /// within [angle] degrees are the same, and so on. [skip]: kinds not to look for. They can be
+  /// added together, which moves the geometry a little.
+  AiocadJob<List<RuleSuggestion>> inferRules(List<int> ids,
+          {required double distance, required double angle, Set<String> skip = const {}}) =>
+      AiocadJob.start(
+        core,
+        (cb, out) => using((arena) {
+          final p = arena<Uint64>(ids.isEmpty ? 1 : ids.length);
+          for (var i = 0; i < ids.length; i++) {
+            p[i] = ids[i];
+          }
+          final kinds = skip.join(' ').toNativeUtf8(allocator: arena).cast<Char>();
+          return core.raw.ac_job_infer_rules(handle, p, ids.length, distance, angle, kinds, cb, nullptr, out);
+        }),
+        (core, job) =>
+            RuleSuggestion.parse(core.readString((b, c, l) => core.raw.ac_job_report(job, b, c, l))),
+      );
+
   /// The constraints that fit [ids], best first; ones that exist already are left out.
   List<RuleSuggestion> suggestRules(List<int> ids) => using((arena) {
         final p = arena<Uint64>(ids.isEmpty ? 1 : ids.length);
@@ -89,11 +127,7 @@ extension DocumentRules on AiocadDocument {
         }
         final text = core
             .readString((buf, cap, len) => core.raw.ac_document_suggest_rules(handle, p, ids.length, buf, cap, len));
-        return [
-          for (final line in text.split('\n'))
-            if (line.split('\t') case [final kind, ...final each] when each.isNotEmpty)
-              RuleSuggestion(kind, [for (final a in each) Anchor.parseList(a)]),
-        ];
+        return RuleSuggestion.parse(text);
       });
 
   /// The part of [id] nearest [at]: a point of it or, with [curve], a line, circle, arc or
