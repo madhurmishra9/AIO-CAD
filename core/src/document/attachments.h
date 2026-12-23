@@ -34,8 +34,12 @@ void scaleDrivers(Document& d, const std::set<EntityId>& ids, double s);
 // `old` belongs to now (nullopt: none). Constraints that lost their part or no longer hold go;
 // a dimension that would no longer be right stops driving and shows what it measures.
 using Survivor = std::function<std::optional<Anchor>(const Part&)>;
-void reattach(Document& d, const Entity& old, const Survivor& now);
+// `pieces` is all that is left of it: hatches bounded by `old` are bounded by those.
+void reattach(Document& d, const Entity& old, const Survivor& now, const std::vector<EntityId>& pieces);
 // The same for an edit that left `pieces` (the first one is the main one).
 void reattach(Document& d, const Entity& old, const std::vector<EntityId>& pieces);
+
+// `joint` now joins `a` and `b`: it is part of the boundary of hatches that both bound.
+void extendBoundaries(Document& d, EntityId a, EntityId b, EntityId joint);
 
 }  // namespace aiocad::doc::edit

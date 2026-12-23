@@ -147,6 +147,9 @@ AC_API int32_t ac_document_nearest_part(const ac_document* doc, uint64_t id, dou
                                         char* buf, size_t capacity, size_t* out_len);
 /** 1 if a constraint or driving dimension holds the entity, else 0. */
 AC_API int32_t ac_document_is_constrained(const ac_document* doc, uint64_t id);
+/** Does a hatch follow the objects around it? 0: it isn't attached to any, 1: yes, 2: they no longer
+ * close, so it keeps its last shape. 0 for other entities. */
+AC_API int32_t ac_document_hatch_state(const ac_document* doc, uint64_t id);
 /** Where a part of an entity is, as in anchors ("start", "v3"). AC_ERR_INVALID_ARGUMENT if the part
  * isn't a point of it. */
 AC_API int32_t ac_document_anchor_point(const ac_document* doc, uint64_t id, const char* part, double* out_x,

@@ -81,7 +81,8 @@ class RuleMonitor extends ChangeNotifier {
   void _done(AiocadJob<RuleState> job, RuleState state) {
     if (_disposed || job != _job) return;
     _job = null;
-    final quiet = state.groups == 0 && _state.groups == 0;
+    bool nothing(RuleState s) => s.groups == 0 && s.glyphs.isEmpty;
+    final quiet = nothing(state) && nothing(_state);
     _state = state;
     if (!quiet) {
       _tint();

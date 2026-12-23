@@ -710,6 +710,47 @@ void main() {
     expect(doc.list('constraint'), hasLength(5));
   }, skip: engineSkip);
 
+  testWidgets('A hatch follows its boundary, says when that is open, and can be detached', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    s.mode = WorkMode.draft;
+    const corners = [Point2(0, 0), Point2(80, 0), Point2(80, -60), Point2(0, -60)];
+    final sides = s.edit('Draw', () {
+      return [
+        for (var i = 0; i < 4; i++)
+          () {
+            final id = doc.createEntity('line');
+            doc.setPoint(id, 'start', corners[i]);
+            doc.setPoint(id, 'end', corners[(i + 1) % 4]);
+            return id;
+          }(),
+      ];
+    });
+    final hatch = s.edit('Hatch', () => doc.hatchAt(const Point2(40, -30), const HatchFill(), tolerance: 0.1));
+    s.selection = [hatch];
+    await settle(tester);
+    expect(find.text('Follows 4 objects'), findsOneWidget);
+    expect(find.byKey(Key('glyph-$hatch')), findsNothing);
+    s.edit('Move', () {
+      doc.setPoint(sides[1], 'start', const Point2(120, 0));
+      doc.setPoint(sides[1], 'end', const Point2(120, -60));
+    });
+    await settle(tester);
+    expect(doc.hatchState(hatch), HatchState.open);
+    expect(find.text("The hatch's boundary is open, so it keeps its last shape"), findsOneWidget);
+    expect(find.byKey(Key('glyph-$hatch')), findsOneWidget);
+    s.undo();
+    await settle(tester);
+    expect(find.byKey(Key('glyph-$hatch')), findsNothing);
+    await tester.tap(find.byKey(Key('hatchDetach-$hatch')));
+    await settle(tester);
+    expect(doc.hatchState(hatch), HatchState.free);
+    expect(find.byKey(Key('hatchDetach-$hatch')), findsNothing);
+  }, skip: engineSkip);
+
   testWidgets('Constraints: chips that fit the selection, glyphs, the state, delete', (tester) async {
     final semantics = tester.ensureSemantics();
     final app = await start(tester);

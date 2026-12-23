@@ -72,6 +72,8 @@ class Document {
   std::vector<EntityId> list(std::string_view type = {}) const;  // ascending ids
   // Does a constraint or driving dimension hold this entity?
   bool constrained(EntityId id) const;
+  // Does a hatch follow its boundary? Free for anything else.
+  HatchState hatchState(EntityId id) const;
   std::vector<Entity> snapshot() const;                           // all entities, ascending ids
   size_t size() const;
   EntityId nextId() const;

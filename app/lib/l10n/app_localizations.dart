@@ -3390,6 +3390,24 @@ abstract class AppLocalizations {
   /// **'Constrain automatically (AUTOCONSTRAIN, GCAUTO): find what a selection nearly keeps'**
   String get toolAutoConstrainTip;
 
+  /// No description provided for @hatchFollows.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Follows 1 object} other{Follows {count} objects}}'**
+  String hatchFollows(int count);
+
+  /// No description provided for @hatchOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'The hatch\'s boundary is open, so it keeps its last shape'**
+  String get hatchOpen;
+
+  /// No description provided for @hatchDetach.
+  ///
+  /// In en, this message translates to:
+  /// **'Detach from boundary'**
+  String get hatchDetach;
+
   /// No description provided for @promptAutoConstrain.
   ///
   /// In en, this message translates to:

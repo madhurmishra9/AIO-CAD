@@ -87,7 +87,13 @@ final class RuleState {
   final List<RuleGlyph> glyphs;
 }
 
+/// Whether a hatch is attached to objects around it and, if so, whether they still close.
+enum HatchState { free, follows, open }
+
 extension DocumentRules on AiocadDocument {
+  /// Does the hatch [id] follow its boundary?
+  HatchState hatchState(int id) => HatchState.values[core.raw.ac_document_hatch_state(handle, id)];
+
   /// Does a constraint or driving dimension hold [id]?
   bool isConstrained(int id) => core.raw.ac_document_is_constrained(handle, id) != 0;
 

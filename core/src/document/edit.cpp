@@ -8,6 +8,7 @@
 #include <set>
 
 #include "document/attachments.h"
+#include "document/hatching.h"
 #include "document/geometry.h"
 #include "error.h"
 #include "geom2d/edit.h"
@@ -314,14 +315,14 @@ const Entity requireCurve(const Document& d, EntityId id) {
 
 }  // namespace
 
-std::vector<geom2d::Curve> edges(const Document& d, const std::vector<EntityId>& ids, EntityId exclude) {
-  std::vector<geom2d::Curve> out;
-  auto add = [&](const Entity& e) {
-    for (auto& c : curvesOf(e)) out.push_back(std::move(c));
-  };
+namespace {
+
+// The entities behind edges().
+std::vector<Entity> edgeObjects(const Document& d, const std::vector<EntityId>& ids, EntityId exclude) {
+  std::vector<Entity> out;
   if (!ids.empty()) {
     for (EntityId id : ids) {
-      if (id != exclude) add(current(d, id));
+      if (id != exclude) out.push_back(current(d, id));
     }
     return out;
   }
@@ -330,7 +331,17 @@ std::vector<geom2d::Curve> edges(const Document& d, const std::vector<EntityId>&
     auto e = d.getPending(id);
     if (!e || !isCurveType(e->type)) continue;
     if (std::get<Ref>(e->props.at("owner")).id != kNoEntity || !layerVisible(d, *e)) continue;
-    add(*e);
+    out.push_back(std::move(*e));
+  }
+  return out;
+}
+
+}  // namespace
+
+std::vector<geom2d::Curve> edges(const Document& d, const std::vector<EntityId>& ids, EntityId exclude) {
+  std::vector<geom2d::Curve> out;
+  for (const Entity& e : edgeObjects(d, ids, exclude)) {
+    for (auto& c : curvesOf(e)) out.push_back(std::move(c));
   }
   return out;
 }
@@ -485,6 +496,7 @@ EntityId fillet(Document& d, EntityId a, Point pickA, EntityId b, Point pickB, d
       id = d.create("arc");
       for (const auto& [k, v] : propsOf(*f.arc)) d.set(id, k, v);
     }
+    extendBoundaries(d, na, nb, id);
     if (!ruled) return id;
     // Constrained curves stay joined and tangent.
     d.keepExact(id);
@@ -547,7 +559,7 @@ std::vector<EntityId> explodePolyline(Document& d, const Entity& e) {
     if (p.kind == PartKind::Vertex) return corner(p.index);
     if (p.kind == PartKind::Segment && pieces[p.index].id != kNoEntity) return Anchor{pieces[p.index].id, ""};
     return std::nullopt;
-  });
+  }, out);
   if (ruled) {
     std::vector<Piece> chain;
     for (const Piece& p : pieces) {
@@ -655,7 +667,7 @@ size_t insertVertex(Document& d, EntityId polyline, Point pick, const std::strin
       Part now = p;
       if ((p.kind == PartKind::Vertex || p.kind == PartKind::Segment) && p.index > segment) ++now.index;
       return std::optional(Anchor{polyline, partName(now)});
-    });
+    }, {polyline});
     return segment + 1;
   });
 }
@@ -683,44 +695,24 @@ void removeVertex(Document& d, EntityId polyline, size_t index, const std::strin
         if (p.index > index) --now.index;
       }
       return Anchor{polyline, partName(now)};
-    });
+    }, {polyline});
     return true;
   });
 }
 
 namespace {
 
-EntityId newHatch(Document& d, Points v, Numbers loops, const HatchFill& fill) {
+EntityId newHatch(Document& d, Boundary b, const HatchFill& fill) {
   std::string pattern = fill.pattern.empty() ? std::string("SOLID") : fill.pattern;
   std::transform(pattern.begin(), pattern.end(), pattern.begin(), [](unsigned char c) { return char(std::toupper(c)); });
   const EntityId id = d.create("hatch");
-  d.set(id, "vertices", std::move(v));
-  d.set(id, "loops", std::move(loops));
+  d.set(id, "vertices", std::move(b.vertices));
+  d.set(id, "loops", std::move(b.loops));
+  d.set(id, "anchors", std::move(b.anchors));  // it follows these from now on
   d.set(id, "pattern", pattern);
   d.set(id, "scale", fill.scale);
   d.set(id, "angle", fill.angle);
   return id;
-}
-
-// A closed object's outline, bulges kept where it has them.
-Points closedLoop(const Entity& e, double tolerance) {
-  if (e.type == "polyline") {
-    if (!std::get<bool>(e.props.at("closed"))) bad("the polyline isn't closed");
-    return std::get<Points>(e.props.at("vertices"));
-  }
-  if (e.type == "circle") {
-    const Point c = std::get<Point>(e.props.at("centre"));
-    const double r = std::get<double>(e.props.at("radius"));
-    return {{c.x + r, c.y, 1}, {c.x - r, c.y, 1}};
-  }
-  const bool whole = (e.type == "ellipse" && std::fabs(std::get<double>(e.props.at("end_param")) -
-                                                       std::get<double>(e.props.at("start_param"))) >= 360 - 1e-9) ||
-                     (e.type == "spline" && std::get<bool>(e.props.at("closed")));
-  if (!whole) bad("only closed shapes can be hatched: pick inside the area instead");
-  Points out;
-  for (const auto& p : geom2d::tessellate(toCurve(e), std::max(tolerance, 1e-6))) out.push_back({p.x, p.y, 0});
-  if (out.size() > 1 && out.front().x == out.back().x && out.front().y == out.back().y) out.pop_back();
-  return out;
 }
 
 }  // namespace
@@ -728,29 +720,18 @@ Points closedLoop(const Entity& e, double tolerance) {
 EntityId hatchAt(Document& d, const std::vector<EntityId>& boundaries, Point pick, double tolerance,
                  const HatchFill& fill, const std::string& label) {
   if (!std::isfinite(tolerance) || !(tolerance > 0)) bad("the tolerance must be > 0");
-  const auto loops = geom2d::regionAt(edges(d, boundaries, kNoEntity), vec(pick), tolerance);
-  if (!loops) return kNoEntity;
-  Points v;
-  Numbers counts;
-  for (const auto& l : *loops) {
-    for (const auto& p : l) v.push_back({p.x, p.y, 0});
-    counts.push_back(double(l.size()));
-  }
-  return inTransaction(d, label, [&] { return newHatch(d, std::move(v), std::move(counts), fill); });
+  auto b = boundaryAt(edgeObjects(d, boundaries, kNoEntity), vec(pick), tolerance);
+  if (!b) return kNoEntity;
+  return inTransaction(d, label, [&] { return newHatch(d, std::move(*b), fill); });
 }
 
 EntityId hatchObjects(Document& d, const std::vector<EntityId>& ids, double tolerance, const HatchFill& fill,
                       const std::string& label) {
   if (ids.empty()) bad("select the closed shapes to hatch");
-  Points v;
-  Numbers counts;
-  for (EntityId id : ids) {
-    const Points l = closedLoop(current(d, id), tolerance);
-    if (l.size() < 2) bad("a shape is too small to hatch");
-    v.insert(v.end(), l.begin(), l.end());
-    counts.push_back(double(l.size()));
-  }
-  return inTransaction(d, label, [&] { return newHatch(d, std::move(v), std::move(counts), fill); });
+  std::vector<Entity> objects;
+  for (EntityId id : ids) objects.push_back(current(d, id));
+  Boundary b = boundaryOf(objects, tolerance);
+  return inTransaction(d, label, [&] { return newHatch(d, std::move(b), fill); });
 }
 
 }  // namespace aiocad::doc::edit

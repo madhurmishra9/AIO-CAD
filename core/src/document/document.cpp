@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "document/hatching.h"
 #include "document/document.h"
 
 #include <algorithm>
@@ -199,6 +200,16 @@ bool Document::constrained(EntityId id) const {
            const auto e = entities_.find(r);
            return e != entities_.end() && isRule(e->second);
          });
+}
+
+HatchState Document::hatchState(EntityId id) const {
+  std::shared_lock lock(mutex_);
+  const auto find = [&](EntityId i) -> const Entity* {
+    const auto e = entities_.find(i);
+    return e == entities_.end() ? nullptr : &e->second;
+  };
+  const Entity* e = find(id);
+  return e && e->type == "hatch" ? doc::hatchState(*e, find) : HatchState::Free;
 }
 
 SaveSnapshot Document::snapshotForSave() const {
@@ -605,14 +616,49 @@ void Document::followGeometry(Pending& p) const {
     auto c = entities_.find(id);
     return c == entities_.end() ? nullptr : &c->second;
   };
+  const auto before = [&](EntityId id) -> const Entity* {
+    auto c = entities_.find(id);
+    return c == entities_.end() ? nullptr : &c->second;
+  };
   std::set<EntityId> ids;
   for (const auto& [id, e] : p.touched) {
     if (auto h = holders_.find(id); h != holders_.end()) ids.insert(h->second.begin(), h->second.end());
-    if (e && e->type == "dimension") ids.insert(id);
+    if (e && (e->type == "dimension" || e->type == "hatch")) ids.insert(id);
   }
   for (EntityId id : ids) {
     const Entity* e = find(id);
-    if (!e || e->type != "dimension") continue;
+    if (!e) continue;
+    if (e->type == "hatch") {
+      const Entity* old = before(id);
+      if (!old || anchorsOf(*old)->empty() || anchorsOf(*e)->empty()) continue;
+      const auto moved = [&](const Anchor& a) {
+        const Entity *was = before(a.id), *is = find(a.id);
+        return was != is && (!was || !is || was->props != is->props);
+      };
+      const bool own = old->props.at("vertices") != e->props.at("vertices") || old->props.at("loops") != e->props.at("loops");
+      const Anchors& was = *anchorsOf(*old);
+      const bool boundary = *anchorsOf(*e) != was || std::any_of(was.begin(), was.end(), moved);
+      if (!own && !boundary) continue;
+      if (own && doc::hatchState(*e, find) == HatchState::Follows) continue;  // moved along with it
+      std::optional<Boundary> to;
+      if (boundary) {
+        try {
+          to = followBoundary(*old, before, *e, find);
+        } catch (const Error&) {  // too much geometry: it stays as it is
+        }
+      }
+      if (!to && !own) continue;  // the boundary is open: it keeps its last shape
+      Entity changed = *e;
+      if (to) {
+        changed.props["vertices"] = std::move(to->vertices);
+        changed.props["loops"] = std::move(to->loops);
+      } else {
+        changed.props["anchors"] = Anchors{};  // moved away from its boundary
+      }
+      p.touched[id] = std::move(changed);
+      continue;
+    }
+    if (e->type != "dimension") continue;
     const auto pts = followedPoints(*e, find);
     if (pts && *pts != std::get<Points>(e->props.at("points"))) {
       Entity moved = *e;

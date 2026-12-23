@@ -8,6 +8,7 @@
 #include "document/anchors.h"
 #include "document/constraints.h"
 #include "document/geometry.h"
+#include "document/hatching.h"
 #include "document/snapshot.h"
 
 namespace aiocad::doc {
@@ -160,7 +161,13 @@ RuleState RuleStates::analyse(const Document& d, const std::function<bool()>& ca
   out.revision = now.revision();
   std::vector<EntityId> rules;
   for (const Entity& e : now.entities()) {
-    if (e.props.count("anchors") && isRule(e)) rules.push_back(e.id);
+    if (!e.props.count("anchors")) continue;
+    if (e.type == "hatch") {
+      const Points& v = std::get<Points>(e.props.at("vertices"));
+      if (hatchState(e, view.find) == HatchState::Open) out.glyphs.push_back({e.id, "open", {v[0].x, v[0].y}});
+    } else if (isRule(e)) {
+      rules.push_back(e.id);
+    }
   }
   std::map<EntityId, Group> kept;
   std::set<EntityId> seen;

@@ -117,6 +117,18 @@ class _SymbolPainter extends CustomPainter {
         seg(8, 2, 8, 14);
         dot(3, 8);
         dot(13, 8);
+      case 'open':
+        canvas.drawPath(
+          Path()
+            ..moveTo(14, 7)
+            ..lineTo(14, 14)
+            ..lineTo(2, 14)
+            ..lineTo(2, 2)
+            ..lineTo(8, 2),
+          line,
+        );
+        dot(8, 2);
+        dot(14, 7);
       case 'driving':
         seg(1.5, 4, 1.5, 12);
         seg(14.5, 4, 14.5, 12);
@@ -136,6 +148,7 @@ class _SymbolPainter extends CustomPainter {
 
 /// What a constraint is on, for screen readers and menus: "Parallel: line 12, line 14".
 String describeRule(AppLocalizations l, AiocadDocument doc, int rule, String Function(String type) typeName) {
+  if (doc.entityType(rule) == 'hatch') return l.hatchOpen;
   final ids = {for (final a in doc.getAnchors(rule, 'anchors')) a.id};
   final on = [for (final id in ids) l.ruleObject(typeName(doc.entityType(id)), id)].join(', ');
   final what = doc.entityType(rule) == 'dimension'
@@ -288,7 +301,9 @@ class _Glyph extends StatelessWidget {
     final rules = [for (final g in cluster.glyphs) g.rule];
     final n = rules.length;
     final selected = rules.any(session.selection.contains);
-    final bad = rules.any((r) => monitor.state.broken.contains(r) || draft.refusedBy.contains(r));
+    final bad =
+        cluster.glyphs.any((g) => g.kind == 'open') ||
+        rules.any((r) => monitor.state.broken.contains(r) || draft.refusedBy.contains(r));
     final colour = bad
         ? const Color(conflictColour)
         : selected

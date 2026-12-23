@@ -197,22 +197,45 @@ void scaleDrivers(Document& d, const std::set<EntityId>& ids, double s) {
   for (const auto& [id, length] : lengths) d.set(id, "length", length);
 }
 
-void reattach(Document& d, const Entity& old, const Survivor& now) {
+void extendBoundaries(Document& d, EntityId a, EntityId b, EntityId joint) {
+  std::set<EntityId> both;
+  {
+    const RuleView view = d.pendingView();
+    const std::set<EntityId> hb = view.holders(b);
+    for (EntityId h : view.holders(a)) {
+      if (hb.count(h) && view.find(h)->type == "hatch") both.insert(h);
+    }
+  }
+  for (EntityId h : both) {
+    Anchors as = *anchorsOf(*d.getPending(h));
+    as.push_back({joint, ""});
+    d.set(h, "anchors", as);
+  }
+}
+
+void reattach(Document& d, const Entity& old, const Survivor& now, const std::vector<EntityId>& pieces) {
   std::set<EntityId> holders = d.pendingView().holders(old.id);
   // Rules that hold or not once all of them are attached to the new geometry.
   std::vector<EntityId> check;
   for (EntityId id : holders) {
     const Entity e = *d.getPending(id);
     Anchors as;
+    if (e.type == "hatch") {  // whatever is left of a boundary object still bounds it
+      for (const Anchor& a : *anchorsOf(e)) {
+        if (a.id != old.id) {
+          as.push_back(a);
+          continue;
+        }
+        for (EntityId piece : pieces) as.push_back({piece, ""});
+      }
+      if (as != *anchorsOf(e)) d.set(id, "anchors", as);
+      continue;
+    }
     bool lost = false;
     for (const Anchor& a : *anchorsOf(e)) {
       const auto to = a.id == old.id ? now(*parsePart(a.part)) : std::optional(a);
       if (to) as.push_back(*to);
       else lost = true;
-    }
-    if (e.type == "hatch") {
-      if (as != *anchorsOf(e)) d.set(id, "anchors", as);
-      continue;
     }
     Entity moved = e;
     moved.props["anchors"] = as;
@@ -281,7 +304,7 @@ void reattach(Document& d, const Entity& old, const std::vector<EntityId>& piece
       }
     }
   }
-  reattach(d, old, [&](const Part& p) { return survivor(old, p, now); });
+  reattach(d, old, [&](const Part& p) { return survivor(old, p, now); }, pieces);
   for (auto& [kind, as] : shared) addRule(d, kind.c_str(), std::move(as));
 }
 

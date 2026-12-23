@@ -926,6 +926,21 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Does a hatch follow the objects around it? 0: it isn't attached to any, 1: yes, 2: they no longer
+  /// close, so it keeps its last shape. 0 for other entities.
+  int ac_document_hatch_state(ffi.Pointer<ac_document> doc, int id) {
+    return _ac_document_hatch_state(doc, id);
+  }
+
+  late final _ac_document_hatch_statePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64)
+        >
+      >('ac_document_hatch_state');
+  late final _ac_document_hatch_state = _ac_document_hatch_statePtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int)>();
+
   /// 1 if a constraint or driving dimension holds the entity, else 0.
   int ac_document_is_constrained(ffi.Pointer<ac_document> doc, int id) {
     return _ac_document_is_constrained(doc, id);

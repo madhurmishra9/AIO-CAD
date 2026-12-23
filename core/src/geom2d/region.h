@@ -14,6 +14,21 @@ struct RegionLimits {
   size_t maxSegments = 500000;  // after tessellation; more throws Error(InvalidArgument)
 };
 
+struct Region {
+  std::vector<std::vector<Vec2>> loops;  // as regionAt returns them, for testing points
+  // The same loops, closed: circles and arcs are exact, with bulges, and corners are where the
+  // curves meet. Lines are single segments; ellipses and splines are followed within the tolerance.
+  std::vector<Polyline> exact;
+  std::vector<size_t> curves;  // which curves bound it (indices, sorted)
+};
+
+// Is p in the region: inside its outer loop and in none of its islands?
+bool inside(const Region& r, Vec2 p);
+
+// regionAt with the curves that bound the region.
+std::optional<Region> findRegion(const std::vector<Curve>& curves, Vec2 pick, double tolerance,
+                                 const RegionLimits& limits = {});
+
 // The loops of the smallest closed region around `pick` bounded by `curves`: the outer loop
 // first (counter-clockwise), then the outer loops of the shapes inside it (islands). Curves are
 // followed within `tolerance`; ends within a millionth of the drawing's size join. Dangling

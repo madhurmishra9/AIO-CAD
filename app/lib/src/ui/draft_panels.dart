@@ -503,6 +503,24 @@ class DraftPropertiesPanel extends StatelessWidget {
 
     return [
       info(l.propHatchLoops(doc.getNumbers(id, 'loops').length)),
+      ...switch (doc.hatchState(id)) {
+        HatchState.free => const <Widget>[],
+        final state => [
+          info(
+            state == HatchState.open
+                ? l.hatchOpen
+                : l.hatchFollows(doc.getAnchors(id, 'anchors').length),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              key: Key('hatchDetach-$id'),
+              onPressed: () => s.edit(l.hatchDetach, () => doc.setAnchors(id, 'anchors', const [])),
+              child: Text(l.hatchDetach),
+            ),
+          ),
+        ],
+      },
       Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: DropdownButtonFormField<String>(

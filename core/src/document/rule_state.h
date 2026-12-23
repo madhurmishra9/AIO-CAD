@@ -34,7 +34,9 @@ struct RuleState {
     std::string kind;
     geom2d::Vec2 at;
   };
-  std::vector<Glyph> glyphs;  // constraints only: a driving dimension shows itself
+  // Constraints, the locks of driving dimensions, and "open" for hatches whose boundary no
+  // longer closes (`rule` is the hatch).
+  std::vector<Glyph> glyphs;
 };
 
 std::string toJson(const RuleState& s);

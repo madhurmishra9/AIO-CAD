@@ -138,6 +138,10 @@ int32_t ac_document_is_constrained(const ac_document* d, uint64_t id) {
   return d && d->impl->constrained(id) ? 1 : 0;
 }
 
+int32_t ac_document_hatch_state(const ac_document* d, uint64_t id) {
+  return d ? int32_t(d->impl->hatchState(id)) : 0;
+}
+
 int32_t ac_document_anchor_point(const ac_document* d, uint64_t id, const char* part, double* out_x, double* out_y) {
   if (!part || !out_x || !out_y) return fail(AC_ERR_INVALID_ARGUMENT, "part, out_x or out_y is null");
   return withDoc(d, [&] {

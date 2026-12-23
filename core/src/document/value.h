@@ -84,4 +84,8 @@ struct Entity {
   bool operator==(const Entity&) const = default;
 };
 
+// Of a hatch and the objects around it. Free: not attached to any. Open: attached, but its outline
+// isn't where its boundary is, because that no longer closes.
+enum class HatchState { Free, Follows, Open };
+
 }  // namespace aiocad::doc

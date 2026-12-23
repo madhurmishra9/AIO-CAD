@@ -1827,6 +1827,23 @@ class AppLocalizationsEn extends AppLocalizations {
       'Constrain automatically (AUTOCONSTRAIN, GCAUTO): find what a selection nearly keeps';
 
   @override
+  String hatchFollows(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Follows $count objects',
+      one: 'Follows 1 object',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hatchOpen => 'The hatch\'s boundary is open, so it keeps its last shape';
+
+  @override
+  String get hatchDetach => 'Detach from boundary';
+
+  @override
   String get promptAutoConstrain => 'Choose what to add';
 
   @override
