@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// What a face or edge of the solids is, for offering what can be done with it.
+// What a face or edge of the solids is, for offering what can be done with it, and where the
+// handles of features go.
 #pragma once
 
 #include <string>
@@ -22,5 +23,18 @@ struct ShapeInfo {
 
 // Throws Error(NotFound) if the solids don't have it.
 ShapeInfo describe(const PartState& state, const ShapeRef& ref);
+
+// Where a handle for a step's main size goes. A length: `value * scale` from `point` along
+// `direction`. An angle: `point` turned by `value * scale` about the axis through `axis` along
+// `direction`. Kind "": it has none, or what it works on isn't there.
+struct Handle {
+  std::string kind;      // length, angle or ""
+  std::string property;  // the size
+  gp_Pnt point, axis;
+  gp_Dir direction;
+  double scale = 1;
+};
+// `step`: as it is in the document, which may be newer than the state.
+Handle handleOf(const PartState& state, const doc::Entity& step);
 
 }  // namespace aiocad::part

@@ -6,6 +6,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,9 @@ struct StepState {
   SketchPtr sketch;        // of a sketch
   std::map<EntityId, SolidPtr> bodies;  // of a sketch: every body as it finds them
 };
+
+// What a revolve turns about: "x" or "y" of the sketch, or a line on it. Nothing if that is gone.
+std::optional<gp_Ax1> axisOf(const SketchState& sketch, const std::string& axis, EntityId line);
 
 // A body to show and to pick from, without OCCT. Or a sketch: its areas are the faces (kind "area"),
 // its curves the edges (kind "curve", of the curve's entity, named "" or "s2" for a segment).

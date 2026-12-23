@@ -3,6 +3,12 @@
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <BRep_Tool.hxx>
+#include <GeomLProp_SLProps.hxx>
+#include <Standard_Failure.hxx>
 #include <TopoDS.hxx>
 #include <gp_Circ.hxx>
 #include <gp_Cone.hxx>
@@ -49,7 +55,104 @@ ShapeInfo ofEdge(const TopoDS_Edge& edge) {
   }
 }
 
+gp_Pnt middleOf(const std::vector<TopoDS_Face>& faces) {
+  GProp_GProps all;
+  for (const auto& f : faces) {
+    GProp_GProps one;
+    BRepGProp::SurfaceProperties(f, one);
+    all.Add(one);
+  }
+  return all.CentreOfMass();
+}
+
+// Out of the solid, at a point of a face.
+gp_Vec outwards(const TopoDS_Face& face, const gp_Pnt& at) {
+  const opencascade::handle<Geom_Surface> s = BRep_Tool::Surface(face);
+  const GeomAPI_ProjectPointOnSurf onto(at, s);
+  if (onto.NbPoints() == 0) return {};
+  double u = 0, v = 0;
+  onto.LowerDistanceParameters(u, v);
+  GeomLProp_SLProps props(s, u, v, 1, 1e-9);
+  if (!props.IsNormalDefined()) return {};
+  gp_Vec n(props.Normal());
+  return face.Orientation() == TopAbs_REVERSED ? n.Reversed() : n;
+}
+
+using HandleInfo = part::Handle;
+
+HandleInfo alongEdge(const Solid& solid, const doc::Shapes& refs, const char* property) {
+  for (const auto& ref : refs) {
+    const auto found = solid.find(ref);
+    if (found.shapes.empty()) continue;
+    const BRepAdaptor_Curve c(TopoDS::Edge(found.shapes[0]));
+    const gp_Pnt middle = c.Value((c.FirstParameter() + c.LastParameter()) / 2);
+    gp_Vec out;
+    for (const auto& f : solid.facesAt(found.shapes[0])) out += outwards(TopoDS::Face(f), middle);
+    if (out.Magnitude() < 1e-6) continue;
+    HandleInfo h;
+    h.kind = "length", h.property = property, h.point = middle, h.direction = gp_Dir(out);
+    return h;
+  }
+  return {};
+}
+
+HandleInfo find(const PartState& state, const doc::Entity& step) {
+  const auto text = [&](const char* p) { return std::get<std::string>(step.props.at(p)); };
+  const auto flag = [&](const char* p) { return std::get<bool>(step.props.at(p)); };
+  const auto shapes = [&](const char* p) { return std::get<doc::Shapes>(step.props.at(p)); };
+  HandleInfo h;
+  if (step.type == "extrude" || step.type == "revolve") {
+    const StepState* on = state.step(std::get<doc::Ref>(step.props.at("sketch")).id);
+    if (!on || !on->sketch) return {};
+    const SketchState& sketch = *on->sketch;
+    std::vector<TopoDS_Face> faces;
+    for (size_t i : pickAreas(sketch.areas, shapes("areas"))) faces.push_back(sketch.areas.areas[i].face);
+    if (faces.empty()) return {};
+    h.point = middleOf(faces);
+    if (step.type == "extrude") {
+      const std::string extent = text("extent");
+      if (extent != "length" && extent != "symmetric") return {};
+      h.kind = h.property = "length";
+      h.direction = sketch.frame.axes.Direction();
+      if (extent == "symmetric") h.scale = 0.5;
+    } else {
+      const auto axis = axisOf(sketch, text("axis"), std::get<doc::Ref>(step.props.at("axis_line")).id);
+      if (!axis || gp_Lin(*axis).Distance(h.point) < 1e-6) return {};
+      h.kind = h.property = "angle";
+      h.axis = axis->Location(), h.direction = axis->Direction();
+      if (flag("symmetric")) h.scale = 0.5;
+    }
+    if (flag("reverse")) h.direction.Reverse();
+    return h;
+  }
+  const StepState* st = state.step(step.id);
+  if (!st || !st->before) return {};
+  if (step.type == "fillet") return alongEdge(*st->before, shapes("edges"), "radius");
+  if (step.type == "chamfer") return alongEdge(*st->before, shapes("edges"), "distance");
+  if (step.type == "shell") {
+    for (const auto& ref : shapes("faces")) {
+      const auto found = st->before->find(ref);
+      if (found.shapes.empty()) continue;
+      const TopoDS_Face face = TopoDS::Face(found.shapes[0]);
+      const gp_Vec out = outwards(face, middleOf({face}));
+      if (out.Magnitude() < 1e-6) continue;
+      h.kind = "length", h.property = "thickness", h.point = middleOf({face}), h.direction = gp_Dir(out.Reversed());
+      return h;
+    }
+  }
+  return {};
+}
+
 }  // namespace
+
+part::Handle handleOf(const PartState& state, const doc::Entity& step) {
+  try {
+    return find(state, step);
+  } catch (const Error&) {  // an area or a face that is gone
+  } catch (const Standard_Failure&) {
+  }
+  return {};
+}
 
 ShapeInfo describe(const PartState& state, const ShapeRef& ref) {
   if (ref.kind != "face" && ref.kind != "edge") throw Error(ErrorKind::InvalidArgument, "only faces and edges are described");

@@ -431,6 +431,13 @@ int32_t ac_document_redo_label(const ac_document* d, char* buf, size_t capacity,
 int32_t ac_document_undo(ac_document* d) {
   return withDoc(d, [&] { d->impl->undo(); });
 }
+uint64_t ac_document_last_edit(const ac_document* d) { return d ? d->impl->lastEdit() : 0; }
+int32_t ac_document_continue_edit(ac_document* d, uint64_t edit) {
+  return withDoc(d, [&] { d->impl->continueEdit(edit); });
+}
+int32_t ac_document_discard_edit(ac_document* d, uint64_t edit) {
+  return withDoc(d, [&] { d->impl->discardEdit(edit); });
+}
 int32_t ac_document_redo(ac_document* d) {
   return withDoc(d, [&] { d->impl->redo(); });
 }

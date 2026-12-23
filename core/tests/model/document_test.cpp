@@ -78,6 +78,57 @@ TEST(Document, IdsAreNeverReused) {
   EXPECT_GT(addBox(d), c);
 }
 
+TEST(Document, AnEditCanGoOnAndBeTakenBackForGood) {
+  Document d;
+  const EntityId other = addBox(d);
+  const auto start = d.snapshot();
+  const uint64_t before = d.lastEdit();
+  const EntityId id = addBox(d, 10);
+  const uint64_t edit = d.lastEdit();
+  EXPECT_NE(edit, before);
+  const std::string label = d.undoLabel();
+  const auto width = [&](EntityId which, double w, uint64_t on) {
+    d.begin("Change width");
+    if (on) d.continueEdit(on);
+    d.set(which, "width", w);
+    d.commit();
+  };
+  for (double w : {11.0, 12.0, 13.0}) width(id, w, edit);
+  width(other, 99, edit);
+  EXPECT_EQ(d.lastEdit(), edit);
+  EXPECT_EQ(d.undoLabel(), label);
+  const auto after = d.snapshot();
+  d.undo();
+  EXPECT_EQ(d.snapshot(), start);
+  EXPECT_EQ(d.lastEdit(), before);
+  d.redo();
+  EXPECT_EQ(d.snapshot(), after);
+  EXPECT_EQ(d.lastEdit(), edit);
+
+  // Only the last edit goes on.
+  width(id, 20, 0);
+  EXPECT_NE(d.lastEdit(), edit);
+  EXPECT_EQ(kindOfError([&] { width(id, 21, edit); }), ErrorKind::State);
+  d.abort();
+  EXPECT_EQ(kindOfError([&] { d.continueEdit(edit); }), ErrorKind::State);  // nothing is open
+  EXPECT_EQ(kindOfError([&] { d.discardEdit(edit); }), ErrorKind::State);
+
+  // Back at what it was, there is nothing left to undo, and the file is as saved.
+  d.undo();
+  d.markSaved();
+  width(id, 30, 0);
+  EXPECT_TRUE(d.dirty());
+  width(id, 13, d.lastEdit());
+  EXPECT_EQ(d.lastEdit(), edit);
+  EXPECT_FALSE(d.dirty());
+
+  // For good: nothing to redo.
+  d.discardEdit(edit);
+  EXPECT_EQ(d.snapshot(), start);
+  EXPECT_FALSE(d.canRedo());
+  EXPECT_TRUE(d.dirty());
+}
+
 TEST(Document, UndoRedoRestoreExactState) {
   Document d;
   const EntityId id = addBox(d, 10);

@@ -127,6 +127,19 @@ Builder::Outcome Builder::remember(EntityId step, int slot, Props props,
   return out;
 }
 
+std::optional<gp_Ax1> axisOf(const SketchState& sketch, const std::string& axis, EntityId line) {
+  geom2d::Vec2 a{0, 0}, b = axis == "y" ? geom2d::Vec2{0, 1} : geom2d::Vec2{1, 0};
+  if (axis == "line") {
+    const auto l = sketch.entities.find(line);
+    if (l == sketch.entities.end() || l->second.type != "line") return {};
+    const auto p = std::get<doc::Point>(l->second.props.at("start")), q = std::get<doc::Point>(l->second.props.at("end"));
+    a = {p.x, p.y}, b = {q.x, q.y};
+  }
+  const gp_Vec along(sketch.frame.at(a), sketch.frame.at(b));
+  if (along.Magnitude() < 1e-9) return {};
+  return gp_Ax1(sketch.frame.at(a), gp_Dir(along));
+}
+
 PartPtr Builder::build(const std::vector<doc::Entity>& entities, Progress* progress) {
   ran_ = 0;
   auto out = std::make_shared<PartState>();
@@ -256,16 +269,9 @@ PartPtr Builder::build(const std::vector<doc::Entity>& entities, Progress* progr
         if (extent == "through") from.push_back(st.before);
         done = remember(e.id, 0, std::move(shape), std::move(from), [&]() -> Solid {
           if (e.type == "revolve") {
-            const std::string& axis = text(e, "axis");
-            gp_Pnt a = sketch->frame.at({0, 0}), b = sketch->frame.at(axis == "y" ? geom2d::Vec2{0, 1} : geom2d::Vec2{1, 0});
-            if (axis == "line") {
-              const auto l = sketch->entities.find(ref(e, "axis_line"));
-              if (l == sketch->entities.end()) bad("the line it turns about isn't in its sketch");
-              const auto p = std::get<doc::Point>(l->second.props.at("start")), q = std::get<doc::Point>(l->second.props.at("end"));
-              a = sketch->frame.at({p.x, p.y}), b = sketch->frame.at({q.x, q.y});
-            }
-            return revolve(profile, sketch->frame, gp_Ax1(a, gp_Dir(gp_Vec(a, b))), number(e, "angle"), flag(e, "symmetric"),
-                           flag(e, "reverse"), e.id);
+            const auto axis = axisOf(*sketch, text(e, "axis"), ref(e, "axis_line"));
+            if (!axis) bad("the line it turns about isn't in its sketch");
+            return revolve(profile, sketch->frame, *axis, number(e, "angle"), flag(e, "symmetric"), flag(e, "reverse"), e.id);
           }
           Extent x{Extent::Length, number(e, "length"), flag(e, "reverse"), {}};
           if (extent == "symmetric") x.kind = Extent::Symmetric;

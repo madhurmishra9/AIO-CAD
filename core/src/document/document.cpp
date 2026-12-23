@@ -1058,10 +1058,17 @@ void Document::commit(const std::function<bool()>& cancelled) {
     }
     if (tx.changes.empty()) return;  // nothing to record
     validate(p);
-    tx.seq = ++seqCounter_;
+    tx.seq = tx.edit = ++seqCounter_;
     applyLocked(tx.changes, true);
     for (const auto& c : tx.changes) changed.push_back(c.id);
-    undo_.push_back(std::move(tx));
+    if (p.continues) {  // still the last: nothing else edits while a transaction is open
+      Transaction& last = undo_.back();
+      merge(last, std::move(tx.changes));
+      last.seq = tx.seq;
+      if (last.changes.empty()) undo_.pop_back();  // all of it has been taken back
+    } else {
+      undo_.push_back(std::move(tx));
+    }
     redo_.clear();
     lostRules_ = p.lost;
     rev = ++revision_;
@@ -1069,6 +1076,30 @@ void Document::commit(const std::function<bool()>& cancelled) {
     if (changeLog_.size() > kChangeLogLimit) changeLog_.pop_front();
   }
   notify(rev, changed);
+}
+
+void Document::merge(Transaction& into, std::vector<Change> later) {
+  for (auto& c : later) {
+    const auto had = std::find_if(into.changes.begin(), into.changes.end(), [&](const Change& x) { return x.id == c.id; });
+    if (had == into.changes.end()) {
+      into.changes.push_back(std::move(c));
+    } else {
+      had->after = std::move(c.after);
+    }
+  }
+  std::erase_if(into.changes, [](const Change& c) { return c.before == c.after; });
+}
+
+void Document::continueEdit(uint64_t edit) {
+  std::lock_guard lock(editMutex_);
+  if (!pending_) throw Error(ErrorKind::State, "no open transaction");
+  if (undo_.empty() || undo_.back().edit != edit) throw Error(ErrorKind::State, "something else was edited since");
+  pending_->continues = edit;
+}
+
+uint64_t Document::lastEdit() const {
+  std::shared_lock lock(mutex_);
+  return undo_.empty() ? 0 : undo_.back().edit;
 }
 
 Document::Amended Document::amend(const std::map<EntityId, Entity>& moved, uint64_t revision) {
@@ -1101,15 +1132,10 @@ Document::Amended Document::amend(const std::map<EntityId, Entity>& moved, uint6
       savedSeq_ = UINT64_MAX;  // a file whose curves were out of date
     } else {
       Transaction& tx = undo_.back();
-      for (auto& c : changes) {
-        const auto had = std::find_if(tx.changes.begin(), tx.changes.end(), [&](const Change& x) { return x.id == c.id; });
-        if (had == tx.changes.end()) {
-          tx.changes.push_back(std::move(c));
-        } else {
-          had->after = std::move(c.after);
-        }
-      }
-      tx.seq = ++seqCounter_;
+      const uint64_t seq = ++seqCounter_;
+      merge(tx, std::move(changes));
+      tx.seq = seq;
+      if (tx.changes.empty()) undo_.pop_back();
     }
     rev = ++revision_;
     changeLog_.emplace_back(rev, changed);
@@ -1154,19 +1180,24 @@ std::string Document::redoLabel() const {
   return redo_.empty() ? std::string() : redo_.back().label;
 }
 
-void Document::undo() {
+void Document::undo() { undoLast(0, false); }
+
+void Document::discardEdit(uint64_t edit) { undoLast(edit, true); }
+
+void Document::undoLast(uint64_t edit, bool forGood) {
   uint64_t rev = 0;
   std::vector<EntityId> changed;
   {
-    std::lock_guard edit(editMutex_);
+    std::lock_guard guard(editMutex_);
     if (pending_ || committing_) throw Error(ErrorKind::State, "finish the open transaction first");
     std::unique_lock lock(mutex_);
     if (undo_.empty()) throw Error(ErrorKind::State, "nothing to undo");
+    if (forGood && undo_.back().edit != edit) throw Error(ErrorKind::State, "something else was edited since");
     Transaction tx = std::move(undo_.back());
     undo_.pop_back();
     applyLocked(tx.changes, false);
     for (const auto& c : tx.changes) changed.push_back(c.id);
-    redo_.push_back(std::move(tx));
+    if (!forGood) redo_.push_back(std::move(tx));
     rev = ++revision_;
     changeLog_.emplace_back(rev, changed);
     if (changeLog_.size() > kChangeLogLimit) changeLog_.pop_front();

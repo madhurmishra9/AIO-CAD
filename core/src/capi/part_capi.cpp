@@ -120,6 +120,19 @@ int32_t ac_part_describe(const ac_document* d, const char* shape, char* buf, siz
   });
 }
 
+int32_t ac_part_handle(const ac_document* d, uint64_t step, char* buf, size_t capacity, size_t* out_len) {
+  return withDoc(d, [&] {
+    const auto e = d->impl->get(step);
+    if (!e) throw aiocad::Error(aiocad::ErrorKind::NotFound, "no such step");
+    const part::Handle h = part::handleOf(*d->parts()->state(), *e);
+    const auto xyz = [](const auto& v) { return nlohmann::json{v.X(), v.Y(), v.Z()}; };
+    const nlohmann::json j = {{"kind", h.kind},       {"property", h.property},
+                              {"point", xyz(h.point)}, {"direction", xyz(h.direction)},
+                              {"axis", xyz(h.axis)},   {"scale", h.scale}};
+    copyOut(j.dump(), buf, capacity, out_len);
+  });
+}
+
 int32_t ac_part_busy(const ac_document* d, double* out_progress) {
   if (!d) return 0;
   const auto& parts = d->parts();

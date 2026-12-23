@@ -42,6 +42,7 @@ struct Transaction {
   std::string label;
   std::vector<Change> changes;
   uint64_t seq = 0;  // unique per committed transaction, for dirty tracking
+  uint64_t edit = 0;  // the same for as long as it can be undone (lastEdit)
 };
 
 // What a save writes: a consistent copy plus the undo position it represents.
@@ -124,11 +125,16 @@ class Document {
   std::vector<EntityId> ruleErrors() const;
   void abort();
   // Curves that followed the part after it was rebuilt, and what followed them: adds them to the
-  // last transaction, so that they are undone with the edit that moved them. Later: nothing changed, as the document is being edited or no longer at
-  // `revision`. Refused: it would be invalid. From any thread.
+  // last transaction, so that they are undone with the edit that moved them. Later: nothing
+  // changed, as the document is being edited or no longer at `revision`. Refused: it would be
+  // invalid. From any thread.
   enum class Amended { Done, Later, Refused };
   Amended amend(const std::map<EntityId, Entity>& moved, uint64_t revision);
   bool inTransaction() const;
+  // In the open transaction: it goes on with that edit, as one undo step, instead of being the
+  // next. (A feature is tried out while its sizes are chosen.) Throws Error(State) if that isn't
+  // the last edit.
+  void continueEdit(uint64_t edit);
   // Reads inside the open transaction (pending state), e.g. to show a just-created entity.
   std::optional<Entity> getPending(EntityId id) const;
   std::vector<EntityId> listPending(std::string_view type) const;  // ascending ids
@@ -140,6 +146,10 @@ class Document {
   std::string redoLabel() const;
   void undo();  // throws Error(State) if nothing to undo or a transaction is open
   void redo();
+  // What undo() takes back, or 0. The same after what continues it or follows from it (amend).
+  uint64_t lastEdit() const;
+  // Undoes that edit for good: redo doesn't bring it back. Throws Error(State) if it isn't the last.
+  void discardEdit(uint64_t edit);
 
   // --- notifications
   using Listener = std::function<void(uint64_t revision, const std::vector<EntityId>& changed)>;
@@ -160,6 +170,7 @@ class Document {
     bool strictRules;
     std::set<EntityId> rigid;   // keepExact()
     size_t lost = 0;            // countLostRule()
+    uint64_t continues = 0;     // continueEdit()
   };
 
   const Entity* lookup(EntityId id) const;       // pending state if touched, else committed
@@ -181,6 +192,8 @@ class Document {
   size_t constraints_ = 0;                          // how many constraints and driving dimensions
   EntityId nextId_ = 1;
   uint64_t revision_ = 0;
+  static void merge(Transaction& into, std::vector<Change> later);
+  void undoLast(uint64_t edit, bool forGood);
   std::vector<Transaction> undo_;
   std::vector<Transaction> redo_;
   uint64_t seqCounter_ = 0;

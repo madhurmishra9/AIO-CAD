@@ -312,6 +312,58 @@ TEST(Describe, FacesAndEdges) {
   EXPECT_THROW(describe(*p, {"area", t.sketch, ""}), Error);
 }
 
+TEST(Describe, HandlesAreWhereTheSizeShows) {
+  OnTop t;  // a box from the origin, 100 long and 20 high; the sketch on its top
+  const doc::ShapeRef edge = t.at(TopAbs_EDGE, {0, 0, 10}), side = t.at(TopAbs_FACE, {100, 30, 10});
+  const EntityId fillet = t.add("fillet", {{"body", Ref{t.body}}, {"edges", doc::Shapes{edge}}, {"radius", 5.0}});
+  t.add("circle", {{"owner", Ref{t.sketch}}, {"centre", doc::Point{50, 25}}, {"radius", 5.0}});
+  const EntityId line = t.add("line", {{"owner", Ref{t.sketch}}, {"construction", true}, {"start", doc::Point{0, 5}}, {"end", doc::Point{90, 5}}});
+  const EntityId pin = t.add("extrude", {{"sketch", Ref{t.sketch}}, {"body", Ref{t.body}}, {"result", std::string("add")}, {"length", 30.0}});
+  const auto handle = [&](EntityId id, std::map<std::string, doc::Value> props = {}) {
+    for (auto& [p, v] : props) t.set(id, p.c_str(), v);
+    return handleOf(*t.now(), *t.d->get(id));
+  };
+  const auto away = [](const gp_Pnt& a, double x, double y, double z) { return a.Distance(gp_Pnt(x, y, z)); };
+  const auto tip = [](const Handle& h, double value) { return h.point.Translated(gp_Vec(h.direction) * (value * h.scale)); };
+
+  // An extrusion: over the middle of its outline, at its end.
+  const Handle up = handle(pin);
+  EXPECT_EQ(up.kind, "length");
+  EXPECT_EQ(up.property, "length");
+  EXPECT_LT(away(tip(up, 30), 50, 25, 50), 1e-6);
+  EXPECT_LT(away(tip(handle(pin, {{"reverse", true}}), 30), 50, 25, -10), 1e-6);
+  EXPECT_LT(away(tip(handle(pin, {{"reverse", false}, {"extent", std::string("symmetric")}}), 30), 50, 25, 35), 1e-6);
+  EXPECT_EQ(handle(pin, {{"extent", std::string("through")}}).kind, "");
+
+  // An edge: from its middle, out of the solid. An opened face: into it.
+  const Handle round = handle(fillet);
+  EXPECT_EQ(round.property, "radius");
+  EXPECT_LT(away(round.point, 0, 0, 10), 1e-6);
+  EXPECT_NEAR(round.direction.X(), -std::sqrt(0.5), 1e-9);
+  EXPECT_NEAR(round.direction.Y(), -std::sqrt(0.5), 1e-9);
+  const EntityId shell = t.add("shell", {{"body", Ref{t.body}}, {"faces", doc::Shapes{side}}, {"thickness", 2.0}});
+  const Handle wall = handle(shell);
+  EXPECT_EQ(wall.property, "thickness");
+  EXPECT_NEAR(wall.direction.X(), -1, 1e-9);
+  EXPECT_NEAR(wall.point.X(), 100, 1e-9);
+
+  // A revolve: turned by its angle, the middle of the outline is on the end.
+  const EntityId body = t.add("body", {});
+  const EntityId turn = t.add("revolve", {{"sketch", Ref{t.sketch}}, {"body", Ref{body}}, {"axis", std::string("line")},
+                                          {"axis_line", Ref{line}}, {"angle", 90.0}});
+  for (const bool reverse : {false, true}) {
+    for (const bool symmetric : {false, true}) {
+      const Handle h = handle(turn, {{"reverse", reverse}, {"symmetric", symmetric}});
+      EXPECT_EQ(h.kind, "angle");
+      const gp_Pnt end = h.point.Rotated(gp_Ax1(h.axis, h.direction), kPi / 2 * h.scale);
+      const Solid& s = *t.now()->bodies.at(body);
+      EXPECT_EQ(through(s, TopAbs_FACE, {end}).size(), 1u) << reverse << symmetric;
+    }
+  }
+  // What it works on is gone.
+  EXPECT_EQ(handle(turn, {{"areas", doc::Shapes{{"area", t.sketch, "99+", "", {}}}}}).kind, "");
+}
+
 TEST(Project, TrimmingInASketchCutsAtItsOwnCurvesOnly) {
   OnTop t;
   const auto line = [&](EntityId owner, double x0, double y0, double x1, double y1) {

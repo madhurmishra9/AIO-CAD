@@ -244,6 +244,13 @@ AC_API int32_t ac_document_undo_label(const ac_document* doc, char* buf, size_t 
 AC_API int32_t ac_document_redo_label(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
 AC_API int32_t ac_document_undo(ac_document* doc);
 AC_API int32_t ac_document_redo(ac_document* doc);
+/** What undo takes back, or 0. The same after what continues it or follows from it. [any thread] */
+AC_API uint64_t ac_document_last_edit(const ac_document* doc);
+/** In an open transaction: it goes on with that edit, as one undo step, instead of being the next.
+ * AC_ERR_STATE if that isn't the last edit. */
+AC_API int32_t ac_document_continue_edit(ac_document* doc, uint64_t edit);
+/** Undoes that edit for good: redo doesn't bring it back. AC_ERR_STATE if it isn't the last. */
+AC_API int32_t ac_document_discard_edit(ac_document* doc, uint64_t edit);
 
 /**
  * Called after every commit, undo and redo, on the thread that made the change, after the
@@ -311,6 +318,15 @@ AC_API int32_t ac_part_state(const ac_document* doc, char* buf, size_t capacity,
  * their centre and axis. AC_ERR_NOT_FOUND if the solids don't have it.
  */
 AC_API int32_t ac_part_describe(const ac_document* doc, const char* shape, char* buf, size_t capacity, size_t* out_len);
+/**
+ * Where a handle for a step's main size goes, from the last build, as JSON:
+ * {"kind": "length" | "angle" | "", "property", "point": [x, y, z], "direction": [x, y, z],
+ * "axis": [x, y, z], "scale"}. For a length the handle is `value * scale` from the point along the
+ * direction. For an angle it is the point turned by `value * scale` about the axis, which goes
+ * through "axis" along the direction (right-handed). "" (nothing else is then meant): it has no
+ * such size, or what it works on isn't there.
+ */
+AC_API int32_t ac_part_handle(const ac_document* doc, uint64_t step, char* buf, size_t capacity, size_t* out_len);
 /** 1 while newer solids are on their way; *out_progress (may be NULL): 0 to 1. [any thread] */
 AC_API int32_t ac_part_busy(const ac_document* doc, double* out_progress);
 /** Block until the solids are those of the document (timeout_ms < 0: no limit). AC_ERR_STATE on timeout. */
