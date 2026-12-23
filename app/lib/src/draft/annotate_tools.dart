@@ -63,6 +63,29 @@ class LinearDimTool extends DimTool {
     _anchors.addAll(anchors);
   }
 
+  /// The driving distance between two parallel lines.
+  LinearDimTool.betweenLines(super.host, LineAnchor from, LineAnchor to)
+    : aligned = true,
+      _lines = (from, to),
+      super(driving: true) {
+    _nearestEnd(from.a);
+  }
+
+  /// Between lines: from the end of the first one nearest [at], so that the dimension's own lines
+  /// don't run along the drawing.
+  void _nearestEnd(Point2 at) {
+    final lines = _lines;
+    if (lines == null) return;
+    final (from, to) = lines;
+    final start = _dot(at - from.a, from.b - from.a) * 2 <= _dot(from.b - from.a, from.b - from.a);
+    _p0 = start ? from.a : from.b;
+    _p1 = footOn(_p0!, to);
+    _anchors
+      ..clear()
+      ..addAll([Anchor(from.anchor.id, start ? 'start' : 'end'), to.anchor]);
+  }
+
+  (LineAnchor, LineAnchor)? _lines;
   final bool aligned;
   Point2? _p0, _p1;
   final _anchors = <Anchor?>[]; // one per point, or the line
@@ -172,6 +195,7 @@ class LinearDimTool extends DimTool {
 
   @override
   void place(Point2 at, {required bool drive}) {
+    _nearestEnd(at);
     final rot = _rotation(at);
     final a = _p0!, b = _p1!;
     final on = _anchors.contains(null) ? const <Anchor>[] : _anchors.cast<Anchor>();
@@ -184,6 +208,7 @@ class LinearDimTool extends DimTool {
 
   @override
   List<Preview> preview(Point2 cursor) {
+    _nearestEnd(cursor);
     final a = _p0, b = _p1;
     if (a == null) return const [];
     if (b == null) return [PreviewLine(a, cursor)];

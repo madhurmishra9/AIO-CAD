@@ -69,6 +69,12 @@ CircleAnchor? circleAnchorAt(AiocadDocument doc, int id, Point2 at) {
   return (anchor, v[i], v[(i + 1) % v.length]);
 }
 
+/// The point of [line], or of its extension, nearest [p].
+Point2 footOn(Point2 p, LineAnchor line) {
+  final d = line.b - line.a, v = p - line.a;
+  return line.a + d * ((v.x * d.x + v.y * d.y) / (d.x * d.x + d.y * d.y));
+}
+
 /// The property that holds a dimension's size when it drives.
 String sizeProperty(AiocadDocument doc, int id) => doc.getString(id, 'kind') == 'angular' ? 'angle' : 'length';
 
@@ -225,11 +231,9 @@ List<DimensionOffer> dimensionOffers(AiocadDocument doc, List<int> ids) {
     kind: 'distance',
     tool: (h) => LinearDimTool.between(h, anchors, a, b),
   );
-  DimensionOffer? toLine((Anchor, Point2) p, LineAnchor line) {
-    final d = line.b - line.a, v = p.$2 - line.a;
-    final foot = line.a + d * ((v.x * d.x + v.y * d.y) / (d.x * d.x + d.y * d.y));
-    final off = p.$2 - foot;
-    return off.x.abs() + off.y.abs() < 1e-6 ? null : distance([p.$1, line.anchor], p.$2, foot);
+  bool apart(Point2 p, LineAnchor line) {
+    final off = p - footOn(p, line);
+    return off.x.abs() + off.y.abs() >= 1e-6;
   }
 
   if (ids.length == 1) {
@@ -247,8 +251,14 @@ List<DimensionOffer> dimensionOffers(AiocadDocument doc, List<int> ids) {
   if (lines.length == 2) {
     final v = lineIntersection(lines[0].a, lines[0].b, lines[1].a, lines[1].b);
     if (v != null) return [(kind: 'angle', tool: (h) => AngularDimTool.between(h, lines[0], lines[1], v))];
-    return [?toLine((Anchor(lines[0].anchor.id, 'start'), lines[0].a), lines[1])];
+    return [
+      if (apart(lines[0].a, lines[1]))
+        (kind: 'distance', tool: (h) => LinearDimTool.betweenLines(h, lines[0], lines[1])),
+    ];
   }
-  if (lines.length == 1) return [?toLine(points[0], lines[0])];
+  if (lines.length == 1) {
+    final (anchor, p) = points[0];
+    return [if (apart(p, lines[0])) distance([anchor, lines[0].anchor], p, footOn(p, lines[0]))];
+  }
   return points[0].$2 == points[1].$2 ? const [] : [distance([points[0].$1, points[1].$1], points[0].$2, points[1].$2)];
 }

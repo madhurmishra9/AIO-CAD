@@ -17,6 +17,7 @@
 #include "draw2d/fill.h"
 #include "draw2d/patterns.h"
 #include "error.h"
+#include "io/aiocad_file.h"
 #include "io/atomic_file.h"
 #include "io/dxf.h"
 #include "io/dxf_common.h"
@@ -605,4 +606,25 @@ TEST(Dxf, ThirdPartyTables) {
   for (const auto& n : old.notes) noted = noted || n.find("supporting records") != std::string::npos;
   EXPECT_TRUE(noted) << old.toJson();
   EXPECT_TRUE(readWritten(tmpPath("tables_AC1027.dxf")).dangling.empty());
+}
+
+// Constraints can't go into a DXF: the solved geometry does, and the report says what stayed.
+TEST(Dxf, ConstraintsStayBehindAndAreReported) {
+  const auto d = io::loadFile(std::string(AIOCAD_FIXTURES_DIR) + "/draft/constraints.aiocad");
+  const size_t rules = d->list("constraint").size();
+  size_t driving = 0;
+  for (EntityId id : d->list("dimension")) driving += std::get<bool>(d->get(id)->props.at("driving"));
+  ASSERT_GT(rules, 10u);
+  ASSERT_GT(driving, 5u);
+  const std::string out = tmpPath("constraints.dxf");
+  const auto rep = io::exportDxf(*d, out, "AC1027");
+  ASSERT_EQ(rep.notes.size(), 2u) << rep.toJson();
+  EXPECT_EQ(rep.notes[0].find(std::to_string(rules) + " constraints weren't written"), 0u) << rep.notes[0];
+  EXPECT_EQ(rep.notes[1].find(std::to_string(driving) + " driving dimensions were"), 0u) << rep.notes[1];
+  EXPECT_EQ(io::exportDwg(*d, tmpPath("constraints.dwg"), "AC1027").notes.size(), 3u);  // and "experimental"
+  const auto back = io::importDxfFile(out);
+  for (const char* type : {"line", "arc", "circle", "dimension"}) {
+    EXPECT_EQ(back.document->list(type).size(), d->list(type).size()) << type;
+  }
+  EXPECT_TRUE(back.document->list("constraint").empty());
 }

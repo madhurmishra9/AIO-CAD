@@ -1376,12 +1376,34 @@ DxfReport exportWith(const doc::Document& d, const std::string& path, const std:
 
 }  // namespace
 
+namespace {
+
+// Constraints stay behind: the file has the drawing as they left it.
+DxfReport noteRules(const doc::Document& d, DxfReport rep) {
+  size_t rules = 0, driving = 0;
+  for (const auto& e : d.snapshot()) {
+    rules += e.type == "constraint";
+    driving += e.type == "dimension" && flag(e, "driving");
+  }
+  if (rules) {
+    rep.notes.push_back(dxf::counted(rules, "constraint wasn't", "constraints weren't") +
+                        " written. The geometry is as they left it; save as .aiocad to keep them.");
+  }
+  if (driving) {
+    rep.notes.push_back(dxf::counted(driving, "driving dimension was written as an ordinary one",
+                                     "driving dimensions were written as ordinary ones") + ".");
+  }
+  return rep;
+}
+
+}  // namespace
+
 DxfReport exportDxf(const doc::Document& d, const std::string& path, const std::string& version) {
-  return exportWith<dxfRW>(d, path, version);
+  return noteRules(d, exportWith<dxfRW>(d, path, version));
 }
 
 DxfReport exportDwg(const doc::Document& d, const std::string& path, const std::string& version) {
-  return exportWith<dwgRW>(d, path, version);
+  return noteRules(d, exportWith<dwgRW>(d, path, version));
 }
 
 }  // namespace aiocad::io

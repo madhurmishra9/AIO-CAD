@@ -704,6 +704,16 @@ void main() {
         add([k], '230,40', '15');
         expect(doc().getNumber(k, 'radius'), closeTo(15, 1e-9));
         add([a, k], '150,10', '45');
+        // Between lines: from the ends nearest to where it is placed, on either side.
+        final e = line(const Point2(0, 300), const Point2(100, 300));
+        final f = line(const Point2(0, 350), const Point2(100, 350));
+        d.run(dimensionOffers(doc(), [e, f]).single.tool(host));
+        expect((d.tool!.preview(const Point2(130, 325)).first as PreviewLine).a, const Point2(100, 300));
+        expect((d.tool!.preview(const Point2(-20, 325)).first as PreviewLine).a, const Point2(0, 300));
+        d.submit('130,325');
+        expect(doc().getAnchors(all('dimension').last, 'anchors'), [Anchor(e, 'end'), Anchor(f)]);
+        d.submit('40');
+        expect(doc().getPoint(f, 'end').y - doc().getPoint(e, 'end').y, closeTo(40, 1e-6));
         add([a, c], '10,10', '60');
         expect(doc().dimensionText(all('dimension').last).text, '60°');
       });
