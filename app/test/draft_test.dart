@@ -55,6 +55,16 @@ class _Host implements ToolHost {
   Future<List<RuleSuggestion>?> reviewRules(List<int> ids) async =>
       review(await session.document.inferRules(ids, distance: 0.5, angle: 1).result);
 
+  /// What to type into the plan dimension that was tapped, and which end moves.
+  double? nextLength;
+  PlanDimension? tapped;
+
+  @override
+  Future<void> editPlanDimension(PlanDimension dimension) async {
+    tapped = dimension;
+    if (nextLength case final v?) session.edit('len', () => session.document.setPlanDimension(dimension, v));
+  }
+
   int? askedLost;
   bool loseRules = true;
 

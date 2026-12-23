@@ -384,6 +384,76 @@ void main() {
     expect(parseLength('abc', 'mm'), isNull);
     expect(parseLength('', 'mm'), isNull);
   });
+  testWidgets('Plan mode: tap an automatic dimension and type its length', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    const corners = [Point2(0, 0), Point2(4000, 0), Point2(4000, 3000), Point2(0, 3000)];
+    final walls = s.edit('Walls', () {
+      return [
+        for (var i = 0; i < 4; i++)
+          () {
+            final id = doc.createEntity('wall');
+            doc.setPoint(id, 'start', corners[i]);
+            doc.setPoint(id, 'end', corners[(i + 1) % 4]);
+            return id;
+          }(),
+      ];
+    });
+    s.mode = WorkMode.plan;
+    await settle(tester);
+    final view = tester.widget<AiocadViewport>(find.byType(AiocadViewport)).controller!;
+    // No engine viewport here: the view is set by hand, and only its middle takes taps.
+    final size = tester.getSize(find.byKey(const Key('viewport')));
+    Future<void> tap(Point2 at) async {
+      view.view2d.value = View2D(
+        cx: at.x,
+        cy: at.y,
+        mmPerPixel: 20,
+        width: size.width.round(),
+        height: size.height.round(),
+        active: true,
+      );
+      await settle(tester);
+      await tester.tapAt(tester.getCenter(find.byKey(const Key('viewport'))));
+      await settle(tester);
+    }
+
+    // The whole width, below: 4230 over the outer faces.
+    final field = find.byKey(const Key('planDimension'));
+    await tap(const Point2(2000, -115 - 1000 - 625 - 400));
+    expect(field, findsOneWidget);
+    expect(tester.widget<TextField>(field).controller!.text, '4230');
+    // Too short: the reason is in the dialog, and nothing changes.
+    await tester.enterText(field, '100');
+    await tester.tap(find.byKey(const Key('planDimensionOk')));
+    await settle(tester);
+    expect(find.textContaining('no length left'), findsOneWidget);
+    await tester.enterText(field, '5000 + 230');
+    await tester.tap(find.byKey(const Key('planDimensionOk')));
+    await settle(tester);
+    expect(field, findsNothing);
+    expect(doc.getPoint(walls[1], 'start').x, closeTo(5000, 1e-9));
+    s.undo();
+    await settle(tester);
+    // The other end.
+    await tap(const Point2(2000, -115 - 1000 - 625 - 400));
+    await tester.tap(find.text('Left'));
+    await settle(tester);
+    await tester.enterText(field, '4730');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(doc.getPoint(walls[0], 'start').x, closeTo(-500, 1e-9));
+    expect(doc.getPoint(walls[1], 'start').x, closeTo(4000, 1e-9));
+    // Draft mode doesn't ask.
+    s.mode = WorkMode.draft;
+    await settle(tester);
+    await tap(const Point2(2000, -115 - 1000 - 625 - 400));
+    expect(field, findsNothing);
+  }, skip: engineSkip);
+
   testWidgets('Plan mode: walls with presets, a door, a window, a column; Delete takes openings', (tester) async {
     final app = await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));

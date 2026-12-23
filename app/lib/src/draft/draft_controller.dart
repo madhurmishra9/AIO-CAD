@@ -7,6 +7,7 @@ import 'dart:ui' show Offset;
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/foundation.dart';
 
+import '../model/session.dart' show WorkMode;
 import 'coords.dart';
 import 'grips.dart';
 import 'tools.dart';
@@ -469,10 +470,22 @@ class DraftController extends ChangeNotifier {
         _select([id], remove: shift);
       } else if (t == null && !shift) {
         host.session.selection = const [];
+        if (host.session.mode == WorkMode.plan) _tapDimension();
       }
     }
     _settle();
     _update();
+  }
+
+  /// The plan's automatic dimensions aren't objects: tapping one asks for its length.
+  void _tapDimension() {
+    final d = host.session.document.planDimensionAt(cursor, aperture / 2 * host.pixelSize);
+    if (d == null) return;
+    if (d.from == PlanDimensionEdit.none && d.to == PlanDimensionEdit.none) {
+      message = host.strings.planDimensionFixed;
+    } else {
+      unawaited(host.editPlanDimension(d));
+    }
   }
 
   /// A press in the drawing ends a tool that only takes text.

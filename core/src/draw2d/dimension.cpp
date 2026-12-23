@@ -125,6 +125,10 @@ class Builder {
     for (auto& st : textStrokes(e, tol_)) out_.push_back(std::move(st));
   }
 
+  double widthOf(const std::string& t) const {
+    return StrokeFont::named("standard").lineWidth(utf32(t)) * s_.textHeight / StrokeFont::kCapHeight;
+  }
+
   std::vector<Stroke> take() { return std::move(out_); }
 
  private:
@@ -169,6 +173,10 @@ std::string formatLength(double mm, const std::string& units, int precision) {
 
 std::string formatAngle(double degrees, int precision) {
   return std::isfinite(degrees) ? fixed(degrees, precision) + "\u00B0" : "?";
+}
+
+double dimTextOffset(double row, bool above, double height) {
+  return ((above ? row : row - 1) * kDimTextRow + (above ? 0 : 0.6)) * height;
 }
 
 std::string dimensionText(const doc::Entity& e, const DimStyle& s) {
@@ -221,7 +229,20 @@ std::vector<Stroke> dimensionStrokes(const doc::Entity& e, const DimStyle& s, do
       b.arrow(d0, e01);
       b.arrow(d1, -e01);
     }
-    b.text(text, (d0 + d1) / 2, geom2d::angleOf(u));
+    const Vec2 mid = (d0 + d1) / 2;
+    const double angle = geom2d::angleOf(u);
+    double row = numOr(&e, "text_row", 0);
+    if (row == 0 && b.widthOf(text) > len) row = 1;
+    if (row == 0) {
+      b.text(text, mid, angle);
+      return b.take();
+    }
+    // Away from what is measured, clear of the extension lines.
+    const Vec2 up = geom2d::perp(geom2d::polar(readable(angle)));
+    const Vec2 out = geom2d::dot(mid - (p0 + p1) / 2, up) < 0 ? -up : up;
+    const Vec2 on = mid + out * dimTextOffset(row, out == up, s.textHeight);
+    b.line(mid, on + out * (s.textGap / 2));
+    b.text(text, on, angle, out);
     return b.take();
   }
 

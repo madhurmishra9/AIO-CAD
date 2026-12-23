@@ -577,7 +577,8 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
   if (!autoDims || *autoDims) {
     const draw2d::DimStyle ds = planDimStyle(document);
     Builder b = start(doc::kDocumentEntity, "A-ANNO-DIMS");
-    for (const doc::Entity& dim : autoDimensions(in, plan, ds.textHeight)) {
+    for (const AutoDimension& ad : autoDimensions(in, plan, ds)) {
+      const doc::Entity& dim = ad.entity;
       const Style st = weighted(draw2d::styleOf(scene, dim), kLight);
       const EntityId layer = layerOf(dim);
       for (auto& s : draw2d::dimensionStrokes(dim, ds, tol)) b.stroke(layer, st, std::move(s));

@@ -3390,6 +3390,90 @@ abstract class AppLocalizations {
   /// **'Constrain automatically (AUTOCONSTRAIN, GCAUTO): find what a selection nearly keeps'**
   String get toolAutoConstrainTip;
 
+  /// No description provided for @opPlanDimension.
+  ///
+  /// In en, this message translates to:
+  /// **'Set length'**
+  String get opPlanDimension;
+
+  /// No description provided for @planDimLength.
+  ///
+  /// In en, this message translates to:
+  /// **'Set length'**
+  String get planDimLength;
+
+  /// No description provided for @planDimWidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Set opening width'**
+  String get planDimWidth;
+
+  /// No description provided for @planDimThickness.
+  ///
+  /// In en, this message translates to:
+  /// **'Set wall thickness'**
+  String get planDimThickness;
+
+  /// No description provided for @planDimMoves.
+  ///
+  /// In en, this message translates to:
+  /// **'Which end moves'**
+  String get planDimMoves;
+
+  /// No description provided for @planDimLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Left'**
+  String get planDimLeft;
+
+  /// No description provided for @planDimRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Right'**
+  String get planDimRight;
+
+  /// No description provided for @planDimBottom.
+  ///
+  /// In en, this message translates to:
+  /// **'Bottom'**
+  String get planDimBottom;
+
+  /// No description provided for @planDimTop.
+  ///
+  /// In en, this message translates to:
+  /// **'Top'**
+  String get planDimTop;
+
+  /// No description provided for @planDimWallHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The wall at that end moves, and the walls joined to it get longer or shorter. Doors and windows keep their distance from the nearer corner.'**
+  String get planDimWallHint;
+
+  /// No description provided for @planDimOpeningHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The door or window moves along its wall.'**
+  String get planDimOpeningHint;
+
+  /// No description provided for @planDimWidthHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The other side of the door or window stays where it is.'**
+  String get planDimWidthHint;
+
+  /// No description provided for @planDimThicknessHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The wall\'s thickness changes.'**
+  String get planDimThicknessHint;
+
+  /// No description provided for @planDimensionFixed.
+  ///
+  /// In en, this message translates to:
+  /// **'This length can\'t be typed: no single wall sets it'**
+  String get planDimensionFixed;
+
   /// No description provided for @hatchFollows.
   ///
   /// In en, this message translates to:

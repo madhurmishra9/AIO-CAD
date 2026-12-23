@@ -44,9 +44,17 @@ std::string formatAngle(double degrees, int precision);
 // "<>" stands for the measured value.
 std::string dimensionText(const doc::Entity& dim, const DimStyle& style);
 
+// Rows of text above a dimension line are this many text heights apart.
+inline constexpr double kDimTextRow = 1.6;
+// How far off the line the text of row 1, 2... goes, before the gap: `above` it, where its
+// baseline is this side, or below it, where its top is.
+double dimTextOffset(double row, bool above, double height);
+
 // The drawn geometry, world mm, arcs tessellated to `tolerance`. Arrowheads are filled with
 // strokes spaced for that tolerance. With `texts`, the text isn't stroked: it is added there as
-// text entities (position, height, rotation, text, alignment) instead.
+// text entities (position, height, rotation, text, alignment) instead. The text of a linear or
+// aligned dimension that is wider than the dimension goes off the line with a leader, away from
+// what is measured: in the first row, or the automatic dimensions' "text_row".
 std::vector<Stroke> dimensionStrokes(const doc::Entity& dim, const DimStyle& style, double tolerance,
                                      std::vector<doc::Entity>* texts = nullptr);
 

@@ -126,7 +126,46 @@ final class PlanInfo {
   }
 }
 
+/// What typing a length into an automatic dimension changes.
+enum PlanDimensionEdit { none, wall, opening, width, thickness }
+
+/// An automatic dimension of the plan.
+final class PlanDimension {
+  const PlanDimension(this.index, this.value, this.text, this.rotation, this.from, this.to);
+  final int index;
+
+  /// The length (mm), and as it is drawn.
+  final double value;
+  final String text;
+
+  /// The direction it is measured in (degrees, over -90 up to 90).
+  final double rotation;
+
+  /// What moves when its left or lower end does, and its right or upper one.
+  final PlanDimensionEdit from, to;
+}
+
 extension PlanQueries on AiocadDocument {
+  /// The automatic dimension drawn at [p], within [tolerance] mm.
+  PlanDimension? planDimensionAt(Point2 p, double tolerance) {
+    final text = core.readString((b, c, l) => core.raw.ac_plan_dimension_at(handle, p.x, p.y, tolerance, b, c, l));
+    if (text.isEmpty) return null;
+    final j = jsonDecode(text) as Map<String, dynamic>;
+    return PlanDimension(
+      j['index'] as int,
+      (j['value'] as num).toDouble(),
+      j['text'] as String,
+      (j['rotation'] as num).toDouble(),
+      PlanDimensionEdit.values[j['from'] as int],
+      PlanDimensionEdit.values[j['to'] as int],
+    );
+  }
+
+  /// Gives [d] the length [value] (mm), in the open transaction: its right or upper end moves or,
+  /// with [moveFrom], its left or lower one.
+  void setPlanDimension(PlanDimension d, double value, {bool moveFrom = false}) =>
+      core.check(core.raw.ac_edit_plan_dimension(handle, d.index, value, moveFrom ? 1 : 0));
+
   /// The plan as it stands, including the open transaction.
   PlanInfo planInfo() => PlanInfo.fromJson(
     core.readString((b, c, l) => core.raw.ac_plan_info(handle, b, c, l)),

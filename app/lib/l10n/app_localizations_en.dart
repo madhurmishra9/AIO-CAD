@@ -1827,6 +1827,49 @@ class AppLocalizationsEn extends AppLocalizations {
       'Constrain automatically (AUTOCONSTRAIN, GCAUTO): find what a selection nearly keeps';
 
   @override
+  String get opPlanDimension => 'Set length';
+
+  @override
+  String get planDimLength => 'Set length';
+
+  @override
+  String get planDimWidth => 'Set opening width';
+
+  @override
+  String get planDimThickness => 'Set wall thickness';
+
+  @override
+  String get planDimMoves => 'Which end moves';
+
+  @override
+  String get planDimLeft => 'Left';
+
+  @override
+  String get planDimRight => 'Right';
+
+  @override
+  String get planDimBottom => 'Bottom';
+
+  @override
+  String get planDimTop => 'Top';
+
+  @override
+  String get planDimWallHint =>
+      'The wall at that end moves, and the walls joined to it get longer or shorter. Doors and windows keep their distance from the nearer corner.';
+
+  @override
+  String get planDimOpeningHint => 'The door or window moves along its wall.';
+
+  @override
+  String get planDimWidthHint => 'The other side of the door or window stays where it is.';
+
+  @override
+  String get planDimThicknessHint => 'The wall\'s thickness changes.';
+
+  @override
+  String get planDimensionFixed => 'This length can\'t be typed: no single wall sets it';
+
+  @override
   String hatchFollows(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

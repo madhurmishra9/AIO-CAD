@@ -481,14 +481,16 @@ TEST_F(RenderDraft, PlanSymbols) {
   EXPECT_EQ(picked, room);
 
   // The automatic dimensions: the chain 1000 mm below the south wall's face (text 2.5 x 100),
-  // the overall 625 mm further. Drawn, never picked.
+  // the overall 625 mm further, and 400 mm more for the walls' thicknesses, whose text goes between
+  // the two. Drawn, never picked.
   ASSERT_EQ(ac_document_begin(doc, "dims"), AC_OK);
   ASSERT_EQ(ac_document_set_bool(doc, AC_ENTITY_DOCUMENT, "auto_dimensions", 1), AC_OK);
   ASSERT_EQ(ac_document_commit(doc), AC_OK);
   ASSERT_EQ(ac_viewport_set_view_2d(vp, 4000, 1500, 32), AC_OK);  // 12.8 m x 9.6 m
   frame("plan_dimensions");
   EXPECT_GT(around(3000, -1115, 1, inked), 0);
-  EXPECT_GT(around(3000, -1740, 1, inked), 0);
+  EXPECT_GT(around(3000, -2140, 1, inked), 0);
+  EXPECT_EQ(around(3000, -1740, 1, inked), 0);
   EXPECT_TRUE(paper(at(3000, -1400)));
   ASSERT_EQ(ac_viewport_pick(vp, 3000, -1115, 20, &picked), AC_OK);
   EXPECT_EQ(picked, 0u);

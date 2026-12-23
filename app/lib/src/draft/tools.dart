@@ -110,6 +110,9 @@ abstract interface class ToolHost {
   /// Asks whether to go on although [n] constraints will be removed.
   Future<bool> confirmLostRules(int n);
 
+  /// Lets the user type a length into an automatic dimension of the plan.
+  Future<void> editPlanDimension(PlanDimension dimension);
+
   /// The size of a screen pixel in the drawing (mm): how closely curves need following.
   double get pixelSize;
 }

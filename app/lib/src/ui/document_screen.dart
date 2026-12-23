@@ -24,6 +24,7 @@ import 'dxf_ui.dart';
 import 'draft_panels.dart';
 import 'panels.dart';
 import 'pdf_ui.dart';
+import 'plan_dimension_dialog.dart';
 import 'rules_dialog.dart';
 import 'start_screen.dart';
 
@@ -86,6 +87,9 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     final l = AppLocalizations.of(context);
     return confirm(context, title: l.lostRulesTitle, message: l.lostRulesMessage(n), action: l.lostRulesAction);
   }
+
+  @override
+  Future<void> editPlanDimension(PlanDimension dimension) => showPlanDimensionDialog(context, s, dimension);
 
   @override
   Future<LibraryPick?> pickLibraryItem({required bool symbols}) async {

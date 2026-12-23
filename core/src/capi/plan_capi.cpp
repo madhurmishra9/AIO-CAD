@@ -8,6 +8,7 @@
 #include "capi/guard.h"
 #include "capi/handles.h"
 #include "error.h"
+#include "plan/dimensions.h"
 #include "plan/plan.h"
 #include "plan/to_drawing.h"
 
@@ -76,5 +77,39 @@ int32_t ac_plan_info(ac_document* d, char* buf, size_t capacity, size_t* out_len
     }
     j["spaces"] = spaces;
     aiocad::capi::copyOut(j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), buf, capacity, out_len);
+  });
+}
+
+int32_t ac_plan_dimension_at(ac_document* d, double x, double y, double tolerance, char* buf, size_t capacity,
+                             size_t* out_len) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  return guarded([&] {
+    namespace plan = aiocad::plan;
+    std::string out;
+    const auto dims = plan::autoDimensions(*d->impl);
+    const auto document = d->impl->get(aiocad::doc::kDocumentEntity);
+    const auto style = plan::planDimStyle(document ? &*document : nullptr);
+    if (const auto i = plan::dimensionAt(dims, style, {x, y}, tolerance)) {
+      const auto& a = dims[*i];
+      out = nlohmann::json{{"index", *i},
+                           {"value", a.value},
+                           {"text", aiocad::draw2d::dimensionText(a.entity, style)},
+                           {"rotation", std::get<double>(a.entity.props.at("rotation"))},
+                           {"from", int(plan::editOf(a, true))},
+                           {"to", int(plan::editOf(a, false))}}
+                .dump();
+    }
+    aiocad::capi::copyOut(out, buf, capacity, out_len);
+  });
+}
+
+int32_t ac_edit_plan_dimension(ac_document* d, int32_t index, double value, int32_t move_from) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  return guarded([&] {
+    const auto dims = aiocad::plan::autoDimensions(*d->impl);
+    if (index < 0 || size_t(index) >= dims.size()) {
+      throw aiocad::Error(aiocad::ErrorKind::NotFound, "there is no such dimension any more");
+    }
+    aiocad::plan::setDimension(*d->impl, dims[size_t(index)], value, move_from != 0);
   });
 }

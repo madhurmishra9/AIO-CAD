@@ -2200,6 +2200,33 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Gives automatic dimension `index` the length `value` (mm), in the open transaction. The end
+  /// that moves is the right or upper one or, with move_from != 0, the left or lower one. Walls keep
+  /// their directions, and openings their distance from the nearer end of their wall. Fails with the
+  /// reason if that can't be done.
+  int ac_edit_plan_dimension(
+    ffi.Pointer<ac_document> doc,
+    int index,
+    double value,
+    int move_from,
+  ) {
+    return _ac_edit_plan_dimension(doc, index, value, move_from);
+  }
+
+  late final _ac_edit_plan_dimensionPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Int32,
+            ffi.Double,
+            ffi.Int32,
+          )
+        >
+      >('ac_edit_plan_dimension');
+  late final _ac_edit_plan_dimension = _ac_edit_plan_dimensionPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int, double, int)>();
+
   /// Join the neighbours of a vertex with a straight segment.
   int ac_edit_remove_vertex(
     ffi.Pointer<ac_document> doc,
@@ -3314,6 +3341,50 @@ class AiocadCoreBindings {
           ffi.Pointer<ac_document>,
           ffi.Pointer<ffi.Pointer<ac_document>>,
           ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// The automatic dimension drawn at (x, y), within `tolerance` mm of its line or text, as JSON;
+  /// empty text if there is none:
+  /// {"index":i,"value":mm,"text":s,"rotation":deg,"from":k,"to":k}
+  /// from, to: what typing a length changes when that end moves. 0: nothing, 1: a wall moves, 2: a
+  /// door or window moves, 3: its width, 4: a wall's thickness. Built from the committed state.
+  int ac_plan_dimension_at(
+    ffi.Pointer<ac_document> doc,
+    double x,
+    double y,
+    double tolerance,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_plan_dimension_at(doc, x, y, tolerance, buf, capacity, out_len);
+  }
+
+  late final _ac_plan_dimension_atPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_plan_dimension_at');
+  late final _ac_plan_dimension_at = _ac_plan_dimension_atPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
         )
       >();
 

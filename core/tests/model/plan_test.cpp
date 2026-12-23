@@ -455,12 +455,14 @@ TEST(PlanDimensions, ChainsAndOverallsOutsideEachSide) {
   win.width = 1800;
   in.openings = {door, win};
   const Plan p = build(in);
-  const auto dims = autoDimensions(in, p, 250);
+  draw2d::DimStyle style = planDimStyle(nullptr);
+  const auto dims = autoDimensions(in, p, style);
 
   // The measured lengths of one side, in order, and the line they're on (its offset outside).
   auto side = [&](double rotation, double faceCoord, bool horizontal) {
     std::vector<std::pair<double, double>> out;  // (gap from the face, length)
-    for (const auto& d : dims) {
+    for (const auto& ad : dims) {
+      const doc::Entity& d = ad.entity;
       if (std::get<double>(d.props.at("rotation")) != rotation) continue;
       const auto& pts = std::get<doc::Points>(d.props.at("points"));
       const double c0 = horizontal ? pts[0].y : pts[0].x;
@@ -471,15 +473,16 @@ TEST(PlanDimensions, ChainsAndOverallsOutsideEachSide) {
     return out;
   };
   using V = std::vector<std::pair<double, double>>;
+  // (The short lengths' text is raised away from the building: the overall is a row further out.)
   // South: the corners, the door's jambs, the internal wall's faces, then the overall.
   EXPECT_EQ(side(0, -115, true), (V{{1000, 230}, {1000, 1435}, {1000, 900}, {1000, 1492.5}, {1000, 115},
-                                    {1000, 3827.5}, {1000, 230}, {1625, 8230}}));
+                                    {1000, 3827.5}, {1000, 230}, {2025, 8230}}));
   // North: the window instead of the door.
   EXPECT_EQ(side(0, 5115, true), (V{{1000, 230}, {1000, 3827.5}, {1000, 115}, {1000, 1042.5}, {1000, 1800},
-                                    {1000, 985}, {1000, 230}, {1625, 8230}}));
+                                    {1000, 985}, {1000, 230}, {2025, 8230}}));
   // East and west: wall corners only.
-  EXPECT_EQ(side(90, -115, false), (V{{1000, 230}, {1000, 4770}, {1000, 230}, {1625, 5230}}));
-  EXPECT_EQ(side(90, 8115, false), (V{{1000, 230}, {1000, 4770}, {1000, 230}, {1625, 5230}}));
+  EXPECT_EQ(side(90, -115, false), (V{{1000, 230}, {1000, 4770}, {1000, 230}, {2025, 5230}}));
+  EXPECT_EQ(side(90, 8115, false), (V{{1000, 230}, {1000, 4770}, {1000, 230}, {2025, 5230}}));
   EXPECT_EQ(dims.size(), 8u + 8u + 4u + 4u);
 
   // A paper-sized style is drawn x100; a plan-sized one as it is.
@@ -489,6 +492,6 @@ TEST(PlanDimensions, ChainsAndOverallsOutsideEachSide) {
   document.props["dim_text_height"] = 300.0;
   EXPECT_DOUBLE_EQ(planDimStyle(&document).textHeight, 300);
   // Nothing to dimension without walls.
-  EXPECT_TRUE(autoDimensions(Input{}, build(Input{}), 250).empty());
+  EXPECT_TRUE(autoDimensions(Input{}, build(Input{}), style).empty());
 }
 

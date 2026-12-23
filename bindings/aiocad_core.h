@@ -326,6 +326,23 @@ AC_API int32_t ac_hatch_patterns(char* buf, size_t capacity, size_t* out_len);
 AC_API int32_t ac_plan_info(ac_document* doc, char* buf, size_t capacity, size_t* out_len);
 
 /**
+ * The automatic dimension drawn at (x, y), within `tolerance` mm of its line or text, as JSON;
+ * empty text if there is none:
+ *   {"index":i,"value":mm,"text":s,"rotation":deg,"from":k,"to":k}
+ * from, to: what typing a length changes when that end moves. 0: nothing, 1: a wall moves, 2: a
+ * door or window moves, 3: its width, 4: a wall's thickness. Built from the committed state.
+ */
+AC_API int32_t ac_plan_dimension_at(ac_document* doc, double x, double y, double tolerance, char* buf,
+                                    size_t capacity, size_t* out_len);
+/**
+ * Gives automatic dimension `index` the length `value` (mm), in the open transaction. The end
+ * that moves is the right or upper one or, with move_from != 0, the left or lower one. Walls keep
+ * their directions, and openings their distance from the nearer end of their wall. Fails with the
+ * reason if that can't be done.
+ */
+AC_API int32_t ac_edit_plan_dimension(ac_document* doc, int32_t index, double value, int32_t move_from);
+
+/**
  * Plan to Draft: a new document with the committed state's plan objects as ordinary drawing
  * entities (lines, arcs, hatches, text, dimensions) on the A-WALL, A-DOOR, A-GLAZ... layers,
  * and everything else copied. It isn't dirty and has no history. *out_plan_objects (if not
