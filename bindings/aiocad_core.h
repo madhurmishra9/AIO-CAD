@@ -139,6 +139,8 @@ AC_API int32_t ac_document_suggest_rules(const ac_document* doc, const uint64_t*
  * line, circle, arc or ellipse. AC_ERR_INVALID_ARGUMENT if it has none. */
 AC_API int32_t ac_document_nearest_part(const ac_document* doc, uint64_t id, double x, double y, int32_t curve,
                                         char* buf, size_t capacity, size_t* out_len);
+/** 1 if a constraint or driving dimension holds the entity, else 0. */
+AC_API int32_t ac_document_is_constrained(const ac_document* doc, uint64_t id);
 /** Where a part of an entity is, as in anchors ("start", "v3"). AC_ERR_INVALID_ARGUMENT if the part
  * isn't a point of it. */
 AC_API int32_t ac_document_anchor_point(const ac_document* doc, uint64_t id, const char* part, double* out_x,
@@ -380,6 +382,41 @@ AC_API void ac_bytes_destroy(ac_bytes* bytes);
  */
 AC_API int32_t ac_document_serialize(ac_document* doc, ac_bytes** out, uint64_t* out_save_token);
 AC_API void ac_document_mark_saved(ac_document* doc, uint64_t save_token);
+
+/* ------------------------------------------------------------------ dragging
+ * Moving geometry that has constraints (ac_document_is_constrained), as the pointer goes. Each
+ * place is solved on a thread of the drag's own; places that newer ones overtake are skipped.
+ * The document changes only when ac_drag_apply writes the result into a transaction.
+ */
+
+typedef struct ac_drag ac_drag;
+/** A place was solved. Called on the drag's thread. `seq` is what ac_drag_move gave it. */
+typedef void (*ac_drag_callback)(void* user_data, uint64_t seq);
+
+/**
+ * Start dragging a grip of an entity: a point as in anchors ("start", "centre", "v3"; "" for a
+ * point), where "mid" of a line and "centre" of a curve move all of it; or "radius" of a circle or
+ * arc. Curves in the outline are drawn to `tolerance` (mm). Returns at once: a grip that can't be
+ * dragged is reported by ac_drag_status.
+ */
+AC_API int32_t ac_drag_begin(ac_document* doc, uint64_t id, const char* grip, double tolerance,
+                             ac_drag_callback cb, void* user_data, ac_drag** out);
+/** The pointer is at (x, y). */
+AC_API int32_t ac_drag_move(ac_drag* drag, double x, double y, uint64_t* out_seq);
+/** AC_OK, or why the drag doesn't work (ac_last_error has the message). */
+AC_API int32_t ac_drag_status(ac_drag* drag);
+/**
+ * What moved, as solved last: polylines of x, y pairs, each ended by a pair of NaNs. Writes
+ * min(count, capacity) doubles (may be NULL).
+ */
+AC_API int32_t ac_drag_outline(ac_drag* drag, double* xy, size_t capacity, size_t* out_count);
+/**
+ * Write the result solved last into the document's open transaction. *out_changed (may be NULL):
+ * how many entities changed. AC_ERR_STATE if the document has changed since ac_drag_begin.
+ */
+AC_API int32_t ac_drag_apply(ac_drag* drag, size_t* out_changed);
+/** End the drag. No callback comes after this returns. */
+AC_API void ac_drag_end(ac_drag* drag);
 
 /* ---------------------------------------------------------------- jobs (ADR-009)
  * Long operations run on the core's worker pool and never block the caller. The callback is

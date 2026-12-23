@@ -682,6 +682,74 @@ void main() {
       });
     });
 
+    test('dragging a constrained line takes its neighbours along', () async {
+      final doc = s.document;
+      final ids = <int>[];
+      doc.edit('Draw', () {
+        for (final (a, b) in const [
+          (Point2(0, 0), Point2(100, 0)),
+          (Point2(100, 0), Point2(100, 60)),
+        ]) {
+          ids.add(doc.createEntity('line'));
+          doc.setPoint(ids.last, 'start', a);
+          doc.setPoint(ids.last, 'end', b);
+        }
+        void rule(String kind, List<Anchor> anchors) {
+          final id = doc.createEntity('constraint');
+          doc.setString(id, 'kind', kind);
+          doc.setAnchors(id, 'anchors', anchors);
+        }
+
+        rule('horizontal', [Anchor(ids[0])]);
+        rule('vertical', [Anchor(ids[1])]);
+        rule('coincident', [Anchor(ids[0], 'end'), Anchor(ids[1], 'start')]);
+      });
+      final view = d.viewport.view2d.value;
+      s.selection = [ids[0]];
+      expect(d.beginDrag(view.worldToScreen(const Point2(100, 0))), isTrue);
+      expect(d.ruleDrag, isNotNull);
+      for (var i = 1; i <= 10; i++) {
+        d.dragTo(view.worldToScreen(Point2(100.0 + 4 * i, 2.0 * i)));
+      }
+      await d.ruleDrag!.settled;
+      expect(d.ruleDrag!.outline, hasLength(2)); // both lines
+      expect(doc.getPoint(ids[1], 'end').x, 100); // nothing is written yet
+      expect(d.endDrag(view.worldToScreen(const Point2(150, 30))), isTrue);
+      while (d.ruleDrag != null) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(d.message, isNull);
+      expect(doc.getPoint(ids[0], 'end').x, closeTo(150, 1e-6));
+      expect(doc.getPoint(ids[0], 'start').y, closeTo(30, 1e-6));
+      expect(doc.getPoint(ids[1], 'end').x, closeTo(150, 1e-6));
+      doc.undo(); // one step
+      expect(doc.getPoint(ids[0], 'end'), const Point2(100, 0));
+
+      // Held in place: it says so and nothing changes.
+      doc.edit('Fix', () {
+        for (final id in ids) {
+          final r = doc.createEntity('constraint');
+          doc.setString(r, 'kind', 'fixed');
+          doc.setAnchors(r, 'anchors', [Anchor(id)]);
+        }
+      });
+      final revision = doc.revision;
+      d.beginDrag(view.worldToScreen(const Point2(100, 0)));
+      d.endDrag(view.worldToScreen(const Point2(150, 30)));
+      while (d.ruleDrag != null) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(d.message, contains('constraints hold it'));
+      expect(doc.revision, revision);
+
+      // Esc drops it.
+      d.beginDrag(view.worldToScreen(const Point2(100, 0)));
+      d.dragTo(view.worldToScreen(const Point2(150, 30)));
+      d.escape();
+      expect(d.ruleDrag, isNull);
+      expect(doc.revision, revision);
+    });
+
     test('constraint tools pick parts: ends, polyline segments, arcs', () {
       final doc = s.document;
       late int ln, pl, circle;

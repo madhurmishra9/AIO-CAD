@@ -76,7 +76,7 @@ add_library(aiocad_document STATIC
   src/document/document.cpp
   src/document/geometry.cpp src/document/anchors.cpp src/document/edit.cpp
   src/document/measure.cpp src/document/constraints.cpp src/document/attachments.cpp
-  src/document/rule_state.cpp src/document/suggest.cpp
+  src/document/rule_state.cpp src/document/suggest.cpp src/document/drag.cpp
 )
 target_link_libraries(aiocad_document PUBLIC aiocad_geom2d aiocad_expr PRIVATE aiocad_solver)
 target_include_directories(aiocad_document PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
@@ -216,6 +216,7 @@ set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBI
 add_library(aiocad_core SHARED
   src/capi/aiocad_capi.cpp
   src/capi/document_capi.cpp
+  src/capi/drag_capi.cpp
   src/capi/edit_capi.cpp
   src/capi/plan_capi.cpp
   src/capi/job_capi.cpp

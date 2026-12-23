@@ -846,6 +846,7 @@
   "@ruleOn": {"placeholders": {"kind": {"type": "String"}, "objects": {"type": "String"}}},
   "ruleGroup": "{n} constraints here",
   "@ruleGroup": {"placeholders": {"n": {"type": "int"}}},
+  "dragHeld": "Its constraints hold it where it is.",
   "rulesRemoved": "{n, plural, =1{1 constraint removed} other{{n} constraints removed}}",
   "@rulesRemoved": {"placeholders": {"n": {"type": "int"}}},
   "rulesDof": "DOF {n}",

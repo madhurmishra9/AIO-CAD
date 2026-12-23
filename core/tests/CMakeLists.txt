@@ -14,6 +14,7 @@ add_executable(aiocad_core_tests
   capi_test.cpp
   document_capi_test.cpp
   job_capi_test.cpp
+  drag_capi_test.cpp
   plan_capi_test.cpp
   $<$<BOOL:${AIOCAD_WITH_RENDER}>:render_test.cpp>
   $<$<BOOL:${AIOCAD_WITH_RENDER}>:render_document_test.cpp>

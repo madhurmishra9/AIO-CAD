@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Draft-mode input: cursor, snaps, tracking, typed commands and coordinates, and the active
 // tool. Widgets feed it pointer positions and text; it drives the tools.
+import 'dart:async' show unawaited;
 import 'dart:ui' show Offset;
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
@@ -188,6 +189,11 @@ class DraftController extends ChangeNotifier {
   SelectionBox? box;
   Grip? hotGrip;
 
+  /// The drag of [hotGrip] when constraints hold its entity: the engine solves where it can go.
+  RuleDrag? get ruleDrag => _ruleDrag;
+  RuleDrag? _ruleDrag;
+  Point2? _draggedTo;
+
   /// The grips of the selected entities, when no tool runs.
   List<Grip> get grips {
     if (_tool != null) return const [];
@@ -212,7 +218,7 @@ class DraftController extends ChangeNotifier {
     _tool?.cancel();
     message = null;
     box = null;
-    hotGrip = null;
+    _dropDrag();
     // A constraint that fits the selection is added to it at once, as the Constrain bar does.
     if (ruleOfTool[kind] case final rule?) {
       _tool = null;
@@ -234,7 +240,7 @@ class DraftController extends ChangeNotifier {
     _tool?.cancel();
     message = null;
     box = null;
-    hotGrip = null;
+    _dropDrag();
     _tool = t;
     _attach(t);
     _update();
@@ -279,7 +285,7 @@ class DraftController extends ChangeNotifier {
   void escape() {
     final t = _tool;
     box = null;
-    hotGrip = null;
+    _dropDrag();
     if (t == null) {
       host.session.selection = const [];
       notifyListeners();
@@ -416,6 +422,10 @@ class DraftController extends ChangeNotifier {
         if (_tracked == cursor) _tracked = null;
       }
     }
+    if (_ruleDrag case final drag? when hotGrip != null && effective != _draggedTo) {
+      _draggedTo = effective;
+      drag.move(effective);
+    }
     notifyListeners();
   }
 
@@ -491,7 +501,20 @@ class DraftController extends ChangeNotifier {
     cursor = viewport.view2d.value.screenToWorld(screen);
     final g = _tool == null ? gripAt(screen) : null;
     if (g != null) {
+      _dropDrag();
       hotGrip = g;
+      final doc = host.session.document;
+      if (g.part case final part? when doc.isConstrained(g.id)) {
+        _guard(() {
+          _ruleDrag = RuleDrag(
+            doc,
+            g.id,
+            part,
+            tolerance: 0.25 * viewport.view2d.value.mmPerPixel,
+            onSolved: notifyListeners,
+          );
+        });
+      }
       _update();
       return true;
     }
@@ -506,9 +529,16 @@ class DraftController extends ChangeNotifier {
 
   void dragTo(Offset screen) => hover(screen);
 
+  void _dropDrag() {
+    hotGrip = null;
+    _draggedTo = null;
+    _ruleDrag?.dispose();
+    _ruleDrag = null;
+  }
+
   /// Drops a grip drag or box without applying it.
   void escapeDrag() {
-    hotGrip = null;
+    _dropDrag();
     box = null;
     _update();
   }
@@ -525,8 +555,13 @@ class DraftController extends ChangeNotifier {
     if (g != null) {
       final to = effective;
       if ((v.worldToScreen(to) - v.worldToScreen(g.at)).distance < 2) {
+        _dropDrag();
         _update();
         return false;
+      }
+      if (_ruleDrag case final drag?) {
+        unawaited(_finishDrag(drag, to));
+        return true;
       }
       _guard(() => host.session.edit(host.strings.opStretch, () => g.apply(host.session.document, to)));
       _update();
@@ -542,6 +577,23 @@ class DraftController extends ChangeNotifier {
       return true;
     }
     return false;
+  }
+
+  /// Writes the last place of a constrained drag, once it is solved.
+  Future<void> _finishDrag(RuleDrag drag, Point2 to) async {
+    if (to != _draggedTo) drag.move(to);
+    await drag.settled;
+    if (_ruleDrag != drag) return; // dropped meanwhile
+    _guard(() {
+      if (drag.error case final e?) throw e;
+      if (drag.outline.isEmpty) {
+        message = host.strings.dragHeld;
+      } else {
+        host.session.edit(host.strings.opStretch, drag.apply);
+      }
+    });
+    _dropDrag();
+    _update();
   }
 
   // ------------------------------------------------------------------ typing
@@ -670,6 +722,7 @@ class DraftController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _dropDrag();
     _tool?.cancel();
     super.dispose();
   }

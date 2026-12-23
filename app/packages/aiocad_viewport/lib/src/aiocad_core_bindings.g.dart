@@ -896,6 +896,20 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// 1 if a constraint or driving dimension holds the entity, else 0.
+  int ac_document_is_constrained(ffi.Pointer<ac_document> doc, int id) {
+    return _ac_document_is_constrained(doc, id);
+  }
+
+  late final _ac_document_is_constrainedPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64)
+        >
+      >('ac_document_is_constrained');
+  late final _ac_document_is_constrained = _ac_document_is_constrainedPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int)>();
+
   /// 1 if there are changes since the last save or load, else 0. [any thread]
   int ac_document_is_dirty(ffi.Pointer<ac_document> doc) {
     return _ac_document_is_dirty(doc);
@@ -1664,6 +1678,154 @@ class AiocadCoreBindings {
           ffi.Pointer<ffi.Size>,
         )
       >();
+
+  /// Write the result solved last into the document's open transaction. *out_changed (may be NULL):
+  /// how many entities changed. AC_ERR_STATE if the document has changed since ac_drag_begin.
+  int ac_drag_apply(
+    ffi.Pointer<ac_drag> drag,
+    ffi.Pointer<ffi.Size> out_changed,
+  ) {
+    return _ac_drag_apply(drag, out_changed);
+  }
+
+  late final _ac_drag_applyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_drag>, ffi.Pointer<ffi.Size>)
+        >
+      >('ac_drag_apply');
+  late final _ac_drag_apply = _ac_drag_applyPtr
+      .asFunction<int Function(ffi.Pointer<ac_drag>, ffi.Pointer<ffi.Size>)>();
+
+  /// Start dragging a grip of an entity: a point as in anchors ("start", "centre", "v3"; "" for a
+  /// point), where "mid" of a line and "centre" of a curve move all of it; or "radius" of a circle or
+  /// arc. Curves in the outline are drawn to `tolerance` (mm). Returns at once: a grip that can't be
+  /// dragged is reported by ac_drag_status.
+  int ac_drag_begin(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> grip,
+    double tolerance,
+    ac_drag_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_drag>> out,
+  ) {
+    return _ac_drag_begin(doc, id, grip, tolerance, cb, user_data, out);
+  }
+
+  late final _ac_drag_beginPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Double,
+            ac_drag_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_drag>>,
+          )
+        >
+      >('ac_drag_begin');
+  late final _ac_drag_begin = _ac_drag_beginPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          double,
+          ac_drag_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_drag>>,
+        )
+      >();
+
+  /// End the drag. No callback comes after this returns.
+  void ac_drag_end(ffi.Pointer<ac_drag> drag) {
+    return _ac_drag_end(drag);
+  }
+
+  late final _ac_drag_endPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ac_drag>)>>(
+        'ac_drag_end',
+      );
+  late final _ac_drag_end = _ac_drag_endPtr
+      .asFunction<void Function(ffi.Pointer<ac_drag>)>();
+
+  /// The pointer is at (x, y).
+  int ac_drag_move(
+    ffi.Pointer<ac_drag> drag,
+    double x,
+    double y,
+    ffi.Pointer<ffi.Uint64> out_seq,
+  ) {
+    return _ac_drag_move(drag, x, y, out_seq);
+  }
+
+  late final _ac_drag_movePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_drag>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_drag_move');
+  late final _ac_drag_move = _ac_drag_movePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_drag>,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// What moved, as solved last: polylines of x, y pairs, each ended by a pair of NaNs. Writes
+  /// min(count, capacity) doubles (may be NULL).
+  int ac_drag_outline(
+    ffi.Pointer<ac_drag> drag,
+    ffi.Pointer<ffi.Double> xy,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_drag_outline(drag, xy, capacity, out_count);
+  }
+
+  late final _ac_drag_outlinePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_drag>,
+            ffi.Pointer<ffi.Double>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_drag_outline');
+  late final _ac_drag_outline = _ac_drag_outlinePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_drag>,
+          ffi.Pointer<ffi.Double>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// AC_OK, or why the drag doesn't work (ac_last_error has the message).
+  int ac_drag_status(ffi.Pointer<ac_drag> drag) {
+    return _ac_drag_status(drag);
+  }
+
+  late final _ac_drag_statusPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ac_drag>)>>(
+        'ac_drag_status',
+      );
+  late final _ac_drag_status = _ac_drag_statusPtr
+      .asFunction<int Function(ffi.Pointer<ac_drag>)>();
 
   /// Break polylines into lines and arcs, and block inserts into what their block holds. Writes
   /// min(*out_count, capacity) ids of the new entities.
@@ -3928,6 +4090,20 @@ typedef ac_document_callbackFunction = ffi.Void Function(
 typedef Dartac_document_callbackFunction = void Function(
   ffi.Pointer<ffi.Void> user_data,
   int revision,
+);
+
+final class ac_drag extends ffi.Opaque {}
+
+/// A place was solved. Called on the drag's thread. `seq` is what ac_drag_move gave it.
+typedef ac_drag_callback =
+    ffi.Pointer<ffi.NativeFunction<ac_drag_callbackFunction>>;
+typedef ac_drag_callbackFunction = ffi.Void Function(
+  ffi.Pointer<ffi.Void> user_data,
+  ffi.Uint64 seq,
+);
+typedef Dartac_drag_callbackFunction = void Function(
+  ffi.Pointer<ffi.Void> user_data,
+  int seq,
 );
 
 /// Called on the engine's render thread after a new frame is available:

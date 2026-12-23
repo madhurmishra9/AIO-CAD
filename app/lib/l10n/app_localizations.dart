@@ -3366,6 +3366,12 @@ abstract class AppLocalizations {
   /// **'{n} constraints here'**
   String ruleGroup(int n);
 
+  /// No description provided for @dragHeld.
+  ///
+  /// In en, this message translates to:
+  /// **'Its constraints hold it where it is.'**
+  String get dragHeld;
+
   /// No description provided for @rulesRemoved.
   ///
   /// In en, this message translates to:

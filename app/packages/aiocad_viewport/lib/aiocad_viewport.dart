@@ -20,6 +20,7 @@ export 'src/job.dart';
 export 'src/opened_files.dart';
 export 'src/pdf.dart';
 export 'src/plan.dart';
+export 'src/rule_drag.dart';
 export 'src/rules.dart';
 export 'src/snap.dart';
 export 'src/view2d.dart';

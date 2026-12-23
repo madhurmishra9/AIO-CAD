@@ -79,9 +79,15 @@ class DraftOverlayPainter extends CustomPainter {
     }
     final hot = draft.hotGrip;
     if (hot != null) {
-      for (final p in hot.preview(at)) {
-        _preview(canvas, p, band);
+      if (draft.ruleDrag == null) {
+        for (final p in hot.preview(at)) {
+          _preview(canvas, p, band);
+        }
       }
+    }
+    // What constraints move, as solved; also for the moment between release and the edit.
+    for (final line in draft.ruleDrag?.outline ?? const <List<Point2>>[]) {
+      _preview(canvas, PreviewPolyline(line), band);
     }
     final b = draft.box;
     if (b != null) _box(canvas, b);

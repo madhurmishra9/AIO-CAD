@@ -70,6 +70,8 @@ class Document {
   // --- reading (any thread)
   std::optional<Entity> get(EntityId id) const;
   std::vector<EntityId> list(std::string_view type = {}) const;  // ascending ids
+  // Does a constraint or driving dimension hold this entity?
+  bool constrained(EntityId id) const;
   std::vector<Entity> snapshot() const;                           // all entities, ascending ids
   size_t size() const;
   EntityId nextId() const;

@@ -78,6 +78,9 @@ final class RuleState {
 }
 
 extension DocumentRules on AiocadDocument {
+  /// Does a constraint or driving dimension hold [id]?
+  bool isConstrained(int id) => core.raw.ac_document_is_constrained(handle, id) != 0;
+
   /// The constraints that fit [ids], best first; ones that exist already are left out.
   List<RuleSuggestion> suggestRules(List<int> ids) => using((arena) {
         final p = arena<Uint64>(ids.isEmpty ? 1 : ids.length);

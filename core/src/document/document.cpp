@@ -192,6 +192,15 @@ bool Document::dirty() const {
   return currentSeq() != savedSeq_;
 }
 
+bool Document::constrained(EntityId id) const {
+  std::shared_lock lock(mutex_);
+  const auto h = holders_.find(id);
+  return h != holders_.end() && std::any_of(h->second.begin(), h->second.end(), [&](EntityId r) {
+           const auto e = entities_.find(r);
+           return e != entities_.end() && isRule(e->second);
+         });
+}
+
 SaveSnapshot Document::snapshotForSave() const {
   // Committed state only (an open transaction isn't saved). Commits, undo and redo change
   // entities and the undo stack under the exclusive lock, so this view is consistent.

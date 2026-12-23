@@ -263,6 +263,49 @@ void main() {
       expect(state.glyphs.first.at.x, closeTo(doc.getPoint(a, 'end').x, 1e-9));
     });
 
+    test('dragging constrained geometry', () async {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      late int c, l;
+      doc.edit('Draw', () {
+        c = doc.createEntity('circle');
+        doc.setNumber(c, 'radius', 10);
+        l = doc.createEntity('line');
+        doc.setPoint(l, 'start', const Point2(-50, 10));
+        doc.setPoint(l, 'end', const Point2(50, 10));
+      });
+      expect(doc.isConstrained(c), isFalse);
+      doc.edit('Tangent', () {
+        final r = doc.createEntity('constraint');
+        doc.setString(r, 'kind', 'tangent');
+        doc.setAnchors(r, 'anchors', [Anchor(l), Anchor(c)]);
+      });
+      expect(doc.isConstrained(c), isTrue);
+      expect(doc.anchorPoint(Anchor(l, 'mid')), const Point2(0, 10));
+
+      var solved = 0;
+      final drag = RuleDrag(doc, c, 'radius', tolerance: 0.1, onSolved: () => solved++);
+      await drag.settled; // nothing asked yet
+      for (var i = 1; i <= 50; i++) {
+        drag.move(Point2(0, 10.0 + i));
+      }
+      await drag.settled;
+      expect(solved, inInclusiveRange(1, 50));
+      expect(drag.error, isNull);
+      expect(drag.outline, hasLength(2));
+      doc.edit('Drag', drag.apply);
+      drag.dispose();
+      drag.dispose();
+      expect(doc.getNumber(c, 'radius'), closeTo(60, 1e-6));
+
+      final bad = RuleDrag(doc, l, 'radius', tolerance: 0.1);
+      bad.move(const Point2(1, 1));
+      await bad.settled;
+      expect(bad.error?.status, AC_ERR_INVALID_ARGUMENT);
+      bad.dispose();
+      await bad.settled;
+    });
+
     test('explode and vertices, with constraints', () {
       final doc = AiocadDocument.create(core);
       addTearDown(doc.dispose);

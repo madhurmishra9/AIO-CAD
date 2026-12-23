@@ -1814,6 +1814,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get dragHeld => 'Its constraints hold it where it is.';
+
+  @override
   String rulesRemoved(int n) {
     String _temp0 = intl.Intl.pluralLogic(
       n,
