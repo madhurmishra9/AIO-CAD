@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The M4 constraint flow on every platform: a rough quadrilateral of four lines, squared up with
-// automatic constraints, sized with driving dimensions (one from a variable), a conflicting
-// constraint refused with the ones it clashes with named, a grip dragged as far as its constraints
-// let it, the variable changed (one undo step moves the drawing), save, close and reopen with the
-// constraints still at work. Where the platform has no viewport the objects are picked through the
-// selection and the drag through the tool, and the log says so.
+// The M4 constraint flow on every platform: a 120 x 80 mounting plate from four rough lines, squared
+// up with automatic constraints, with 8 mm corners and four equal, symmetric holes whose distance
+// from the edges is the variable `margin`. A size that can't hold is refused, naming what is in its
+// way; the variable moves every hole (one undo step); a corner dragged without the plate's width
+// changes only that; saved, closed and reopened, the constraints are still at work. Where the
+// platform has no viewport, objects are picked and dragged through the engine, and the log says so.
 //
 //   xvfb-run -a flutter test integration_test/constraint_flow_test.dart -d linux
 //   xvfb-run -a flutter test integration_test/constraint_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
@@ -14,7 +14,6 @@ import 'dart:math' as math;
 
 import 'package:aio_cad/main.dart';
 import 'package:aio_cad/src/draft/draft_view.dart';
-import 'package:aio_cad/src/draft/rule_tools.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
@@ -30,7 +29,7 @@ const testPhone = bool.fromEnvironment('AIOCAD_TEST_PHONE');
 /// --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true: the platform has no viewport (KNOWN_GAPS G13, G25).
 const expectNoViewport = bool.fromEnvironment('AIOCAD_EXPECT_NO_VIEWPORT');
 
-/// --dart-define=AIOCAD_SAVE_DRAWING_TO=PATH: also saves the constrained box there (desktop only).
+/// --dart-define=AIOCAD_SAVE_DRAWING_TO=PATH: also saves the constrained plate there (desktop only).
 /// That is how tests/fixtures/draft/constraints.aiocad, which the screenshot checks open, is made.
 const saveDrawingTo = String.fromEnvironment('AIOCAD_SAVE_DRAWING_TO');
 
@@ -43,7 +42,7 @@ double dist(Point2 a, Point2 b) => math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('constrain, size, refuse, drag, change a variable, save and reopen', (tester) async {
+  testWidgets('a mounting plate: constrain, size, refuse, drag, change a variable, save and reopen', (tester) async {
     expect(AiocadCore.instance, isNotNull, reason: 'engine failed to load: ${AiocadCore.loadError}');
     final mobile = testPhone || Platform.isAndroid || Platform.isIOS;
     if (testPhone) {
@@ -110,17 +109,8 @@ void main() {
     }
     final [bottom, right, top, left] = s.document.list('line');
     AiocadDocument doc() => s.document;
-    Point2 at(int id, String end) => doc().getPoint(id, end);
-    void expectBox(double width, double height, String what) {
-      const eps = 1e-6;
-      for (final (line, next) in [(bottom, right), (right, top), (top, left), (left, bottom)]) {
-        expect(dist(at(line, 'end'), at(next, 'start')), lessThan(eps), reason: '$what: a corner is open');
-      }
-      expect((at(bottom, 'end').y - at(bottom, 'start').y).abs(), lessThan(eps), reason: '$what: the bottom is level');
-      expect((at(left, 'end').x - at(left, 'start').x).abs(), lessThan(eps), reason: '$what: the left is upright');
-      expect(dist(at(bottom, 'start'), at(bottom, 'end')), closeTo(width, eps), reason: '$what: width');
-      expect(dist(at(right, 'start'), at(right, 'end')), closeTo(height, eps), reason: '$what: height');
-    }
+    Point2 at(int id, String part) => doc().anchorPoint(Anchor(id, part));
+    double radius(int id) => doc().getNumber(id, 'radius');
 
     final hasViewport = vp.isReady && vp.error == null;
     if (expectNoViewport) expect(hasViewport, isFalse, reason: 'this platform was expected to have no viewport');
@@ -130,6 +120,56 @@ void main() {
         final v = vp.view2d.value;
         return (v.worldToScreen(const Point2(118, 80)) - v.worldToScreen(Point2.zero)).distance > 100;
       }, 'the lines in view');
+    }
+
+    /// Picks an object for the tool that runs: a click on it.
+    Future<void> pick(int id, Point2 on) async {
+      if (hasViewport) {
+        final screen = vp.view2d.value.worldToScreen(on);
+        await waitFor(() => vp.pickAt(screen, radius: 6) == id, 'object $id under the cursor at $on');
+        await tester.tapAt(tester.getTopLeft(find.byType(DraftViewport)) + screen, kind: PointerDeviceKind.mouse);
+      } else {
+        d.tool!.pickEntity(id, on);
+        if (d.tool!.done) d.enter();
+      }
+      await settle(3);
+    }
+
+    Point2 along(int line, double t) {
+      final a = at(line, 'start'), b = at(line, 'end');
+      return Point2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+    }
+
+    Point2 rim(int circle) => Point2(at(circle, 'centre').x - radius(circle), at(circle, 'centre').y);
+
+    Future<void> command(String text) async {
+      if (d.tool != null) d.escape();
+      d.select([]); // with objects selected, a constraint command is for those
+      await settle(2);
+      await type(text);
+      expect(d.tool, isNotNull, reason: text);
+    }
+
+    Future<void> tapChip(List<int> on, String key) async {
+      if (d.tool != null) d.escape();
+      d.select(on);
+      await settle();
+      await waitFor(() => find.byKey(Key(key)).evaluate().isNotEmpty, key);
+      await tester.ensureVisible(find.byKey(Key(key)));
+      await settle(2);
+      await tester.tap(find.byKey(Key(key)));
+      await settle();
+    }
+
+    /// A driving dimension through its chip: where its line goes, then its size.
+    Future<int> size(List<int> on, String chip, String place, String value) async {
+      await tapChip(on, chip);
+      await type(place);
+      await type(value);
+      final dim = doc().list('dimension').last;
+      expect(d.message, isNull, reason: '$chip = $value');
+      expect(doc().getBool(dim, 'driving'), isTrue, reason: '$chip = $value');
+      return dim;
     }
 
     // --- squared up: the corners join, and the sides become level and upright
@@ -144,77 +184,142 @@ void main() {
     await tester.tap(find.byKey(const Key('rulesAdd')));
     await waitFor(() => doc().list('constraint').isNotEmpty, 'the constraints found in the lines');
     await settle();
-    final rules = doc().list('constraint').length;
-    expect(rules, greaterThanOrEqualTo(7), reason: 'four corners and at least three directions');
-    if (d.tool != null) d.escape();
+    expect(doc().list('constraint').length, greaterThanOrEqualTo(7), reason: 'four corners, three directions or more');
 
-    // --- the corner stays where it is
-    d.select([]);
-    await type('gcf');
-    expect(d.tool, isA<RuleTool>());
-    if (hasViewport) {
-      final on = vp.view2d.value.worldToScreen(at(bottom, 'start')) + const Offset(3, 0);
-      await waitFor(() => vp.pickAt(on, radius: 6) != 0, 'the corner under the cursor');
-      await tester.tapAt(tester.getTopLeft(find.byType(DraftViewport)) + on, kind: PointerDeviceKind.mouse);
-    } else {
-      d.tool!.pickEntity(bottom, at(bottom, 'start'));
-      d.enter();
+    // --- rounded corners, which stay joined and tangent
+    await command('f');
+    await type('r');
+    await type('8');
+    for (final (a, b, ta, tb) in [
+      (bottom, right, 0.7, 0.3),
+      (right, top, 0.7, 0.3),
+      (top, left, 0.7, 0.3),
+      (left, bottom, 0.7, 0.3),
+    ]) {
+      if (d.tool == null) await command('f');
+      await pick(a, along(a, ta));
+      await pick(b, along(b, tb));
     }
-    await settle();
-    expect([for (final id in doc().list('constraint')) doc().getString(id, 'kind')], contains('fixed'), reason: 'message: ${d.message}');
-    if (d.tool != null) d.escape();
-    await settle();
-    final corner = at(bottom, 'start');
+    final arcs = doc().list('arc');
+    expect(arcs, hasLength(4));
 
-    // --- the width, with a dimension typed at once
-    Future<void> tapChip(String key) async {
-      await waitFor(() => find.byKey(Key(key)).evaluate().isNotEmpty, key);
-      await tester.ensureVisible(find.byKey(Key(key)));
-      await settle(2);
-      await tester.tap(find.byKey(Key(key)));
+    // --- the plate: its place, its size and one radius for the corners
+    await command('gcf');
+    await pick(bottom, along(bottom, 0.1));
+    expect([for (final id in doc().list('constraint')) doc().getString(id, 'kind')], contains('fixed'));
+    final width = await size([left, right], 'constrain-distance', '60,-15', '120');
+    await size([bottom, top], 'constrain-distance', '135,40', '80');
+    await tapChip(arcs, 'constrain-equal');
+    await size([arcs.first], 'constrain-radius', '125,-8', '8');
+
+    // --- centre lines, from the middle of a side to the middle of the opposite one
+    Future<int> line(String a, String b) async {
+      await command('l');
+      await type(a);
+      await type(b);
+      await type('');
+      return doc().list('line').last;
+    }
+
+    final upright = await line('57,3', '62,77'), level = await line('3,42', '117,39');
+    for (final (axis, first, second) in [(upright, bottom, top), (level, left, right)]) {
+      for (final (end, side) in [(0.15, first), (0.85, second)]) {
+        await command('gcmid');
+        await pick(axis, along(axis, end));
+        await pick(side, along(side, 0.3));
+      }
+    }
+
+    // --- four holes, put down by eye
+    for (final (centre, r) in [('17,14', '4'), ('104,16', '5'), ('103,63', '6'), ('15,66', '5')]) {
+      await command('c');
+      await type(centre);
+      await type(r);
+    }
+    final [h1, h2, h3, h4] = doc().list('circle');
+    if (hasViewport) {
+      vp.fitAll();
       await settle();
     }
+    await tapChip([h1, h2, h3, h4], 'constrain-equal');
+    await size([h1], 'constrain-diameter', '30,30', '10');
+    for (final (a, b, axis) in [(h1, h2, upright), (h1, h4, level), (h4, h3, upright)]) {
+      await command('gcsym');
+      await pick(a, rim(a));
+      await pick(b, rim(b));
+      await pick(axis, along(axis, 0.75));
+    }
 
-    d.select([bottom]);
-    await settle();
-    await tapChip('constrain-length');
-    await type('60,-15');
-    await type('120');
-    final width = doc().list('dimension').single;
-    expect(doc().getBool(width, 'driving'), isTrue);
-
-    // --- the height from a variable
-    s.edit('height', () {
-      final v = doc().createEntity('variable', name: 'h');
-      doc().setString(v, 'expression', '90');
+    // --- both of the first hole's distances from the edges are the variable `margin`
+    final margin = s.edit('margin', () {
+      final v = doc().createEntity('variable', name: 'margin');
+      doc().setString(v, 'expression', '15');
+      return v;
     });
-    d.select([right]);
-    await settle();
-    await tapChip('constrain-length');
-    await type('135,40');
-    await type('h');
-    final height = doc().list('dimension').last;
-    expect(doc().getExpression(height, 'length'), 'h');
-    expectBox(120, 90, 'sized');
+    final inX = await size([h1, left], 'constrain-distance', '8,30', 'margin');
+    await size([h1, bottom], 'constrain-distance', '30,8', 'margin');
+    expect(doc().getExpression(inX, 'length'), 'margin');
 
-    // --- everything is held: the state says so
-    await waitFor(() => find.byKey(const Key('rulesState')).evaluate().isNotEmpty, 'the state of the constraints');
-    await waitFor(
-      () => tester.widget<Text>(find.byKey(const Key('rulesState'))).data != 'DOF 1',
-      'the state after the last edit',
-    );
-    final state = tester.widget<Text>(find.byKey(const Key('rulesState'))).data;
-    expect(state, 'Fully constrained');
+    void expectPlate(double w, double m, String what) {
+      const h = 80.0, eps = 1e-6;
+      final x0 = at(left, 'start').x, y0 = at(bottom, 'start').y;
+      void near(Point2 p, double x, double y, String which) =>
+          expect(dist(p, Point2(x0 + x, y0 + y)), lessThan(eps), reason: '$what: $which is at $p');
+      near(at(bottom, 'start'), 8, 0, 'the bottom');
+      near(at(bottom, 'end'), w - 8, 0, 'the bottom');
+      near(at(right, 'start'), w, 8, 'the right');
+      near(at(right, 'end'), w, h - 8, 'the right');
+      near(at(top, 'start'), w - 8, h, 'the top');
+      near(at(top, 'end'), 8, h, 'the top');
+      near(at(left, 'start'), 0, h - 8, 'the left');
+      near(at(left, 'end'), 0, 8, 'the left');
+      for (final arc in arcs) {
+        expect(radius(arc), closeTo(8, eps), reason: '$what: a corner');
+      }
+      for (final (hole, x, y) in [(h1, m, m), (h2, w - m, m), (h3, w - m, h - m), (h4, m, h - m)]) {
+        near(at(hole, 'centre'), x, y, 'a hole');
+        expect(radius(hole), closeTo(5, eps), reason: '$what: a hole');
+      }
+    }
 
-    // --- a constraint that can't hold is refused, and says what it clashes with
-    final before = doc().revision;
-    d.select([bottom, right]);
-    await settle();
-    await tapChip('constrain-equal');
-    expect(doc().revision, before, reason: 'a refused constraint changes nothing');
-    expect(d.refusedBy, isNotEmpty);
-    expect(d.refusedBy, containsAll([width, height]));
+    expectPlate(120, 15, 'sized');
+    final corner = at(bottom, 'start');
+
+    // --- nothing can move any more, and the chip says so
+    String? state() {
+      final text = find.byKey(const Key('rulesState')).evaluate();
+      return text.isEmpty ? null : (text.single.widget as Text).data;
+    }
+
+    await waitFor(() => state() == 'Fully constrained', 'the state to be "Fully constrained", not ${state()}');
+
+    // --- the distance between two holes follows from the rest: it's offered as a reference
+    await tapChip([h1, h2], 'constrain-distance');
+    final dims = doc().list('dimension').length;
+    await type('60,25');
+    expect(doc().list('dimension'), hasLength(dims));
+    expect(d.message, isNotNull);
+    await type('Reference');
+    expect(doc().list('dimension'), hasLength(dims + 1), reason: d.message);
+
+    // --- a size for it that can't hold: refused, naming what is in its way; nothing moves
+    await type('100');
+    expect(d.refusedBy, contains(width));
     expect(d.message, contains('120'));
+    expectPlate(120, 15, 'after the refusal');
+    final spare = doc().list('dimension').last;
+    expect(doc().getBool(spare, 'driving'), isFalse, reason: 'it only measures');
+    expect(doc().dimensionText(spare).text, '90');
+    if (d.tool != null) d.escape();
+
+    // --- the variable moves every hole, in one undo step
+    s.edit('margin', () => doc().setString(margin, 'expression', '2 * 10 + 5'));
+    await settle();
+    expectPlate(120, 25, 'with a new margin');
+    expect(doc().dimensionText(spare).text, '70');
+    await tester.tap(find.byKey(const Key('undo')));
+    await settle();
+    expectPlate(120, 15, 'undone');
 
     Future<void> holdForScreenshot(String name) async {
       if (!screenshots) return;
@@ -236,15 +341,15 @@ void main() {
     if (saveDrawingTo.isNotEmpty) File(saveDrawingTo).writeAsBytesSync((await doc().serialize().result).bytes);
     await holdForScreenshot('constraints');
 
-    // --- without its width, the box is still a box: dragging a corner changes only the width
+    // --- without its width, dragging a corner changes only that, and the holes keep their margins
     s.erase('Erase', [width]);
     await settle();
-    d.select([right]);
+    d.select([bottom]);
     await settle();
+    final grip = at(bottom, 'end'), target = Point2(grip.x - 20, grip.y + 15);
     if (hasViewport) {
       final origin = tester.getTopLeft(find.byType(DraftViewport));
-      Offset on(Point2 w) => origin + vp.view2d.value.worldToScreen(w);
-      final from = on(at(right, 'end')), to = on(Point2(at(right, 'end').x - 20, at(right, 'end').y + 15));
+      final from = origin + vp.view2d.value.worldToScreen(grip), to = origin + vp.view2d.value.worldToScreen(target);
       final g = await tester.startGesture(from, kind: PointerDeviceKind.mouse);
       await tester.pump();
       for (var i = 1; i <= 8; i++) {
@@ -253,29 +358,23 @@ void main() {
       }
       await g.up();
     } else {
-      final drag = RuleDrag(doc(), right, 'end', tolerance: 0.1);
-      drag.move(Point2(at(right, 'end').x - 20, at(right, 'end').y + 15));
+      final drag = RuleDrag(doc(), bottom, 'end', tolerance: 0.1);
+      drag.move(target);
       await waitFor(() => drag.outline.isNotEmpty, 'the drag');
       s.edit('Stretch', drag.apply);
       drag.dispose();
     }
-    await settle();
-    final dragged = dist(at(bottom, 'start'), at(bottom, 'end'));
-    expect(dragged, closeTo(100, hasViewport ? 2 : 1e-6));
-    expectBox(dragged, 90, 'dragged');
+    await waitFor(() => (at(right, 'start').x - at(left, 'start').x - 120).abs() > 1, 'the drag to end');
+    final dragged = at(right, 'start').x - at(left, 'start').x;
+    expect(dragged, closeTo(100, hasViewport ? 4 : 1e-6));
+    expectPlate(dragged, 15, 'dragged');
     expect(dist(at(bottom, 'start'), corner), lessThan(1e-6), reason: 'the fixed corner stays');
-
-    // --- the variable: one step for the variable and the drawing, undone together
-    final h = doc().list('variable').singleWhere((id) => doc().entityName(id) == 'h');
-    s.edit('h', () => doc().setString(h, 'expression', '2 * 35 + 5'));
-    await settle();
-    expectBox(dragged, 75, 'with a new height');
     await tester.tap(find.byKey(const Key('undo')));
     await settle();
-    expectBox(dragged, 90, 'undone');
+    expectPlate(120, 15, 'the drag undone');
     await tester.tap(find.byKey(const Key('redo')));
     await settle();
-    expectBox(dragged, 75, 'redone');
+    expectPlate(dragged, 15, 'the drag redone');
 
     // --- save, close, reopen; the constraints are still at work
     if (mobile) {
@@ -283,11 +382,11 @@ void main() {
       await settle();
       await tester.enterText(
         find.descendant(of: find.byKey(const Key('askText')), matching: find.byType(EditableText)),
-        'box',
+        'plate',
       );
       await tester.tap(find.byKey(const Key('askTextOk')));
     } else {
-      dialogs.nextSavePath = p.join(root.path, 'box.aiocad');
+      dialogs.nextSavePath = p.join(root.path, 'plate.aiocad');
       await tester.tap(find.byKey(const Key('save')));
     }
     await waitFor(() => !s.isDirty, 'the save');
@@ -296,19 +395,22 @@ void main() {
     await tester.tap(find.byKey(const Key('menu-close')));
     await settle();
     expect(app.workspace.sessions, isEmpty);
-    await waitFor(() => find.text('box').evaluate().isNotEmpty, 'the recent file');
-    await tester.tap(find.text('box').first);
+    await waitFor(() => find.text('plate').evaluate().isNotEmpty, 'the recent file');
+    await tester.tap(find.text('plate').first);
     await waitFor(() => app.workspace.active != null, 'the reopened document');
     s = app.workspace.active!;
-    expectBox(dragged, 75, 'reopened');
-    s.edit('h', () => doc().setString(h, 'expression', '50'));
+    expectPlate(dragged, 15, 'reopened');
+    s.edit('margin', () => doc().setString(margin, 'expression', '20'));
     await settle();
-    expectBox(dragged, 50, 'changed after reopening');
+    // Without a width, either the holes or the plate's right side may move.
+    final reopened = at(right, 'start').x - at(left, 'start').x;
+    expect(reopened, closeTo(dragged, 5 + 1e-6));
+    expectPlate(reopened, 20, 'changed after reopening');
 
     // ignore: avoid_print
     print(
       'AIOCAD_M4 constraint flow passed (${mobile ? 'app storage' : 'file dialogs'}, '
-      '${hasViewport ? 'dragged with the mouse' : 'no viewport: dragged through the engine'})',
+      '${hasViewport ? 'picked and dragged with the mouse' : 'no viewport: picked and dragged through the engine'})',
     );
     await tester.pumpWidget(const SizedBox());
   });

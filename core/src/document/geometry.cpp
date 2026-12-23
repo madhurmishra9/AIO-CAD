@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "document/geometry.h"
 
+#include <cmath>
 #include <string_view>
 #include <type_traits>
 

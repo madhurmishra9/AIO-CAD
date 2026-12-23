@@ -420,6 +420,29 @@ TEST_F(RenderDraft, SolidAndPatternedHatches) {
   EXPECT_GT(g, 50);
   EXPECT_GT(p, 100);
   EXPECT_EQ(around(270, 50, 4, greenish), 0);
+  // Picking: an object at the edge of a hatch, or under a dimension's lines, comes before them.
+  uint64_t edge = 0, dim = 0;
+  ASSERT_EQ(ac_document_begin(doc, "edge"), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc, "line", nullptr, &edge), AC_OK);
+  const double from[] = {0, 0}, to[] = {100, 0};
+  ASSERT_EQ(ac_document_set_point(doc, edge, "start", from[0], from[1]), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_set_point(doc, edge, "end", to[0], to[1]), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc, "dimension", nullptr, &dim), AC_OK);
+  // The height at the right, measured from the bottom left: a line of it runs along the bottom.
+  const double dp[] = {0, 0, 0, 0, 100, 0, 130, 50, 0};
+  ASSERT_EQ(ac_document_set_points(doc, dim, "points", dp, 3), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_set_number(doc, dim, "rotation", 90), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  frame("draft_hatches_edge");
+  const auto pickAt = [&](double x, double y) {
+    uint64_t id = 0;
+    EXPECT_EQ(ac_viewport_pick(vp, x, y, 4, &id), AC_OK);
+    return id;
+  };
+  EXPECT_EQ(pickAt(50, 0), edge);
+  EXPECT_EQ(pickAt(50, 2), edge);   // inside the hatch, near its edge
+  EXPECT_EQ(pickAt(50, 6), solid);  // further in
+  EXPECT_EQ(pickAt(115, 0), dim);   // past the end of the line
   // Picking: inside the solid fill, not in its island.
   uint64_t picked = 0;
   ASSERT_EQ(ac_viewport_pick(vp, 15, 15, 1, &picked), AC_OK);
