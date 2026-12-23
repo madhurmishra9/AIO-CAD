@@ -46,6 +46,7 @@ add_executable(aiocad_part_tests
   part/sketch_test.cpp
   part/features_test.cpp
   part/build_test.cpp
+  part/pick_test.cpp
 )
 target_link_libraries(aiocad_part_tests PRIVATE aiocad_part GTest::gtest_main)
 set_target_properties(aiocad_part_tests PROPERTIES BUILD_RPATH "${AIOCAD_OCCT_LIB_DIR}")

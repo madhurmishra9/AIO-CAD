@@ -135,6 +135,20 @@ Solid::Solid(TopoDS_Shape shape, const NamedFaces& faces, const std::string& res
     mine.push_back(rest + "?");
     ++unnamed_;
   }
+  edgesOf_.resize(size_t(faces_.Extent()) + 1);
+  facesOf_.resize(size_t(edges_.Extent()) + 1);
+  for (int i = 1; i <= faces_.Extent(); ++i) {
+    for (const auto& n : names_[faces_(i)]) named_[n].push_back(i);
+  }
+  for (int i = 1; i <= edges_.Extent(); ++i) {
+    for (const auto& f : facesAt(edges_(i))) {
+      const int k = faces_.FindIndex(f);
+      facesOf_[size_t(i)].push_back(k);
+      edgesOf_[size_t(k)].push_back(i);
+    }
+    const std::string n = name(edges_(i));
+    if (n.find('#') != std::string::npos || facesOf_[size_t(i)].size() > 2) cut_[n].push_back(i);
+  }
   Bnd_Box box;
   BRepBndLib::Add(shape_, box);
   if (!box.IsVoid()) size_ = std::max(1e-6, std::sqrt(box.SquareExtent()));
@@ -173,27 +187,37 @@ std::string Solid::around(const TopoDS_Shape& s) const {
 
 std::vector<TopoDS_Shape> Solid::candidates(const ShapeRef& ref) const {
   std::vector<TopoDS_Shape> out;
-  const auto has = [&](const TopoDS_Shape& face, const std::string& n) {
-    const Names& mine = namesOf(face);
-    return std::find(mine.begin(), mine.end(), n) != mine.end();
+  const auto with = [&](const std::string& n) -> const std::vector<int>& {
+    static const std::vector<int> none;
+    const auto it = named_.find(n);
+    return it == named_.end() ? none : it->second;
   };
   if (ref.kind == "face") {
-    for (int i = 1; i <= faces_.Extent(); ++i) {
-      if (has(faces_(i), ref.name)) out.push_back(faces_(i));
-    }
+    for (int i : with(ref.name)) out.push_back(faces_(i));
     return out;
   }
+  std::set<int> found;
   const std::vector<std::string> want = split(ref.name);
-  for (int i = 1; i <= edges_.Extent(); ++i) {
-    const auto at = facesAt(edges_(i));
-    bool same = false;
-    if (at.size() == 2 && want.size() == 2) {
-      same = (has(at[0], want[0]) && has(at[1], want[1])) || (has(at[0], want[1]) && has(at[1], want[0]));
-    } else if (at.size() == 1 && want.size() == 1) {
-      same = has(at[0], want[0]);
+  if (want.size() <= 2) {
+    const std::vector<int>& others = with(want.back());
+    for (int f : with(want[0])) {
+      for (int e : edgesOf_[size_t(f)]) {
+        const auto& at = facesOf_[size_t(e)];
+        if (at.size() != want.size()) continue;
+        const int other = at.size() == 1 ? f : at[0] == f ? at[1] : at[0];
+        if (std::find(others.begin(), others.end(), other) != others.end()) found.insert(e);
+      }
     }
-    if (same || name(edges_(i)) == ref.name) out.push_back(edges_(i));
   }
+  if (const auto it = cut_.find(ref.name); it != cut_.end()) found.insert(it->second.begin(), it->second.end());
+  for (int e : found) out.push_back(edges_(e));
+  return out;
+}
+
+std::pair<std::vector<ShapeRef>, std::vector<ShapeRef>> Solid::referAll(EntityId body) const {
+  std::pair<std::vector<ShapeRef>, std::vector<ShapeRef>> out;
+  for (int i = 1; i <= faces_.Extent(); ++i) out.first.push_back(refer(faces_(i), body));
+  for (int i = 1; i <= edges_.Extent(); ++i) out.second.push_back(refer(edges_(i), body));
   return out;
 }
 

@@ -2,6 +2,9 @@
 #include "part/engine.h"
 
 #include <algorithm>
+#include <tuple>
+
+#include "geom/mesh.h"
 
 namespace aiocad::part {
 
@@ -67,6 +70,8 @@ void Engine::run() {
       const PartPtr p = builder_.build(entities, progress.get());
       auto copy = std::make_shared<PartState>(*p);
       copy->revision = revision;
+      for (const auto& [body, solid] : copy->bodies) copy->meshes[body] = meshOf(body, solid, progress.get());
+      while (meshed_.size() > 2 * copy->bodies.size() + 8) meshed_.pop_back();
       built = std::move(copy);
     } catch (const Error&) {  // cancelled
     } catch (const std::exception&) {  // out of memory: the old solids stay
@@ -84,6 +89,20 @@ void Engine::run() {
     progress_ = nullptr;
     wake_.notify_all();
   }
+}
+
+BodyMeshPtr Engine::meshOf(EntityId body, const SolidPtr& solid, Progress* progress) {
+  const auto it = std::find_if(meshed_.begin(), meshed_.end(), [&](const Meshed& m) { return m.solid == solid && m.body == body; });
+  if (it != meshed_.end()) {
+    std::rotate(meshed_.begin(), it, it + 1);
+    return meshed_.front().mesh;
+  }
+  checkCancel(progress);
+  auto m = std::make_shared<BodyMesh>();
+  m->mesh = geom::meshShape(solid->shape(), {}, nullptr);
+  std::tie(m->faces, m->edges) = solid->referAll(body);
+  meshed_.push_front({solid, body, m});
+  return m;
 }
 
 PartPtr Engine::state() const {

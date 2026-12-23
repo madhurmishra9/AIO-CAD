@@ -56,6 +56,9 @@ class Solid {
   // A reference to a face or edge.
   ShapeRef refer(const TopoDS_Shape& s, EntityId body) const;
 
+  // refer() for every face and edge, in their order.
+  std::pair<std::vector<ShapeRef>, std::vector<ShapeRef>> referAll(EntityId body) const;
+
   // What a reference means here. A face that has been cut up is all of its pieces, unless the
   // reference was made to one piece of several.
   struct Found {
@@ -72,6 +75,9 @@ class Solid {
   TopTools_IndexedMapOfShape faces_, edges_;
   TopTools_IndexedDataMapOfShapeListOfShape edgeFaces_, vertexFaces_;
   std::unordered_map<TopoDS_Shape, Names, TopTools_ShapeMapHasher, TopTools_ShapeMapHasher> names_;
+  std::unordered_map<std::string, std::vector<int>> named_;  // the faces with a name
+  std::unordered_map<std::string, std::vector<int>> cut_;    // the edges with a shortened name
+  std::vector<std::vector<int>> facesOf_, edgesOf_;          // of each edge, of each face
   size_t unnamed_ = 0;
   double size_ = 1;  // the diagonal of its bounds
 };

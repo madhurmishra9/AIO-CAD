@@ -214,7 +214,7 @@ set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBI
 
 # ---------------------------------------------------------------- parts: solids from sketches and features (ADR-021)
 add_library(aiocad_part STATIC src/part/solid.cpp src/part/sketch.cpp src/part/features.cpp src/part/build.cpp
-  src/part/engine.cpp)
+  src/part/engine.cpp src/part/pick.cpp)
 target_link_libraries(aiocad_part PUBLIC aiocad_geom aiocad_document Threads::Threads)
 set_target_properties(aiocad_part PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 

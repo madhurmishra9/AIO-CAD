@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -46,6 +47,7 @@ class Engine {
  private:
   void changed(const std::vector<EntityId>& ids);
   void run();
+  BodyMeshPtr meshOf(EntityId body, const SolidPtr& solid, Progress* progress);
 
   const std::shared_ptr<doc::Document> document_;
   uint64_t token_ = 0;
@@ -59,6 +61,12 @@ class Engine {
 
   mutable std::mutex work_;
   Builder builder_;  // on the thread
+  struct Meshed {
+    SolidPtr solid;
+    EntityId body;
+    BodyMeshPtr mesh;
+  };
+  std::deque<Meshed> meshed_;  // on the thread: the latest, newest first
 
   std::mutex listenerMutex_;
   std::map<uint64_t, Listener> listeners_;
