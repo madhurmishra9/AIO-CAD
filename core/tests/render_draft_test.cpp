@@ -199,6 +199,24 @@ TEST_F(RenderDraft, LinesLayersPickingAndZoom) {
   frame();
   EXPECT_EQ(around(100, 150, 4, halo), 0);
 
+  // Tints: another colour, with the line type kept, until they are cleared.
+  const uint64_t tinted[] = {redLine, dashed};
+  const uint32_t greens[] = {0x10A030FF, 0x10A030FF};
+  ASSERT_EQ(ac_viewport_set_tints(vp, tinted, greens, 2), AC_OK) << ac_last_error();
+  frame("draft_tinted");
+  EXPECT_TRUE(green(at(100, 0)));
+  int dashes = 0, gaps = 0;
+  for (double x = 5; x < 195; x += view.mm_per_pixel) {
+    const Rgb c = at(x, 40);  // a thin line is blended with the paper
+    (c.g > c.r + 40 && c.g > c.b + 40 ? dashes : gaps)++;
+  }
+  EXPECT_GT(dashes, 100);
+  EXPECT_GT(gaps, 50);
+  EXPECT_TRUE(dark(at(100, 80)));
+  ASSERT_EQ(ac_viewport_set_tints(vp, nullptr, nullptr, 0), AC_OK);
+  frame();
+  EXPECT_TRUE(red(at(100, 0)));
+
   // Zoom about a point: the world point under it stays there.
   const double mpp = view.mm_per_pixel;
   const float px = float((100 - view.cx) / mpp + W / 2.0), py = float(H / 2.0 - (130 - view.cy) / mpp);

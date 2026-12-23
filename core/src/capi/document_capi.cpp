@@ -6,6 +6,7 @@
 #include "capi/guard.h"
 #include "capi/handles.h"
 #include "document/anchors.h"
+#include "document/suggest.h"
 #include "draw2d/dimension.h"
 #include "expr/expr.h"
 #include "io/aiocad_file.h"
@@ -98,6 +99,25 @@ int32_t ac_document_commit(ac_document* d) {
 
 int32_t ac_document_strict_rules(ac_document* d) {
   return withDoc(d, [&] { d->impl->strictRules(); });
+}
+
+int32_t ac_document_suggest_rules(const ac_document* d, const uint64_t* ids, size_t count, char* buf, size_t capacity,
+                                  size_t* out_len) {
+  if (!ids && count) return fail(AC_ERR_INVALID_ARGUMENT, "ids is null");
+  return withDoc(d, [&] {
+    std::string text;
+    for (const auto& s : doc::suggestRules(*d->impl, std::vector<doc::EntityId>(ids, ids + count))) {
+      text += s.kind;
+      for (const auto& as : s.each) text += "\t" + doc::anchorsText(as);
+      text += "\n";
+    }
+    copyOut(text, buf, capacity, out_len);
+  });
+}
+
+int32_t ac_document_nearest_part(const ac_document* d, uint64_t id, double x, double y, int32_t curve, char* buf,
+                                 size_t capacity, size_t* out_len) {
+  return withDoc(d, [&] { copyOut(doc::nearestPart(*d->impl, id, {x, y}, curve != 0), buf, capacity, out_len); });
 }
 
 int32_t ac_document_lost_rules(const ac_document* d, size_t* out_count) {

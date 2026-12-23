@@ -9,6 +9,7 @@
 #include <memory>
 #include <new>
 #include <string>
+#include <unordered_map>
 
 #include <Standard_Failure.hxx>
 #include <Standard_Version.hxx>
@@ -312,6 +313,16 @@ int32_t ac_viewport_set_selection(ac_viewport* vp, const uint64_t* ids, size_t c
   return guarded([&] { vp->view->setSelection(std::vector<uint64_t>(ids, ids + count)); });
 }
 
+int32_t ac_viewport_set_tints(ac_viewport* vp, const uint64_t* ids, const uint32_t* colours, size_t count) {
+  if (!vp || (count && (!ids || !colours))) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] {
+    std::unordered_map<uint64_t, uint32_t> tints;
+    for (size_t i = 0; i < count; ++i) tints[ids[i]] = colours[i];
+    vp->view->setTints(std::move(tints));
+  });
+}
+
 int32_t ac_viewport_set_hover(ac_viewport* vp, uint64_t id) {
   if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
   if (!vp->view) return fail(AC_ERR_STATE, "no document");
@@ -386,6 +397,9 @@ int32_t ac_viewport_snap(ac_viewport*, double, double, double, uint32_t, int32_t
   return fail(AC_ERR_RENDER, "built without rendering");
 }
 int32_t ac_viewport_set_selection(ac_viewport*, const uint64_t*, size_t) {
+  return fail(AC_ERR_RENDER, "built without rendering");
+}
+int32_t ac_viewport_set_tints(ac_viewport*, const uint64_t*, const uint32_t*, size_t) {
   return fail(AC_ERR_RENDER, "built without rendering");
 }
 int32_t ac_viewport_set_hover(ac_viewport*, uint64_t) { return fail(AC_ERR_RENDER, "built without rendering"); }

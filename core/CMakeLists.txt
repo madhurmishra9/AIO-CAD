@@ -76,9 +76,11 @@ add_library(aiocad_document STATIC
   src/document/document.cpp
   src/document/geometry.cpp src/document/anchors.cpp src/document/edit.cpp
   src/document/measure.cpp src/document/constraints.cpp src/document/attachments.cpp
+  src/document/rule_state.cpp src/document/suggest.cpp
 )
 target_link_libraries(aiocad_document PUBLIC aiocad_geom2d aiocad_expr PRIVATE aiocad_solver)
 target_include_directories(aiocad_document PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+target_include_directories(aiocad_document SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 
 # Vendored: miniz (zip) and nlohmann/json, see third_party/VENDORED.md.
 add_library(aiocad_miniz STATIC "${CMAKE_CURRENT_LIST_DIR}/../third_party/miniz/miniz.c")

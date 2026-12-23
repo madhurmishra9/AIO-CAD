@@ -58,6 +58,9 @@ class RuleSketch {
   RuleSketch(const std::vector<EntityId>& rules, const RuleView& now, const RuleView* before = nullptr,
              const std::set<EntityId>& last = {}, const std::set<EntityId>& rigid = {});
 
+  // Adds the parts of the entities that no rule uses (a line's other end, a polyline's other
+  // vertices), to count what is free.
+  void complete();
   const solver::Sketch& sketch() const { return sketch_; }
   // What was edited. `shape` adds what is kept if it can be: the rest of an edited entity, and the
   // centres and radii that follow from its points (a moved polyline's arcs).
@@ -99,10 +102,12 @@ class RuleSketch {
   int centreOf(const Anchor& curve);
   void rule(EntityId owner, solver::SketchRule r);
   void addRule(const Entity& e);
+  void turn(const Anchor& line, bool horizontal);
   void fix(const Entity& e, const Anchor& a);
 
   const RuleView& now_;
   const RuleView* before_;
+  const std::set<EntityId>& last_;  // like rigid_, only used while constructing
   const std::set<EntityId>& rigid_;
   solver::Sketch sketch_;
   solver::Targets hard_, soft_;

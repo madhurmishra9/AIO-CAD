@@ -127,6 +127,18 @@ AC_API int32_t ac_document_commit(ac_document* doc);
 /** In an open transaction: refuse new constraints and driving dimensions that say nothing new
  * (AC_ERR_REDUNDANT; ac_document_conflicts then names what already implies them). */
 AC_API int32_t ac_document_strict_rules(ac_document* doc);
+/**
+ * The constraints that fit a selection, best first, as text: a line per kind, holding the kind
+ * and then the anchors (see ac_document_set_anchors) of each constraint to add, separated by
+ * tabs. Constraints that exist already are left out. Empty if nothing fits. Strings per the usual
+ * buffer protocol.
+ */
+AC_API int32_t ac_document_suggest_rules(const ac_document* doc, const uint64_t* ids, size_t count, char* buf,
+                                         size_t capacity, size_t* out_len);
+/** The part of an entity nearest (x, y), as in anchors: a point of it or, with curve != 0, a
+ * line, circle, arc or ellipse. AC_ERR_INVALID_ARGUMENT if it has none. */
+AC_API int32_t ac_document_nearest_part(const ac_document* doc, uint64_t id, double x, double y, int32_t curve,
+                                        char* buf, size_t capacity, size_t* out_len);
 /** How many constraints the last commit removed, and dimensions it stopped from driving, because
  * the geometry they were on went or changed (not counting ones that were deleted themselves). */
 AC_API int32_t ac_document_lost_rules(const ac_document* doc, size_t* out_count);
@@ -388,6 +400,14 @@ AC_API int32_t ac_job_load_bytes(const uint8_t* data, size_t size, ac_job_callba
  * reads see the document as it was and edits fail with AC_ERR_STATE. Cancelling discards the
  * edit. */
 AC_API int32_t ac_job_commit(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
+/**
+ * The state of the constraints. The report (ac_job_report) is JSON: "revision", "dof" (degrees of
+ * freedom), "groups", "skipped" (groups too large to analyse), entity ids in "free", "full" (fully
+ * constrained) and "conflict", constraint ids in "broken", "redundant" ([id, [ids that imply
+ * it]]) and "glyphs" ([constraint, kind, x, y]). Groups that haven't changed since the last call
+ * aren't worked out again.
+ */
+AC_API int32_t ac_job_rule_state(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
 /** ac_document_serialize as a job; take the result with ac_job_take_bytes. */
 AC_API int32_t ac_job_serialize(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
 
@@ -631,6 +651,8 @@ AC_API int32_t ac_viewport_snap(ac_viewport* vp, double x, double y, double aper
                                 int32_t has_from, double from_x, double from_y, double grid, ac_snap* out);
 /** Highlight entities as selected (replaces the previous selection; count 0 clears). */
 AC_API int32_t ac_viewport_set_selection(ac_viewport* vp, const uint64_t* ids, size_t count);
+/** Draw entities in other colours (0xRRGGBBAA; replaces the previous ones; count 0 clears). */
+AC_API int32_t ac_viewport_set_tints(ac_viewport* vp, const uint64_t* ids, const uint32_t* colours, size_t count);
 /** Highlight one entity under the pointer (0: none). */
 AC_API int32_t ac_viewport_set_hover(ac_viewport* vp, uint64_t id);
 

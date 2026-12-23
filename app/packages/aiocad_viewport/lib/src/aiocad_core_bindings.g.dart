@@ -991,6 +991,59 @@ class AiocadCoreBindings {
   late final _ac_document_mark_saved = _ac_document_mark_savedPtr
       .asFunction<void Function(ffi.Pointer<ac_document>, int)>();
 
+  /// The part of an entity nearest (x, y), as in anchors: a point of it or, with curve != 0, a
+  /// line, circle, arc or ellipse. AC_ERR_INVALID_ARGUMENT if it has none.
+  int ac_document_nearest_part(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    double x,
+    double y,
+    int curve,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_document_nearest_part(
+      doc,
+      id,
+      x,
+      y,
+      curve,
+      buf,
+      capacity,
+      out_len,
+    );
+  }
+
+  late final _ac_document_nearest_partPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Int32,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_nearest_part');
+  late final _ac_document_nearest_part = _ac_document_nearest_partPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          int,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   int ac_document_redo(ffi.Pointer<ac_document> doc) {
     return _ac_document_redo(doc);
   }
@@ -1495,6 +1548,46 @@ class AiocadCoreBindings {
       );
   late final _ac_document_strict_rules = _ac_document_strict_rulesPtr
       .asFunction<int Function(ffi.Pointer<ac_document>)>();
+
+  /// The constraints that fit a selection, best first, as text: a line per kind, holding the kind
+  /// and then the anchors (see ac_document_set_anchors) of each constraint to add, separated by
+  /// tabs. Constraints that exist already are left out. Empty if nothing fits. Strings per the usual
+  /// buffer protocol.
+  int ac_document_suggest_rules(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_document_suggest_rules(doc, ids, count, buf, capacity, out_len);
+  }
+
+  late final _ac_document_suggest_rulesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_suggest_rules');
+  late final _ac_document_suggest_rules = _ac_document_suggest_rulesPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
 
   int ac_document_undo(ffi.Pointer<ac_document> doc) {
     return _ac_document_undo(doc);
@@ -2621,6 +2714,41 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// The state of the constraints. The report (ac_job_report) is JSON: "revision", "dof" (degrees of
+  /// freedom), "groups", "skipped" (groups too large to analyse), entity ids in "free", "full" (fully
+  /// constrained) and "conflict", constraint ids in "broken", "redundant" ([id, [ids that imply
+  /// it]]) and "glyphs" ([constraint, kind, x, y]). Groups that haven't changed since the last call
+  /// aren't worked out again.
+  int ac_job_rule_state(
+    ffi.Pointer<ac_document> doc,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_rule_state(doc, cb, user_data, out);
+  }
+
+  late final _ac_job_rule_statePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_rule_state');
+  late final _ac_job_rule_state = _ac_job_rule_statePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
   /// Crash-safe save of the committed state (see ac_document_save). Can be cancelled until the
   /// file is written.
   int ac_job_save(
@@ -3450,6 +3578,37 @@ class AiocadCoreBindings {
   late final _ac_viewport_set_selection = _ac_viewport_set_selectionPtr
       .asFunction<
         int Function(ffi.Pointer<ac_viewport>, ffi.Pointer<ffi.Uint64>, int)
+      >();
+
+  /// Draw entities in other colours (0xRRGGBBAA; replaces the previous ones; count 0 clears).
+  int ac_viewport_set_tints(
+    ffi.Pointer<ac_viewport> vp,
+    ffi.Pointer<ffi.Uint64> ids,
+    ffi.Pointer<ffi.Uint32> colours,
+    int count,
+  ) {
+    return _ac_viewport_set_tints(vp, ids, colours, count);
+  }
+
+  late final _ac_viewport_set_tintsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Pointer<ffi.Uint32>,
+            ffi.Size,
+          )
+        >
+      >('ac_viewport_set_tints');
+  late final _ac_viewport_set_tints = _ac_viewport_set_tintsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_viewport>,
+          ffi.Pointer<ffi.Uint64>,
+          ffi.Pointer<ffi.Uint32>,
+          int,
+        )
       >();
 
   /// 2D: show world point (cx, cy) at the frame's centre at mm_per_pixel.

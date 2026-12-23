@@ -145,7 +145,7 @@ std::vector<EntityId> connectedRules(const RuleView& view, EntityId seed, size_t
 
 RuleSketch::RuleSketch(const std::vector<EntityId>& rules, const RuleView& now, const RuleView* before,
                        const std::set<EntityId>& last, const std::set<EntityId>& rigid)
-    : now_(now), before_(before), rigid_(rigid) {
+    : now_(now), before_(before), last_(last), rigid_(rigid) {
   for (const bool late : {false, true}) {
     for (EntityId id : rules) {
       if ((last.count(id) > 0) == late) addRule(*now.find(id));
@@ -347,6 +347,40 @@ void RuleSketch::fix(const Entity& e, const Anchor& a) {
   if (c.kind != CurveKind::Line) rule(e.id, {Rule::FixRadius, {}, {curve(a)}});
 }
 
+void RuleSketch::complete() {
+  std::vector<EntityId> ids;
+  for (const auto& [id, _] : placed_) ids.push_back(id);
+  for (EntityId id : ids) {
+    const Entity& e = *sources_.at(id).now;
+    if (e.type == "point") {
+      point({id, ""});
+    } else if (e.type == "polyline") {
+      for (size_t i = 0; i < std::get<Points>(e.props.at("vertices")).size(); ++i) {
+        vertex(id, i);
+        if (anchorCurve(e, {PartKind::Segment, i})) curve(id, {PartKind::Segment, i});
+      }
+    } else if (e.type == "spline") {
+      endPoint(id, true), endPoint(id, false);
+    } else {
+      curve(id, {});
+    }
+  }
+}
+
+// A line that is told to be horizontal or vertical turns about its middle, at its length, if
+// nothing else decides; otherwise it could shrink to a point.
+void RuleSketch::turn(const Anchor& a, bool horizontal) {
+  const Source& s = sources_.at(a.id);
+  const SketchCurve c = sketch_.curves[size_t(curve(a))];
+  if (s.fixed || s.edited || s.rigid) return;
+  const Vec2 p = sketch_.points[size_t(c.a)].at, q = sketch_.points[size_t(c.b)].at, d = q - p;
+  const double half = geom2d::norm(d) / 2;
+  const Vec2 h = horizontal ? Vec2{d.x < 0 ? -half : half, 0} : Vec2{0, d.y < 0 ? -half : half};
+  const Vec2 m = (p + q) * 0.5;
+  soft_.points.push_back({c.a, m - h});
+  soft_.points.push_back({c.b, m + h});
+}
+
 void RuleSketch::addRule(const Entity& e) {
   const Anchors& as = anchorsOf(e);
   const std::string& kind = ruleKind(e);
@@ -406,8 +440,11 @@ void RuleSketch::addRule(const Entity& e) {
   }
 
   if (kind == "coincident") return pair(Rule::Coincident);
-  if (kind == "horizontal") return pair(Rule::Horizontal);
-  if (kind == "vertical") return pair(Rule::Vertical);
+  if (kind == "horizontal" || kind == "vertical") {
+    pair(kind == "horizontal" ? Rule::Horizontal : Rule::Vertical);
+    if (before_ && as.size() == 1 && last_.count(e.id)) turn(as[0], kind == "horizontal");
+    return;
+  }
   if (kind == "parallel") return curves(Rule::Parallel);
   if (kind == "perpendicular") return curves(Rule::Perpendicular);
   if (kind == "tangent") return curves(Rule::Tangent);

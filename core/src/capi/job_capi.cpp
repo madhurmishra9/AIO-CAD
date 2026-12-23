@@ -94,6 +94,16 @@ int32_t ac_job_commit(ac_document* d, ac_job_callback cb, void* user, ac_job** o
       cb, user, out);
 }
 
+int32_t ac_job_rule_state(ac_document* d, ac_job_callback cb, void* user, ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  return startJob(
+      [docRef = d->impl, rules = d->rules](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        s.report = doc::toJson(rules->analyse(*docRef, [&] { return progress.cancelled(); }));
+      },
+      cb, user, out);
+}
+
 int32_t ac_job_serialize(ac_document* d, ac_job_callback cb, void* user, ac_job** out) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
   return startJob(

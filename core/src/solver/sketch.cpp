@@ -487,6 +487,7 @@ class Model {
       if (it != rows.end() && it->second.first > it->second.second) continue;
       std::set<int> names = by[i];
       names.insert(mergedBy_[size_t(i)].begin(), mergedBy_[size_t(i)].end());
+      if (names.empty()) sharedBy(s_.rules[size_t(i)], names);
       names.erase(i);
       out.redundant.push_back({i, {names.begin(), names.end()}});
     }
@@ -531,6 +532,21 @@ class Model {
       }
     }
     return out;
+  }
+
+  // The rules that make values which `r` relates the same (two ends of a horizontal line).
+  void sharedBy(const SketchRule& r, std::set<int>& names) const {
+    const auto pair = [&](int a, int b) {
+      if (a < 0 || b < 0) return;
+      for (auto [i, j] : {std::pair{slotX(a), slotX(b)}, std::pair{slotY(a), slotY(b)}}) {
+        if (classOf_[i] != classOf_[j]) continue;
+        for (int e : path(int(i), int(j))) names.insert(e);
+      }
+    };
+    pair(r.p[0], r.p[1]);
+    for (int c : r.c) {
+      if (c >= 0) pair(s_.curves[size_t(c)].a, s_.curves[size_t(c)].b);
+    }
   }
 
   void edge(int a, int b, int rule) {
