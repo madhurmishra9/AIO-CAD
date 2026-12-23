@@ -653,6 +653,26 @@ void main() {
     expect(tester.takeException(), isNull);
   }, skip: engineSkip);
 
+  testWidgets('measuring the speed gives numbers to copy', (tester) async {
+    await start(tester);
+    await tap(tester, 'menu');
+    await tester.tap(find.text('About'));
+    await tabs(tester);
+    await tester.ensureVisible(find.byKey(const Key('measureSpeed')));
+    await tap(tester, 'measureSpeed');
+    expect(find.textContaining('Nothing is sent anywhere'), findsOneWidget);
+    await tap(tester, 'speedStart');
+    // Without a viewport the rebuild is all there is to measure.
+    await settleUntil(tester, () => find.byKey(const Key('speedResults')).evaluate().isNotEmpty, 'the results');
+    expect(find.textContaining('Rebuild of 30 features:'), findsOneWidget);
+    expect(find.textContaining('frames a second'), findsNothing);
+    // Leaving while it measures stops it.
+    await tap(tester, 'speedStart');
+    await tester.pageBack();
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+  }, skip: engineSkip);
+
   testWidgets('on a phone the bar leaves room for the part', (tester) async {
     final s = await start(tester, size: const Size(390, 844));
     plate(s);

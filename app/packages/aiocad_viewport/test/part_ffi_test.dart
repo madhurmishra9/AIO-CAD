@@ -63,7 +63,17 @@ void main() {
       expect(state.dof, 0);
     });
 
-    test('export and measure', () async {
+    test('the speed of this device', () async {
+    final r = await AiocadDocument.measureSpeed(core).result;
+    addTearDown(r.document.dispose);
+    expect(r.speed.features, 30);
+    expect(r.speed.triangles, greaterThan(1000));
+    expect(r.speed.build, greaterThan(0));
+    expect(r.speed.change, greaterThan(0));
+    expect(r.document.list('revolve'), hasLength(1));
+  });
+
+  test('export and measure', () async {
       final doc = AiocadDocument.create(core);
       addTearDown(doc.dispose);
       final dir = Directory.systemTemp.createTempSync('aiocad_part_ffi');

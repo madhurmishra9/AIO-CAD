@@ -3416,6 +3416,37 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Measures how long parts take on this device: rebuilds a part of 30 features, the same on every
+  /// device, a few times. The report (medians, ms): {"features": 30, "build": from nothing,
+  /// "change": after changing its walls, "triangles": n}. The job's document (ac_job_take_document) is
+  /// another part, of about 200,000 triangles, to orbit.
+  int ac_job_measure_speed(
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_measure_speed(cb, user_data, out);
+  }
+
+  late final _ac_job_measure_speedPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_measure_speed');
+  late final _ac_job_measure_speed = _ac_job_measure_speedPtr
+      .asFunction<
+        int Function(
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
   /// The page as a PNG `width_px` wide (64-4096), for the export preview: take it with
   /// ac_job_take_bytes (save token 0); the report (ac_job_report) is the layout.
   int ac_job_pdf_preview(
@@ -3881,7 +3912,8 @@ class AiocadCoreBindings {
 
   /// The last finished build, as JSON: {"revision": of the document, "steps": [{"id", "type", "body",
   /// "status": "built" | "failed" | "suppressed" | "waiting" (after the rollback bar), "message",
-  /// "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid]}.
+  /// "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid],
+  /// "triangles": how many they are shown with}.
   int ac_part_state(
     ffi.Pointer<ac_document> doc,
     ffi.Pointer<ffi.Char> buf,

@@ -49,6 +49,7 @@ add_executable(aiocad_part_tests
   part/pick_test.cpp
   part/project_test.cpp
   part/export_test.cpp
+  part/sample_test.cpp
 )
 target_link_libraries(aiocad_part_tests PRIVATE aiocad_part aiocad_io GTest::gtest_main)
 target_compile_definitions(aiocad_part_tests PRIVATE AIOCAD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}")

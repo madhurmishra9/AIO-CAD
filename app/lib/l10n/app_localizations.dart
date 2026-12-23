@@ -4667,6 +4667,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Between axes {value}'**
   String solidAxes(String value);
+
+  /// No description provided for @measureSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Measure 3D performance'**
+  String get measureSpeed;
+
+  /// No description provided for @speedIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'This rebuilds a part of 30 features several times, then turns a part of 200,000 triangles for ten seconds. It takes about half a minute. Nothing is sent anywhere.'**
+  String get speedIntro;
+
+  /// No description provided for @speedStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get speedStart;
+
+  /// No description provided for @speedBuilding.
+  ///
+  /// In en, this message translates to:
+  /// **'Rebuilding the part…'**
+  String get speedBuilding;
+
+  /// No description provided for @speedPreparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing the view…'**
+  String get speedPreparing;
+
+  /// No description provided for @speedTurning.
+  ///
+  /// In en, this message translates to:
+  /// **'Turning the part…'**
+  String get speedTurning;
+
+  /// No description provided for @speedAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Measure again'**
+  String get speedAgain;
+
+  /// No description provided for @copyResults.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the results'**
+  String get copyResults;
+
+  /// No description provided for @speedRebuild.
+  ///
+  /// In en, this message translates to:
+  /// **'Rebuild of {features} features: {ms} ms (goal: at most 1500)'**
+  String speedRebuild(int features, int ms);
+
+  /// No description provided for @speedChange.
+  ///
+  /// In en, this message translates to:
+  /// **'After changing the walls: {ms} ms'**
+  String speedChange(int ms);
+
+  /// No description provided for @speedFrames.
+  ///
+  /// In en, this message translates to:
+  /// **'Turning {triangles} triangles: {fps} frames a second (goal: 60; the screen shows {hz})'**
+  String speedFrames(int triangles, int fps, int hz);
+
+  /// No description provided for @speedWorst.
+  ///
+  /// In en, this message translates to:
+  /// **'Longest wait for a frame: {ms} ms'**
+  String speedWorst(int ms);
+
+  /// No description provided for @speedView.
+  ///
+  /// In en, this message translates to:
+  /// **'{backend}, {width} × {height} pixels'**
+  String speedView(String backend, int width, int height);
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

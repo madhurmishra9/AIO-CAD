@@ -54,7 +54,7 @@ final class PartStep {
 
 /// The solids of a document as last built.
 final class PartState {
-  const PartState({this.revision = 0, this.steps = const [], this.bodies = const {}});
+  const PartState({this.revision = 0, this.steps = const [], this.bodies = const {}, this.triangles = 0});
 
   factory PartState.fromJson(String text) {
     final j = jsonDecode(text) as Map<String, dynamic>;
@@ -73,6 +73,7 @@ final class PartState {
           ),
       ],
       bodies: (j['bodies'] as List).cast<int>().toSet(),
+      triangles: j['triangles'] as int,
     );
   }
 
@@ -84,6 +85,9 @@ final class PartState {
 
   /// The bodies that have a solid.
   final Set<int> bodies;
+
+  /// How many triangles they are shown with.
+  final int triangles;
 
   PartStep? step(int id) {
     for (final s in steps) {
@@ -118,6 +122,26 @@ final class ShapeHit {
 /// of the solid; for a `line` they are its middle and its direction; for a `cylinder`, `cone`,
 /// `torus` or `circle` the centre and the axis; a `sphere` has only a centre. `other` has neither.
 typedef ShapeInfo = ({String type, Point3 point, Point3 direction, double radius});
+
+/// How long the part of [AiocadDocument.measureSpeed] took, in ms.
+final class PartSpeed {
+  const PartSpeed({required this.features, required this.triangles, required this.build, required this.change});
+
+  factory PartSpeed.fromJson(String text) {
+    final j = jsonDecode(text) as Map<String, dynamic>;
+    return PartSpeed(
+      features: j['features'] as int,
+      triangles: j['triangles'] as int,
+      build: (j['build'] as num).toDouble(),
+      change: (j['change'] as num).toDouble(),
+    );
+  }
+
+  final int features, triangles;
+
+  /// From nothing, and after changing the thickness of its walls.
+  final double build, change;
+}
 
 /// How fine an STL file is: the furthest a triangle is from the surface, in mm, and the largest turn
 /// between neighbours, in degrees.

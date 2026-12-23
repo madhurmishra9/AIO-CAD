@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // C ABI: background jobs (bindings/aiocad_core.h, "jobs"; ADR-009).
 #include <chrono>
+#include <algorithm>
+#include <chrono>
 #include <memory>
 #include <numbers>
 #include <sstream>
@@ -24,6 +26,7 @@
 #include "part/engine.h"
 #include "part/export.h"
 #include "part/measure.h"
+#include "part/sample.h"
 
 using aiocad::Progress;
 using aiocad::capi::copyOut;
@@ -94,6 +97,57 @@ int32_t ac_job_load_bytes(const uint8_t* data, size_t size, ac_job_callback cb, 
   return startJob(
       [bytes = std::move(copy)](ac_job_state& s, Progress& progress) {
         s.document = io::deserialize(bytes.data(), bytes.size(), {}, &progress);
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_measure_speed(ac_job_callback cb, void* user, ac_job** out) {
+  return startJob(
+      [](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        namespace part = aiocad::part;
+        const auto d = std::make_shared<doc::Document>();
+        d->begin("sample");
+        part::addFeatureSample(*d);
+        d->commit();
+        const doc::EntityId wall = d->list("variable").at(0);
+        std::vector<double> build, change;
+        nlohmann::json report;
+        const auto timed = [&](part::Engine& e, std::chrono::steady_clock::time_point since) {
+          while (!e.waitIdle(std::chrono::milliseconds(20))) progress.check();
+          return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count();
+        };
+        constexpr int kRuns = 5;
+        for (int i = 0; i < kRuns; ++i) {
+          auto since = std::chrono::steady_clock::now();
+          part::Engine e(d);  // a new one remembers nothing
+          build.push_back(timed(e, since));
+          d->begin("wall");
+          d->set(wall, "expression", std::string(i % 2 ? "2 mm" : "3 mm"));
+          since = std::chrono::steady_clock::now();
+          d->commit();
+          change.push_back(timed(e, since));
+          if (i == 0) {
+            int features = 0;
+            size_t triangles = 0;
+            for (const auto& step : e.state()->steps) {
+              features += step.type != "sketch" && step.status == part::StepState::Built;
+            }
+            for (const auto& [_, m] : e.state()->meshes) triangles += m->mesh.triangleCount();
+            report["features"] = features, report["triangles"] = triangles;
+          }
+          progress.set(double(i + 1) / (kRuns + 1));
+        }
+        const auto median = [](std::vector<double>& v) {
+          std::sort(v.begin(), v.end());
+          return v[v.size() / 2];
+        };
+        report["build"] = median(build), report["change"] = median(change);
+        s.document = std::make_unique<doc::Document>();
+        s.document->begin("sample");
+        part::addTriangleSample(*s.document);
+        s.document->commit();
+        s.report = report.dump();
       },
       cb, user, out);
 }

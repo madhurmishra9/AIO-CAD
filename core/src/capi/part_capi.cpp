@@ -123,7 +123,10 @@ int32_t ac_part_state(const ac_document* d, char* buf, size_t capacity, size_t* 
                        {"message", s.message}, {"property", s.property}, {"bad", s.bad}});
     }
     for (const auto& [id, _] : p->bodies) bodies.push_back(id);
-    const json j = {{"revision", p->revision}, {"steps", std::move(steps)}, {"bodies", std::move(bodies)}};
+    size_t triangles = 0;
+    for (const auto& [_, m] : p->meshes) triangles += m ? m->mesh.triangleCount() : 0;
+    const json j = {{"revision", p->revision}, {"steps", std::move(steps)}, {"bodies", std::move(bodies)},
+                    {"triangles", triangles}};
     copyOut(j.dump(-1, ' ', false, json::error_handler_t::replace), buf, capacity, out_len);
   });
 }

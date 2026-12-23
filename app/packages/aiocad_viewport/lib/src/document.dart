@@ -11,6 +11,7 @@ import 'aiocad_core_bindings.g.dart';
 import 'core.dart';
 import 'dxf.dart';
 import 'job.dart';
+import 'part.dart';
 
 export 'aiocad_core_bindings.g.dart'
     show
@@ -250,6 +251,17 @@ class AiocadDocument implements Finalizable {
       calloc.free(cPath);
     }
   }
+
+  /// Measures how long a part of 30 features takes to rebuild on this device, and gives a part of
+  /// about 200,000 triangles to orbit.
+  static AiocadJob<({PartSpeed speed, AiocadDocument document})> measureSpeed(AiocadCore core) => AiocadJob.start(
+        core,
+        (cb, out) => core.raw.ac_job_measure_speed(cb, nullptr, out),
+        (core, job) => (
+          speed: PartSpeed.fromJson(core.readString((buf, cap, len) => core.raw.ac_job_report(job, buf, cap, len))),
+          document: _takeDocument(core, job),
+        ),
+      );
 
   static DxfImport _takeDxfImport(AiocadCore core, Pointer<ac_job> job) {
     final report = _report(core, job);

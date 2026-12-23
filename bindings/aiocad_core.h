@@ -307,7 +307,8 @@ AC_API int32_t ac_document_project(ac_document* doc, uint64_t sketch, const char
 /**
  * The last finished build, as JSON: {"revision": of the document, "steps": [{"id", "type", "body",
  * "status": "built" | "failed" | "suppressed" | "waiting" (after the rollback bar), "message",
- * "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid]}.
+ * "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid],
+ * "triangles": how many they are shown with}.
  */
 AC_API int32_t ac_part_state(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
 /**
@@ -583,6 +584,14 @@ AC_API int32_t ac_job_infer_rules(ac_document* doc, const uint64_t* ids, size_t 
 AC_API int32_t ac_job_rule_state(ac_document* doc, uint64_t sketch, ac_job_callback cb, void* user_data, ac_job** out);
 /** ac_document_serialize as a job; take the result with ac_job_take_bytes. */
 AC_API int32_t ac_job_serialize(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
+
+/**
+ * Measures how long parts take on this device: rebuilds a part of 30 features, the same on every
+ * device, a few times. The report (medians, ms): {"features": 30, "build": from nothing,
+ * "change": after changing its walls, "triangles": n}. The job's document (ac_job_take_document) is
+ * another part, of about 200,000 triangles, to orbit.
+ */
+AC_API int32_t ac_job_measure_speed(ac_job_callback cb, void* user_data, ac_job** out);
 
 /**
  * DXF import (ADR-016): what AIO-CAD models becomes entities; some other entities are kept

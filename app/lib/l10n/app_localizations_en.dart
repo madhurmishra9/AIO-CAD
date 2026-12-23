@@ -2582,4 +2582,54 @@ class AppLocalizationsEn extends AppLocalizations {
   String solidAxes(String value) {
     return 'Between axes $value';
   }
+
+  @override
+  String get measureSpeed => 'Measure 3D performance';
+
+  @override
+  String get speedIntro =>
+      'This rebuilds a part of 30 features several times, then turns a part of 200,000 triangles for ten seconds. It takes about half a minute. Nothing is sent anywhere.';
+
+  @override
+  String get speedStart => 'Start';
+
+  @override
+  String get speedBuilding => 'Rebuilding the part…';
+
+  @override
+  String get speedPreparing => 'Preparing the view…';
+
+  @override
+  String get speedTurning => 'Turning the part…';
+
+  @override
+  String get speedAgain => 'Measure again';
+
+  @override
+  String get copyResults => 'Copy the results';
+
+  @override
+  String speedRebuild(int features, int ms) {
+    return 'Rebuild of $features features: $ms ms (goal: at most 1500)';
+  }
+
+  @override
+  String speedChange(int ms) {
+    return 'After changing the walls: $ms ms';
+  }
+
+  @override
+  String speedFrames(int triangles, int fps, int hz) {
+    return 'Turning $triangles triangles: $fps frames a second (goal: 60; the screen shows $hz)';
+  }
+
+  @override
+  String speedWorst(int ms) {
+    return 'Longest wait for a frame: $ms ms';
+  }
+
+  @override
+  String speedView(String backend, int width, int height) {
+    return '$backend, $width × $height pixels';
+  }
 }

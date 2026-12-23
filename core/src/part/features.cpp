@@ -16,6 +16,9 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepCheck_ListOfStatus.hxx>
+#include <BRepCheck_Shell.hxx>
+#include <BRepCheck_Solid.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
@@ -136,12 +139,40 @@ Solid boolean(const Solid& a, const Solid& b, const std::string& step, Progress*
   return unify(carry(op, tidy(op.Shape()), {&a, &b}, step), step);
 }
 
-// Runs one feature: OCCT's exceptions become ours, and the result is checked.
+// sound() of a solid made from others that are: faces that come from them unchanged aren't looked at
+// again, only how all of them close up.
+bool soundAfter(const Solid& s, const std::vector<const Solid*>& from) {
+  if (s.shape().IsNull()) return false;
+  const auto solids = subShapes(s.shape(), TopAbs_SOLID), shells = subShapes(s.shape(), TopAbs_SHELL);
+  if (solids.IsEmpty()) return false;
+  TopoDS_Compound fresh;
+  BRep_Builder b;
+  b.MakeCompound(fresh);
+  for (int i = 1; i <= s.faces().Extent(); ++i) {
+    const TopoDS_Shape& f = s.faces()(i);
+    if (std::none_of(from.begin(), from.end(), [&](const Solid* x) { return x->faces().Contains(f); })) b.Add(fresh, f);
+  }
+  if (!BRepCheck_Analyzer(fresh).IsValid()) return false;
+  for (int i = 1; i <= shells.Extent(); ++i) {
+    BRepCheck_Shell c(TopoDS::Shell(shells(i)));
+    if (c.Closed() != BRepCheck_NoError || c.Orientation() != BRepCheck_NoError) return false;
+  }
+  for (int i = 1; i <= solids.Extent(); ++i) {
+    const Handle(BRepCheck_Solid) c = new BRepCheck_Solid(TopoDS::Solid(solids(i)));
+    for (const BRepCheck_Status st : c->Status()) {
+      if (st != BRepCheck_NoError) return false;
+    }
+  }
+  for (const Solid* x : from) s.learnVolume(*x);
+  return s.volume() > 1e-9;
+}
+
+// Runs one feature on the solids `from`: OCCT's exceptions become ours, and the result is checked.
 template <class F>
-Solid made(const char* failure, F f) {
+Solid made(const char* failure, const std::vector<const Solid*>& from, F f) {
   try {
     Solid s = f();
-    if (!sound(s.shape())) bad(failure);
+    if (!soundAfter(s, from)) bad(failure);
     return s;
   } catch (const Standard_Failure&) {
     bad(failure);
@@ -341,7 +372,7 @@ Solid thicken(const Solid& s, const std::vector<TopoDS_Shape>& open, double t, c
   if (subShapes(s.shape(), TopAbs_SOLID).Extent() != 1) bad("only a body in one piece can be hollowed out");
   TopTools_ListOfShape faces;
   for (const auto& f : open) faces.Append(f);
-  const double before = volumeOf(s.shape());
+  const double before = s.volume();
   for (const GeomAbs_JoinType join : {GeomAbs_Intersection, GeomAbs_Arc}) {
     try {
       BRepOffsetAPI_MakeThickSolid op;
@@ -350,7 +381,7 @@ Solid thicken(const Solid& s, const std::vector<TopoDS_Shape>& open, double t, c
       checkCancel(progress);
       if (!op.IsDone()) continue;
       Solid out = carry(op, tidy(op.Shape()), {&s}, step);
-      if (sound(out.shape()) && volumeOf(out.shape()) < before * (1 - 1e-9)) return out;
+      if (soundAfter(out, {&s}) && out.volume() < before * (1 - 1e-9)) return out;
     } catch (const Standard_Failure&) {
     }
   }
@@ -369,7 +400,7 @@ Solid edgeFeature(const Solid& body, const std::vector<TopoDS_Shape>& edges, dou
     checkCancel(progress);
     if (!op.IsDone()) bad("failed");
     Solid s = carry(op, tidy(op.Shape()), {&body}, std::to_string(step));
-    if (!sound(s.shape())) bad("failed");
+    if (!soundAfter(s, {&body})) bad("failed");
     return s;
   };
   const auto fails = [&](const std::vector<TopoDS_Shape>& on) {
@@ -415,7 +446,7 @@ bool sound(const TopoDS_Shape& s) {
 
 Solid extrude(const ProfileOn& profile, const Frame& frame, const Extent& e, const Solid* body, EntityId id,
               Progress* progress) {
-  return made("the outline can't be extruded", [&] {
+  return made("the outline can't be extruded", {}, [&] {
     const std::string step = std::to_string(id);
     const gp_Vec dir = gp_Vec(frame.axes.Direction()) * (e.reverse ? -1.0 : 1.0);
     if (e.kind == Extent::ToFace) return unify(upTo(profile, frame, dir, *e.target, step, progress), step);
@@ -436,7 +467,7 @@ Solid extrude(const ProfileOn& profile, const Frame& frame, const Extent& e, con
 
 Solid revolve(const ProfileOn& profile, const Frame& frame, const gp_Ax1& axis, double angle, bool symmetric, bool reverse,
               EntityId id) {
-  return made("the outline can't be turned about that line", [&] {
+  return made("the outline can't be turned about that line", {}, [&] {
     const std::string step = std::to_string(id);
     const gp_Ax1 about = reverse ? axis.Reversed() : axis;
     const double a = angle * geom2d::kPi / 180;
@@ -464,7 +495,7 @@ Solid revolve(const ProfileOn& profile, const Frame& frame, const gp_Ax1& axis, 
 }
 
 Solid combine(const Solid& body, const Solid& tool, Result result, EntityId id, Progress* progress) {
-  return made(result == Result::Cut ? "nothing would be left of the body" : "the solids can't be combined", [&] {
+  return made(result == Result::Cut ? "nothing would be left of the body" : "the solids can't be combined", {&body, &tool}, [&] {
     const std::string step = std::to_string(id);
     if (result == Result::Add) return boolean<BRepAlgoAPI_Fuse>(body, tool, step, progress);
     Solid s = result == Result::Cut ? boolean<BRepAlgoAPI_Cut>(body, tool, step, progress)
@@ -472,8 +503,10 @@ Solid combine(const Solid& body, const Solid& tool, Result result, EntityId id, 
     const bool empty = subShapes(s.shape(), TopAbs_SOLID).IsEmpty();
     if (result == Result::Keep && empty) bad("the solids don't overlap");
     if (result == Result::Cut && !empty) {
-      const double before = volumeOf(body.shape());
-      if (std::abs(before - volumeOf(s.shape())) <= 1e-9 * before) bad("there is nothing to cut: it doesn't reach the body");
+      const double before = body.volume();
+      s.learnVolume(body);
+      s.learnVolume(tool);
+      if (std::abs(before - s.volume()) <= 1e-9 * before) bad("there is nothing to cut: it doesn't reach the body");
     }
     return s;
   });
@@ -490,7 +523,7 @@ Solid chamfer(const Solid& body, const std::vector<TopoDS_Shape>& edges, double 
 Solid shell(const Solid& body, const std::vector<TopoDS_Shape>& open, double t, EntityId id, Progress* progress) {
   const std::string failure = "walls of " + number(t) + " mm can't be made here";
   const std::string step = std::to_string(id);
-  return made(failure.c_str(), [&]() -> Solid {
+  return made(failure.c_str(), {&body}, [&]() -> Solid {
     // OCCT can't offset a rounding to nothing. Hollow out the body without those, and keep what is
     // inside the body as it is.
     const TopTools_ListOfShape gone = vanishing(body, t);
@@ -511,7 +544,8 @@ Solid shell(const Solid& body, const std::vector<TopoDS_Shape>& open, double t, 
     if (faces.empty()) bad(failure);
     const Solid thick = thicken(plain, faces, t, step, failure, progress);
     Solid s = boolean<BRepAlgoAPI_Common>(body, thick, step, progress);
-    if (!(volumeOf(s.shape()) < volumeOf(body.shape()) * (1 - 1e-9))) bad(failure);
+    s.learnVolume(body);
+    if (!(s.volume() < body.volume() * (1 - 1e-9))) bad(failure);
     return s;
   });
 }
