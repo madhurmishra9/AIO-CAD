@@ -51,14 +51,14 @@ Licensing statements here are engineering analysis, **not legal advice**. ADR-00
 **Context.** We need B-rep modelling (extrude/revolve/sweep/loft, booleans, fillet/chamfer, shell, draft), HLR for drawings, and STEP/IGES/STL/OBJ/glTF exchange. OCCT is the only mature open-source kernel offering this under a licence usable in store apps.
 
 **Decision.**
-- **OCCT 7.9.3** (tag `V7_9_3`) for M0. OCCT 8.0.x is released (8.0.2 at time of writing), but it changes build options and the data-exchange plugin layout. We evaluate upgrading in the M5 (Part mode) plan, before any shape cache is persisted in `.aiocad` files (the B-rep cache is version-tagged and disposable either way). *Moved from "start of M1" on 2026-12-22: M1–M4 store no OCCT data, so nothing depends on the version until M5.*
-- Toolkits built: FoundationClasses, ModelingData, ModelingAlgorithms (gives TKPrim, TKBO, TKBool, TKFillet, TKOffset, TKFeat, TKMesh, TKHLR, TKShHealing, TKTopAlgo…), DataExchange limited to STEP/IGES/STL/OBJ/glTF (TKDE*, TKXSBase, TKXCAF, TKLCAF/TKCAF as required). **Not built:** TKOpenGl and the other Visualization drivers, Draw, ApplicationFramework beyond what XCAF needs, FreeType/Tcl/Tk/FreeImage/VTK integrations. *Measured in M0:* XCAF depends on TKVCAF → TKV3d → TKService, so those three Visualization toolkits are built and shipped (about 4.4 MB) even though we never use OCCT's viewer. Dropping them needs STEP without XCAF (plain `STEPControl`), which we revisit when M5 settles which STEP metadata (colours, names) we keep.
+- **OCCT 7.9.3** (tag `V7_9_3`) for M0. OCCT 8.0.x is released (8.0.2 at time of writing), but it changes build options and the data-exchange plugin layout. We evaluate upgrading in the M5 (Part mode) plan, before any shape cache is persisted in `.aiocad` files (the B-rep cache is version-tagged and disposable either way). *Moved from "start of M1" on 2026-12-22: M1–M4 store no OCCT data, so nothing depends on the version until M5.* *Decided for M5 (2026-12-23):* stay on 7.9.3. 8.0.2 gave identical results on every test in `docs/plans/M5.md` and rebuilds about 13% faster. No solids are stored (ADR-021), so the version can change at any time.
+- Toolkits built: FoundationClasses, ModelingData, ModelingAlgorithms (gives TKPrim, TKBO, TKBool, TKFillet, TKOffset, TKFeat, TKMesh, TKHLR, TKShHealing, TKTopAlgo…), DataExchange limited to STEP/IGES/STL/OBJ/glTF (TKDE*, TKXSBase, TKXCAF, TKLCAF/TKCAF as required). **Not built:** TKOpenGl and the other Visualization drivers, Draw, ApplicationFramework beyond what XCAF needs, FreeType/Tcl/Tk/FreeImage/VTK integrations. *Measured in M0:* XCAF depends on TKVCAF → TKV3d → TKService, so those three Visualization toolkits are built and shipped (about 4.4 MB) even though we never use OCCT's viewer. Dropping them needs STEP without XCAF (plain `STEPControl`), which we revisit when M5 settles which STEP metadata (colours, names) we keep. *Settled in M5:* exported bodies keep their names and colours, so XCAF stays.
 - **Shared libraries on Android, Linux and Windows** (see ADR-004 for why): `.so`, `.dll`. *Apple, changed in M1 (2026-12-22):* OCCT is built **static** for macOS, iOS and the iOS simulator and linked into one dynamic `AIOCADCore.framework` with the core and Filament (`tools/build_apple_framework.sh`), which ships as an xcframework. Packaging about 40 OCCT dylibs as frameworks for both App Store platforms is fragile. Static linking is fine now that the whole app is GPL-3.0-or-later with full source (ADR-004), and LGPL-2.1 relinking is still possible from that source. The framework exports only the `ac_*` C ABI.
 - Compiled with `-ffp-contract=off` (MSVC `/fp:precise`) to reduce cross-platform floating-point divergence.
 - Built by `tools/build_occt.sh`, cached locally in `.deps/` and in CI under the hash of its build recipe (`--print-recipe`: OCCT pin, target, NDK version, configure options).
 
 **Consequences.**
-- OCCT rebuilds are not bit-identical across CPU architectures. For acceptance test 4, files carry cached B-reps that are used on open until the user edits. "Identical geometry" is defined as equal topology counts and vertex positions within 1e-7 mm.
+- OCCT rebuilds are not bit-identical across CPU architectures. ~~For acceptance test 4, files carry cached B-reps that are used on open until the user edits.~~ *Changed in M5 (ADR-021):* files carry no solids; a CI test on every runner compares a rebuilt part with recorded positions. "Identical geometry" is defined as equal topology counts and vertex positions within 1e-7 mm.
 - Measured build data (target, wall time on 4 cores, installed size) is recorded in the table below.
 
 | Target | Wall time | Installed libs (stripped) | Notes |
@@ -411,9 +411,43 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 
 ---
 
+## ADR-012 — Faces and edges are remembered by what made them
+
+**Status:** Accepted (M5, 2026-12-23, owner approval of the M5 plan)
+
+**Context.** "Round this edge" must still mean the same edge after an earlier step changes. OCCT numbers faces and edges anew at every rebuild.
+
+**Decision.**
+- **A face is named after what made it:** a step and a sketch curve, a step and an edge, or a step and a face. Names are carried through each operation by OCCT's history (`Generated`, `Modified`, `IsDeleted`, `BRepTools_History` for the merging of coplanar faces). An edge is named after the faces that meet there. `document/shapes.h` has the grammar.
+- **Pieces with one name** (a face cut in two) are told apart by the names around them, then by shape, but only if one is clearly the best match.
+- **When that isn't sure, the step fails** and asks for a new pick. AIO-CAD never quietly uses another edge.
+
+**Measured** (`docs/plans/M5.md`, on 11 edits of an enclosure): history got 242 of 242 references right. The number in the solid got 46 wrong, and shape and position got 22 wrong. Of 48 references to split pieces, 45 were right, and the other 3 were noticed as unsure.
+
+**Consequences.** Every operation must report its history; a test checks that no face is left unnamed. Names are part of the file format, so the grammar can only change with a new schema.
+
+---
+
+## ADR-021 — Parts: steps in the document, solids derived
+
+**Status:** Accepted (M5, 2026-12-23, owner approval of the M5 plan)
+
+**Decision.**
+- **A part is a list of steps,** each an entity: `sketch`, `extrude`, `revolve`, `fillet`, `chamfer`, `shell`, `combine`. They run in the order of `order`, then of id. One list serves all bodies. `suppressed` skips a step, and the document's `rollback` names the first step that isn't built.
+- **A `body` is a name, a layer, a colour and visibility.** The step whose `result` is `new` gives it its solid.
+- **A sketch owns ordinary drawing entities,** as a block does, so Draft's tools, constraints and dimensions work in it. Its origin and axes can be attached to. A curve projected from an edge is held to it by a `projection`.
+- **Solids are derived** (`core/src/part/`), like Plan mode's walls: never saved, never in the undo history.
+- **A failing step is skipped,** marked and explained. The rest still builds.
+
+**Why no solids in files.** OCCT's reader crashed on 553 of 1,500 slightly damaged solids, and files from others are untrusted (brief §6). Opening a part rebuilds it instead.
+
+**Consequences.** Acceptance test 4 (the same geometry on every platform) rests on rebuilding giving the same result, which CI checks on every runner.
+
+---
+
 ## Open decisions (recorded, not yet made)
 
-- **ADR-012 (Open, decide before M5, Part mode): persistent naming / topological naming.** Features reference sub-shapes (faces/edges) that are renumbered when upstream features change. Candidate: history-based naming using OCCT `BRepTools_History` / `Generated()`/`Modified()` maps from each algorithm, plus geometric signatures (surface type, normal, centroid, adjacency) for re-matching, with clear errors when matching fails. A spike is required before M5.
+- **ADR-012** is decided, above.
 - **ADR-013 (Accepted in M1): document schema v1 (`.aiocad`, ADR-014).** Implemented in `core/src/io/aiocad_file.{h,cpp}`.
   - **Container:** a zip archive (miniz, deflate). Members are written in a fixed order with a fixed timestamp, so identical documents give identical bytes.
   - **`manifest.json`:** `{"format":"aiocad","schema":1,"app":"<version>"}`. Readers reject another `format`, and a newer `schema` with "saved by a newer version of AIO-CAD … update the app". Older schemas go through an `upgrade(n → n+1)` chain on `document.json` (`kUpgrades`, empty for schema 1).
@@ -422,7 +456,7 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
     - Every entity, property and reference is validated through `Document::fromEntities`, the same rules as a commit, so a file can't hold a state the editor couldn't produce. Unknown keys are errors, not ignored.
   - **Untrusted input:** default limits of 512 MiB per file and per member, 256 members, 5 M entities and JSON depth 32. CRC-checked extraction. Fuzzed with libFuzzer (`core/fuzz/`, in CI every push).
   - **`thumb.png`** (from M2 step 12, any schema): a 256 px RGB PNG drawn on the CPU in the save job (`core/src/io/thumbnail.cpp`), so it needs no GPU and works headless. Optional: loading ignores it, and an empty document has none. File lists read only that member (`ac_job_thumbnail`), at most 4 MB.
-  - **Reserved for later schemas:** `shapes/*.bin` (OCCT B-rep cache tagged with the OCCT version, M5). Undo history isn't saved.
+  - **Not saved:** undo history, and solids (ADR-021; `shapes/` was reserved for them until M5).
   - **Schema 2 (M2):**
     - It adds the ADR-017 entity types and the value kinds `point`, `points` (x, y, bulge triples) and `numbers`.
     - It adds layer lock, line type and line weight, variables, and per-entity expression bindings.
@@ -436,5 +470,8 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
   - **Schema 4 (M4, approved by the owner 2026-12-23):**
     - It adds the value kind `anchors`, the `constraint` type, and on dimensions `anchors`, `driving`, `length` and `angle`; hatches gain `anchors` (ADR-020).
     - `upgrade(3 → 4)` adds the new properties, empty, so nothing in an old file changes behaviour.
+  - **Schema 5 (M5, approved by the owner 2026-12-23):**
+    - It adds the value kind `shapes` (ADR-012) and the types `body`, `sketch`, `extrude`, `revolve`, `fillet`, `chamfer`, `shell`, `combine` and `projection` (ADR-021). A drawing entity's `owner` may be a sketch. The document gains `rollback`.
+    - `upgrade(4 → 5)` adds the new document property.
   - **Saving:** crash-safe. Write `<file>.tmp`, flush it (`F_FULLFSYNC` on Apple), rename it over the file, then flush the directory. On Windows: `FlushFileBuffers` + `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`. Destinations that aren't paths (SAF, iOS document URIs) use `ac_document_serialize` and then confirm with a save token.
   - **Crash recovery:** a 30 s autosave snapshot to app-private storage (M1 step 7). The append-only command journal is deferred to M5 (G17).
