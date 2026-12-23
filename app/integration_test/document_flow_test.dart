@@ -118,8 +118,7 @@ void main() {
       dialogs.nextSavePath = p.join(root.path, 'flow.aiocad');
       await tester.tap(find.byKey(const Key('save')));
     }
-    await waitFor(() => !s.isDirty, 'the save');
-    expect(s.title, 'flow');
+    await waitFor(() => !s.isDirty && s.title == 'flow', 'the save'); // the title follows it
 
     // --- close and reopen from the start screen (recent files, or "On this device")
     await tester.tap(find.byKey(const Key('menu')));

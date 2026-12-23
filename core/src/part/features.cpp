@@ -251,8 +251,8 @@ Solid upTo(const ProfileOn& profile, const Frame& frame, const gp_Vec& dir, cons
     if (d < 1e-7) bad("the face it goes up to isn't in front of the sketch");
     return prism(p, dir * d, step);
   }
-  const Reach own = reachOf(compoundOf(p.faces), o, dir), far = reachOf(target, o, dir);
-  const double reach = own.across + far.across + 1;
+  const Reach own = reachOf(compoundOf(p.faces), o, dir), there = reachOf(target, o, dir);
+  const double reach = own.across + there.across + 1;
   const Solid whole = prism(p, dir * (2 * reach), step);
   const TopoDS_Face stop = extended(target, o, reach);
   TopTools_ListOfShape objects, tools;

@@ -287,7 +287,7 @@ TEST(Describe, FacesAndEdges) {
   const auto p = t.now();
   const Solid& s = *p->bodies.at(t.body);
   const auto at = [&](TopAbs_ShapeEnum kind, gp_Pnt q) { return describe(*p, s.refer(through(s, kind, {q}).at(0), t.body)); };
-  const auto near = [](const gp_Pnt& a, double x, double y, double z) { return a.Distance(gp_Pnt(x, y, z)) < 1e-9; };
+  const auto is = [](const gp_Pnt& a, double x, double y, double z) { return a.Distance(gp_Pnt(x, y, z)) < 1e-9; };
   // Flat faces: their directions lead out of the solid.
   const ShapeInfo top = at(TopAbs_FACE, {50, 30, 20}), bottom = at(TopAbs_FACE, {50, 30, 0}), right = at(TopAbs_FACE, {100, 30, 10});
   EXPECT_EQ(top.type, "plane");
@@ -304,9 +304,9 @@ TEST(Describe, FacesAndEdges) {
   EXPECT_NEAR(std::fabs(round.direction.Z()), 1, 1e-12);
   EXPECT_EQ(arc.type, "circle");
   EXPECT_NEAR(arc.radius, 5, 1e-9);
-  EXPECT_TRUE(near(arc.point, 5, 5, 20));
+  EXPECT_TRUE(is(arc.point, 5, 5, 20));
   EXPECT_EQ(edge.type, "line");
-  EXPECT_TRUE(near(edge.point, 100, 0, 10));
+  EXPECT_TRUE(is(edge.point, 100, 0, 10));
   EXPECT_NEAR(std::fabs(edge.direction.Z()), 1, 1e-12);
   EXPECT_THROW(describe(*p, {"face", t.body, "nothing"}), Error);
   EXPECT_THROW(describe(*p, {"area", t.sketch, ""}), Error);

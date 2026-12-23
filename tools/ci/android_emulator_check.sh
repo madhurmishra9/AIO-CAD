@@ -139,9 +139,14 @@ tap() {  # tap STEP LABEL [LABEL...]
   echo "'$1' not found on screen (see ui-$step.xml)"
   return 1
 }
-# A new document with one box, through the UI.
+# A new document with one box, through the UI. The new box is selected (orange): a tap beside it, in
+# the upper part of the view, shows it in its own colour.
 new_box() {  # new_box STEP
-  tap "$1-new" New && sleep 3 && tap "$1-box" Box "Add a box (M1 test primitive)"
+  tap "$1-new" New && sleep 3 && tap "$1-box" Box || return 1
+  sleep 2
+  local size
+  size="$(adb -s "$DEV" shell wm size | sed -n 's/.*: //p' | tail -1 | tr -d '\r')"
+  adb -s "$DEV" shell input tap $(( ${size%x*} / 2 )) $(( ${size#*x} * 27 / 100 ))
 }
 
 PROPS=(postprocess colorgrading lit backend)

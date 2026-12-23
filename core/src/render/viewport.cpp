@@ -287,13 +287,13 @@ struct Viewport::Impl {
     if (mode2d) {
       mmPerPx = std::clamp(mmPerPx, 1e-6, 1e7);
       const double hw = width * mmPerPx / 2, hh = height * mmPerPx / 2;
-      const double far = plane ? std::max(100.0, reach() * 1.1) + 1 : 1e4;
-      camera->lookAt(double3{cx, cy, far}, double3{cx, cy, 0}, double3{0, 1, 0});
-      camera->setProjection(Camera::Projection::ORTHO, -hw, hw, -hh, hh, 0.5, 2 * far);
+      const double away = plane ? std::max(100.0, reach() * 1.1) + 1 : 1e4;
+      camera->lookAt(double3{cx, cy, away}, double3{cx, cy, 0}, double3{0, 1, 0});
+      camera->setProjection(Camera::Projection::ORTHO, -hw, hw, -hh, hh, 0.5, 2 * away);
       updateGrid();
       if (!owner) return;
       owner->publishView(*this);
-      if (plane) owner->publishCamera(*this, far);
+      if (plane) owner->publishCamera(*this, away);
       return;
     }
     const double aspectW = double(width) / double(std::max(1u, height));
@@ -1169,13 +1169,13 @@ void Viewport::publishCamera(Impl& i, const double (&eye)[3], double yaw, double
   camera_ = c;
 }
 
-// The 2D view's, square to its plane and `far` from it.
-void Viewport::publishCamera(Impl& i, double far) {
+// The 2D view's, square to its plane and `distance` from it.
+void Viewport::publishCamera(Impl& i, double distance) {
   part::Camera c;
   const Plane& p = *i.plane;
   const double n[3] = {p.x[1] * p.y[2] - p.x[2] * p.y[1], p.x[2] * p.y[0] - p.x[0] * p.y[2], p.x[0] * p.y[1] - p.x[1] * p.y[0]};
   for (int k = 0; k < 3; ++k) {
-    c.eye[k] = p.origin[k] + p.x[k] * i.cx + p.y[k] * i.cy + n[k] * far;
+    c.eye[k] = p.origin[k] + p.x[k] * i.cx + p.y[k] * i.cy + n[k] * distance;
     c.forward[k] = -n[k];
     c.right[k] = p.x[k];
     c.up[k] = p.y[k];

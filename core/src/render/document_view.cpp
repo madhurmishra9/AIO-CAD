@@ -901,16 +901,16 @@ draw2d::SnapResult DocumentView::snap(const draw2d::SnapQuery& q) const {
   std::lock_guard lock(state_->mutex);
   const State& s = *state_;
   s.ensureIndex();
-  std::vector<draw2d::SnapCandidate> near;
+  std::vector<draw2d::SnapCandidate> close;
   s.index.query(geom2d::Box2{q.cursor, q.cursor}.inflated(q.aperture), [&](doc::EntityId id, const geom2d::Box2&) {
     const Drawn& d = s.drawn.at(id);
-    if (s.layerVisible(d.layer)) near.push_back({id, &d.snap});
+    if (s.layerVisible(d.layer)) close.push_back({id, &d.snap});
   });
-  std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+  std::sort(close.begin(), close.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
   // A sketch's origin, after what is drawn there.
   static const draw2d::SnapGeometry origin{{}, {{{0, 0}, draw2d::kSnapEndpoint}}};
-  if (s.sketch) near.push_back({s.sketch, &origin});
-  return draw2d::snap(near, q);
+  if (s.sketch) close.push_back({s.sketch, &origin});
+  return draw2d::snap(close, q);
 }
 
 size_t DocumentView::drawnCount() const {

@@ -75,9 +75,9 @@ TEST(SketchAreas, OpenEndsAreShown) {
   for (const Vec2 p : a.openEnds) EXPECT_NEAR(p.x, 0, 1e-9);
   EXPECT_TRUE(areasOf({}, level(0)).areas.empty());
   // Points a solver left a millionth apart still meet.
-  auto near = rect(0, 0, 100, 50);
-  near[1] = line("2", 100, 1e-6, 100, 50);
-  EXPECT_NEAR(chosenArea(areasOf(near, level(0))), 5000, 1e-3);
+  auto almost = rect(0, 0, 100, 50);
+  almost[1] = line("2", 100, 1e-6, 100, 50);
+  EXPECT_NEAR(chosenArea(areasOf(almost, level(0))), 5000, 1e-3);
 }
 
 TEST(SketchAreas, EveryCurveType) {

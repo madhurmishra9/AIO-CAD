@@ -158,7 +158,7 @@ class Viewport {
   void publish(Impl& i);  // render thread only
   void publishView(Impl& i);  // render thread only
   void publishCamera(Impl& i, const double (&eye)[3], double yaw, double pitch, double fov);
-  void publishCamera(Impl& i, double far);
+  void publishCamera(Impl& i, double distance);
 
   std::function<void(uint64_t)> onFrame_;
 

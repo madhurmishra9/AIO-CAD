@@ -78,5 +78,6 @@ cd app/packages/aiocad_viewport && dart run ffigen --config ../../../bindings/ff
 - OCCT's Android build: the Android Gradle plugin packages IMPORTED OCCT `.so` files automatically because they are link dependencies of `aiocad_core`.
 - **Apple: OCCT is static** and linked into `AIOCADCore.framework`, which exports only `ac_*`. The plugin's iOS and macOS code is shared (`darwin/`, SwiftPM binary target plus a CocoaPods podspec). The macOS app is **arm64 only** (G14): Filament ships no Intel Mac libraries.
 - **Windows plugin builds the core inside the Flutter runner's CMake**, which predates policy CMP0091, so `core/CMakeLists.txt` forces `/MD` in its own directory. That lets Debug app builds link the release-built Filament and OCCT.
+- **Don't name anything `near`, `far`, `small`, `interface`, `IN` or `OUT` in code that sees OCCT** (`geom/`, `part/`, `render/`, `capi/` and their tests): on Windows its headers bring in `windows.h`, where those are macros. MSVC then fails on the line with a bare syntax error.
 - No `/dev/kvm` in the cloud dev container: the Android emulator only runs in CI.
 - `flutter` warns about running as root in the container. That's harmless.

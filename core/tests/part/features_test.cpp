@@ -111,11 +111,11 @@ TEST(Combine, AddCutKeep) {
   EXPECT_NEAR(vol(combine(a, b, Result::Cut, 3)), 10 * 20 * 20, 1e-6);
   EXPECT_NEAR(vol(combine(a, b, Result::Keep, 3)), 10 * 20 * 20, 1e-6);
   EXPECT_NEAR(vol(a), 8000, 1e-6);  // the inputs aren't touched
-  const Solid far = boxAt(100, 0, 0, 110, 10, 10, 2);
-  EXPECT_EQ(failure([&] { combine(a, far, Result::Cut, 3); }), "there is nothing to cut: it doesn't reach the body");
-  EXPECT_EQ(failure([&] { combine(a, far, Result::Keep, 3); }), "the solids don't overlap");
+  const Solid apart = boxAt(100, 0, 0, 110, 10, 10, 2);
+  EXPECT_EQ(failure([&] { combine(a, apart, Result::Cut, 3); }), "there is nothing to cut: it doesn't reach the body");
+  EXPECT_EQ(failure([&] { combine(a, apart, Result::Keep, 3); }), "the solids don't overlap");
   EXPECT_EQ(failure([&] { combine(a, boxAt(-1, -1, -1, 30, 30, 30, 2), Result::Cut, 3); }), "nothing would be left of the body");
-  EXPECT_EQ(subShapes(combine(a, far, Result::Add, 3).shape(), TopAbs_SOLID).Extent(), 2);
+  EXPECT_EQ(subShapes(combine(a, apart, Result::Add, 3).shape(), TopAbs_SOLID).Extent(), 2);
 }
 
 TEST(Edges, RoundAndChamfer) {

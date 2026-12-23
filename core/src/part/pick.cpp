@@ -30,7 +30,7 @@ Ray rayAt(const Camera& c, double x, double y) {
 constexpr double kNear = 1e-6;
 
 // Could the ray come within `slack` of the mesh? By its bounds, as a sphere.
-bool near(const Ray& r, const geom::Mesh& m, double slack) {
+bool meets(const Ray& r, const geom::Mesh& m, double slack) {
   V middle{}, half{};
   for (size_t i = 0; i < 3; ++i) {
     middle[i] = (double(m.boundsMin[i]) + m.boundsMax[i]) / 2;
@@ -65,12 +65,12 @@ std::vector<Pick> pick(const std::map<EntityId, BodyMeshPtr>& bodies, const Came
   for (const auto& [body, mesh] : bodies) {
     if (!mesh || skip.contains(body)) continue;
     const geom::Mesh& m = mesh->mesh;
-    double far = 0;
+    double reach = 0;
     for (int k = 0; k < 8; ++k) {
-      far = std::max(far, dot(sub(V{k & 1 ? m.boundsMax[0] : m.boundsMin[0], k & 2 ? m.boundsMax[1] : m.boundsMin[1],
+      reach = std::max(reach, dot(sub(V{k & 1 ? m.boundsMax[0] : m.boundsMin[0], k & 2 ? m.boundsMax[1] : m.boundsMin[1],
                                     k & 4 ? m.boundsMax[2] : m.boundsMin[2]}, eye), fwd));
     }
-    if (!near(ray, m, tolerance / c.pixelsPerUnit * (c.perspective ? far : 1) + 1e-6)) continue;
+    if (!meets(ray, m, tolerance / c.pixelsPerUnit * (c.perspective ? reach : 1) + 1e-6)) continue;
 
     size_t t = 0;
     for (size_t f = 0; f < m.faceEnds.size(); ++f) {
@@ -125,7 +125,7 @@ std::vector<Pick> pick(const std::map<EntityId, BodyMeshPtr>& bodies, const Came
     // The faces an edge borders may come forward a little, as meshes only approach round ones.
     const double before = e.depth - std::max(0.15, 1e-4 * e.depth);
     for (const auto& [body, mesh] : bodies) {
-      if (!mesh || skip.contains(body) || !near(to, mesh->mesh, 1e-6)) continue;
+      if (!mesh || skip.contains(body) || !meets(to, mesh->mesh, 1e-6)) continue;
       for (size_t t = 0; t < mesh->mesh.triangleCount(); ++t) {
         if (meets(to, mesh->mesh, t) < before) return true;
       }

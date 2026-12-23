@@ -234,12 +234,12 @@ Solid::Found Solid::find(const ShapeRef& ref) const {
   Found out{candidates(ref)};
   // One left, or all the pieces of what used to be one.
   if (out.shapes.size() <= 1 || ref.around.empty()) return out;
-  std::vector<TopoDS_Shape> near;
+  std::vector<TopoDS_Shape> close;
   for (const auto& s : out.shapes) {
-    if (around(s) == ref.around) near.push_back(s);
+    if (around(s) == ref.around) close.push_back(s);
   }
-  if (near.size() == 1) return {near};
-  const auto& from = near.empty() ? out.shapes : near;
+  if (close.size() == 1) return {close};
+  const auto& from = close.empty() ? out.shapes : close;
   double best = 1e9, second = 1e9;
   TopoDS_Shape pick;
   for (const auto& s : from) {
