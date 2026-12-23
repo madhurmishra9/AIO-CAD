@@ -103,6 +103,7 @@ class RuleSketch {
   void rule(EntityId owner, solver::SketchRule r);
   void addRule(const Entity& e);
   void turn(const Anchor& line, bool horizontal);
+  void resize(const Entity& dimension, const solver::SketchRule& r);
   void fix(const Entity& e, const Anchor& a);
 
   const RuleView& now_;

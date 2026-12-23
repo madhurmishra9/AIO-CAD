@@ -406,3 +406,22 @@ TEST(Constraints, NamesWhatOnlyAPointCouldKeep) {
   EXPECT_LE(r.rules.size(), 2u) << r.what;
   EXPECT_NE(r.what.find("parallel"), std::string::npos) << r.what;
 }
+
+TEST(Constraints, ANewSizeMovesTheSecondPoint) {
+  Drawing d;
+  const EntityId l = d.line({10, 20}, {110, 20}), m = d.line({0, 100}, {30, 140});
+  const EntityId a = d.dim("aligned", {{l, ""}}, 100), b = d.dim("aligned", {{m, "end"}, {m, "start"}}, 50);
+  d.edit([&] {
+    d.d.set(a, "length", 150.0);
+    d.d.set(b, "length", 25.0);
+  });
+  EXPECT_EQ(d.at(l, "start"), (Vec2{10, 20}));
+  EXPECT_NEAR(d.at(l, "end").x, 160, 1e-9);
+  EXPECT_NEAR(geom2d::dist(d.at(m, "end"), {30, 140}), 0, 1e-9);
+  EXPECT_NEAR(geom2d::dist(d.at(m, "start"), {15, 120}), 0, 1e-9);
+  // The first point gives way if the second can't move.
+  d.rule("fixed", {{l, "end"}});
+  d.edit([&] { d.d.set(a, "length", 40.0); });
+  EXPECT_NEAR(d.at(l, "start").x, 120, 1e-6);
+  EXPECT_NEAR(d.at(l, "end").x, 160, 1e-9);
+}

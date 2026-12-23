@@ -5,6 +5,7 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/foundation.dart';
 
 import '../services/recovery_store.dart';
+import 'units.dart';
 
 /// Box properties edited as lengths (millimetres in the engine), in panel order.
 const boxLengthProps = ['width', 'depth', 'height', 'x', 'y', 'z'];
@@ -130,6 +131,17 @@ class DocumentSession extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------------ edits
+
+  /// Reads what was typed for a number property. A plain value is stored as the value; anything
+  /// else (a formula, a variable) binds the property to the expression. Throws if it can't be
+  /// read; otherwise call the result inside a transaction.
+  void Function() numberSetter(int id, String prop, String text, ExprExpect expect) {
+    final plain = expect == ExprExpect.length ? parseLength(text, units) : double.tryParse(text);
+    if (plain != null) return () => document.setNumber(id, prop, plain);
+    // Check it reads as the right kind of value before binding.
+    AiocadCore.instance!.evaluate(text, document: document, expect: expect);
+    return () => document.setExpression(id, prop, text);
+  }
 
   /// Adds a box on the current layer, beside the existing ones, and selects it.
   int addBox(String label, String name) {

@@ -3,10 +3,12 @@
 import 'dart:math' as math;
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
+import 'dim_tools.dart';
 import 'draft_controller.dart';
 import 'rule_monitor.dart';
 
@@ -24,6 +26,16 @@ String ruleLabel(AppLocalizations l, String kind) => switch (kind) {
   'concentric' => l.ruleConcentric,
   'symmetric' => l.ruleSymmetric,
   'fixed' => l.ruleFixed,
+  _ => kind,
+};
+
+/// The name of a driving dimension that fits a selection.
+String dimensionLabel(AppLocalizations l, String kind) => switch (kind) {
+  'length' => l.propLength,
+  'distance' => l.optionDistance,
+  'angle' => l.optionAngle,
+  'radius' => l.toolDimRadius,
+  'diameter' => l.toolDimDiameter,
   _ => kind,
 };
 
@@ -105,6 +117,11 @@ class _SymbolPainter extends CustomPainter {
         seg(8, 2, 8, 14);
         dot(3, 8);
         dot(13, 8);
+      case 'driving':
+        seg(1.5, 4, 1.5, 12);
+        seg(14.5, 4, 14.5, 12);
+        seg(1.5, 8, 14.5, 8);
+        dot(8, 8, 2.8);
       case 'fixed':
         canvas.drawRRect(RRect.fromLTRBR(3, 7, 13, 14, const Radius.circular(1.5)), fill);
         canvas.drawArc(const Rect.fromLTWH(5, 2, 6, 9), math.pi, math.pi, false, line);
@@ -121,7 +138,10 @@ class _SymbolPainter extends CustomPainter {
 String describeRule(AppLocalizations l, AiocadDocument doc, int rule, String Function(String type) typeName) {
   final ids = {for (final a in doc.getAnchors(rule, 'anchors')) a.id};
   final on = [for (final id in ids) l.ruleObject(typeName(doc.entityType(id)), id)].join(', ');
-  return l.ruleOn(ruleLabel(l, doc.getString(rule, 'kind')), on);
+  final what = doc.entityType(rule) == 'dimension'
+      ? l.ruleDriving(doc.dimensionText(rule).text)
+      : ruleLabel(l, doc.getString(rule, 'kind'));
+  return l.ruleOn(what, on);
 }
 
 /// Glyphs that are drawn as one because they would overlap.
@@ -382,6 +402,22 @@ class ConstraintStateChip extends StatelessWidget {
   }
 }
 
+/// Chips on one line. They scroll sideways when they don't fit, and a mouse can drag them too.
+class ChipRow extends StatelessWidget {
+  const ChipRow({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => ScrollConfiguration(
+    behavior: ScrollConfiguration.of(context).copyWith(dragDevices: PointerDeviceKind.values.toSet()),
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(mainAxisSize: MainAxisSize.min, children: children),
+    ),
+  );
+}
+
 /// With something selected and no tool running: the constraints that fit it, as chips. For a
 /// selected constraint: its objects, and Delete.
 class ConstrainBar extends StatelessWidget {
@@ -403,19 +439,30 @@ class ConstrainBar extends StatelessWidget {
         onPressed: onPressed,
       ),
     );
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+    return ChipRow(
+      children: [
           if (rule != null) ...[
             chip(const Key('ruleObjects'), const Icon(Icons.select_all, size: 18), l.ruleSelectObjects, draft.selectRuleObjects),
             chip(const Key('ruleDelete'), const Icon(Icons.delete_outline, size: 18), l.delete, draft.deleteRule),
-          ] else
+          ] else ...[
+            for (final o in draft.dimensions)
+              chip(
+                Key('constrain-${o.kind}'),
+                const RuleSymbol('driving'),
+                dimensionLabel(l, o.kind),
+                () => draft.run(o.tool(draft.host)),
+              ),
             for (final s in draft.suggestions)
               chip(Key('constrain-${s.kind}'), RuleSymbol(s.kind), ruleLabel(l, s.kind), () => draft.constrain(s)),
-        ],
-      ),
+          ],
+          if (draft.selectedDimension case final id?)
+            chip(
+              const Key('dimensionSize'),
+              const RuleSymbol('driving'),
+              l.dimSetSize,
+              () => draft.run(DimSizeTool(draft.host, id)),
+            ),
+      ],
     );
   }
 }

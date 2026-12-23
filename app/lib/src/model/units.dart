@@ -82,3 +82,10 @@ String formatDegrees(double deg) => '${_trim(deg, 4)}°';
 String formatFloorArea(double mm2, String unit) => unit == 'in' || unit == 'ft-in'
     ? '${(mm2 / (304.8 * 304.8)).toStringAsFixed(1)} ft²'
     : '${(mm2 / 1e6).toStringAsFixed(2)} m²';
+
+/// A number without trailing zeros.
+String formatNumber(double v, [int decimals = 4]) {
+  var t = v.toStringAsFixed(decimals);
+  if (t.contains('.')) t = t.replaceFirst(RegExp(r'\.?0+$'), '');
+  return t == '-0' ? '0' : t;
+}

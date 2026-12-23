@@ -170,21 +170,36 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     final picked = await showModalBottomSheet<DraftToolKind>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
       builder: (context) => SafeArea(
-        child: Wrap(
-          children: [
-            for (final t in [for (final g in _groups(l)) ...g.$2])
-              SizedBox(
-                width: 96,
-                child: _ToolButton(
-                  key: Key('tool-${t.kind.name}'),
-                  icon: t.icon,
-                  label: t.label,
-                  tooltip: t.tip,
-                  onPressed: () => Navigator.of(context).pop(t.kind),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (name, tools) in _groups(l)) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Text(name, style: Theme.of(context).textTheme.labelMedium),
                 ),
-              ),
-          ],
+                Wrap(
+                  children: [
+                    for (final t in tools)
+                      SizedBox(
+                        width: 88,
+                        child: _ToolButton(
+                          key: Key('tool-${t.kind.name}'),
+                          icon: toolIcon(t),
+                          label: t.label,
+                          tooltip: t.tip,
+                          onPressed: () => Navigator.of(context).pop(t.kind),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -754,7 +769,7 @@ class _ToolRail extends StatelessWidget {
             const SizedBox(height: 8),
             _ToolButton(
               key: const Key('addBox'),
-              icon: Icons.check_box_outline_blank,
+              icon: const Icon(Icons.check_box_outline_blank),
               label: l.toolBox,
               tooltip: l.toolBoxTip,
               onPressed: onBox,
@@ -775,7 +790,7 @@ class _ToolButton extends StatelessWidget {
     required this.onPressed,
   });
 
-  final IconData icon;
+  final Widget icon;
   final String label;
   final String tooltip;
   final VoidCallback? onPressed;
@@ -791,7 +806,7 @@ class _ToolButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
           child: Column(
             children: [
-              Icon(icon),
+              icon,
               const SizedBox(height: 4),
               Text(label, style: Theme.of(context).textTheme.labelSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
             ],
@@ -836,14 +851,14 @@ class _PhoneBar extends StatelessWidget {
             if (drafting) ...[
               _ToolButton(
                 key: const Key('drawSheet'),
-                icon: Icons.draw_outlined,
+                icon: const Icon(Icons.draw_outlined),
                 label: l.groupDraw,
                 tooltip: l.groupDraw,
                 onPressed: onDraw,
               ),
               _ToolButton(
                 key: const Key('offsetCursor'),
-                icon: offsetCursor ? Icons.ads_click : Icons.touch_app_outlined,
+                icon: Icon(offsetCursor ? Icons.ads_click : Icons.touch_app_outlined),
                 label: l.toolCursor,
                 tooltip: l.offsetCursor,
                 onPressed: onOffsetCursor,
@@ -851,28 +866,28 @@ class _PhoneBar extends StatelessWidget {
             ] else
               _ToolButton(
                 key: const Key('addBox'),
-                icon: Icons.check_box_outline_blank,
+                icon: const Icon(Icons.check_box_outline_blank),
                 label: l.toolBox,
                 tooltip: l.toolBoxTip,
                 onPressed: onBox,
               ),
             _ToolButton(
               key: const Key('objectsSheet'),
-              icon: Icons.list,
+              icon: const Icon(Icons.list),
               label: l.objects,
               tooltip: l.objects,
               onPressed: onObjects,
             ),
             _ToolButton(
               key: const Key('propertiesSheet'),
-              icon: Icons.tune,
+              icon: const Icon(Icons.tune),
               label: l.properties,
               tooltip: l.properties,
               onPressed: onProperties,
             ),
             _ToolButton(
               key: const Key('layersSheet'),
-              icon: Icons.layers_outlined,
+              icon: const Icon(Icons.layers_outlined),
               label: l.layers,
               tooltip: l.layers,
               onPressed: onLayers,
@@ -975,7 +990,7 @@ class _DraftRail extends StatelessWidget {
                                   key: Key('tool-${t.kind.name}'),
                                   visualDensity: VisualDensity.compact,
                                   tooltip: t.tip,
-                                  icon: Icon(t.icon),
+                                  icon: toolIcon(t),
                                   onPressed: () => onTool(t.kind),
                                 ),
                               ),
@@ -988,7 +1003,7 @@ class _DraftRail extends StatelessWidget {
                             margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                             child: _ToolButton(
                               key: Key('tool-${t.kind.name}'),
-                              icon: t.icon,
+                              icon: toolIcon(t),
                               label: t.label,
                               tooltip: t.tip,
                               onPressed: () => onTool(t.kind),

@@ -381,6 +381,22 @@ void RuleSketch::turn(const Anchor& a, bool horizontal) {
   soft_.points.push_back({c.b, m + h});
 }
 
+// A new length or distance moves the second point along, if nothing else decides; the first stays.
+void RuleSketch::resize(const Entity& dimension, const SketchRule& r) {
+  const Entity* old = before_ ? before_->find(dimension.id) : nullptr;
+  if (!before_ || (old && isRule(*old) && old->props.at("length") == dimension.props.at("length"))) return;
+  for (const auto& a : anchorsOf(dimension)) {
+    const Source& s = sources_.at(a.id);
+    if (s.fixed || s.edited || s.rigid) return;
+  }
+  const Vec2 p = sketch_.points[size_t(r.p[0])].at, q = sketch_.points[size_t(r.p[1])].at, d = q - p;
+  Vec2 to = p + geom2d::unit(d) * r.value;
+  if (r.rule == Rule::DistanceX) to = {p.x + (d.x < 0 ? -r.value : r.value), q.y};
+  if (r.rule == Rule::DistanceY) to = {q.x, p.y + (d.y < 0 ? -r.value : r.value)};
+  soft_.points.push_back({r.p[0], p});
+  soft_.points.push_back({r.p[1], to});
+}
+
 void RuleSketch::addRule(const Entity& e) {
   const Anchors& as = anchorsOf(e);
   const std::string& kind = ruleKind(e);
@@ -395,6 +411,7 @@ void RuleSketch::addRule(const Entity& e) {
     }
     out.value = value;
     rule(e.id, out);
+    if (e.type == "dimension") resize(e, out);
   };
   const auto curves = [&](Rule r) {
     SketchRule out{r};

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Annotate and Measure tools: the five dimension kinds (core/src/draw2d/dimension.h has their
 // definition points) and Measure (distance, angle, area and perimeter). Dimensions are one
-// transaction each; Measure changes nothing.
+// transaction each; Measure changes nothing. dim_tools.dart attaches them to objects.
 import 'dart:math' as math;
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
@@ -51,16 +51,28 @@ String _deg(double radians) => formatDegrees(radians * 180 / math.pi);
 
 /// Linear (horizontal or vertical, chosen by where the dimension line goes, or locked by an
 /// option) and aligned dimensions: two points, or Enter and a line; then the dimension line.
-class LinearDimTool extends DraftTool {
-  LinearDimTool(super.host, {required this.aligned});
+class LinearDimTool extends DimTool {
+  LinearDimTool(super.host, {required this.aligned, super.driving});
+
+  /// The driving dimension from [a] to [b] on [anchors], placed next.
+  LinearDimTool.between(super.host, List<Anchor> anchors, Point2 a, Point2 b)
+    : aligned = true,
+      _p0 = a,
+      _p1 = b,
+      super(driving: true) {
+    _anchors.addAll(anchors);
+  }
 
   final bool aligned;
   Point2? _p0, _p1;
+  final _anchors = <Anchor?>[]; // one per point, or the line
   bool _picking = false;
   double? _lock; // linear: 0 or 90 when locked by an option
 
   @override
-  DraftToolKind get kind => aligned ? DraftToolKind.dimAligned : DraftToolKind.dimLinear;
+  DraftToolKind get kind => aligned
+      ? (driving ? DraftToolKind.driveAligned : DraftToolKind.dimAligned)
+      : (driving ? DraftToolKind.driveLinear : DraftToolKind.dimLinear);
   @override
   String get name => aligned ? l.toolDimAligned : l.toolDimLinear;
   @override
@@ -77,6 +89,7 @@ class LinearDimTool extends DraftTool {
       ToolOption('Horizontal', l.optionHorizontal),
       ToolOption('Vertical', l.optionVertical),
     ],
+    ...super.options,
   ];
   @override
   Point2? get lastPoint => _p1 ?? _p0;
@@ -85,13 +98,12 @@ class LinearDimTool extends DraftTool {
 
   @override
   bool option(String text) {
-    for (final (o, deg) in [for (final o in options) (o, o.keyword == 'Horizontal' ? 0.0 : 90.0)]) {
-      if (o.matches(text)) {
-        _lock = deg;
-        return true;
-      }
+    for (final o in options) {
+      if (o.keyword == 'Reference' || !o.matches(text)) continue;
+      _lock = o.keyword == 'Horizontal' ? 0 : 90;
+      return true;
     }
-    return false;
+    return super.option(text);
   }
 
   @override
@@ -106,9 +118,13 @@ class LinearDimTool extends DraftTool {
 
   @override
   void pickEntity(int id, Point2 at) {
-    if (doc.entityType(id) != 'line') throw StateError(l.draftPickLine);
-    _p0 = doc.getPoint(id, 'start');
-    _p1 = doc.getPoint(id, 'end');
+    final line = lineAnchorAt(doc, id, at);
+    if (line == null) throw StateError(l.draftPickLine);
+    _p0 = line.a;
+    _p1 = line.b;
+    _anchors
+      ..clear()
+      ..add(line.anchor);
     _picking = false;
   }
 
@@ -128,14 +144,16 @@ class LinearDimTool extends DraftTool {
   @override
   void point(Point2 p) {
     if (_picking) return;
+    if (_p1 != null) return place(p, drive: driving);
+    final anchor = anchorOf(doc, snap);
+    if (driving && anchor == null) throw StateError(l.dimNeedsObjects);
     if (_p0 == null) {
       _p0 = p;
-    } else if (_p1 == null) {
+    } else {
       if (p == _p0) throw StateError(l.draftSamePoint);
       _p1 = p;
-    } else {
-      _create(p);
     }
+    _anchors.add(anchor);
   }
 
   /// At the location step, a number is the dimension line's distance from the points, on the
@@ -149,18 +167,19 @@ class LinearDimTool extends DraftTool {
     // Offsets along the normal, measured from the first point.
     final db = _dot(b - a, n), dc = _dot(cursor - a, n);
     final edge = dc >= db / 2 ? math.max(0.0, db) + v : math.min(0.0, db) - v;
-    _create(a + n * edge + u * _dot(cursor - a, u));
+    place(a + n * edge + u * _dot(cursor - a, u), drive: driving);
   }
 
-  void _create(Point2 at) {
+  @override
+  void place(Point2 at, {required bool drive}) {
     final rot = _rotation(at);
     final a = _p0!, b = _p1!;
-    create('dimension', (id) {
+    final on = _anchors.contains(null) ? const <Anchor>[] : _anchors.cast<Anchor>();
+    createDimension(at, on, drive, (id) {
       doc.setString(id, 'kind', aligned ? 'aligned' : 'linear');
       doc.setPoints(id, 'points', [PointW(a.x, a.y), PointW(b.x, b.y), PointW(at.x, at.y)]);
       if (!aligned) doc.setNumber(id, 'rotation', rot * 180 / math.pi);
     });
-    finish();
   }
 
   @override
@@ -183,15 +202,26 @@ class LinearDimTool extends DraftTool {
 
 /// Angular dimensions: two lines (the angle between them, on the side of the arc's location),
 /// or Enter, then a vertex and a point on each leg.
-class AngularDimTool extends DraftTool {
-  AngularDimTool(super.host);
+class AngularDimTool extends DimTool {
+  AngularDimTool(super.host, {super.driving});
+
+  /// The driving angle between two lines that cross at [vertex], placed next. Its legs run
+  /// toward the far ends of the lines.
+  AngularDimTool.between(super.host, LineAnchor first, LineAnchor second, Point2 vertex) : super(driving: true) {
+    Point2 far(LineAnchor k) => _len(k.a - vertex) > _len(k.b - vertex) ? k.a : k.b;
+    _vertex = vertex;
+    _leg1 = far(first);
+    _leg2 = far(second);
+    _anchors = [first.anchor, second.anchor];
+  }
 
   bool _byPoints = false;
   Point2? _vertex, _leg1, _leg2;
-  ({Point2 a, Point2 b, Point2 pick})? _first;
+  ({LineAnchor line, Point2 pick})? _first;
+  List<Anchor> _anchors = const [];
 
   @override
-  DraftToolKind get kind => DraftToolKind.dimAngular;
+  DraftToolKind get kind => driving ? DraftToolKind.driveAngular : DraftToolKind.dimAngular;
   @override
   String get name => l.toolDimAngular;
   @override
@@ -207,7 +237,7 @@ class AngularDimTool extends DraftTool {
 
   @override
   void enter() {
-    if (!_byPoints && _first == null) {
+    if (!driving && !_byPoints && _first == null) {
       _byPoints = true;
       return;
     }
@@ -216,27 +246,29 @@ class AngularDimTool extends DraftTool {
 
   @override
   void pickEntity(int id, Point2 at) {
-    if (doc.entityType(id) != 'line') throw StateError(l.draftPickLine);
-    final a = doc.getPoint(id, 'start'), b = doc.getPoint(id, 'end');
+    final line = lineAnchorAt(doc, id, at);
+    if (line == null) throw StateError(l.draftPickLine);
+    final (anchor: _, :a, :b) = line;
     // The leg runs from the crossing toward where the line was picked.
     final d = b - a;
     final pick = a + d * (_dot(at - a, d) / _dot(d, d));
     final first = _first;
     if (first == null) {
-      _first = (a: a, b: b, pick: pick);
+      _first = (line: line, pick: pick);
       return;
     }
-    final v = lineIntersection(first.a, first.b, a, b);
+    final v = lineIntersection(first.line.a, first.line.b, a, b);
     if (v == null) throw StateError(l.draftParallel);
     if (_len(first.pick - v) < 1e-9 || _len(pick - v) < 1e-9) throw StateError(l.draftPickAwayFromVertex);
     _vertex = v;
     _leg1 = first.pick;
     _leg2 = pick;
+    _anchors = [first.line.anchor, line.anchor];
   }
 
   @override
   void point(Point2 p) {
-    if (_leg2 != null) return _create(p);
+    if (_leg2 != null) return place(p, drive: driving);
     if (!_byPoints) return;
     if (_vertex == null) {
       _vertex = p;
@@ -255,7 +287,7 @@ class AngularDimTool extends DraftTool {
     if (_leg2 == null) return super.value(v, cursor);
     if (!(v > 0)) throw StateError(l.draftRadiusPositive);
     final c = _vertex!;
-    _create(c + _unit(cursor - c) * v);
+    place(c + _unit(cursor - c) * v, drive: driving);
   }
 
   ({double start, double sweep}) _sector(Point2 at) {
@@ -272,16 +304,16 @@ class AngularDimTool extends DraftTool {
     return sweep(a1, a3) <= s ? (start: a1, sweep: s) : (start: a2, sweep: sweep(a2, a1));
   }
 
-  void _create(Point2 at) {
+  @override
+  void place(Point2 at, {required bool drive}) {
     final c = _vertex!, p1 = _leg1!, p2 = _leg2!;
     if (_len(at - c) == 0) throw StateError(l.draftSamePoint);
-    create('dimension', (id) {
+    createDimension(at, _anchors, drive, (id) {
       doc.setString(id, 'kind', 'angular');
       doc.setPoints(id, 'points', [
         for (final p in [c, p1, p2, at]) PointW(p.x, p.y),
       ]);
     });
-    finish();
   }
 
   @override
@@ -303,15 +335,29 @@ class AngularDimTool extends DraftTool {
 }
 
 /// Radius and diameter dimensions: pick a circle or arc, then where the text goes.
-class RadialDimTool extends DraftTool {
-  RadialDimTool(super.host, {required this.diameter});
+class RadialDimTool extends DimTool {
+  RadialDimTool(super.host, {required this.diameter, super.driving});
+
+  /// The driving radius or diameter of [circle], placed next.
+  RadialDimTool.of(super.host, CircleAnchor circle, {required this.diameter}) : super(driving: true) {
+    _on(circle);
+  }
 
   final bool diameter;
   Point2? _centre;
   double _r = 0;
+  Anchor? _anchor;
+
+  void _on(CircleAnchor c) {
+    _centre = c.centre;
+    _r = c.radius;
+    _anchor = c.anchor;
+  }
 
   @override
-  DraftToolKind get kind => diameter ? DraftToolKind.dimDiameter : DraftToolKind.dimRadius;
+  DraftToolKind get kind => diameter
+      ? (driving ? DraftToolKind.driveDiameter : DraftToolKind.dimDiameter)
+      : (driving ? DraftToolKind.driveRadius : DraftToolKind.dimRadius);
   @override
   String get name => diameter ? l.toolDimDiameter : l.toolDimRadius;
   @override
@@ -323,24 +369,26 @@ class RadialDimTool extends DraftTool {
 
   @override
   void pickEntity(int id, Point2 at) {
-    final t = doc.entityType(id);
-    if (t != 'circle' && t != 'arc') throw StateError(l.draftPickCircle);
-    _centre = doc.getPoint(id, 'centre');
-    _r = doc.getNumber(id, 'radius');
+    final circle = circleAnchorAt(doc, id, at);
+    if (circle == null) throw StateError(l.draftPickCircle);
+    _on(circle);
   }
 
   @override
   void point(Point2 p) {
-    final c = _centre;
-    if (c == null) return;
-    var dir = _unit(p - c);
+    if (_centre != null) place(p, drive: driving);
+  }
+
+  @override
+  void place(Point2 at, {required bool drive}) {
+    final c = _centre!;
+    var dir = _unit(at - c);
     if (dir == const Point2(0, 0)) dir = const Point2(1, 0);
-    final pts = diameter ? [c - dir * _r, c + dir * _r, p] : [c, c + dir * _r, p];
-    create('dimension', (id) {
+    final pts = diameter ? [c - dir * _r, c + dir * _r, at] : [c, c + dir * _r, at];
+    createDimension(at, [_anchor!], drive, (id) {
       doc.setString(id, 'kind', diameter ? 'diameter' : 'radial');
       doc.setPoints(id, 'points', [for (final q in pts) PointW(q.x, q.y)]);
     });
-    finish();
   }
 
   @override

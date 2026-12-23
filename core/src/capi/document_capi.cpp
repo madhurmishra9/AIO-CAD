@@ -120,6 +120,18 @@ int32_t ac_document_nearest_part(const ac_document* d, uint64_t id, double x, do
   return withDoc(d, [&] { copyOut(doc::nearestPart(*d->impl, id, {x, y}, curve != 0), buf, capacity, out_len); });
 }
 
+int32_t ac_document_anchor_point(const ac_document* d, uint64_t id, const char* part, double* out_x, double* out_y) {
+  if (!part || !out_x || !out_y) return fail(AC_ERR_INVALID_ARGUMENT, "part, out_x or out_y is null");
+  return withDoc(d, [&] {
+    const doc::Entity e = entity(d, id);
+    const auto parsed = doc::parsePart(part);
+    const auto p = parsed && doc::anchorable(e) ? doc::anchorPoint(e, *parsed) : std::nullopt;
+    if (!p) throw Error(ErrorKind::InvalidArgument, "that isn't a point of the object");
+    *out_x = p->x;
+    *out_y = p->y;
+  });
+}
+
 int32_t ac_document_lost_rules(const ac_document* d, size_t* out_count) {
   if (!out_count) return fail(AC_ERR_INVALID_ARGUMENT, "out_count is null");
   return withDoc(d, [&] { *out_count = d->impl->lostRules(); });

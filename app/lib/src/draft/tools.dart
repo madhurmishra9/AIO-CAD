@@ -13,10 +13,13 @@ import '../plan/site.dart';
 import 'annotate_tools.dart';
 import 'hatch_tool.dart';
 import 'modify_tools.dart';
+import 'rule_tools.dart';
 
 export 'annotate_tools.dart';
+export 'dim_tools.dart';
 export 'hatch_tool.dart';
 export 'modify_tools.dart';
+export 'rule_tools.dart';
 export '../plan/furnish_tools.dart';
 export '../plan/library.dart';
 export '../plan/plan_tools.dart';
@@ -28,8 +31,17 @@ sealed class Preview {
 }
 
 final class PreviewLine extends Preview {
-  const PreviewLine(this.a, this.b);
+  const PreviewLine(this.a, this.b, {this.strong = false});
   final Point2 a, b;
+
+  /// Drawn over a part of an object, to show it is picked.
+  final bool strong;
+}
+
+/// A point that is picked, or would be: a mark of constant size.
+final class PreviewMark extends Preview {
+  const PreviewMark(this.at);
+  final Point2 at;
 }
 
 final class PreviewCircle extends Preview {
@@ -119,6 +131,26 @@ enum DraftToolKind {
   dimRadius,
   dimDiameter,
   measure,
+  // Driving dimensions (M4)
+  dimSize,
+  driveLinear,
+  driveAligned,
+  driveAngular,
+  driveRadius,
+  driveDiameter,
+  // Constraints (M4)
+  ruleCoincident,
+  rulePointOnCurve,
+  ruleMidpoint,
+  ruleHorizontal,
+  ruleVertical,
+  ruleParallel,
+  rulePerpendicular,
+  ruleTangent,
+  ruleEqual,
+  ruleConcentric,
+  ruleSymmetric,
+  ruleFixed,
   // Plan mode (M3)
   wall,
   door,
@@ -176,7 +208,25 @@ abstract class DraftTool {
   bool _done = false;
   void finish() => _done = true;
 
+  /// The step that follows once this tool has finished (a dimension's size).
+  DraftTool? next;
+
+  /// The object snap behind the point given to [point]; null for a typed or tracked one.
+  Snap? snap;
+
   void point(Point2 p);
+
+  /// False: a click ends the tool and does what it would without one.
+  bool get takesPoints => true;
+
+  /// A tool whose input is a text ([text]), not points, starts with this in the command line,
+  /// selected; null for the others.
+  String? get initialText => null;
+
+  /// Whether a phone opens its keyboard for [initialText].
+  bool get focus => false;
+
+  void text(String text) {}
 
   /// A bare number. By default a distance along the cursor's direction from the last point.
   void value(double v, Point2 cursor) {
@@ -204,6 +254,9 @@ abstract class DraftTool {
 
   /// The next click picks one entity ([pickEntity]) rather than a point.
   bool get picksEntity => false;
+
+  /// The entity under the cursor (0: none), while the tool picks.
+  int hovered = 0;
 
   /// The entity under a click, and where it was picked.
   void pickEntity(int id, Point2 at) {}
@@ -248,6 +301,24 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.dimAngular => AngularDimTool(host),
   DraftToolKind.dimRadius => RadialDimTool(host, diameter: false),
   DraftToolKind.dimDiameter => RadialDimTool(host, diameter: true),
+  DraftToolKind.driveLinear => LinearDimTool(host, aligned: false, driving: true),
+  DraftToolKind.driveAligned => LinearDimTool(host, aligned: true, driving: true),
+  DraftToolKind.driveAngular => AngularDimTool(host, driving: true),
+  DraftToolKind.driveRadius => RadialDimTool(host, diameter: false, driving: true),
+  DraftToolKind.driveDiameter => RadialDimTool(host, diameter: true, driving: true),
+  DraftToolKind.ruleCoincident ||
+  DraftToolKind.rulePointOnCurve ||
+  DraftToolKind.ruleMidpoint ||
+  DraftToolKind.ruleHorizontal ||
+  DraftToolKind.ruleVertical ||
+  DraftToolKind.ruleParallel ||
+  DraftToolKind.rulePerpendicular ||
+  DraftToolKind.ruleTangent ||
+  DraftToolKind.ruleEqual ||
+  DraftToolKind.ruleConcentric ||
+  DraftToolKind.ruleSymmetric ||
+  DraftToolKind.ruleFixed => RuleTool(host, kind),
+  DraftToolKind.dimSize => throw StateError('a dimension asks for its size'),
   DraftToolKind.measure => MeasureTool(host),
   DraftToolKind.wall => WallTool(host),
   DraftToolKind.door || DraftToolKind.window || DraftToolKind.opening => OpeningTool(host, kind),

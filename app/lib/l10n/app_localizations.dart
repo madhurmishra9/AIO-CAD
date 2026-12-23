@@ -3431,6 +3431,228 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hide constraints'**
   String get rulesHide;
+
+  /// No description provided for @groupConstrain.
+  ///
+  /// In en, this message translates to:
+  /// **'Constrain'**
+  String get groupConstrain;
+
+  /// No description provided for @toolRuleTip.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind} ({command})'**
+  String toolRuleTip(String kind, String command);
+
+  /// No description provided for @promptRulePoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick an end, middle or centre:'**
+  String get promptRulePoint;
+
+  /// No description provided for @promptRulePoint2.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the second point:'**
+  String get promptRulePoint2;
+
+  /// No description provided for @promptRuleLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a line:'**
+  String get promptRuleLine;
+
+  /// No description provided for @promptRuleLine2.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the second line:'**
+  String get promptRuleLine2;
+
+  /// No description provided for @promptRuleAxis.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the line of symmetry:'**
+  String get promptRuleAxis;
+
+  /// No description provided for @promptRuleRound.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a circle, arc or ellipse:'**
+  String get promptRuleRound;
+
+  /// No description provided for @promptRuleRound2.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the second one:'**
+  String get promptRuleRound2;
+
+  /// No description provided for @promptRuleCurve.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a line, circle, arc or ellipse:'**
+  String get promptRuleCurve;
+
+  /// No description provided for @promptRuleCurve2.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the second one:'**
+  String get promptRuleCurve2;
+
+  /// No description provided for @optionTwoPoints.
+  ///
+  /// In en, this message translates to:
+  /// **'Two points'**
+  String get optionTwoPoints;
+
+  /// No description provided for @draftPickObject.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick an object in the drawing'**
+  String get draftPickObject;
+
+  /// No description provided for @draftPickRound.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a circle, arc or ellipse'**
+  String get draftPickRound;
+
+  /// No description provided for @draftPickAnother.
+  ///
+  /// In en, this message translates to:
+  /// **'That is picked already: pick another'**
+  String get draftPickAnother;
+
+  /// No description provided for @toolDimSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Dimension size'**
+  String get toolDimSize;
+
+  /// No description provided for @toolDriveLinear.
+  ///
+  /// In en, this message translates to:
+  /// **'Linear'**
+  String get toolDriveLinear;
+
+  /// No description provided for @toolDriveAligned.
+  ///
+  /// In en, this message translates to:
+  /// **'Length'**
+  String get toolDriveAligned;
+
+  /// No description provided for @toolDriveAngular.
+  ///
+  /// In en, this message translates to:
+  /// **'Angle'**
+  String get toolDriveAngular;
+
+  /// No description provided for @toolDriveRadius.
+  ///
+  /// In en, this message translates to:
+  /// **'Radius'**
+  String get toolDriveRadius;
+
+  /// No description provided for @toolDriveDiameter.
+  ///
+  /// In en, this message translates to:
+  /// **'Diameter'**
+  String get toolDriveDiameter;
+
+  /// No description provided for @toolDriveLinearTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep a horizontal or vertical distance (DCLINEAR, DCL)'**
+  String get toolDriveLinearTip;
+
+  /// No description provided for @toolDriveAlignedTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep a length or distance (DCALIGNED, DCA)'**
+  String get toolDriveAlignedTip;
+
+  /// No description provided for @toolDriveAngularTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep an angle (DCANGULAR, DCAN)'**
+  String get toolDriveAngularTip;
+
+  /// No description provided for @toolDriveRadiusTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep a radius (DCRADIUS, DCR)'**
+  String get toolDriveRadiusTip;
+
+  /// No description provided for @toolDriveDiameterTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep a diameter (DCDIAMETER, DCD)'**
+  String get toolDriveDiameterTip;
+
+  /// No description provided for @promptDimSizeReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Type a size to change the drawing, or press Enter to only measure it:'**
+  String get promptDimSizeReference;
+
+  /// No description provided for @promptDimSizeDriving.
+  ///
+  /// In en, this message translates to:
+  /// **'Type the size to keep, or press Enter to leave it:'**
+  String get promptDimSizeDriving;
+
+  /// No description provided for @optionReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Only measure'**
+  String get optionReference;
+
+  /// No description provided for @optionDrive.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep this size'**
+  String get optionDrive;
+
+  /// No description provided for @opDimSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Set dimension size'**
+  String get opDimSize;
+
+  /// No description provided for @dimNeedsObjects.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick ends, middles or centres of objects: this dimension moves them'**
+  String get dimNeedsObjects;
+
+  /// No description provided for @dimSetSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Set size'**
+  String get dimSetSize;
+
+  /// No description provided for @propDriving.
+  ///
+  /// In en, this message translates to:
+  /// **'Keeps its size'**
+  String get propDriving;
+
+  /// No description provided for @propDrivingHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The drawing follows this dimension'**
+  String get propDrivingHint;
+
+  /// No description provided for @propDimSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get propDimSize;
+
+  /// No description provided for @ruleDriving.
+  ///
+  /// In en, this message translates to:
+  /// **'Dimension {text}'**
+  String ruleDriving(String text);
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

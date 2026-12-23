@@ -139,6 +139,10 @@ AC_API int32_t ac_document_suggest_rules(const ac_document* doc, const uint64_t*
  * line, circle, arc or ellipse. AC_ERR_INVALID_ARGUMENT if it has none. */
 AC_API int32_t ac_document_nearest_part(const ac_document* doc, uint64_t id, double x, double y, int32_t curve,
                                         char* buf, size_t capacity, size_t* out_len);
+/** Where a part of an entity is, as in anchors ("start", "v3"). AC_ERR_INVALID_ARGUMENT if the part
+ * isn't a point of it. */
+AC_API int32_t ac_document_anchor_point(const ac_document* doc, uint64_t id, const char* part, double* out_x,
+                                        double* out_y);
 /** How many constraints the last commit removed, and dimensions it stopped from driving, because
  * the geometry they were on went or changed (not counting ones that were deleted themselves). */
 AC_API int32_t ac_document_lost_rules(const ac_document* doc, size_t* out_count);
@@ -404,7 +408,8 @@ AC_API int32_t ac_job_commit(ac_document* doc, ac_job_callback cb, void* user_da
  * The state of the constraints. The report (ac_job_report) is JSON: "revision", "dof" (degrees of
  * freedom), "groups", "skipped" (groups too large to analyse), entity ids in "free", "full" (fully
  * constrained) and "conflict", constraint ids in "broken", "redundant" ([id, [ids that imply
- * it]]) and "glyphs" ([constraint, kind, x, y]). Groups that haven't changed since the last call
+ * it]]) and "glyphs" ([constraint, kind, x, y]; kind "driving" for a
+ * driving dimension). Groups that haven't changed since the last call
  * aren't worked out again.
  */
 AC_API int32_t ac_job_rule_state(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);

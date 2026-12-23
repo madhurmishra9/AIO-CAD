@@ -744,6 +744,63 @@ void main() {
     semantics.dispose();
   }, skip: engineSkip);
 
+  testWidgets('A driving dimension: from the selection, placed, then its size in the command line', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    late int line;
+    s.edit('Draw', () {
+      line = s.document.createEntity('line');
+      s.document.setPoint(line, 'start', const Point2(0, -40));
+      s.document.setPoint(line, 'end', const Point2(60, -40));
+    });
+    s.mode = WorkMode.draft;
+    s.selection = [line];
+    await settle(tester);
+    final drawing = tester.getRect(find.byKey(const Key('viewport')));
+    await tester.ensureVisible(find.byKey(const Key('constrain-length')));
+    await tester.tap(find.byKey(const Key('constrain-length')));
+    await settle(tester);
+    final field = find.byKey(const Key('commandField'));
+    TextEditingController text() => tester.widget<TextField>(field).controller!;
+    Future<void> type(String t) async {
+      await tester.enterText(field, t);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+
+    await type('30,-60');
+    final dim = s.document.list('dimension').single;
+    expect(s.document.getBool(dim, 'driving'), isTrue);
+    // Its measured size is there to be typed over.
+    expect(text().text, '60');
+    expect(text().selection, const TextSelection(baseOffset: 0, extentOffset: 2));
+    expect(find.textContaining('Dimension size'), findsOneWidget);
+    expect(tester.getRect(find.byKey(const Key('viewport'))), drawing);
+    await type('75');
+    expect(text().text, '');
+    final a = s.document.getPoint(line, 'start'), b = s.document.getPoint(line, 'end');
+    expect(b.x - a.x, closeTo(75, 1e-6));
+    await settleUntil(tester, () => find.byKey(Key('glyph-$dim')).evaluate().isNotEmpty, 'its lock');
+
+    // The lock selects it: the size again, and in the panel whether it drives.
+    await tester.tap(find.byKey(Key('glyph-$dim')));
+    await settle(tester);
+    expect(s.selection, [dim]);
+    await tester.tap(find.byKey(const Key('dimensionSize')));
+    await settle(tester);
+    expect(text().text, '75');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(text().text, '');
+    await tester.tap(find.byKey(Key('prop-driving-$dim')));
+    await settle(tester);
+    expect(s.document.getBool(dim, 'driving'), isFalse);
+    expect(find.text('Measured: 75'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, skip: engineSkip);
+
   testWidgets('Constraints on a phone: the chips sit in the prompt area', (tester) async {
     final app = await start(tester, size: const Size(360, 740));
     await tester.tap(find.byKey(const Key('newDocument')));
@@ -764,6 +821,32 @@ void main() {
     await settle(tester);
     expect(s.document.list('constraint'), hasLength(1));
     expect(find.text('DOF 6'), findsOneWidget);
+
+    // The number field shows by itself for a dimension's size.
+    s.selection = [circle];
+    await settle(tester);
+    expect(find.byKey(const Key('commandField')), findsNothing);
+    await tester.ensureVisible(find.byKey(const Key('constrain-radius')));
+    await tester.tap(find.byKey(const Key('constrain-radius')));
+    await settle(tester);
+    await tester.tapAt(tester.getCenter(find.byKey(const Key('viewport'))));
+    await settle(tester);
+    final field = find.byKey(const Key('commandField'));
+    expect(field, findsOneWidget);
+    await tester.enterText(field, '15');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.getNumber(circle, 'radius'), closeTo(15, 1e-9));
+    expect(field, findsNothing);
+
+    // Every tool can be reached in the sheet.
+    await tester.tap(find.byKey(const Key('drawSheet')));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.byKey(const Key('tool-driveDiameter')), 100,
+        scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.byKey(const Key('tool-driveDiameter')));
+    await settle(tester);
+    expect(find.textContaining('Select arc or circle'), findsOneWidget);
     expect(tester.takeException(), isNull);
   }, skip: engineSkip);
 

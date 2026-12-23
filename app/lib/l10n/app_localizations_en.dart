@@ -1863,4 +1863,119 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rulesHide => 'Hide constraints';
+
+  @override
+  String get groupConstrain => 'Constrain';
+
+  @override
+  String toolRuleTip(String kind, String command) {
+    return '$kind ($command)';
+  }
+
+  @override
+  String get promptRulePoint => 'Pick an end, middle or centre:';
+
+  @override
+  String get promptRulePoint2 => 'Pick the second point:';
+
+  @override
+  String get promptRuleLine => 'Pick a line:';
+
+  @override
+  String get promptRuleLine2 => 'Pick the second line:';
+
+  @override
+  String get promptRuleAxis => 'Pick the line of symmetry:';
+
+  @override
+  String get promptRuleRound => 'Pick a circle, arc or ellipse:';
+
+  @override
+  String get promptRuleRound2 => 'Pick the second one:';
+
+  @override
+  String get promptRuleCurve => 'Pick a line, circle, arc or ellipse:';
+
+  @override
+  String get promptRuleCurve2 => 'Pick the second one:';
+
+  @override
+  String get optionTwoPoints => 'Two points';
+
+  @override
+  String get draftPickObject => 'Pick an object in the drawing';
+
+  @override
+  String get draftPickRound => 'Pick a circle, arc or ellipse';
+
+  @override
+  String get draftPickAnother => 'That is picked already: pick another';
+
+  @override
+  String get toolDimSize => 'Dimension size';
+
+  @override
+  String get toolDriveLinear => 'Linear';
+
+  @override
+  String get toolDriveAligned => 'Length';
+
+  @override
+  String get toolDriveAngular => 'Angle';
+
+  @override
+  String get toolDriveRadius => 'Radius';
+
+  @override
+  String get toolDriveDiameter => 'Diameter';
+
+  @override
+  String get toolDriveLinearTip => 'Keep a horizontal or vertical distance (DCLINEAR, DCL)';
+
+  @override
+  String get toolDriveAlignedTip => 'Keep a length or distance (DCALIGNED, DCA)';
+
+  @override
+  String get toolDriveAngularTip => 'Keep an angle (DCANGULAR, DCAN)';
+
+  @override
+  String get toolDriveRadiusTip => 'Keep a radius (DCRADIUS, DCR)';
+
+  @override
+  String get toolDriveDiameterTip => 'Keep a diameter (DCDIAMETER, DCD)';
+
+  @override
+  String get promptDimSizeReference => 'Type a size to change the drawing, or press Enter to only measure it:';
+
+  @override
+  String get promptDimSizeDriving => 'Type the size to keep, or press Enter to leave it:';
+
+  @override
+  String get optionReference => 'Only measure';
+
+  @override
+  String get optionDrive => 'Keep this size';
+
+  @override
+  String get opDimSize => 'Set dimension size';
+
+  @override
+  String get dimNeedsObjects => 'Pick ends, middles or centres of objects: this dimension moves them';
+
+  @override
+  String get dimSetSize => 'Set size';
+
+  @override
+  String get propDriving => 'Keeps its size';
+
+  @override
+  String get propDrivingHint => 'The drawing follows this dimension';
+
+  @override
+  String get propDimSize => 'Size';
+
+  @override
+  String ruleDriving(String text) {
+    return 'Dimension $text';
+  }
 }

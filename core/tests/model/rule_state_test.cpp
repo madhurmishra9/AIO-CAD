@@ -52,6 +52,8 @@ TEST(RuleState, CountsWhatIsFree) {
   s = states.analyse(b.d);
   EXPECT_EQ(s.dof, 0);
   EXPECT_EQ(s.full, (Ids{b.bottom, b.right, b.top, b.left}));
+  EXPECT_EQ(std::count_if(s.glyphs.begin(), s.glyphs.end(),
+                          [&](const auto& g) { return g.kind == "driving" && g.rule == b.width; }), 1);
   EXPECT_TRUE(s.redundant.empty());
   EXPECT_TRUE(s.conflict.empty());
   b.edit([&] { b.d.remove(b.width); });

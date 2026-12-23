@@ -100,6 +100,14 @@ extension DocumentRules on AiocadDocument {
       core.readString((buf, cap, len) =>
           core.raw.ac_document_nearest_part(handle, id, at.x, at.y, curve ? 1 : 0, buf, cap, len)));
 
+  /// Where a point of [anchor]'s entity is. Throws if the anchor isn't a point.
+  Point2 anchorPoint(Anchor anchor) => using((arena) {
+        final x = arena<Double>(), y = arena<Double>();
+        core.check(core.raw.ac_document_anchor_point(
+            handle, anchor.id, anchor.part.toNativeUtf8(allocator: arena).cast(), x, y));
+        return Point2(x.value, y.value);
+      });
+
   /// Works out the state of the constraints on a worker thread.
   AiocadJob<RuleState> ruleState() => AiocadJob.start(
         core,

@@ -113,8 +113,18 @@ class DraftOverlayPainter extends CustomPainter {
 
   void _preview(Canvas canvas, Preview p, Paint paint) {
     switch (p) {
-      case PreviewLine(:final a, :final b):
-        canvas.drawLine(_s(a), _s(b), paint);
+      case PreviewLine(:final a, :final b, :final strong):
+        canvas.drawLine(
+          _s(a),
+          _s(b),
+          strong
+              ? (Paint()
+                  ..color = snapColour
+                  ..strokeWidth = 3)
+              : paint,
+        );
+      case PreviewMark(:final at):
+        canvas.drawCircle(_s(at), 5, Paint()..color = snapColour);
       case PreviewCircle(:final centre, :final radius):
         canvas.drawCircle(_s(centre), radius / view.mmPerLogicalPixel, paint);
       case PreviewArc(:final centre, :final radius, :final start, :final sweep):

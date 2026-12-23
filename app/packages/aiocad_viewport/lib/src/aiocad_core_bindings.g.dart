@@ -197,6 +197,41 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Where a part of an entity is, as in anchors ("start", "v3"). AC_ERR_INVALID_ARGUMENT if the part
+  /// isn't a point of it.
+  int ac_document_anchor_point(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> part,
+    ffi.Pointer<ffi.Double> out_x,
+    ffi.Pointer<ffi.Double> out_y,
+  ) {
+    return _ac_document_anchor_point(doc, id, part, out_x, out_y);
+  }
+
+  late final _ac_document_anchor_pointPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Double>,
+            ffi.Pointer<ffi.Double>,
+          )
+        >
+      >('ac_document_anchor_point');
+  late final _ac_document_anchor_point = _ac_document_anchor_pointPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Double>,
+          ffi.Pointer<ffi.Double>,
+        )
+      >();
+
   int ac_document_begin(
     ffi.Pointer<ac_document> doc,
     ffi.Pointer<ffi.Char> label,
@@ -2717,7 +2752,8 @@ class AiocadCoreBindings {
   /// The state of the constraints. The report (ac_job_report) is JSON: "revision", "dof" (degrees of
   /// freedom), "groups", "skipped" (groups too large to analyse), entity ids in "free", "full" (fully
   /// constrained) and "conflict", constraint ids in "broken", "redundant" ([id, [ids that imply
-  /// it]]) and "glyphs" ([constraint, kind, x, y]). Groups that haven't changed since the last call
+  /// it]]) and "glyphs" ([constraint, kind, x, y]; kind "driving" for a
+  /// driving dimension). Groups that haven't changed since the last call
   /// aren't worked out again.
   int ac_job_rule_state(
     ffi.Pointer<ac_document> doc,

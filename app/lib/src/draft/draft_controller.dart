@@ -63,6 +63,40 @@ const toolAliases = {
   'dimradius': DraftToolKind.dimRadius,
   'ddi': DraftToolKind.dimDiameter,
   'dimdiameter': DraftToolKind.dimDiameter,
+  'dcl': DraftToolKind.driveLinear,
+  'dclinear': DraftToolKind.driveLinear,
+  'dca': DraftToolKind.driveAligned,
+  'dcaligned': DraftToolKind.driveAligned,
+  'dcan': DraftToolKind.driveAngular,
+  'dcangular': DraftToolKind.driveAngular,
+  'dcr': DraftToolKind.driveRadius,
+  'dcradius': DraftToolKind.driveRadius,
+  'dcd': DraftToolKind.driveDiameter,
+  'dcdiameter': DraftToolKind.driveDiameter,
+  'gcc': DraftToolKind.ruleCoincident,
+  'gccoincident': DraftToolKind.ruleCoincident,
+  'gcon': DraftToolKind.rulePointOnCurve,
+  'gconcurve': DraftToolKind.rulePointOnCurve,
+  'gcmid': DraftToolKind.ruleMidpoint,
+  'gcmidpoint': DraftToolKind.ruleMidpoint,
+  'gch': DraftToolKind.ruleHorizontal,
+  'gchorizontal': DraftToolKind.ruleHorizontal,
+  'gcv': DraftToolKind.ruleVertical,
+  'gcvertical': DraftToolKind.ruleVertical,
+  'gcpar': DraftToolKind.ruleParallel,
+  'gcparallel': DraftToolKind.ruleParallel,
+  'gcperp': DraftToolKind.rulePerpendicular,
+  'gcperpendicular': DraftToolKind.rulePerpendicular,
+  'gctan': DraftToolKind.ruleTangent,
+  'gctangent': DraftToolKind.ruleTangent,
+  'gceq': DraftToolKind.ruleEqual,
+  'gcequal': DraftToolKind.ruleEqual,
+  'gccon': DraftToolKind.ruleConcentric,
+  'gcconcentric': DraftToolKind.ruleConcentric,
+  'gcsym': DraftToolKind.ruleSymmetric,
+  'gcsymmetric': DraftToolKind.ruleSymmetric,
+  'gcf': DraftToolKind.ruleFixed,
+  'gcfix': DraftToolKind.ruleFixed,
   'mea': DraftToolKind.measure,
   'measuregeom': DraftToolKind.measure,
   'di': DraftToolKind.measure,
@@ -166,11 +200,11 @@ class DraftController extends ChangeNotifier {
   /// Whether a click places a point (a drawing tool, or a modify tool's point step).
   bool get placesPoints {
     final t = _tool;
-    return t != null && !t.selecting && !t.picksEntity;
+    return t != null && !t.selecting && !t.picksEntity && t.takesPoints;
   }
 
   /// Picking and selecting take the entity under the cursor; [hover] keeps it highlighted.
-  bool get _picking => _tool == null || _tool!.selecting || _tool!.picksEntity;
+  bool get _picking => _tool == null || !placesPoints;
 
   // ------------------------------------------------------------------ tools
 
@@ -179,10 +213,30 @@ class DraftController extends ChangeNotifier {
     message = null;
     box = null;
     hotGrip = null;
+    // A constraint that fits the selection is added to it at once, as the Constrain bar does.
+    if (ruleOfTool[kind] case final rule?) {
+      _tool = null;
+      for (final s in suggestions) {
+        if (s.kind != rule) continue;
+        constrain(s);
+        return;
+      }
+    }
     // Erase with a selection finishes at once.
     _guard(() => _tool = makeTool(kind, host));
     _attach(_tool);
     _settle();
+    _update();
+  }
+
+  /// Runs a tool that was made for the selection.
+  void run(DraftTool t) {
+    _tool?.cancel();
+    message = null;
+    box = null;
+    hotGrip = null;
+    _tool = t;
+    _attach(t);
     _update();
   }
 
@@ -208,7 +262,10 @@ class DraftController extends ChangeNotifier {
 
   /// Ends the tool after Enter, Esc or completion.
   void _settle() {
-    if (_tool?.done ?? false) _tool = null;
+    if (_tool case final t? when t.done) {
+      _tool = t.next;
+      _attach(_tool);
+    }
     notifyListeners();
   }
 
@@ -242,21 +299,35 @@ class DraftController extends ChangeNotifier {
     return id != null && host.session.document.entityType(id) == 'constraint' ? id : null;
   }
 
+  /// The one selected dimension, if it is on objects and can drive them.
+  int? get selectedDimension {
+    final id = _tool == null ? host.session.selected : null;
+    final doc = host.session.document;
+    return id != null && doc.entityType(id) == 'dimension' && canDrive(doc, id) ? id : null;
+  }
+
   List<RuleSuggestion> _suggestions = const [];
+  List<DimensionOffer> _dimensions = const [];
   (int, List<int>)? _suggestedFor;
 
   /// The constraints that fit the selection, while no tool runs.
-  List<RuleSuggestion> get suggestions {
+  List<RuleSuggestion> get suggestions => _suggest() ? _suggestions : const [];
+
+  /// The driving dimensions that fit it.
+  List<DimensionOffer> get dimensions => _suggest() ? _dimensions : const [];
+
+  bool _suggest() {
     final sel = host.session.selection;
-    if (_tool != null || sel.isEmpty || sel.length > maxGripEntities) return const [];
+    if (_tool != null || sel.isEmpty || sel.length > maxGripEntities) return false;
     final doc = host.session.document;
     final key = (doc.revision, sel);
     final last = _suggestedFor;
     if (last == null || last.$1 != key.$1 || !listEquals(last.$2, sel)) {
       _suggestions = doc.suggestRules(sel);
+      _dimensions = dimensionOffers(doc, sel);
       _suggestedFor = key;
     }
-    return _suggestions;
+    return true;
   }
 
   /// Adds the suggested constraints, in one transaction. Ones the drawing already keeps, or
@@ -309,6 +380,7 @@ class DraftController extends ChangeNotifier {
     final pick = _picking && box == null && hotGrip == null ? viewport.pickAt(screen, radius: aperture / 2) : 0;
     if (pick != hovered) {
       hovered = pick;
+      _tool?.hovered = pick;
       viewport.setHover(pick);
     }
     _update();
@@ -351,11 +423,13 @@ class DraftController extends ChangeNotifier {
   /// the entity there is picked for the tool, or added to the selection (with `shift`, taken
   /// out). A tap on nothing clears the selection when no tool runs.
   void click(Offset screen, {bool shift = false}) {
+    _leaveText();
     hover(screen);
     final t = _tool;
     message = null;
     if (t != null && placesPoints) {
       final p = effective;
+      t.snap = snap;
       _guard(() => t.point(p));
     } else {
       final id = viewport.pickAt(screen, radius: aperture / 2);
@@ -374,6 +448,14 @@ class DraftController extends ChangeNotifier {
     }
     _settle();
     _update();
+  }
+
+  /// A press in the drawing ends a tool that only takes text.
+  void _leaveText() {
+    if (_tool?.takesPoints ?? true) return;
+    _tool = null;
+    message = null;
+    notifyListeners();
   }
 
   void _select(List<int> ids, {bool remove = false}) {
@@ -405,6 +487,7 @@ class DraftController extends ChangeNotifier {
   /// nothing (`box`: also on an entity, as a touch long-press does). True if a drag began.
   bool beginDrag(Offset screen, {bool forceBox = false}) {
     if (placesPoints) return false;
+    _leaveText();
     cursor = viewport.view2d.value.screenToWorld(screen);
     final g = _tool == null ? gripAt(screen) : null;
     if (g != null) {
@@ -475,6 +558,21 @@ class DraftController extends ChangeNotifier {
     }
     final lower = t.toLowerCase();
     final tool = _tool;
+    if (tool?.initialText != null) {
+      // A word may be a variable; if it isn't one, it may start another command.
+      final alias = _isVariable(t) ? null : toolAliases[lower];
+      if (alias != null) {
+        start(alias);
+        return true;
+      }
+      final ok = _guard(() {
+        if (!tool!.option(t)) tool.text(t);
+      });
+      _settle();
+      _update();
+      return ok;
+    }
+    tool?.snap = null;
     PointInput? input;
     if (tool != null && !_guard(() => input = parsePointInput(t, evaluate, single: tool.valueExpect))) {
       notifyListeners();

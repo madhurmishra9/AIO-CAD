@@ -28,6 +28,18 @@ std::optional<Vec2> placeOf(const Entity& e, const Part& part) {
   return std::nullopt;
 }
 
+// A driving dimension's lock goes where its dimension line or arc starts, clear of its text.
+Vec2 lockOf(const Entity& e) {
+  const Points& p = std::get<Points>(e.props.at("points"));
+  const auto at = [&](size_t i) { return Vec2{p[i].x, p[i].y}; };
+  const std::string& kind = std::get<std::string>(e.props.at("kind"));
+  if (kind == "angular") return at(0) + geom2d::unit(at(1) - at(0)) * geom2d::dist(at(3), at(0));
+  if (kind == "radial" || kind == "diameter") return at(1);
+  const Vec2 u = kind == "linear" ? geom2d::polar(std::get<double>(e.props.at("rotation")) * kDegToRad)
+                                  : geom2d::unit(at(1) - at(0));
+  return at(0) + geom2d::perp(u) * geom2d::dot(at(2) - at(0), geom2d::perp(u));
+}
+
 std::vector<RuleState::Glyph> glyphsOf(const Entity& rule, const FindEntity& find) {
   const std::string& kind = std::get<std::string>(rule.props.at("kind"));
   const Anchors& as = anchorsOf(rule);
@@ -79,7 +91,10 @@ RuleState analyseGroup(const std::vector<EntityId>& rules, const std::set<Entity
   out.groups = 1;
   for (EntityId id : rules) {
     const Entity& e = *view.find(id);
-    if (e.type != "constraint") continue;
+    if (e.type == "dimension") {
+      out.glyphs.push_back({id, "driving", lockOf(e)});
+      continue;
+    }
     for (auto& g : glyphsOf(e, view.find)) out.glyphs.push_back(std::move(g));
   }
   size_t values = 0;
