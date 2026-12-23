@@ -2,11 +2,12 @@
 // DXF export (ADR-016): document entities through libdxfrw's writer, dxf_raw entities replayed
 // with new handles. Dimensions get an anonymous block with their graphics, as AutoCAD expects.
 #include <algorithm>
-#include <atomic>
+#include <cstdint>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <map>
+#include <random>
 #include <set>
 #include <system_error>
 #include <type_traits>
@@ -1298,8 +1299,10 @@ DxfReport exportWith(const doc::Document& d, const std::string& path, const std:
 #if defined(_WIN32)
   dir = asciiFolder(dir);
 #endif
-  static std::atomic<unsigned> counter{0};
-  const std::filesystem::path tmp = dir / ("aiocad-export-" + std::to_string(++counter) + ".tmp");
+  // The name is random: another copy of the app may be exporting to the same folder.
+  std::random_device random;
+  const uint64_t unique = uint64_t(random()) << 32 | random();
+  const std::filesystem::path tmp = dir / ("aiocad-export-" + std::to_string(unique) + ".tmp");
   struct Remove {
     std::filesystem::path p;
     ~Remove() {

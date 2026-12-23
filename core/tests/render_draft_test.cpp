@@ -205,8 +205,10 @@ TEST_F(RenderDraft, LinesLayersPickingAndZoom) {
   ASSERT_EQ(ac_viewport_zoom_at(vp, 0.25f, px, py), AC_OK);
   frame("draft_zoomed");
   EXPECT_NEAR(view.mm_per_pixel, mpp * 0.25, 1e-9);
-  EXPECT_NEAR((100 - view.cx) / view.mm_per_pixel + W / 2.0, px, 1e-6);
-  EXPECT_NEAR(H / 2.0 - (130 - view.cy) / view.mm_per_pixel, py, 1e-6);
+  // Pixels are floats: rounding one to a float moves it by up to 8e-6 px here, and zooming in 4x
+  // makes that 4 times as much.
+  EXPECT_NEAR((100 - view.cx) / view.mm_per_pixel + W / 2.0, px, 3.2e-5);
+  EXPECT_NEAR(H / 2.0 - (130 - view.cy) / view.mm_per_pixel, py, 3.2e-5);
   // Zoomed in 4x, the circle was redrawn finer and still lies on its radius.
   EXPECT_TRUE(green(at(100, 110)) || green(at(100, 110.1)));  // the bottom (the top is out of view)
   EXPECT_TRUE(green(at(80, 130)) || green(at(80.1, 130)));
