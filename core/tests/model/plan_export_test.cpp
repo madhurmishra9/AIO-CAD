@@ -247,3 +247,19 @@ TEST(PlanExport, DwgOfAPlanIsItsDrawing) {
     EXPECT_NEAR(v.second, sb.at(key).second, 1e-6 * std::max(1.0, std::fabs(v.second)));
   }
 }
+
+// A plan no deeper than its one thin wall: no overall depth, rather than one of zero length, which
+// a drawing can't hold (found by the plan fuzzer).
+TEST(PlanExport, AThinWallAlone) {
+  doc::Document d;
+  d.begin("wall");
+  const EntityId w = d.create("wall");
+  d.set(w, "start", doc::Point{0, 0});
+  d.set(w, "end", doc::Point{3000, 0});
+  d.set(w, "thickness", 1.0);
+  d.commit();
+  const DrawingExport x = asDrawing(d);
+  const auto dims = x.document->list("dimension");
+  EXPECT_FALSE(dims.empty());  // its length
+  for (EntityId id : dims) EXPECT_EQ(std::get<double>(x.document->get(id)->props.at("rotation")), 0);
+}

@@ -550,7 +550,8 @@ std::vector<AutoDimension> autoDimensions(const Input& in, const Plan& plan, con
       };
       if (outer.empty()) next = depth.hi + first;
       else if (wholes) next += step(0);
-      emit(stringOf(all, {endAt(all.lo), endAt(all.hi)}, style), next, layer, out);
+      const Tick lo = endAt(all.lo), hi = endAt(all.hi);
+      if (hi.t - lo.t > kOn) emit(stringOf(all, {lo, hi}, style), next, layer, out);
     }
     for (const String& s : inner) {
       const double at = s.run.line + first;
