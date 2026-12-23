@@ -2,6 +2,8 @@
 // Calls the real engine through dart:ffi. Needs a built core:
 //   AIOCAD_CORE_LIB=$PWD/../../../build/core/libaiocad_core.so flutter test test/core_ffi_test.dart
 // Skipped when AIOCAD_CORE_LIB is not set (plain `flutter test`).
+import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +29,26 @@ void main() {
 
     test('box mesh has 12 triangles and 12 edges', () {
       expect(core.boxMeshStats(40, 30, 20), (12, 12));
+    });
+
+    test('a text that gets longer while it is read is read whole', () {
+      for (final first in [0, 254, 255, 256, 1000]) {
+        var length = first;
+        String now() => '${'é' * (length ~/ 2)}${'x' * (length % 2)}|';
+        final text = core.readString((buf, capacity, len) {
+          // What the engine does: as much as fits and a NUL, and how long all of it is.
+          final bytes = utf8.encode(now());
+          len.value = bytes.length;
+          for (var i = 0; i < bytes.length && i < capacity - 1; i++) {
+            buf[i] = bytes[i];
+          }
+          if (capacity > 0) buf[bytes.length < capacity ? bytes.length : capacity - 1] = 0;
+          if (length < 3 * first) length += 1 + first ~/ 2; // another thread, right after
+          return 0;
+        });
+        expect(text, endsWith('|'));
+        expect(utf8.encode(text).length, greaterThan(first));
+      }
     });
 
     test('errors surface as AiocadCoreException with a message', () {
