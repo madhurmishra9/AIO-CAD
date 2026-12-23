@@ -27,6 +27,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../test/support.dart';
+import 'enclosure_corners.dart';
 
 /// --dart-define=AIOCAD_TEST_PHONE=true runs the phone variant on a desktop.
 const testPhone = bool.fromEnvironment('AIOCAD_TEST_PHONE');
@@ -521,7 +522,7 @@ void main() {
     final stl = f.dialogs.exported.entries.firstWhere((e) => e.key.endsWith('.stl')).value;
     final step1 = f.dialogs.exported.entries.firstWhere((e) => e.key.endsWith('.step')).value;
     checkClosed(stl, three);
-    expect(String.fromCharCodes(step1), startsWith('ISO-10303-21;'));
+    checkCorners(String.fromCharCodes(step1));
 
     // --- saved, closed and opened again
     final path = p.join(f.root.path, 'enclosure.aiocad');
@@ -546,6 +547,24 @@ void main() {
     expect(tester.takeException(), isNull);
     debugPrint('part_flow: enclosure done');
   });
+}
+
+/// A STEP file of the enclosure, whose corners are where every other device has them: [enclosureCorners].
+void checkCorners(String step) {
+  expect(step, startsWith('ISO-10303-21;'));
+  final text = step.replaceAll(RegExp(r'[\r\n]'), '');
+  final points = {
+    for (final m in RegExp(r"#(\d+)\s*=\s*CARTESIAN_POINT\('[^']*',\(([^,)]*),([^,)]*),([^,)]*)\)\)").allMatches(text))
+      m[1]!: [for (var i = 2; i < 5; i++) double.parse(m[i]!.trim())],
+  };
+  final corners = [for (final m in RegExp(r"VERTEX_POINT\('[^']*',#(\d+)\)").allMatches(text)) points[m[1]]!];
+  expect(corners, hasLength(enclosureCorners.length));
+  for (final (x, y, z) in enclosureCorners) {
+    final nearest = [
+      for (final c in corners) [(c[0] - x).abs(), (c[1] - y).abs(), (c[2] - z).abs()].reduce(math.max),
+    ].reduce(math.min);
+    expect(nearest, lessThan(1e-7), reason: 'no corner at $x, $y, $z');
+  }
 }
 
 /// A binary STL whose triangles close up, with about this volume.
