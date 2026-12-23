@@ -17,7 +17,9 @@ import '../model/session.dart';
 import '../model/units.dart';
 import '../model/workspace.dart';
 import '../part/feature_ui.dart';
+import '../part/measure_ui.dart';
 import '../part/part_controller.dart';
+import '../part/part_export_ui.dart';
 import '../part/part_tree.dart';
 import '../part/sketch_ui.dart';
 import '../plan/preview_3d.dart';
@@ -614,6 +616,12 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               unawaited(exportDwg(context, ws, s));
                             case 'exportPdf':
                               unawaited(exportPdf(context, ws, s, _viewport, pickWindow: _pickPrintWindow));
+                            case 'exportStl':
+                              _part.editor.done();
+                              unawaited(exportStl(context, ws, s));
+                            case 'exportStep':
+                              _part.editor.done();
+                              unawaited(exportStep(context, ws, s));
                             case 'exportDrawing':
                               ws.exportAsDrawing(s, l.drawingTitle(s.title));
                             case 'documents':
@@ -649,6 +657,18 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             value: 'exportDwg',
                             child: Text(l.exportDwg),
                           ),
+                          if (s.mode == WorkMode.part && s.bodies.isNotEmpty) ...[
+                            PopupMenuItem(
+                              key: const Key('menu-export-stl'),
+                              value: 'exportStl',
+                              child: Text(l.exportStl),
+                            ),
+                            PopupMenuItem(
+                              key: const Key('menu-export-step'),
+                              value: 'exportStep',
+                              child: Text(l.exportStep),
+                            ),
+                          ],
                           if (s.mode.is2d) // a sketch isn't a drawing
                             PopupMenuItem(
                               key: const Key('menu-export-pdf'),
@@ -1042,15 +1062,18 @@ class _PartPane extends StatelessWidget {
                 final keys = HardwareKeyboard.instance;
                 part.pickAt(
                   d.localPosition,
-                  add: keys.isControlPressed || keys.isMetaPressed || keys.isShiftPressed,
+                  add: part.several || keys.isControlPressed || keys.isMetaPressed || keys.isShiftPressed,
                   // Fingers are less exact than a mouse.
                   radius: d.kind == PointerDeviceKind.mouse ? 6 : 14,
                 );
               },
+              onLongPressStart: (d) => unawaited(selectFromList(context, part, d.localPosition, d.globalPosition, 14)),
+              onSecondaryTapUp: (d) => unawaited(selectFromList(context, part, d.localPosition, d.globalPosition, 6)),
               child: AiocadViewport(key: const Key('viewport'), controller: controller),
             ),
           ),
         ),
+        MeasureLine(part: part),
         if (!session.hasPart)
           IgnorePointer(
             child: Center(
@@ -1077,13 +1100,41 @@ class _PartPane extends StatelessWidget {
         ),
         FeatureHandle(part: part),
         Positioned(left: 12, right: 12, top: 12, child: PartNotices(part: part, onStep: onProblem)),
-        Positioned(left: 12, right: 72, bottom: 12, child: FeatureOffers(part: part)),
+        Positioned(
+          left: 12,
+          right: 72,
+          bottom: 12,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              MeasureReadout(part: part),
+              FeatureOffers(part: part),
+            ],
+          ),
+        ),
         Positioned(
           right: 12,
           bottom: 12,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (session.bodies.isNotEmpty) ...[
+                ListenableBuilder(
+                  listenable: part,
+                  builder: (context, _) => IconButton(
+                    key: const Key('selectSeveral'),
+                    tooltip: l.selectSeveral,
+                    isSelected: part.several,
+                    style: IconButton.styleFrom(
+                      backgroundColor: part.several ? Theme.of(context).colorScheme.secondaryContainer : null,
+                    ),
+                    icon: const Icon(Icons.library_add_check_outlined),
+                    onPressed: () => part.several = !part.several,
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               PopupMenuButton<String>(
                 key: const Key('viewFrom'),
                 tooltip: l.viewFrom,

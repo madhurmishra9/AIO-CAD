@@ -10,6 +10,7 @@ import 'package:aio_cad/src/draft/tools.dart';
 import 'package:aio_cad/src/model/session.dart';
 import 'package:aio_cad/src/part/feature_editor.dart';
 import 'package:aio_cad/src/part/feature_ui.dart';
+import 'package:aio_cad/src/part/measure_ui.dart';
 import 'package:aio_cad/src/part/part_controller.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,11 +26,15 @@ void main() {
   tearDown(() => root.deleteSync(recursive: true));
 
   /// The app with a new, empty document.
-  Future<DocumentSession> start(WidgetTester tester, {Size size = const Size(1280, 800)}) async {
+  Future<DocumentSession> start(
+    WidgetTester tester, {
+    Size size = const Size(1280, 800),
+    FakeFileDialogs? dialogs,
+  }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final services = await tester.runAsync(() => testServices(root: root));
+    final services = await tester.runAsync(() => testServices(root: root, dialogs: dialogs));
     await tester.pumpWidget(AiocadApp(services: services!));
     final app = tester.state<AiocadAppState>(find.byType(AiocadApp));
     app.workspace.presentJob = <T>(job, label) => job.result;
@@ -590,6 +595,61 @@ void main() {
     await settle(tester);
     await tap(tester, 'rolledBack');
     expect(doc.rollback, 0);
+    expect(tester.takeException(), isNull);
+  }, skip: engineSkip);
+
+  testWidgets('sizes of the selection; export as STL and STEP', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final s = await start(tester, dialogs: dialogs);
+    final doc = s.document;
+    await tap(tester, 'menu');
+    expect(find.byKey(const Key('menu-export-stl')), findsNothing); // no solids yet
+    await tester.tapAt(const Offset(5, 400));
+    await tabs(tester);
+
+    await tap(tester, 'addBox');
+    final box = s.bodies.single;
+    await settleUntil(tester, () => find.byKey(const Key('measurement')).evaluate().isNotEmpty, 'the sizes');
+    expect(find.textContaining('Volume 384000 mm³'), findsOneWidget);
+    expect(find.textContaining('Size 120 × 80 × 40 mm'), findsOneWidget);
+
+    // Two faces: how far apart, and all their area. It follows the document's units.
+    final part = tester.widget<MeasureReadout>(find.byType(MeasureReadout)).part;
+    final extrude = doc.steps.last;
+    ShapeRef face(String name) => ShapeRef(kind: 'face', of: box, name: '$extrude/$name');
+    part.selectAt(face('start'));
+    await tap(tester, 'selectSeveral');
+    expect(part.several, isTrue);
+    part.selectAt(face('end'), add: part.several);
+    await settleUntil(tester, () => find.textContaining('Distance 40 mm').evaluate().isNotEmpty, 'the distance');
+    expect(find.textContaining('Total area 19200 mm²'), findsOneWidget);
+    s.edit('Units', () => doc.setString(AC_ENTITY_DOCUMENT, 'units', 'cm'));
+    await settle(tester);
+    expect(find.textContaining('Distance 4 cm'), findsOneWidget);
+    // It follows the solid too.
+    s.setLength('Height', boxPart(doc, box, 'height'), 'length', 55);
+    await settleUntil(tester, () => find.textContaining('Distance 5.5 cm').evaluate().isNotEmpty, 'the new distance');
+    part.clear();
+    await settle(tester);
+    expect(find.byKey(const Key('measurement')), findsNothing);
+
+    await tap(tester, 'menu');
+    await tap(tester, 'menu-export-stl');
+    expect(find.byKey(const Key('stlSelected')), findsNothing); // no bodies are selected
+    await tap(tester, 'stl-coarse');
+    await tap(tester, 'stlExport');
+    await settleUntil(tester, () => find.textContaining('as STL: 12 triangles').evaluate().isNotEmpty, 'the STL');
+    expect(dialogs.exported['Untitled 1.stl']!.length, 84 + 12 * 50);
+
+    // What the file lacks is said. Before the second box the first one is all there is.
+    s.edit('Box', () => doc.addBox(x: 300));
+    s.edit('Roll', () => doc.rollTo(doc.steps.last));
+    await tap(tester, 'menu');
+    await tap(tester, 'menu-export-step');
+    await settleUntil(tester, () => find.byKey(const Key('exportProblems')).evaluate().isNotEmpty, 'the STEP');
+    expect(find.textContaining('Exported 1 body as STEP'), findsOneWidget);
+    expect(find.textContaining('rolled back to before'), findsOneWidget);
+    expect(String.fromCharCodes(dialogs.exported['Untitled 1.step']!), startsWith('ISO-10303-21;'));
     expect(tester.takeException(), isNull);
   }, skip: engineSkip);
 

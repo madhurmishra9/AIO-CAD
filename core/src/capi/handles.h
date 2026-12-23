@@ -20,6 +20,8 @@ struct ac_document {
   std::shared_ptr<aiocad::doc::RuleStates> rules = std::make_shared<aiocad::doc::RuleStates>();
   // The solids; made when first asked for. [any thread]
   const std::shared_ptr<aiocad::part::Engine>& parts() const;
+  // parts(), or null if the document has no steps.
+  std::shared_ptr<aiocad::part::Engine> partsIfAny() const;
 
  private:
   mutable std::once_flag once;
@@ -48,3 +50,11 @@ struct ac_job {
   std::shared_ptr<aiocad::jobs::Job> job;
   std::shared_ptr<ac_job_state> state;
 };
+
+namespace aiocad::io {
+struct ShadedBody;
+}
+// The solids that show, for a thumbnail. Waits a moment for ones on their way, not longer: saving
+// goes first. `parts` may be null.
+std::vector<aiocad::io::ShadedBody> thumbnailSolids(const std::shared_ptr<aiocad::part::Engine>& parts,
+                                                    const std::vector<aiocad::doc::Entity>& entities);

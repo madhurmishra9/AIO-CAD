@@ -10,6 +10,7 @@ import 'package:ffi/ffi.dart';
 
 import 'aiocad_core_bindings.g.dart';
 import 'document.dart';
+import 'job.dart';
 
 /// Types of steps, in the order they are offered.
 const stepTypes = ['sketch', 'extrude', 'revolve', 'fillet', 'chamfer', 'shell', 'combine'];
@@ -118,6 +119,102 @@ final class ShapeHit {
 /// `torus` or `circle` the centre and the axis; a `sphere` has only a centre. `other` has neither.
 typedef ShapeInfo = ({String type, Point3 point, Point3 direction, double radius});
 
+/// How fine an STL file is: the furthest a triangle is from the surface, in mm, and the largest turn
+/// between neighbours, in degrees.
+enum StlFineness {
+  coarse(0.2, 30),
+  normal(0.05, 15),
+  fine(0.01, 5);
+
+  const StlFineness(this.deviation, this.angle);
+  final double deviation, angle;
+}
+
+/// What [DocumentParts.exportStl] and [DocumentParts.exportStep] wrote.
+final class PartExport {
+  const PartExport({
+    required this.bodies,
+    required this.bytes,
+    this.failed = const [],
+    this.triangles = 0,
+    this.closed = true,
+  });
+
+  static PartExport _parse(String text) {
+    final j = jsonDecode(text) as Map<String, dynamic>;
+    return PartExport(
+      bodies: j['bodies'] as int,
+      bytes: j['bytes'] as int,
+      failed: (j['failed'] as List).cast<int>(),
+      triangles: j['triangles'] as int? ?? 0,
+      closed: j['closed'] as bool? ?? true,
+    );
+  }
+
+  final int bodies, bytes;
+
+  /// The steps that failed, whose work the solids lack.
+  final List<int> failed;
+
+  /// STL: its triangles, and whether they leave no gaps, as 3D printing needs.
+  final int triangles;
+  final bool closed;
+}
+
+/// The sizes of faces, edges or bodies, and how two of them lie to each other. Null: it doesn't
+/// apply. Millimetres and degrees.
+final class PartMeasurement {
+  const PartMeasurement({
+    this.length,
+    this.area,
+    this.volume,
+    this.radius,
+    this.size,
+    this.distance,
+    this.from,
+    this.to,
+    this.angle,
+    this.axes,
+  });
+
+  static PartMeasurement _parse(String text) {
+    final j = jsonDecode(text) as Map<String, dynamic>;
+    double? n(String key) => (j[key] as num?)?.toDouble();
+    Point3? p(String key) => j[key] == null ? null : _point3(j[key]);
+    return PartMeasurement(
+      length: n('length'),
+      area: n('area'),
+      volume: n('volume'),
+      radius: n('radius'),
+      size: p('size'),
+      distance: n('distance'),
+      from: p('from'),
+      to: p('to'),
+      angle: n('angle'),
+      axes: n('axes'),
+    );
+  }
+
+  /// Of all that was measured together: edges, faces or bodies.
+  final double? length, area, volume;
+
+  /// Of one round face or edge.
+  final double? radius;
+
+  /// Of bodies, along X, Y and Z.
+  final Point3? size;
+
+  /// The shortest between two, and where that is.
+  final double? distance;
+  final Point3? from, to;
+
+  /// Between two flat faces (inside the solid), or lines (at most 90).
+  final double? angle;
+
+  /// Between the axes or centres of two round ones.
+  final double? axes;
+}
+
 /// The camera of the 3D view, to place overlays. Logical pixels.
 final class Camera3D {
   const Camera3D(this.eye, this.forward, this.right, this.up, this.scale, this.centre, this.seq,
@@ -219,6 +316,36 @@ final class PartHandle {
 }
 
 extension DocumentParts on AiocadDocument {
+  AiocadJob<PartExport> _export(String path, Map<String, Object?> options) => using((arena) {
+        final cPath = path.toNativeUtf8(allocator: arena).cast<Char>();
+        final cOptions = jsonEncode(options).toNativeUtf8(allocator: arena).cast<Char>();
+        return AiocadJob.start(
+            core,
+            (cb, out) => core.raw.ac_job_export_part(handle, cPath, cOptions, cb, nullptr, out),
+            (core, job) =>
+                PartExport._parse(core.readString((buf, cap, len) => core.raw.ac_job_report(job, buf, cap, len))));
+      });
+
+  /// Writes the solids as binary STL in mm to a local path: all bodies that show, or [bodies].
+  AiocadJob<PartExport> exportStl(String path,
+          {StlFineness fineness = StlFineness.normal, List<int> bodies = const []}) =>
+      _export(path,
+          {'format': 'stl', 'deviation': fineness.deviation, 'angle': fineness.angle, 'bodies': bodies});
+
+  /// As [exportStl], as STEP with names and colours. [title] goes into the file.
+  AiocadJob<PartExport> exportStep(String path, {String title = '', List<int> bodies = const []}) =>
+      _export(path, {'format': 'step', 'title': title, 'bodies': bodies});
+
+  /// Measures faces, edges and bodies (kind `body`) of the solids as they are now.
+  AiocadJob<PartMeasurement> measure(List<ShapeRef> shapes) => using((arena) {
+        final text = jsonEncode(shapes).toNativeUtf8(allocator: arena).cast<Char>();
+        return AiocadJob.start(
+            core,
+            (cb, out) => core.raw.ac_job_measure(handle, text, cb, nullptr, out),
+            (core, job) => PartMeasurement._parse(
+                core.readString((buf, cap, len) => core.raw.ac_job_report(job, buf, cap, len))));
+      });
+
   /// Adds a box as a body, a sketch with two dimensions and an extrude. Returns the body.
   int addBox({
     double x = 0,

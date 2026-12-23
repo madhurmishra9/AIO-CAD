@@ -62,5 +62,41 @@ void main() {
       expect((await doc.ruleState().result).glyphs, isEmpty);
       expect(state.dof, 0);
     });
+
+    test('export and measure', () async {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      final dir = Directory.systemTemp.createTempSync('aiocad_part_ffi');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/out';
+      await expectLater(doc.exportStl(path).result, throwsA(isA<AiocadCoreException>())); // nothing to export
+      expect(File(path).existsSync(), isFalse);
+
+      // No waiting for the solid: the export does that.
+      final box = doc.edit('Box', () => doc.addBox(width: 50, depth: 30, height: 20));
+      final stl = await doc.exportStl(path, fineness: StlFineness.fine).result;
+      expect((stl.bodies, stl.triangles, stl.closed), (1, 12, true));
+      expect(stl.failed, isEmpty);
+      expect(File(path).lengthSync(), 84 + 12 * 50);
+      expect(stl.bytes, 84 + 12 * 50);
+      final step = await doc.exportStep(path, title: 'Größe', bodies: [box]).result;
+      expect(step.bodies, 1);
+      expect(File(path).readAsStringSync(), allOf(startsWith('ISO-10303-21;'), contains("'Gr\\X2\\00F6")));
+
+      final body = await doc.measure([ShapeRef(kind: 'body', of: box, name: '')]).result;
+      expect(body.volume, closeTo(30000, 1e-6));
+      expect(body.size!.y, closeTo(30, 1e-6));
+      expect(body.length, isNull);
+      final extrude = doc.steps.last;
+      final faces = await doc.measure([
+        for (final f in ['start', 'end']) ShapeRef(kind: 'face', of: box, name: '$extrude/$f'),
+      ]).result;
+      expect(faces.distance, closeTo(20, 1e-9));
+      expect((faces.to!.z - faces.from!.z).abs(), closeTo(20, 1e-9));
+      expect(faces.angle, 0);
+      expect(faces.area, closeTo(3000, 1e-6));
+      await expectLater(doc.measure([const ShapeRef(kind: 'body', of: 999, name: '')]).result,
+          throwsA(isA<AiocadCoreException>()));
+    });
   }, skip: skip);
 }

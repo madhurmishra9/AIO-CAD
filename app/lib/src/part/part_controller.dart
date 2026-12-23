@@ -62,6 +62,10 @@ class PartController extends ChangeNotifier {
   }
 
   void _detach() {
+    _measuring?.cancel();
+    _measuring = null;
+    _measurement = null;
+    _measured = const [];
     _session.removeListener(_sessionChanged);
     unawaited(_builds?.cancel());
     _setBusy(false);
@@ -91,6 +95,7 @@ class PartController extends ChangeNotifier {
     if (!doc.partBusy) {
       _setBusy(false);
       _dropGone();
+      _measure();
     }
     notifyListeners();
   }
@@ -172,7 +177,7 @@ class PartController extends ChangeNotifier {
   List<ShapeRef>? get marked => _marked;
   set marked(List<ShapeRef>? shapes) {
     _marked = shapes;
-    if (!_disposed) _highlight();
+    if (!_disposed) _showShapes();
   }
 
   List<ShapeRef>? _marked;
@@ -214,10 +219,103 @@ class PartController extends ChangeNotifier {
     final ref = at == null ? null : viewport.pick3d(at, radius: 5).firstOrNull?.ref;
     if (ref == _hovered) return;
     _hovered = ref;
-    _highlight();
+    _showShapes();
+  }
+
+  /// Taps add to the selection, as with a keyboard's Ctrl or Shift: for touch screens.
+  bool get several => _several;
+  bool _several = false;
+  set several(bool on) {
+    _several = on;
+    notifyListeners();
+  }
+
+  /// All that is at a point of the view, from front to back, each once: edges and faces, also those
+  /// behind others, and the bodies they are of.
+  List<ShapeRef> allAt(Offset at, {double radius = 8}) {
+    final hits = viewport.pick3d(at, radius: radius);
+    final refs = <ShapeRef>{for (final h in hits) h.ref};
+    for (final h in hits) {
+      _owners[h.ref] = h.owner;
+      if (h.ref.kind == 'face' || h.ref.kind == 'edge') refs.add(bodyRef(h.owner));
+    }
+    return [...refs];
+  }
+
+  static ShapeRef bodyRef(int body) => ShapeRef(kind: 'body', of: body, name: '');
+
+  /// Selects one of [allAt].
+  void selectAt(ShapeRef ref, {bool add = false}) {
+    if (ref.kind == 'body') {
+      return select(const [], [
+        if (add && _shapes.isEmpty)
+          for (final id in _session.selection)
+            if (id != ref.of) id,
+        ref.of,
+      ]);
+    }
+    _select([
+      if (add)
+        for (final r in _shapes)
+          if (r != ref) r,
+      ref,
+    ]);
+  }
+
+  /// Highlighted as if the mouse were over it, while it is chosen from a list.
+  set peeked(ShapeRef? ref) {
+    if (ref == _hovered || _disposed) return;
+    _hovered = ref;
+    _showShapes();
+  }
+
+  // ------------------------------------------------------------------ sizes
+
+  PartMeasurement? _measurement;
+
+  /// The sizes of what is selected; null while they are worked out, or if it has none.
+  PartMeasurement? get measurement => _measurement;
+  AiocadJob<PartMeasurement>? _measuring;
+  List<ShapeRef> _measured = const [];
+
+  /// Faces and edges, or bodies with a solid.
+  List<ShapeRef> get _measurable {
+    final doc = _session.document;
+    if (_shapes.isNotEmpty) {
+      return _shapes.every((r) => r.kind == 'face' || r.kind == 'edge') ? _shapes : const [];
+    }
+    final ids = _session.selection;
+    return ids.every((id) => doc.exists(id) && doc.entityType(id) == 'body' && _state.bodies.contains(id))
+        ? [for (final id in ids) bodyRef(id)]
+        : const [];
+  }
+
+  void _measure() {
+    final doc = _session.document;
+    if (_disposed || doc.isDisposed) return;
+    final of = _measurable;
+    if (!listEquals(of, _measured)) _measurement = null; // else it stays until there are new ones
+    _measured = of;
+    _measuring?.cancel();
+    _measuring = null;
+    if (of.isEmpty || doc.partBusy) return; // once they are built, this is called again
+    final job = _measuring = doc.measure(of);
+    unawaited(
+      job.result.then<PartMeasurement?>((m) => m, onError: (Object _) => null).then((m) {
+        if (_disposed || _measuring != job) return;
+        _measuring = null;
+        _measurement = m;
+        notifyListeners();
+      }),
+    );
   }
 
   void _highlight() {
+    _measure();
+    _showShapes();
+  }
+
+  void _showShapes() {
     final doc = _session.document;
     viewport.setShapes(
       selected: _marked != null

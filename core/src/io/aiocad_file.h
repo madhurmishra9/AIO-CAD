@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "document/document.h"
+#include "io/shaded_image.h"
 #include "progress.h"
 
 namespace aiocad::io {
@@ -33,7 +34,9 @@ struct LoadLimits {
 };
 
 // Serialises a snapshot to the bytes of a .aiocad file.
-std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress = nullptr);
+// `solids`: for the thumbnail; without them it shows the drawing, if there is one.
+std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress = nullptr,
+                               const std::vector<ShadedBody>& solids = {});
 // Parses .aiocad bytes. Throws Error(Format) for anything malformed, unsupported or newer.
 std::unique_ptr<doc::Document> deserialize(const uint8_t* data, size_t size, const LoadLimits& limits = {},
                                            Progress* progress = nullptr);
@@ -45,7 +48,8 @@ std::unique_ptr<doc::Document> documentFromJson(std::string_view json, int schem
 
 // Crash-safe save (atomic_file.h); marks the document saved at the snapshot's position.
 // Cancellation is honoured until the file is written; after that the save completes.
-void saveFile(doc::Document& doc, const std::string& path, Progress* progress = nullptr);
+void saveFile(doc::Document& doc, const std::string& path, Progress* progress = nullptr,
+              const std::vector<ShadedBody>& solids = {});
 std::unique_ptr<doc::Document> loadFile(const std::string& path, const LoadLimits& limits = {},
                                         Progress* progress = nullptr);
 

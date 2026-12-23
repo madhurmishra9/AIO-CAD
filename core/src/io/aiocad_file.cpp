@@ -428,7 +428,8 @@ std::unique_ptr<doc::Document> documentFromJson(std::string_view text, int schem
   return result;
 }
 
-std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress) {
+std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress,
+                               const std::vector<ShadedBody>& solids) {
   const std::string manifest =
       json{{"format", kFormatName}, {"schema", kSchemaVersion}, {"app", AIOCAD_VERSION}}.dump();
   const std::string document = documentJson(snap, progress);
@@ -445,7 +446,7 @@ std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress
     // The thumbnail is a convenience: a drawing it can't render still saves.
     std::vector<uint8_t> thumb;
     try {
-      thumb = thumbnailPng(snap.entities);
+      thumb = thumbnailPng(snap.entities, kThumbnailSize, solids);
     } catch (const Error&) {
     }
     if (!thumb.empty()) addMember(zip, kThumbnail, std::string(thumb.begin(), thumb.end()));
@@ -487,9 +488,10 @@ std::unique_ptr<doc::Document> deserialize(const uint8_t* data, size_t size, con
   return documentFromJson(document, int(schema), limits, progress);
 }
 
-void saveFile(doc::Document& d, const std::string& path, Progress* progress) {
+void saveFile(doc::Document& d, const std::string& path, Progress* progress,
+              const std::vector<ShadedBody>& solids) {
   const doc::SaveSnapshot snap = d.snapshotForSave();
-  const std::vector<uint8_t> bytes = serialize(snap, progress);
+  const std::vector<uint8_t> bytes = serialize(snap, progress, solids);
   checkCancel(progress);  // last point at which a save can be cancelled
   writeFileAtomically(path, bytes);
   d.markSavedAt(snap.seq);

@@ -74,6 +74,12 @@ String formatArea(double mm2, String unit) {
   }
 }
 
+/// A volume (mm³) in [unit] cubed, with its suffix; ft³ for ft-in.
+String formatVolume(double mm3, String unit) {
+  final (per, name) = unit == 'ft-in' ? (304.8, 'ft') : (_mmPer[unit] ?? 1.0, unit);
+  return '${_trim(mm3 / (per * per * per), unit == 'mm' ? 1 : 4)} $name³';
+}
+
 /// Degrees, up to 4 decimals: `45°`, `33.6901°`.
 String formatDegrees(double deg) => '${_trim(deg, 4)}°';
 

@@ -180,8 +180,10 @@ std::vector<uint8_t> thumbnailRgb(const std::vector<doc::Entity>& entities, int 
   return canvas.rgb8();
 }
 
-std::vector<uint8_t> thumbnailPng(const std::vector<doc::Entity>& entities, int size) {
-  const std::vector<uint8_t> rgb = thumbnailRgb(entities, size);
+std::vector<uint8_t> thumbnailPng(const std::vector<doc::Entity>& entities, int size,
+                                  const std::vector<ShadedBody>& solids) {
+  std::vector<uint8_t> rgb = shadedRgb(solids, size);
+  if (rgb.empty()) rgb = thumbnailRgb(entities, size);
   if (rgb.empty()) return {};
   size_t len = 0;
   void* png = tdefl_write_image_to_png_file_in_memory_ex(rgb.data(), size, size, 3, &len, MZ_DEFAULT_LEVEL, MZ_FALSE);

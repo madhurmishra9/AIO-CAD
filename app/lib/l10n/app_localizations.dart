@@ -4463,6 +4463,210 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hide {name}'**
   String opHide(String name);
+
+  /// No description provided for @exportStl.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as STL…'**
+  String get exportStl;
+
+  /// No description provided for @exportStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as STEP…'**
+  String get exportStep;
+
+  /// No description provided for @stlTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as STL'**
+  String get stlTitle;
+
+  /// No description provided for @stlNote.
+  ///
+  /// In en, this message translates to:
+  /// **'For 3D printing. In millimetres.'**
+  String get stlNote;
+
+  /// No description provided for @stlCoarse.
+  ///
+  /// In en, this message translates to:
+  /// **'Coarse (within 0.2 mm)'**
+  String get stlCoarse;
+
+  /// No description provided for @stlNormal.
+  ///
+  /// In en, this message translates to:
+  /// **'Normal (within 0.05 mm)'**
+  String get stlNormal;
+
+  /// No description provided for @stlFine.
+  ///
+  /// In en, this message translates to:
+  /// **'Fine (within 0.01 mm)'**
+  String get stlFine;
+
+  /// No description provided for @onlySelectedBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the selected bodies'**
+  String get onlySelectedBodies;
+
+  /// No description provided for @export.
+  ///
+  /// In en, this message translates to:
+  /// **'Export'**
+  String get export;
+
+  /// No description provided for @stlExported.
+  ///
+  /// In en, this message translates to:
+  /// **'{bodies, plural, =1{Exported 1 body} other{Exported {bodies} bodies}} as STL: {triangles} triangles'**
+  String stlExported(int bodies, int triangles);
+
+  /// No description provided for @stepExported.
+  ///
+  /// In en, this message translates to:
+  /// **'{bodies, plural, =1{Exported 1 body} other{Exported {bodies} bodies}} as STEP'**
+  String stepExported(int bodies);
+
+  /// No description provided for @exportedWithProblems.
+  ///
+  /// In en, this message translates to:
+  /// **'Exported, but check this'**
+  String get exportedWithProblems;
+
+  /// No description provided for @exportFailedSteps.
+  ///
+  /// In en, this message translates to:
+  /// **'These steps have a problem, so the solids lack what they do: {names}'**
+  String exportFailedSteps(String names);
+
+  /// No description provided for @exportRolledBack.
+  ///
+  /// In en, this message translates to:
+  /// **'The part is rolled back to before {name}. What comes after that isn\'t in the file.'**
+  String exportRolledBack(String name);
+
+  /// No description provided for @exportOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'The surface has gaps, which a 3D printer\'s software may have to repair.'**
+  String get exportOpen;
+
+  /// No description provided for @selectSeveral.
+  ///
+  /// In en, this message translates to:
+  /// **'Select several'**
+  String get selectSeveral;
+
+  /// No description provided for @selectHere.
+  ///
+  /// In en, this message translates to:
+  /// **'Select here'**
+  String get selectHere;
+
+  /// No description provided for @shapeFace.
+  ///
+  /// In en, this message translates to:
+  /// **'Face'**
+  String get shapeFace;
+
+  /// No description provided for @shapeEdge.
+  ///
+  /// In en, this message translates to:
+  /// **'Edge'**
+  String get shapeEdge;
+
+  /// No description provided for @shapeArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Area'**
+  String get shapeArea;
+
+  /// No description provided for @shapeCurve.
+  ///
+  /// In en, this message translates to:
+  /// **'Curve'**
+  String get shapeCurve;
+
+  /// No description provided for @shapeOf.
+  ///
+  /// In en, this message translates to:
+  /// **'{shape} of {name}'**
+  String shapeOf(String shape, String name);
+
+  /// No description provided for @shapeBehind.
+  ///
+  /// In en, this message translates to:
+  /// **'{shape}, behind'**
+  String shapeBehind(String shape);
+
+  /// No description provided for @solidLength.
+  ///
+  /// In en, this message translates to:
+  /// **'Length {value}'**
+  String solidLength(String value);
+
+  /// No description provided for @solidTotalLength.
+  ///
+  /// In en, this message translates to:
+  /// **'Total length {value}'**
+  String solidTotalLength(String value);
+
+  /// No description provided for @solidArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Area {value}'**
+  String solidArea(String value);
+
+  /// No description provided for @solidTotalArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Total area {value}'**
+  String solidTotalArea(String value);
+
+  /// No description provided for @solidVolume.
+  ///
+  /// In en, this message translates to:
+  /// **'Volume {value}'**
+  String solidVolume(String value);
+
+  /// No description provided for @solidTotalVolume.
+  ///
+  /// In en, this message translates to:
+  /// **'Total volume {value}'**
+  String solidTotalVolume(String value);
+
+  /// No description provided for @solidRadius.
+  ///
+  /// In en, this message translates to:
+  /// **'Radius {value}'**
+  String solidRadius(String value);
+
+  /// No description provided for @solidSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Size {value}'**
+  String solidSize(String value);
+
+  /// No description provided for @solidDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Distance {value}'**
+  String solidDistance(String value);
+
+  /// No description provided for @solidAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'Angle {value}'**
+  String solidAngle(String value);
+
+  /// No description provided for @solidAxes.
+  ///
+  /// In en, this message translates to:
+  /// **'Between axes {value}'**
+  String solidAxes(String value);
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

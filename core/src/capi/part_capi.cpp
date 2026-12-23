@@ -2,6 +2,8 @@
 // C ABI: parts (bindings/aiocad_core.h, "parts").
 #include <string>
 
+#include <chrono>
+
 #include <nlohmann/json.hpp>
 
 #include "aiocad_core.h"
@@ -10,8 +12,10 @@
 #include "document/box.h"
 #include "document/shapes.h"
 #include "document/steps.h"
+#include "io/shaded_image.h"
 #include "part/describe.h"
 #include "part/engine.h"
+#include "part/export.h"
 #include "part/project.h"
 
 using aiocad::capi::copyOut;
@@ -23,6 +27,23 @@ namespace part = aiocad::part;
 const std::shared_ptr<part::Engine>& ac_document::parts() const {
   std::call_once(once, [this] { engine = std::make_shared<part::Engine>(impl); });
   return engine;
+}
+
+std::shared_ptr<part::Engine> ac_document::partsIfAny() const {
+  return impl->list("body").empty() ? nullptr : parts();
+}
+
+std::vector<aiocad::io::ShadedBody> thumbnailSolids(const std::shared_ptr<part::Engine>& parts,
+                                                    const std::vector<doc::Entity>& entities) {
+  std::vector<aiocad::io::ShadedBody> out;
+  if (!parts) return out;
+  parts->waitIdle(std::chrono::milliseconds(500));
+  const part::PartPtr state = parts->state();
+  for (const auto& b : part::exportBodies(entities, *state)) {
+    const auto mesh = state->meshes.find(b.id);
+    if (mesh != state->meshes.end() && mesh->second) out.push_back({{mesh->second, &mesh->second->mesh}, b.rgba});
+  }
+  return out;
 }
 
 namespace {

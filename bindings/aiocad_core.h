@@ -650,6 +650,23 @@ AC_API int32_t ac_job_pdf_preview(ac_document* doc, const char* options, int32_t
  */
 AC_API int32_t ac_job_thumbnail(const char* path, ac_job_callback cb, void* user_data, ac_job** out);
 
+/**
+ * Writes the solids to `path` (replaced atomically), once they are up to date. `options` is JSON:
+ * "format": "stl" (binary, mm) or "step" (AP214, with names and colours); "bodies": ids, or left
+ * out for all that show; "title": of a STEP file; for STL "deviation": the furthest a triangle is
+ * from the surface in mm (0.05), and "angle": the largest turn between neighbours in degrees (15).
+ * The report (ac_job_report): {"bodies": n, "bytes": n, "failed": [ids of steps that failed],
+ * and for STL "triangles": n, "closed": whether it has no gaps}.
+ */
+AC_API int32_t ac_job_export_part(ac_document* doc, const char* path, const char* options, ac_job_callback cb,
+                                  void* user_data, ac_job** out);
+/**
+ * Measures faces, edges and bodies of the solids, given as for a step's references (a body: kind
+ * "body", no name). The report has those that apply: "length", "area", "volume" (sums, if all are of
+ * one kind), "radius", "size": [x, y, z] of bodies; of two "distance" with "from" and "to",
+ * "angle" in degrees, and "axes", between the axes or centres of round ones.
+ */
+AC_API int32_t ac_job_measure(ac_document* doc, const char* shapes, ac_job_callback cb, void* user_data, ac_job** out);
 /** Fraction done, 0..1. [any thread] */
 AC_API double ac_job_progress(const ac_job* job);
 /** Ask the job to stop; it then finishes with AC_ERR_CANCELLED unless it was past the point of no

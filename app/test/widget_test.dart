@@ -255,8 +255,6 @@ void main() {
     await settle(tester);
     final s = app.workspace.active!;
     s.setLength('Change width', boxPart(s.document, s.bodies.single, 'width'), 'length', 42);
-    // Parts have no thumbnail yet, drawings do.
-    s.edit('Line', () => s.document.setPoint(s.document.createEntity('line'), 'end', const Point2(50, 20)));
 
     dialogs.nextSavePath = p.join(root.path, 'part.aiocad');
     await tester.tap(find.byKey(const Key('save')));

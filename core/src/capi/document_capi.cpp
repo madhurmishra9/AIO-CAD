@@ -473,7 +473,9 @@ int32_t ac_file_schema_version(void) { return aiocad::io::kSchemaVersion; }
 
 int32_t ac_document_save(ac_document* d, const char* path) {
   if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
-  return withDoc(d, [&] { aiocad::io::saveFile(*d->impl, path); });
+  return withDoc(d, [&] {
+    aiocad::io::saveFile(*d->impl, path, nullptr, thumbnailSolids(d->partsIfAny(), d->impl->snapshot()));
+  });
 }
 
 int32_t ac_document_load(const char* path, ac_document** out) {
@@ -501,7 +503,7 @@ int32_t ac_document_serialize(ac_document* d, ac_bytes** out, uint64_t* out_save
   return withDoc(d, [&] {
     const doc::SaveSnapshot snap = d->impl->snapshotForSave();
     auto b = std::make_unique<ac_bytes>();
-    b->data = aiocad::io::serialize(snap);
+    b->data = aiocad::io::serialize(snap, nullptr, thumbnailSolids(d->partsIfAny(), snap.entities));
     *out_save_token = snap.seq;
     *out = b.release();
   });

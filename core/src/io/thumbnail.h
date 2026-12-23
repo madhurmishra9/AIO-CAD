@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "document/value.h"
+#include "io/shaded_image.h"
 
 namespace aiocad::io {
 
@@ -16,7 +17,9 @@ constexpr int kThumbnailSize = 256;
 constexpr size_t kMaxThumbnailBytes = size_t(4) << 20;
 
 // A size x size RGB PNG on white, or empty if nothing visible would be drawn.
-std::vector<uint8_t> thumbnailPng(const std::vector<doc::Entity>& entities, int size = kThumbnailSize);
+// With solids that show, a picture of those instead (io/shaded_image.h).
+std::vector<uint8_t> thumbnailPng(const std::vector<doc::Entity>& entities, int size = kThumbnailSize,
+                                  const std::vector<ShadedBody>& solids = {});
 // The same image as raw RGB rows, top row first (for tests).
 std::vector<uint8_t> thumbnailRgb(const std::vector<doc::Entity>& entities, int size = kThumbnailSize);
 

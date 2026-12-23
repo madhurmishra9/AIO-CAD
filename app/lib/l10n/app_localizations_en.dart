@@ -2434,4 +2434,152 @@ class AppLocalizationsEn extends AppLocalizations {
   String opHide(String name) {
     return 'Hide $name';
   }
+
+  @override
+  String get exportStl => 'Export as STL…';
+
+  @override
+  String get exportStep => 'Export as STEP…';
+
+  @override
+  String get stlTitle => 'Export as STL';
+
+  @override
+  String get stlNote => 'For 3D printing. In millimetres.';
+
+  @override
+  String get stlCoarse => 'Coarse (within 0.2 mm)';
+
+  @override
+  String get stlNormal => 'Normal (within 0.05 mm)';
+
+  @override
+  String get stlFine => 'Fine (within 0.01 mm)';
+
+  @override
+  String get onlySelectedBodies => 'Only the selected bodies';
+
+  @override
+  String get export => 'Export';
+
+  @override
+  String stlExported(int bodies, int triangles) {
+    String _temp0 = intl.Intl.pluralLogic(
+      bodies,
+      locale: localeName,
+      other: 'Exported $bodies bodies',
+      one: 'Exported 1 body',
+    );
+    return '$_temp0 as STL: $triangles triangles';
+  }
+
+  @override
+  String stepExported(int bodies) {
+    String _temp0 = intl.Intl.pluralLogic(
+      bodies,
+      locale: localeName,
+      other: 'Exported $bodies bodies',
+      one: 'Exported 1 body',
+    );
+    return '$_temp0 as STEP';
+  }
+
+  @override
+  String get exportedWithProblems => 'Exported, but check this';
+
+  @override
+  String exportFailedSteps(String names) {
+    return 'These steps have a problem, so the solids lack what they do: $names';
+  }
+
+  @override
+  String exportRolledBack(String name) {
+    return 'The part is rolled back to before $name. What comes after that isn\'t in the file.';
+  }
+
+  @override
+  String get exportOpen => 'The surface has gaps, which a 3D printer\'s software may have to repair.';
+
+  @override
+  String get selectSeveral => 'Select several';
+
+  @override
+  String get selectHere => 'Select here';
+
+  @override
+  String get shapeFace => 'Face';
+
+  @override
+  String get shapeEdge => 'Edge';
+
+  @override
+  String get shapeArea => 'Area';
+
+  @override
+  String get shapeCurve => 'Curve';
+
+  @override
+  String shapeOf(String shape, String name) {
+    return '$shape of $name';
+  }
+
+  @override
+  String shapeBehind(String shape) {
+    return '$shape, behind';
+  }
+
+  @override
+  String solidLength(String value) {
+    return 'Length $value';
+  }
+
+  @override
+  String solidTotalLength(String value) {
+    return 'Total length $value';
+  }
+
+  @override
+  String solidArea(String value) {
+    return 'Area $value';
+  }
+
+  @override
+  String solidTotalArea(String value) {
+    return 'Total area $value';
+  }
+
+  @override
+  String solidVolume(String value) {
+    return 'Volume $value';
+  }
+
+  @override
+  String solidTotalVolume(String value) {
+    return 'Total volume $value';
+  }
+
+  @override
+  String solidRadius(String value) {
+    return 'Radius $value';
+  }
+
+  @override
+  String solidSize(String value) {
+    return 'Size $value';
+  }
+
+  @override
+  String solidDistance(String value) {
+    return 'Distance $value';
+  }
+
+  @override
+  String solidAngle(String value) {
+    return 'Angle $value';
+  }
+
+  @override
+  String solidAxes(String value) {
+    return 'Between axes $value';
+  }
 }

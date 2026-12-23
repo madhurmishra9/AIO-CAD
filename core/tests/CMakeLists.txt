@@ -48,8 +48,10 @@ add_executable(aiocad_part_tests
   part/build_test.cpp
   part/pick_test.cpp
   part/project_test.cpp
+  part/export_test.cpp
 )
 target_link_libraries(aiocad_part_tests PRIVATE aiocad_part aiocad_io GTest::gtest_main)
+target_compile_definitions(aiocad_part_tests PRIVATE AIOCAD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}")
 set_target_properties(aiocad_part_tests PROPERTIES BUILD_RPATH "${AIOCAD_OCCT_LIB_DIR}")
 if(WIN32)
   add_dependencies(aiocad_part_tests aiocad_core_tests)  # which copies OCCT's DLLs to the same directory

@@ -93,7 +93,7 @@ endif()
 add_library(aiocad_io STATIC
   src/io/atomic_file.cpp
   src/io/aiocad_file.cpp
-  src/io/thumbnail.cpp)
+  src/io/thumbnail.cpp src/io/shaded_image.cpp)
 target_include_directories(aiocad_io SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 target_link_libraries(aiocad_io PUBLIC aiocad_document PRIVATE aiocad_miniz aiocad_draw2d aiocad_plan)  # plan: thumbnails of plans
 target_compile_definitions(aiocad_io PRIVATE AIOCAD_VERSION="${PROJECT_VERSION}")
@@ -198,7 +198,8 @@ endif()
 set(OpenCASCADE_DIR "${OCCT_PREFIX}/lib/cmake/opencascade")
 find_package(OpenCASCADE CONFIG REQUIRED NO_DEFAULT_PATH PATHS "${OpenCASCADE_DIR}" NO_CMAKE_FIND_ROOT_PATH)
 set(AIOCAD_OCCT_LIBS TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo TKPrim TKBO TKMesh
-                      TKShHealing TKXSBase TKDE TKDESTEP TKBool TKFillet TKOffset)
+                      TKShHealing TKXSBase TKDE TKDESTEP TKBool TKFillet TKOffset
+                      TKXCAF TKLCAF TKCAF TKCDF)  # STEP with names and colours
 set(AIOCAD_OCCT_LIB_DIR "${OCCT_PREFIX}/lib" CACHE INTERNAL "")
 set(AIOCAD_OCCT_BIN_DIR "${OCCT_PREFIX}/bin" CACHE INTERNAL "")  # Windows DLLs
 
@@ -215,7 +216,8 @@ set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBI
 # ---------------------------------------------------------------- parts: solids from sketches and features (ADR-021)
 add_library(aiocad_part STATIC src/part/solid.cpp src/part/sketch.cpp src/part/features.cpp src/part/build.cpp
   src/part/engine.cpp src/part/pick.cpp src/part/describe.cpp
-  src/part/project.cpp)
+  src/part/project.cpp src/part/export.cpp src/part/measure.cpp)
+target_include_directories(aiocad_part SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 target_link_libraries(aiocad_part PUBLIC aiocad_geom aiocad_document Threads::Threads)
 set_target_properties(aiocad_part PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 

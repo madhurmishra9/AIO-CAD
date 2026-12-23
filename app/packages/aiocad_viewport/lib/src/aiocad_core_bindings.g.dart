@@ -3026,6 +3026,48 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Writes the solids to `path` (replaced atomically), once they are up to date. `options` is JSON:
+  /// "format": "stl" (binary, mm) or "step" (AP214, with names and colours); "bodies": ids, or left
+  /// out for all that show; "title": of a STEP file; for STL "deviation": the furthest a triangle is
+  /// from the surface in mm (0.05), and "angle": the largest turn between neighbours in degrees (15).
+  /// The report (ac_job_report): {"bodies": n, "bytes": n, "failed": [ids of steps that failed],
+  /// and for STL "triangles": n, "closed": whether it has no gaps}.
+  int ac_job_export_part(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> path,
+    ffi.Pointer<ffi.Char> options,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_export_part(doc, path, options, cb, user_data, out);
+  }
+
+  late final _ac_job_export_partPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_export_part');
+  late final _ac_job_export_part = _ac_job_export_partPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
   /// Writes a one-page PDF of the committed state, replacing `path` atomically. The report
   /// (ac_job_report) is the layout.
   int ac_job_export_pdf(
@@ -3331,6 +3373,43 @@ class AiocadCoreBindings {
         int Function(
           ffi.Pointer<ffi.Uint8>,
           int,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
+  /// Measures faces, edges and bodies of the solids, given as for a step's references (a body: kind
+  /// "body", no name). The report has those that apply: "length", "area", "volume" (sums, if all are of
+  /// one kind), "radius", "size": [x, y, z] of bodies; of two "distance" with "from" and "to",
+  /// "angle" in degrees, and "axes", between the axes or centres of round ones.
+  int ac_job_measure(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> shapes,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_measure(doc, shapes, cb, user_data, out);
+  }
+
+  late final _ac_job_measurePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_measure');
+  late final _ac_job_measure = _ac_job_measurePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
           ac_job_callback,
           ffi.Pointer<ffi.Void>,
           ffi.Pointer<ffi.Pointer<ac_job>>,
