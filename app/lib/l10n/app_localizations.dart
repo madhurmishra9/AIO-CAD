@@ -4187,6 +4187,156 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Y axis'**
   String get partYAxis;
+
+  /// No description provided for @opAddFeature.
+  ///
+  /// In en, this message translates to:
+  /// **'Add {type}'**
+  String opAddFeature(String type);
+
+  /// No description provided for @opEditFeature.
+  ///
+  /// In en, this message translates to:
+  /// **'Change {name}'**
+  String opEditFeature(String name);
+
+  /// No description provided for @editFeature.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit feature'**
+  String get editFeature;
+
+  /// No description provided for @featureDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get featureDone;
+
+  /// No description provided for @featureOwnShape.
+  ///
+  /// In en, this message translates to:
+  /// **'This feature or a later one made that: it can\'t build on it'**
+  String get featureOwnShape;
+
+  /// No description provided for @featureAllAreas.
+  ///
+  /// In en, this message translates to:
+  /// **'All areas'**
+  String get featureAllAreas;
+
+  /// No description provided for @featureArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Area {n}'**
+  String featureArea(int n);
+
+  /// No description provided for @featureEdge.
+  ///
+  /// In en, this message translates to:
+  /// **'Edge {n}'**
+  String featureEdge(int n);
+
+  /// No description provided for @featureFace.
+  ///
+  /// In en, this message translates to:
+  /// **'Face {n}'**
+  String featureFace(int n);
+
+  /// No description provided for @featurePickTarget.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the face to go up to'**
+  String get featurePickTarget;
+
+  /// No description provided for @featurePickEdges.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap edges to add them'**
+  String get featurePickEdges;
+
+  /// No description provided for @featurePickFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap faces to open the solid there'**
+  String get featurePickFaces;
+
+  /// No description provided for @propResult.
+  ///
+  /// In en, this message translates to:
+  /// **'Result'**
+  String get propResult;
+
+  /// No description provided for @resultNew.
+  ///
+  /// In en, this message translates to:
+  /// **'New body'**
+  String get resultNew;
+
+  /// No description provided for @resultAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add'**
+  String get resultAdd;
+
+  /// No description provided for @resultCut.
+  ///
+  /// In en, this message translates to:
+  /// **'Cut'**
+  String get resultCut;
+
+  /// No description provided for @resultKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep what is common'**
+  String get resultKeep;
+
+  /// No description provided for @propExtent.
+  ///
+  /// In en, this message translates to:
+  /// **'Extent'**
+  String get propExtent;
+
+  /// No description provided for @extentLength.
+  ///
+  /// In en, this message translates to:
+  /// **'Length'**
+  String get extentLength;
+
+  /// No description provided for @extentSymmetric.
+  ///
+  /// In en, this message translates to:
+  /// **'Both ways'**
+  String get extentSymmetric;
+
+  /// No description provided for @extentThrough.
+  ///
+  /// In en, this message translates to:
+  /// **'Through all'**
+  String get extentThrough;
+
+  /// No description provided for @extentToFace.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to a face'**
+  String get extentToFace;
+
+  /// No description provided for @propAxis.
+  ///
+  /// In en, this message translates to:
+  /// **'Axis'**
+  String get propAxis;
+
+  /// No description provided for @propTool.
+  ///
+  /// In en, this message translates to:
+  /// **'With body'**
+  String get propTool;
+
+  /// No description provided for @propKeepTool.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the other body'**
+  String get propKeepTool;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

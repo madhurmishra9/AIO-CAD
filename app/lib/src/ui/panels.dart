@@ -93,9 +93,16 @@ class PropertiesPanel extends StatelessWidget {
     final doc = s.document;
     Widget fields(int step) => ListenableBuilder(
       key: Key('step-$step'),
-      listenable: part ?? s,
+      listenable: part == null ? s : Listenable.merge([part, part!.editor]),
       builder: (context, _) =>
-          doc.exists(step) ? StepFields(session: s, step: step, state: part?.state.step(step)) : const SizedBox(),
+          !doc.exists(step) || (part?.editor.step == step)
+          ? const SizedBox()
+          : StepFields(
+              session: s,
+              step: step,
+              state: part?.state.step(step),
+              onEdit: part == null ? null : () => part!.editor.open(step, l.opEditFeature(s.nameOf(step))),
+            ),
     );
     final type = doc.entityType(id);
     if (type != 'body') {

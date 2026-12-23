@@ -16,6 +16,7 @@ import '../draft/tools.dart';
 import '../model/session.dart';
 import '../model/units.dart';
 import '../model/workspace.dart';
+import '../part/feature_ui.dart';
 import '../part/part_controller.dart';
 import '../part/sketch_ui.dart';
 import '../plan/preview_3d.dart';
@@ -305,6 +306,8 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
 
   void _startSketch() => unawaited(startSketch(context, s, _part));
 
+  void _escapePart() => _part.editor.active ? _part.editor.cancel() : _part.clear();
+
   void _deleteSelected() {
     if (_drafting) {
       final sel = s.selection;
@@ -418,7 +421,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       key(LogicalKeyboardKey.keyW): _Command(() => unawaited(_close())),
       const SingleActivator(LogicalKeyboardKey.delete): _Command(_deleteSelected, yieldsToText: true),
       const SingleActivator(LogicalKeyboardKey.backspace): _Command(_deleteSelected, yieldsToText: true),
-      if (!_drafting) const SingleActivator(LogicalKeyboardKey.escape): _Command(_part.clear, yieldsToText: true),
+      if (!_drafting) const SingleActivator(LogicalKeyboardKey.escape): _Command(_escapePart, yieldsToText: true),
     };
   }
 
@@ -484,7 +487,13 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                         : _ToolRail(onSketch: _startSketch, onBox: _addBox),
                   Expanded(
                     child: !_drafting
-                        ? _PartPane(controller: _viewport, session: s, part: _part)
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(child: _PartPane(controller: _viewport, session: s, part: _part)),
+                              FeatureBar(part: _part),
+                            ],
+                          )
                         : _preview && phone
                         ? PlanPreview(
                             key: const Key('planPreview'),
@@ -1054,6 +1063,8 @@ class _PartPane extends StatelessWidget {
                   ),
                 ),
         ),
+        FeatureHandle(part: part),
+        Positioned(left: 12, right: 72, bottom: 12, child: FeatureOffers(part: part)),
         Positioned(
           right: 12,
           bottom: 12,

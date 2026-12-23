@@ -2,6 +2,7 @@
 // Parts (M5, ADR-021): the steps that make them, the state of their solids, and what a point of
 // the 3D view hits.
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:ffi';
 import 'dart:ui' show Offset;
 
@@ -141,12 +142,79 @@ final class Camera3D {
 
   static double _dot(Point3 a, Point3 b) => a.x * b.x + a.y * b.y + a.z * b.z;
 
+  /// What shows at a point of the view: a line from a point along a direction (of length 1).
+  (Point3, Point3) ray(Offset screen) {
+    final d = (screen - centre) / scale;
+    if (parallel) return (_sum(_sum(eye, right, d.dx), up, -d.dy), forward);
+    final v = _sum(_sum(forward, right, d.dx), up, -d.dy);
+    final n = math.sqrt(_dot(v, v));
+    return (eye, (x: v.x / n, y: v.y / n, z: v.z / n));
+  }
+
   /// Where a point shows, or null if it is behind the eye.
   Offset? project(Point3 p) {
     final d = (x: p.x - eye.x, y: p.y - eye.y, z: p.z - eye.z);
     final depth = _dot(d, forward);
     if (!parallel && depth <= 1e-6) return null;
     return centre + Offset(_dot(d, right), -_dot(d, up)) * (parallel ? scale : scale / depth);
+  }
+}
+
+Point3 _sum(Point3 a, Point3 b, [double times = 1]) => (x: a.x + b.x * times, y: a.y + b.y * times, z: a.z + b.z * times);
+Point3 _cross(Point3 a, Point3 b) => (x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x);
+
+/// A step's main size in space, to be dragged in the view.
+final class PartHandle {
+  const PartHandle({
+    required this.angle,
+    required this.property,
+    required this.point,
+    required this.direction,
+    required this.axis,
+    required this.scale,
+  });
+
+  /// An angle in degrees about the axis through [axis] along [direction]; else a length from [point]
+  /// along [direction].
+  final bool angle;
+  final String property;
+  final Point3 point, direction, axis;
+
+  /// How much of the size shows at the handle: half of it if the solid grows both ways.
+  final double scale;
+
+  /// Where the handle is at a size.
+  Point3 at(double value) {
+    if (!angle) return _sum(point, direction, value * scale);
+    final a = value * scale * math.pi / 180;
+    final along = Camera3D._dot(_sum(point, axis, -1), direction);
+    final centre = _sum(axis, direction, along);
+    final arm = _sum(point, centre, -1);
+    return _sum(_sum(centre, arm, math.cos(a)), _cross(direction, arm), math.sin(a));
+  }
+
+  /// The size with the handle under a point of the view, or null where that says nothing (looking
+  /// along a length, or at an angle from the side). An angle is the one nearest [near].
+  double? under(Camera3D camera, Offset screen, {double near = 0}) {
+    final (from, ray) = camera.ray(screen);
+    if (!angle) {
+      // Where the line comes closest to the ray.
+      final across = _cross(direction, ray);
+      final d = Camera3D._dot(across, across);
+      if (d < 1e-3) return null;
+      final between = _sum(from, point, -1);
+      return Camera3D._dot(_cross(between, ray), across) / d / scale;
+    }
+    final facing = Camera3D._dot(ray, direction);
+    if (facing.abs() < 0.05) return null;
+    final along = Camera3D._dot(_sum(point, axis, -1), direction);
+    final centre = _sum(axis, direction, along);
+    final t = Camera3D._dot(_sum(centre, from, -1), direction) / facing;
+    if (t <= 0) return null;
+    final to = _sum(_sum(from, ray, t), centre, -1), arm = _sum(point, centre, -1);
+    final a = math.atan2(Camera3D._dot(_cross(arm, to), direction), Camera3D._dot(arm, to)) * 180 / math.pi / scale;
+    final turn = 360 / scale;
+    return a + ((near - a) / turn).round() * turn;
   }
 }
 
@@ -221,6 +289,22 @@ extension DocumentParts on AiocadDocument {
           point: _point3(j['point']),
           direction: _point3(j['direction']),
           radius: (j['radius'] as num).toDouble(),
+        );
+      });
+
+  /// Where a handle for a step's main size goes, or null: it has none, or what it works on isn't
+  /// there.
+  PartHandle? partHandle(int step) => using((arena) {
+        final j = jsonDecode(core.readString((b, c, l) => core.raw.ac_part_handle(handle, step, b, c, l)))
+            as Map<String, dynamic>;
+        if (j['kind'] == '') return null;
+        return PartHandle(
+          angle: j['kind'] == 'angle',
+          property: j['property'] as String,
+          point: _point3(j['point']),
+          direction: _point3(j['direction']),
+          axis: _point3(j['axis']),
+          scale: (j['scale'] as num).toDouble(),
         );
       });
 

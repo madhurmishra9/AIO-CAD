@@ -91,6 +91,7 @@ class NumberPropField extends StatelessWidget {
     required this.prop,
     required this.label,
     this.expect = ExprExpect.length,
+    this.change,
   });
 
   final DocumentSession session;
@@ -98,6 +99,9 @@ class NumberPropField extends StatelessWidget {
   final String prop;
   final String label;
   final ExprExpect expect;
+
+  /// Makes the change, instead of an undo step of its own.
+  final void Function(void Function() set)? change;
 
   String _format(double v) => switch (expect) {
     ExprExpect.length => formatLength(v, session.units),
@@ -121,8 +125,8 @@ class NumberPropField extends StatelessWidget {
       },
       helper: expr.isNotEmpty ? l.expressionValue(_format(value)) : null,
       onCommit: (text) {
-        final set = session.numberSetter(id, prop, text, expect);
-        session.edit(l.opChange(label), set);
+        if (change case final change?) return change(() => session.numberSetter(id, prop, text, expect)());
+        session.edit(l.opChange(label), session.numberSetter(id, prop, text, expect));
       },
     );
   }

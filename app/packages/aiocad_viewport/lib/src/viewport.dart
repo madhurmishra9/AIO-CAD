@@ -113,7 +113,7 @@ class AiocadViewportController extends ChangeNotifier {
       'width': pixelSize.width.round(),
       'height': pixelSize.height.round(),
     });
-    if (_mode2d) _followView();
+    _mode2d ? _followView() : followCamera();
   }
 
   // ------------------------------------------------------------------ 2D (Draft mode)
@@ -179,7 +179,11 @@ class AiocadViewportController extends ChangeNotifier {
     if (_vp == nullptr || _walking || !logicalDelta.isFinite) return;
     AiocadCore.instance!.check(
         AiocadCore.instance!.raw.ac_viewport_pan(_vp, logicalDelta.dx * _pixelRatio, logicalDelta.dy * _pixelRatio));
-    if (_mode2d) view2d.value = view2d.value.panned(logicalDelta);
+    if (_mode2d) {
+      view2d.value = view2d.value.panned(logicalDelta);
+    } else {
+      followCamera();
+    }
   }
 
   /// Zooms (> 1: out), keeping what is under `logicalFocal` still.
@@ -187,7 +191,11 @@ class AiocadViewportController extends ChangeNotifier {
     if (_vp == nullptr || _walking || !factor.isFinite || factor <= 0 || !logicalFocal.isFinite) return;
     AiocadCore.instance!.check(AiocadCore.instance!.raw
         .ac_viewport_zoom_at(_vp, factor, logicalFocal.dx * _pixelRatio, logicalFocal.dy * _pixelRatio));
-    if (_mode2d) view2d.value = view2d.value.zoomedAt(factor, logicalFocal);
+    if (_mode2d) {
+      view2d.value = view2d.value.zoomedAt(factor, logicalFocal);
+    } else {
+      followCamera();
+    }
   }
 
   /// 2D: shows world point `centre` at the middle at `mmPerPixel` (device pixels).
@@ -326,6 +334,7 @@ class AiocadViewportController extends ChangeNotifier {
   void orbitBy(Offset delta) {
     if (_vp == nullptr) return;
     AiocadCore.instance!.raw.ac_viewport_orbit(_vp, -delta.dx * 0.4, delta.dy * 0.4);
+    followCamera();
   }
 
   /// 3D: looks from this direction (degrees: yaw from +X anticlockwise, pitch up from level) and
@@ -333,6 +342,34 @@ class AiocadViewportController extends ChangeNotifier {
   void lookFrom(double yaw, double pitch) {
     if (_vp == nullptr) return;
     AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_look_from(_vp, yaw, pitch));
+    followCamera();
+  }
+
+  /// The 3D camera as last read, for overlays: see [followCamera].
+  final ValueNotifier<Camera3D?> view3d = ValueNotifier(null);
+
+  int _cameraToken = 0;
+
+  /// Brings [view3d] up to date. The camera moves on the render thread, a moment after it is asked
+  /// to, so this looks again until it stands still. Moving it calls this; so should whoever changes
+  /// what is shown, as the first solid is framed.
+  void followCamera() {
+    if (_vp == nullptr) return;
+    final token = ++_cameraToken;
+    var stable = 0;
+    void poll(int left) {
+      if (token != _cameraToken || _vp == nullptr) return;
+      final c = camera;
+      if (c?.seq != view3d.value?.seq) {
+        view3d.value = c;
+        stable = 0;
+      } else {
+        ++stable;
+      }
+      if (left > 0 && stable < 8) Timer(const Duration(milliseconds: 16), () => poll(left - 1));
+    }
+
+    poll(60);
   }
 
   /// The 3D camera, or null before there is a viewport.
@@ -468,7 +505,7 @@ class AiocadViewportController extends ChangeNotifier {
   void fitAll() {
     if (_vp == nullptr) return;
     AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_fit_all(_vp));
-    if (_mode2d) _followView();
+    _mode2d ? _followView() : followCamera();
   }
 
   /// M0 test scene: one box (detaches the document).
@@ -483,7 +520,9 @@ class AiocadViewportController extends ChangeNotifier {
     _handle = null;
     _vp = nullptr;
     ++_followToken;
+    ++_cameraToken;
     view2d.dispose();
+    view3d.dispose();
     _textureId = null;
     if (handle != null) {
       unawaited(_channel.invokeMethod<void>('dispose', {'handle': handle}));

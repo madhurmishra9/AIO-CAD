@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The M5 part flow on every platform. So far: a sketch on the top of a box, with an edge of the box
-// taken into it, which then follows the box. Where the platform has no viewport, faces and edges
+// taken into it, which then follows the box; its circle pulled through the box as a hole; an edge
+// rounded. Where the platform has no viewport, faces and edges
 // are picked by name, and the log says so.
 //
 //   xvfb-run -a flutter test integration_test/part_flow_test.dart -d linux
@@ -10,6 +11,8 @@ import 'dart:io';
 
 import 'package:aio_cad/main.dart';
 import 'package:aio_cad/src/draft/draft_view.dart';
+import 'package:aio_cad/src/part/feature_editor.dart';
+import 'package:aio_cad/src/part/feature_ui.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
@@ -140,6 +143,70 @@ void main() {
     await waitFor(() => !doc.partBusy && (doc.getPoint(line, 'start').y - 100).abs() < 1e-6, 'the edge to follow');
     s.undo();
     await waitFor(() => !doc.partBusy && (doc.getPoint(line, 'start').y - 80).abs() < 1e-6, 'the edge to go back');
+
+    // --- the circle cuts a hole: extruded, its handle pulled down through the top
+    final part = tester.widget<FeatureOffers>(find.byType(FeatureOffers)).part, editor = part.editor;
+    s.selected = sketch;
+    await settle();
+    await tester.tap(find.byKey(const Key('offer-extrude')));
+    await waitFor(() => editor.active && !doc.partBusy, 'the extrude');
+    final hole = editor.step;
+    expect(doc.getString(hole, 'result'), 'add');
+    expect(doc.getRef(hole, 'body').id, box);
+    if (hasViewport) {
+      final handle = find.byKey(const Key('featureHandle'));
+      await waitFor(() => handle.evaluate().isNotEmpty, 'the handle');
+      await settle();
+      final camera = vp().camera!, h = editor.handle!;
+      final pull = camera.project(h.at(-15))! - camera.project(h.at(10))!;
+      // In steps, as a finger does.
+      final g = await tester.startGesture(tester.getCenter(handle));
+      for (var i = 0; i < 10; i++) {
+        await g.moveBy(pull / 10);
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      expect(doc.getString(hole, 'result'), 'cut'); // it shows while it is dragged
+      await g.up();
+      await settle();
+      expect(doc.getNumber(hole, 'length'), closeTo(15, 3));
+      expect(find.byKey(const Key('featureHandleValue')), findsOneWidget);
+    } else {
+      editor.change(() {
+        doc
+          ..setNumber(hole, 'length', 15)
+          ..setBool(hole, 'reverse', true)
+          ..setString(hole, 'result', 'cut');
+      });
+    }
+    expect(doc.getBool(hole, 'reverse'), isTrue);
+    await waitFor(() => !doc.partBusy, 'the hole');
+    expect(doc.partState.step(hole)!.status, StepStatus.built);
+    await tester.tap(find.byKey(const Key('featureDone')));
+    await waitFor(() => !editor.active, 'the end of the extrude');
+    await waitFor(() => !doc.partBusy, 'the part');
+    expect(doc.getBool(sketch, 'visible'), isFalse);
+    expect(doc.undoLabel, 'Add Extrude');
+
+    // --- the front edge of the top, rounded
+    final front = (['$extrude/$outline:s0', '$extrude/end']..sort()).join('&'); // at y = 0
+    if (hasViewport) {
+      vp().fitAll();
+      await settle(10);
+      await tester.tapAt(await shows((x: 60, y: 0, z: 40), front), kind: PointerDeviceKind.mouse);
+      await settle();
+      await tester.tap(find.byKey(const Key('offer-fillet')));
+    } else {
+      editor.start(featureOffers(doc, [box], [ShapeRef(kind: 'edge', of: box, name: front)]).first, 'Add Fillet');
+    }
+    await waitFor(() => editor.active && !doc.partBusy, 'the fillet');
+    final fillet = editor.step;
+    expect(doc.entityType(fillet), 'fillet');
+    expect(doc.partState.step(fillet)!.status, StepStatus.built);
+    await tester.tap(find.byKey(const Key('featureDone')));
+    await waitFor(() => !editor.active, 'the end of the fillet');
+    s.undo();
+    await waitFor(() => !doc.partBusy, 'the part');
+    expect(doc.exists(fillet), isFalse);
     expect(tester.takeException(), isNull);
     debugPrint('part_flow: done');
   });

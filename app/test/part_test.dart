@@ -8,6 +8,9 @@ import 'package:aio_cad/src/draft/draft_controller.dart';
 import 'package:aio_cad/src/draft/draft_view.dart';
 import 'package:aio_cad/src/draft/tools.dart';
 import 'package:aio_cad/src/model/session.dart';
+import 'package:aio_cad/src/part/feature_editor.dart';
+import 'package:aio_cad/src/part/feature_ui.dart';
+import 'package:aio_cad/src/part/part_controller.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -210,5 +213,208 @@ void main() {
     // Its origin on the properties sheet, and the way back.
     await tap(tester, 'propertiesSheet');
     expect(find.byKey(Key('editSketch-${s.selected}')), findsOneWidget);
+  }, skip: engineSkip);
+
+  PartController partOf(WidgetTester tester) => tester.widget<FeatureOffers>(find.byType(FeatureOffers)).part;
+
+  /// A 60 x 40 rectangle on a new sketch, finished: it is selected.
+  int plate(DocumentSession s, {ShapeRef? face, double size = 60}) {
+    final sketch = s.addSketch('Sketch', face: face);
+    s.edit('Outline', () {
+      final id = s.document.createEntity('polyline');
+      s.document
+        ..setRef(id, 'owner', EntityRef(sketch))
+        ..setPoints(id, 'vertices', [
+          PointW(0, 0),
+          PointW(size, 0),
+          PointW(size, size * 2 / 3),
+          PointW(0, size * 2 / 3),
+        ])
+        ..setBool(id, 'closed', true);
+    });
+    s.finishSketch();
+    return sketch;
+  }
+
+  Future<void> choose(WidgetTester tester, String name, String value) async {
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w.key is ValueKey<(String, String, String)> && (w.key! as ValueKey<(String, String, String)>).value.$2 == name,
+      ),
+    );
+    await tabs(tester);
+    await tester.tap(find.byKey(Key('feature-$name-$value')).last);
+    await tabs(tester);
+  }
+
+  testWidgets('a feature is one undo step, cancel leaves nothing, and Done hides its sketch', (tester) async {
+    final s = await start(tester);
+    final doc = s.document;
+    Future<void> built() => settleUntil(tester, () => !doc.partBusy, 'the solids');
+    expect(find.byKey(const Key('offer-extrude')), findsNothing);
+    final sketch = plate(s);
+    await settle(tester);
+    expect(find.byKey(const Key('offer-revolve')), findsOneWidget);
+    await tap(tester, 'offer-extrude');
+    final step = doc.steps.last;
+    expect(doc.entityType(step), 'extrude');
+    expect(find.byKey(const Key('featureBar')), findsOneWidget);
+    expect(find.byKey(const Key('offer-extrude')), findsNothing);
+    await built();
+    expect(doc.partState.step(step)!.status, StepStatus.built);
+
+    await tester.enterText(find.byKey(Key('prop-length-$step')), '5*5');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(doc.getNumber(step, 'length'), 25);
+    await tap(tester, 'feature-reverse');
+    expect(doc.getBool(step, 'reverse'), isTrue);
+
+    // Cancel: as if it had never been.
+    await tap(tester, 'featureCancel');
+    expect(doc.exists(step), isFalse);
+    expect(doc.canRedo, isFalse);
+    expect(doc.undoLabel, 'Outline');
+    expect(doc.getBool(sketch, 'visible'), isTrue);
+    expect(find.byKey(const Key('featureBar')), findsNothing);
+    expect(s.selected, sketch);
+    await tap(tester, 'offer-extrude');
+    final again = doc.steps.last;
+    // Text that can't be read keeps the bar open, and what is typed but not entered counts.
+    await tester.enterText(find.byKey(Key('prop-length-$again')), 'nonsense');
+    await tap(tester, 'featureDone');
+    expect(find.byKey(const Key('featureBar')), findsOneWidget);
+    await tester.enterText(find.byKey(Key('prop-length-$again')), '30');
+    await tap(tester, 'featureDone');
+    expect(find.byKey(const Key('featureBar')), findsNothing);
+    expect(doc.getNumber(again, 'length'), 30);
+    expect(doc.getBool(sketch, 'visible'), isFalse);
+    final body = s.bodies.single;
+    expect(s.selected, body);
+    expect(doc.undoLabel, 'Add Extrude');
+    s.undo();
+    expect(s.bodies, isEmpty);
+    expect(doc.undoLabel, 'Outline');
+    s.redo();
+    s.selected = body;
+    await built();
+    await settle(tester);
+
+    // Changing it later, and cancelling that, brings the first size back.
+    await tap(tester, 'editFeature-$again');
+    await tester.enterText(find.byKey(Key('prop-length-$again')), '12');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(doc.undoLabel, 'Change Extrude 1');
+    await tap(tester, 'featureCancel');
+    expect(doc.getNumber(again, 'length'), 30);
+    expect(doc.undoLabel, 'Add Extrude');
+
+    // An undo from elsewhere ends the change.
+    await tap(tester, 'editFeature-$again');
+    s.undo();
+    await settle(tester);
+    expect(partOf(tester).editor.active, isFalse);
+    s.redo();
+    s.remove('Delete', again);
+    expect(doc.getBool(sketch, 'visible'), isTrue);
+  }, skip: engineSkip);
+
+  testWidgets('taps give features their edges, faces and results', (tester) async {
+    final s = await start(tester);
+    final doc = s.document;
+    final box = s.addBox('Box');
+    final [_, extrude] = doc.steps;
+    Future<void> built() => settleUntil(tester, () => !doc.partBusy, 'the solids');
+    await built();
+    await settle(tester);
+    final part = partOf(tester), editor = part.editor;
+    ShapeRef face(String name) => ShapeRef(kind: 'face', of: box, name: '$extrude/$name');
+    ShapeRef edge(String a, String b) =>
+        ShapeRef(kind: 'edge', of: box, name: (['$extrude/$a', '$extrude/$b']..sort()).join('&'));
+    final outline = doc.listIn('polyline', doc.steps.first).single;
+    void hit(ShapeRef r) => part.grab!([ShapeHit(r, r.of, (x: 0, y: 0, z: 0), 0)]);
+    StepStatus status(int step) => doc.partState.step(step)!.status;
+
+    // What fits what.
+    List<String> kinds(List<int> ids, List<ShapeRef> shapes) =>
+        [for (final o in featureOffers(doc, ids, shapes)) o.kind.name];
+    expect(kinds([box], []), isEmpty);
+    expect(kinds([box], [face('end')]), ['shell']);
+    expect(kinds([box], [edge('end', '$outline:s1')]), ['fillet', 'chamfer']);
+    expect(kinds([box], [face('end'), edge('end', '$outline:s1')]), isEmpty);
+
+    editor.start(featureOffers(doc, [box], [edge('end', '$outline:s1')]).first, 'Add Fillet');
+    final fillet = doc.steps.last;
+    await built();
+    expect(status(fillet), StepStatus.built);
+    hit(edge('end', '$outline:s2'));
+    await built();
+    expect(editor.references, hasLength(2));
+    expect(status(fillet), StepStatus.built);
+    // Not on what it makes itself.
+    hit(ShapeRef(kind: 'edge', of: box, name: '$fillet/round&$extrude/end'));
+    await settle(tester);
+    expect(find.byKey(const Key('featureMessage')), findsOneWidget);
+    expect(editor.references, hasLength(2));
+    await tester.tap(find.descendant(of: find.byKey(const Key('feature-ref-1')), matching: find.byIcon(Icons.clear)));
+    await settle(tester);
+    expect(editor.references, hasLength(1));
+    // Too large for the box: the bar says so.
+    editor.change(() => doc.setNumber(fillet, 'radius', 500));
+    await built();
+    await settle(tester);
+    expect(status(fillet), StepStatus.failed);
+    expect(find.byKey(const Key('featureMessage')), findsOneWidget);
+    editor.change(() => doc.setNumber(fillet, 'radius', 3));
+    editor.done();
+    expect(doc.undoLabel, 'Add Fillet');
+    await built();
+
+    // A sketch on the box's top adds to it; cut, new and back again.
+    final sketch = plate(s, face: face('end'), size: 30);
+    await built();
+    editor.start(featureOffers(doc, [sketch], []).first, 'Add Extrude');
+    final boss = doc.steps.last;
+    await settle(tester);
+    expect(doc.getString(boss, 'result'), 'add');
+    expect(doc.getRef(boss, 'body').id, box);
+    await choose(tester, 'result', 'new');
+    expect(s.bodies, hasLength(2));
+    await choose(tester, 'result', 'cut');
+    expect(s.bodies, [box]);
+    expect(doc.getRef(boss, 'body').id, box);
+    await tap(tester, 'feature-reverse');
+    await built();
+    expect(status(boss), StepStatus.built);
+    await choose(tester, 'extent', 'to_face');
+    expect(editor.wantsTarget, isTrue);
+    expect(doc.getString(boss, 'extent'), 'length');
+    hit(face('start'));
+    await built();
+    expect(doc.getString(boss, 'extent'), 'to_face');
+    expect(status(boss), StepStatus.built);
+    expect(tester.takeException(), isNull);
+
+    // Off to Draft: it stays, as one step, its sketch hidden.
+    s.mode = WorkMode.draft;
+    await settle(tester);
+    expect(editor.active, isFalse);
+    expect(doc.getBool(sketch, 'visible'), isFalse);
+    expect(doc.undoLabel, 'Add Extrude');
+  }, skip: engineSkip);
+
+  testWidgets('on a phone the bar leaves room for the part', (tester) async {
+    final s = await start(tester, size: const Size(390, 844));
+    plate(s);
+    await settle(tester);
+    await tap(tester, 'offer-revolve');
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.byKey(const Key('viewport'))).height, greaterThan(300));
+    final step = s.document.steps.last;
+    await settleUntil(tester, () => !s.document.partBusy, 'the solids');
+    expect(s.document.partState.step(step)!.status, StepStatus.built);
+    await tap(tester, 'featureDone');
+    expect(s.document.getBool(s.document.list('sketch').single, 'visible'), isFalse);
   }, skip: engineSkip);
 }

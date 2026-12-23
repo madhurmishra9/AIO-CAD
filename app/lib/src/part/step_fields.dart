@@ -38,13 +38,16 @@ List<int> stepsOf(AiocadDocument doc, int body) {
 }
 
 class StepFields extends StatelessWidget {
-  const StepFields({super.key, required this.session, required this.step, this.state, this.editable = true});
+  const StepFields({super.key, required this.session, required this.step, this.state, this.editable = true, this.onEdit});
 
   final DocumentSession session;
   final int step;
 
   /// Offer to draw on a sketch.
   final bool editable;
+
+  /// Changes the feature in the view.
+  final VoidCallback? onEdit;
 
   /// How its last build went, if it was built.
   final PartStep? state;
@@ -85,6 +88,16 @@ class StepFields extends StatelessWidget {
               message,
               key: Key('step-error-$step'),
               style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+            ),
+          ),
+        if (type != 'sketch' && onEdit != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: OutlinedButton.icon(
+              key: Key('editFeature-$step'),
+              icon: const Icon(Icons.edit_outlined),
+              label: Text(l.editFeature),
+              onPressed: onEdit,
             ),
           ),
         ...switch (type) {

@@ -2266,4 +2266,89 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get partYAxis => 'Y axis';
+
+  @override
+  String opAddFeature(String type) {
+    return 'Add $type';
+  }
+
+  @override
+  String opEditFeature(String name) {
+    return 'Change $name';
+  }
+
+  @override
+  String get editFeature => 'Edit feature';
+
+  @override
+  String get featureDone => 'Done';
+
+  @override
+  String get featureOwnShape => 'This feature or a later one made that: it can\'t build on it';
+
+  @override
+  String get featureAllAreas => 'All areas';
+
+  @override
+  String featureArea(int n) {
+    return 'Area $n';
+  }
+
+  @override
+  String featureEdge(int n) {
+    return 'Edge $n';
+  }
+
+  @override
+  String featureFace(int n) {
+    return 'Face $n';
+  }
+
+  @override
+  String get featurePickTarget => 'Tap the face to go up to';
+
+  @override
+  String get featurePickEdges => 'Tap edges to add them';
+
+  @override
+  String get featurePickFaces => 'Tap faces to open the solid there';
+
+  @override
+  String get propResult => 'Result';
+
+  @override
+  String get resultNew => 'New body';
+
+  @override
+  String get resultAdd => 'Add';
+
+  @override
+  String get resultCut => 'Cut';
+
+  @override
+  String get resultKeep => 'Keep what is common';
+
+  @override
+  String get propExtent => 'Extent';
+
+  @override
+  String get extentLength => 'Length';
+
+  @override
+  String get extentSymmetric => 'Both ways';
+
+  @override
+  String get extentThrough => 'Through all';
+
+  @override
+  String get extentToFace => 'Up to a face';
+
+  @override
+  String get propAxis => 'Axis';
+
+  @override
+  String get propTool => 'With body';
+
+  @override
+  String get propKeepTool => 'Keep the other body';
 }

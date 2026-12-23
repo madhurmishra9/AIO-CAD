@@ -467,11 +467,13 @@ class AiocadDocument implements Finalizable {
   void abort() => _raw.ac_document_abort(_p);
 
   /// Runs [body] in a transaction named [label] and commits it; aborts if [body] throws.
-  /// [strict]: see [strictRules].
-  R edit<R>(String label, R Function() body, {bool strict = false}) {
+  /// [strict]: see [strictRules]. [continues]: goes on with that edit ([lastEdit]) as one undo step,
+  /// instead of being the next; an error if it isn't the last.
+  R edit<R>(String label, R Function() body, {bool strict = false, int continues = 0}) {
     begin(label);
     final R result;
     try {
+      if (continues != 0) _core.check(_raw.ac_document_continue_edit(_p, continues));
       if (strict) strictRules();
       result = body();
     } catch (_) {
@@ -728,6 +730,12 @@ class AiocadDocument implements Finalizable {
   String get redoLabel => _core.readString((b, c, l) => _raw.ac_document_redo_label(_p, b, c, l));
   void undo() => _core.check(_raw.ac_document_undo(_p));
   void redo() => _core.check(_raw.ac_document_redo(_p));
+
+  /// What [undo] takes back, or 0. The same after what continues it or follows from it.
+  int get lastEdit => _raw.ac_document_last_edit(_p);
+
+  /// Undoes that edit for good: [redo] doesn't bring it back. An error if it isn't the last.
+  void discardEdit(int edit) => _core.check(_raw.ac_document_discard_edit(_p, edit));
 
   void _withString(String s, void Function(Pointer<Char>) f) => using((arena) {
         f(s.toNativeUtf8(allocator: arena).cast());

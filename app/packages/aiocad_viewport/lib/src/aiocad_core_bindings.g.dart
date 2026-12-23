@@ -451,6 +451,21 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// In an open transaction: it goes on with that edit, as one undo step, instead of being the next.
+  /// AC_ERR_STATE if that isn't the last edit.
+  int ac_document_continue_edit(ffi.Pointer<ac_document> doc, int edit) {
+    return _ac_document_continue_edit(doc, edit);
+  }
+
+  late final _ac_document_continue_editPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64)
+        >
+      >('ac_document_continue_edit');
+  late final _ac_document_continue_edit = _ac_document_continue_editPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int)>();
+
   /// New document with the settings entity and layer "0". [any thread]
   int ac_document_create(ffi.Pointer<ffi.Pointer<ac_document>> out) {
     return _ac_document_create(out);
@@ -507,6 +522,20 @@ class AiocadCoreBindings {
       );
   late final _ac_document_destroy = _ac_document_destroyPtr
       .asFunction<void Function(ffi.Pointer<ac_document>)>();
+
+  /// Undoes that edit for good: redo doesn't bring it back. AC_ERR_STATE if it isn't the last.
+  int ac_document_discard_edit(ffi.Pointer<ac_document> doc, int edit) {
+    return _ac_document_discard_edit(doc, edit);
+  }
+
+  late final _ac_document_discard_editPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64)
+        >
+      >('ac_document_discard_edit');
+  late final _ac_document_discard_edit = _ac_document_discard_editPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int)>();
 
   int ac_document_entity_name(
     ffi.Pointer<ac_document> doc,
@@ -1058,6 +1087,18 @@ class AiocadCoreBindings {
         'ac_document_is_dirty',
       );
   late final _ac_document_is_dirty = _ac_document_is_dirtyPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>)>();
+
+  /// What undo takes back, or 0. The same after what continues it or follows from it. [any thread]
+  int ac_document_last_edit(ffi.Pointer<ac_document> doc) {
+    return _ac_document_last_edit(doc);
+  }
+
+  late final _ac_document_last_editPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Uint64 Function(ffi.Pointer<ac_document>)>
+      >('ac_document_last_edit');
+  late final _ac_document_last_edit = _ac_document_last_editPtr
       .asFunction<int Function(ffi.Pointer<ac_document>)>();
 
   /// Ids of all entities (type NULL or "") or of one type, ascending. Writes min(count, capacity).
@@ -3700,6 +3741,45 @@ class AiocadCoreBindings {
         int Function(
           ffi.Pointer<ac_document>,
           ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// Where a handle for a step's main size goes, from the last build, as JSON:
+  /// {"kind": "length" | "angle" | "", "property", "point": [x, y, z], "direction": [x, y, z],
+  /// "axis": [x, y, z], "scale"}. For a length the handle is `value * scale` from the point along the
+  /// direction. For an angle it is the point turned by `value * scale` about the axis, which goes
+  /// through "axis" along the direction (right-handed). "" (nothing else is then meant): it has no
+  /// such size, or what it works on isn't there.
+  int ac_part_handle(
+    ffi.Pointer<ac_document> doc,
+    int step,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_part_handle(doc, step, buf, capacity, out_len);
+  }
+
+  late final _ac_part_handlePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_part_handle');
+  late final _ac_part_handle = _ac_part_handlePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
           ffi.Pointer<ffi.Char>,
           int,
           ffi.Pointer<ffi.Size>,

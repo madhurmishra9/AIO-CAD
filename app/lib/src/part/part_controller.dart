@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Offset;
 
 import '../model/session.dart';
+import 'feature_editor.dart';
 
 class PartController extends ChangeNotifier {
   PartController(this._session, {required this.viewport}) {
@@ -16,6 +17,9 @@ class PartController extends ChangeNotifier {
 
   final AiocadViewportController viewport;
 
+  /// The feature being made or changed.
+  late final editor = FeatureEditor(this);
+
   /// Rebuilds shorter than this don't show, so that small edits don't flicker.
   static const patience = Duration(milliseconds: 300);
 
@@ -23,6 +27,7 @@ class PartController extends ChangeNotifier {
   DocumentSession get session => _session;
   set session(DocumentSession s) {
     if (s == _session) return;
+    editor.done();
     _detach();
     _session = s;
     _attach();
@@ -65,6 +70,7 @@ class PartController extends ChangeNotifier {
   void _sessionChanged() {
     final doc = _session.document;
     if (_disposed || doc.isDisposed) return;
+    editor.sessionChanged();
     // Selecting something elsewhere (the list, a new body) lets go of the faces and edges.
     final selection = _session.selection;
     if (!listEquals(selection, _shownSelection)) {
@@ -82,9 +88,45 @@ class PartController extends ChangeNotifier {
     final doc = _session.document;
     if (_disposed || doc.isDisposed) return;
     _state = doc.partState;
-    if (!doc.partBusy) _setBusy(false);
+    if (!doc.partBusy) {
+      _setBusy(false);
+      _dropGone();
+    }
     notifyListeners();
   }
+
+  /// Faces and edges that the solids no longer have aren't selected any more.
+  void _dropGone() {
+    bool there(ShapeRef r) {
+      if (r.kind != 'face' && r.kind != 'edge') return _session.document.exists(r.of);
+      try {
+        _session.document.describeShape(r);
+        return true;
+      } on AiocadCoreException {
+        return false;
+      }
+    }
+
+    if (_shapes.isEmpty) return;
+    final left = [for (final r in _shapes) if (there(r)) r];
+    if (left.length == _shapes.length) return;
+    _select(left);
+  }
+
+  /// Selects these faces, edges, areas and curves, or without any these [bodies] and sketches.
+  void select(List<ShapeRef> shapes, List<int> bodies) {
+    _picking = true;
+    try {
+      _shapes = List.unmodifiable(shapes);
+      _session.selection = bodies;
+    } finally {
+      _picking = false;
+    }
+    _highlight();
+    if (!_disposed) notifyListeners();
+  }
+
+  void _select(List<ShapeRef> shapes) => select(shapes, [for (final r in shapes) ?_owners[r]]);
 
   void _poll() {
     _timer = null;
@@ -123,10 +165,25 @@ class PartController extends ChangeNotifier {
   /// ([DocumentSession.selection]).
   List<ShapeRef> get shapes => _shapes;
 
+  /// Instead of selecting, taps in the view give this all that is there, from front to back.
+  void Function(List<ShapeHit> hits)? grab;
+
+  /// Highlighted instead of what is selected.
+  List<ShapeRef>? get marked => _marked;
+  set marked(List<ShapeRef>? shapes) {
+    _marked = shapes;
+    if (!_disposed) _highlight();
+  }
+
+  List<ShapeRef>? _marked;
+  final _owners = <ShapeRef, int>{};
+
   /// Selects what is at a point of the 3D view: a visible edge near it, or the face. `add` adds
   /// it to the selection or takes it out. Nothing there: nothing is selected.
   void pickAt(Offset at, {bool add = false, double radius = 8}) {
-    final hit = viewport.pick3d(at, radius: radius).firstOrNull;
+    final hits = viewport.pick3d(at, radius: radius);
+    if (grab case final grab?) return grab(hits);
+    final hit = hits.firstOrNull;
     if (hit == null) {
       if (!add) clear();
       return;
@@ -139,15 +196,9 @@ class PartController extends ChangeNotifier {
               if (r != hit.ref) r,
           ]
         : [..._shapes, hit.ref];
-    _picking = true;
-    try {
-      _shapes = List.unmodifiable(next);
-      _session.selection = [if (next.isNotEmpty) hit.owner];
-    } finally {
-      _picking = false;
-    }
-    _highlight();
-    notifyListeners();
+    if (!add) _owners.clear();
+    _owners[hit.ref] = hit.owner;
+    _select(next);
   }
 
   void clear() {
@@ -169,7 +220,9 @@ class PartController extends ChangeNotifier {
   void _highlight() {
     final doc = _session.document;
     viewport.setShapes(
-      selected: _shapes.isNotEmpty
+      selected: _marked != null
+          ? _marked!
+          : _shapes.isNotEmpty
           ? _shapes
           : [
               for (final id in _shownSelection)
@@ -183,6 +236,7 @@ class PartController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    editor.dispose();
     _detach();
     super.dispose();
   }

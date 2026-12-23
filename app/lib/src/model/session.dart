@@ -212,7 +212,14 @@ class DocumentSession extends ChangeNotifier {
 
   /// Deletes a body with everything that made it, or a step with those that need it.
   void remove(String label, int id) {
-    _edit(label, () => document.entityType(id) == 'body' ? document.removeBody(id) : document.removeStep(id));
+    _edit(label, () {
+      final used = _sketchesUsed();
+      document.entityType(id) == 'body' ? document.removeBody(id) : document.removeStep(id);
+      // Making a feature hid its sketch. Left with none, it shows again.
+      for (final sketch in used.difference(_sketchesUsed())) {
+        if (document.exists(sketch)) document.setBool(sketch, 'visible', true);
+      }
+    });
     if (_selection.contains(id)) {
       selection = [
         for (final s in _selection)
@@ -220,6 +227,12 @@ class DocumentSession extends ChangeNotifier {
       ];
     }
   }
+
+  /// Sketches that features are made of.
+  Set<int> _sketchesUsed() => {
+    for (final step in document.steps)
+      if (const ['extrude', 'revolve'].contains(document.entityType(step))) document.getRef(step, 'sketch').id,
+  };
 
   /// Erases entities in one transaction. A wall's openings go with it.
   void erase(String label, List<int> ids) {
@@ -267,12 +280,13 @@ class DocumentSession extends ChangeNotifier {
   }
 
   /// One transaction (Draft tools); listeners hear about it at once.
-  /// [strict]: constraints that say nothing new are refused.
-  R edit<R>(String label, R Function() body, {bool strict = false}) => _edit(label, body, strict: strict);
+  /// [strict]: constraints that say nothing new are refused. [continues]: see [AiocadDocument.edit].
+  R edit<R>(String label, R Function() body, {bool strict = false, int continues = 0}) =>
+      _edit(label, body, strict: strict, continues: continues);
 
   /// One transaction; listeners hear about it at once (engine change events follow later).
-  R _edit<R>(String label, R Function() body, {bool strict = false}) {
-    final r = document.edit(label, body, strict: strict);
+  R _edit<R>(String label, R Function() body, {bool strict = false, int continues = 0}) {
+    final r = document.edit(label, body, strict: strict, continues: continues);
     _changed();
     return r;
   }
