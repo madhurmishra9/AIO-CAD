@@ -748,6 +748,29 @@ void main() {
     expect(recovery.listSync().where((f) => p.basename(f.path).startsWith(entry.key)), isEmpty);
   }, skip: engineSkip);
 
+  testWidgets('on a small phone with its keyboard open the bar still fits', (tester) async {
+    final s = await start(tester, size: const Size(320, 640));
+    await tap(tester, 'addBox');
+    await settleUntil(tester, () => !s.document.partBusy, 'the solid');
+    final body = s.bodies.single, block = s.document.steps.last;
+    tester.widget<FeatureOffers>(find.byType(FeatureOffers)).part.selectAt(
+      ShapeRef(kind: 'face', of: body, name: '$block/end'),
+    );
+    await settle(tester);
+    await tap(tester, 'offer-shell');
+    final shell = s.document.steps.last;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    await tester.enterText(find.byKey(Key('prop-thickness-$shell')), '500');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settleUntil(tester, () => !s.document.partBusy, 'the solid');
+    await settle(tester);
+    expect(find.byKey(const Key('featureMessage')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.byKey(const Key('viewport'))).height, greaterThan(60));
+  }, skip: engineSkip);
+
   testWidgets('on a phone the bar leaves room for the part', (tester) async {
     final s = await start(tester, size: const Size(390, 844));
     plate(s);

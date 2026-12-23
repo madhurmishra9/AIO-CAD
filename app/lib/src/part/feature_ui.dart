@@ -65,9 +65,12 @@ class FeatureOffers extends StatelessWidget {
 
 /// The choices and sizes of the feature being made or changed.
 class FeatureBar extends StatefulWidget {
-  const FeatureBar({super.key, required this.part});
+  const FeatureBar({super.key, required this.part, this.maxHeight = double.infinity});
 
   final PartController part;
+
+  /// It scrolls if it needs more than this, or more than its share of the screen.
+  final double maxHeight;
 
   @override
   State<FeatureBar> createState() => _FeatureBarState();
@@ -126,7 +129,7 @@ class _FeatureBarState extends State<FeatureBar> {
       key: const Key('featureBar'),
       color: theme.colorScheme.surfaceContainer,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
+        constraints: BoxConstraints(maxHeight: math.min(widget.maxHeight, MediaQuery.sizeOf(context).height * 0.45)),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

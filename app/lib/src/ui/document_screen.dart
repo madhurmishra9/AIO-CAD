@@ -500,12 +500,17 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                         : _ToolRail(onSketch: _startSketch, onBox: _addBox),
                   Expanded(
                     child: !_drafting
-                        ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(child: _PartPane(controller: _viewport, session: s, part: _part, onProblem: _showProblem)),
-                              FeatureBar(part: _part),
-                            ],
+                        ? LayoutBuilder(
+                            builder: (context, space) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  child: _PartPane(controller: _viewport, session: s, part: _part, onProblem: _showProblem),
+                                ),
+                                // A keyboard may leave little: some of it stays for the part.
+                                FeatureBar(part: _part, maxHeight: space.maxHeight * 0.65),
+                              ],
+                            ),
                           )
                         : _preview && phone
                         ? PlanPreview(

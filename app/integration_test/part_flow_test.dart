@@ -474,7 +474,9 @@ void main() {
     // --- a rounding that can't be: the bar says why, and so does the view when it is kept
     Future<void> step(int id, String action) async {
       await f.showPanel('objectsTab');
-      await tester.ensureVisible(find.byKey(Key('step-menu-$id')));
+      final menu = find.byKey(Key('step-menu-$id'));
+      final list = find.descendant(of: find.byKey(const Key('objectsPanel')), matching: find.byType(Scrollable));
+      await tester.scrollUntilVisible(menu, 80, scrollable: list.first); // only what shows is there
       await settle(2);
       await tap('step-menu-$id');
       await tap('step-$action');
