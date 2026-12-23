@@ -13,7 +13,6 @@
 #include <GCPnts_TangentialDeflection.hxx>
 #include <GProp_GProps.hxx>
 #include <IMeshTools_Parameters.hxx>
-#include <Message_ProgressIndicator.hxx>
 #include <Message_ProgressRange.hxx>
 #include <Poly_Triangulation.hxx>
 #include <Standard_Failure.hxx>
@@ -27,6 +26,7 @@
 #include <gp_Vec.hxx>
 
 #include "error.h"
+#include "geom/occt_progress.h"
 
 namespace aiocad::geom {
 
@@ -39,20 +39,6 @@ void growBounds(Mesh& m, double x, double y, double z) {
     m.boundsMax[i] = std::max(m.boundsMax[i], static_cast<float>(p[i]));
   }
 }
-
-// Bridges OCCT progress reporting and user breaks to aiocad::Progress (meshing is the first
-// 85% of meshShape).
-class OcctProgress : public Message_ProgressIndicator {
- public:
-  explicit OcctProgress(Progress* p) : p_(p) {}
-  Standard_Boolean UserBreak() override { return p_ && p_->cancelled(); }
-  void Show(const Message_ProgressScope&, const Standard_Boolean) override {
-    if (p_) p_->part(0.0, 0.85, GetPosition());
-  }
-
- private:
-  Progress* p_;
-};
 
 void checkFinite(double v, const char* what) {
   if (!std::isfinite(v)) throw Error(ErrorKind::InvalidArgument, std::string(what) + " must be finite");
@@ -113,7 +99,7 @@ Mesh meshShape(const TopoDS_Shape& shape, const MeshParams& params, Progress* pr
     mp.Angle = params.angularDeflection;
     mp.Relative = Standard_False;
     mp.InParallel = Standard_True;
-    Handle(OcctProgress) indicator = new OcctProgress(progress);
+    Handle(OcctProgress) indicator = new OcctProgress(progress, 0.0, 0.85);  // meshing is most of the work
     BRepMesh_IncrementalMesh mesher(shape, mp, indicator->Start());
     checkCancel(progress);
     if (!mesher.IsDone()) throw Error(ErrorKind::Geometry, "meshing failed");

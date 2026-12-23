@@ -422,7 +422,7 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 - **Pieces with one name** (a face cut in two) are told apart by the names around them, then by shape, but only if one is clearly the best match.
 - **When that isn't sure, the step fails** and asks for a new pick. AIO-CAD never quietly uses another edge.
 
-**Measured** (`docs/plans/M5.md`, on 11 edits of an enclosure): history got 242 of 242 references right. The number in the solid got 46 wrong, and shape and position got 22 wrong. Of 48 references to split pieces, 45 were right, and the other 3 were noticed as unsure.
+**Measured** (`docs/plans/M5.md`, on 11 edits of an enclosure): history got 242 of 242 references right. (One edit was measured wrongly: OCCT hadn't hollowed out that solid. The permanent test repeats it properly, and all references are right: `docs/plans/M5.md`, execution log.) The number in the solid got 46 wrong, and shape and position got 22 wrong. Of 48 references to split pieces, 45 were right, and the other 3 were noticed as unsure.
 
 **Consequences.** Every operation must report its history; a test checks that no face is left unnamed. Names are part of the file format, so the grammar can only change with a new schema.
 

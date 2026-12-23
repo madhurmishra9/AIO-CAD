@@ -198,7 +198,7 @@ endif()
 set(OpenCASCADE_DIR "${OCCT_PREFIX}/lib/cmake/opencascade")
 find_package(OpenCASCADE CONFIG REQUIRED NO_DEFAULT_PATH PATHS "${OpenCASCADE_DIR}" NO_CMAKE_FIND_ROOT_PATH)
 set(AIOCAD_OCCT_LIBS TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo TKPrim TKBO TKMesh
-                      TKShHealing TKXSBase TKDE TKDESTEP)
+                      TKShHealing TKXSBase TKDE TKDESTEP TKBool TKFillet TKOffset)
 set(AIOCAD_OCCT_LIB_DIR "${OCCT_PREFIX}/lib" CACHE INTERNAL "")
 set(AIOCAD_OCCT_BIN_DIR "${OCCT_PREFIX}/bin" CACHE INTERNAL "")  # Windows DLLs
 
@@ -211,6 +211,11 @@ target_include_directories(aiocad_geom PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 target_include_directories(aiocad_geom SYSTEM PUBLIC "${OpenCASCADE_INCLUDE_DIR}")
 target_link_libraries(aiocad_geom PUBLIC ${AIOCAD_OCCT_LIBS})
 set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+
+# ---------------------------------------------------------------- parts: solids from sketches and features (ADR-021)
+add_library(aiocad_part STATIC src/part/solid.cpp src/part/sketch.cpp src/part/features.cpp)
+target_link_libraries(aiocad_part PUBLIC aiocad_geom aiocad_document)
+set_target_properties(aiocad_part PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
 # ---------------------------------------------------------------- core library (the C ABI)
 add_library(aiocad_core SHARED

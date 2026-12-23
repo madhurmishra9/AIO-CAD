@@ -1,0 +1,519 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "part/features.h"
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepAlgoAPI_Common.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Defeaturing.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepAlgoAPI_Splitter.hxx>
+#include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepFilletAPI_MakeChamfer.hxx>
+#include <BRepFilletAPI_MakeFillet.hxx>
+#include <BRepGProp.hxx>
+#include <BRepOffsetAPI_MakeThickSolid.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepPrimAPI_MakeRevol.hxx>
+#include <BRepTools_History.hxx>
+#include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
+#include <Bnd_Box.hxx>
+#include <GProp_GProps.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
+#include <Standard_Failure.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopTools_ListOfShape.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
+#include <gp_Cylinder.hxx>
+#include <gp_Lin.hxx>
+#include <gp_Pln.hxx>
+#include <gp_Sphere.hxx>
+#include <gp_Torus.hxx>
+
+#include "document/geometry.h"
+#include "error.h"
+#include "geom/occt_progress.h"
+
+namespace aiocad::part {
+
+namespace {
+
+[[noreturn]] void bad(const std::string& m) { throw Error(ErrorKind::Geometry, m); }
+
+std::string number(double v) {
+  char buf[40];
+  std::snprintf(buf, sizeof buf, "%.6g", v);
+  return buf;
+}
+
+Handle(geom::OcctProgress) watch(Progress* p) { return new geom::OcctProgress(p, 0, 0); }
+
+// The solids of a result on their own: one solid, or a compound of several.
+TopoDS_Shape tidy(const TopoDS_Shape& s) {
+  const auto solids = subShapes(s, TopAbs_SOLID);
+  if (solids.Extent() == 1) return solids(1);
+  TopoDS_Compound c;
+  BRep_Builder b;
+  b.MakeCompound(c);
+  for (int i = 1; i <= solids.Extent(); ++i) b.Add(c, solids(i));
+  return c;
+}
+
+// The names on an operation's result: what became of each face, and what was made from what.
+// `Op` has OCCT's Modified, Generated and IsDeleted.
+template <class Op>
+Solid carry(Op& op, const TopoDS_Shape& result, const std::vector<const Solid*>& in, const std::string& step) {
+  const auto now = subShapes(result, TopAbs_FACE);
+  NamedFaces out;
+  TopTools_IndexedMapOfShape known;
+  const auto add = [&](const TopoDS_Shape& f, const Names& names) {
+    if (f.ShapeType() != TopAbs_FACE || !now.Contains(f)) return;
+    out.push_back({f, names});
+    known.Add(f);
+  };
+  for (const Solid* s : in) {
+    for (int i = 1; i <= s->faces().Extent(); ++i) {
+      const TopoDS_Shape& f = s->faces()(i);
+      const TopTools_ListOfShape to = op.Modified(f);
+      for (const TopoDS_Shape& t : to) add(t, s->namesOf(f));
+      if (to.IsEmpty() && !op.IsDeleted(f)) add(f, s->namesOf(f));
+    }
+  }
+  for (const Solid* s : in) {
+    const auto made = [&](const TopTools_IndexedMapOfShape& from) {
+      for (int i = 1; i <= from.Extent(); ++i) {
+        const TopTools_ListOfShape by = op.Generated(from(i));
+        for (const TopoDS_Shape& t : by) {
+          if (t.ShapeType() == TopAbs_FACE && !known.Contains(t)) {
+            add(t, {shorten(step + "<" + s->name(from(i)) + ">", kMaxFaceName)});
+          }
+        }
+      }
+    };
+    made(s->faces());
+    made(s->edges());
+    made(subShapes(s->shape(), TopAbs_VERTEX));
+  }
+  return Solid(result, out, step);
+}
+
+// Merges faces that lie on one surface, and edges that lie on one curve.
+Solid unify(const Solid& s, const std::string& step) {
+  ShapeUpgrade_UnifySameDomain u(s.shape(), true, true, false);
+  u.Build();
+  struct {
+    Handle(BRepTools_History) h;
+    TopTools_ListOfShape Modified(const TopoDS_Shape& x) { return h->Modified(x); }
+    TopTools_ListOfShape Generated(const TopoDS_Shape& x) { return h->Generated(x); }
+    bool IsDeleted(const TopoDS_Shape& x) { return h->IsRemoved(x); }
+  } op{u.History()};
+  return carry(op, tidy(u.Shape()), {&s}, step);
+}
+
+template <class Op>
+Solid boolean(const Solid& a, const Solid& b, const std::string& step, Progress* progress) {
+  TopTools_ListOfShape as, bs;
+  as.Append(a.shape());
+  bs.Append(b.shape());
+  Op op;
+  op.SetArguments(as);
+  op.SetTools(bs);
+  op.SetNonDestructive(true);  // the inputs are kept for the next rebuild
+  const auto indicator = watch(progress);
+  op.Build(indicator->Start());
+  checkCancel(progress);
+  if (!op.IsDone() || op.HasErrors()) bad("the solids can't be combined");
+  return unify(carry(op, tidy(op.Shape()), {&a, &b}, step), step);
+}
+
+// Runs one feature: OCCT's exceptions become ours, and the result is checked.
+template <class F>
+Solid made(const char* failure, F f) {
+  try {
+    Solid s = f();
+    if (!sound(s.shape())) bad(failure);
+    return s;
+  } catch (const Standard_Failure&) {
+    bad(failure);
+  }
+}
+
+struct Reach {
+  double from = HUGE_VAL, to = -HUGE_VAL;  // along the direction, from the frame's origin
+  double across = 0;                       // the furthest corner from there
+};
+Reach reachOf(const TopoDS_Shape& s, const gp_Pnt& o, const gp_Vec& dir) {
+  Bnd_Box box;
+  BRepBndLib::AddOptimal(s, box, false, false);
+  Reach r;
+  if (box.IsVoid()) return r;
+  double x[2], y[2], z[2];
+  box.Get(x[0], y[0], z[0], x[1], y[1], z[1]);
+  for (int i = 0; i < 8; ++i) {
+    const gp_Vec v(o, gp_Pnt(x[i & 1], y[(i >> 1) & 1], z[i >> 2]));
+    r.from = std::min(r.from, v.Dot(dir));
+    r.to = std::max(r.to, v.Dot(dir));
+    r.across = std::max(r.across, v.Magnitude());
+  }
+  return r;
+}
+
+TopoDS_Compound compoundOf(const std::vector<TopoDS_Face>& faces) {
+  TopoDS_Compound c;
+  BRep_Builder b;
+  b.MakeCompound(c);
+  for (const auto& f : faces) b.Add(c, f);
+  return c;
+}
+
+// Names the faces a prism or a revolution made from each curve and at its ends.
+template <class Op>
+Solid swept(Op& op, const Profile& p, const std::string& step, bool ends) {
+  NamedFaces names;
+  for (const auto& e : p.edges) {
+    for (const TopAbs_Orientation o : {TopAbs_FORWARD, TopAbs_REVERSED}) {
+      for (const TopoDS_Shape& f : op.Generated(e.edge.Oriented(o))) {
+        if (f.ShapeType() == TopAbs_FACE) names.push_back({f, {step + "/" + e.curve}});
+      }
+    }
+  }
+  if (!ends) {
+    // A whole turn of a line square to the axis is a flat face that OCCT doesn't report.
+    const auto faces = subShapes(op.Shape(), TopAbs_FACE);
+    for (int i = 1; i <= faces.Extent(); ++i) {
+      if (std::any_of(names.begin(), names.end(), [&](const auto& n) { return n.first.IsSame(faces(i)); })) continue;
+      for (const auto& e : p.edges) {
+        const BRepAdaptor_Curve c(e.edge);
+        const TopoDS_Vertex v = BRepBuilderAPI_MakeVertex(c.Value((c.FirstParameter() + c.LastParameter()) / 2));
+        if (BRepExtrema_DistShapeShape(v, faces(i)).Value() > 1e-6) continue;
+        names.push_back({faces(i), {step + "/" + e.curve}});
+        break;
+      }
+    }
+  }
+  if (ends) {
+    for (const auto& f : p.faces) {
+      names.push_back({op.FirstShape(f), {step + "/start"}});
+      names.push_back({op.LastShape(f), {step + "/end"}});
+    }
+  }
+  return Solid(tidy(op.Shape()), names, step);
+}
+
+Solid prism(const Profile& p, const gp_Vec& by, const std::string& step) {
+  BRepPrimAPI_MakePrism op(compoundOf(p.faces), by);
+  if (!op.IsDone()) bad("the outline can't be extruded");
+  return swept(op, p, step, true);
+}
+
+Profile outline(const ProfileOn& profile, const Frame& frame) {
+  Profile p = profile(frame);
+  if (p.faces.empty()) bad("the sketch has no closed outline");
+  return p;
+}
+
+// The surface of a face, as far as `reach` from the point.
+TopoDS_Face extended(const TopoDS_Face& face, const gp_Pnt& from, double reach) {
+  const BRepAdaptor_Surface a(face);
+  if (a.GetType() == GeomAbs_Plane) {
+    gp_Pln p = a.Plane();
+    const gp_Vec n(p.Axis().Direction());
+    p.SetLocation(from.Translated(n * -gp_Vec(p.Location(), from).Dot(n)));
+    const double r = reach * 4;
+    return BRepBuilderAPI_MakeFace(p, -r, r, -r, r);
+  }
+  if (a.GetType() == GeomAbs_Cylinder) {
+    const gp_Cylinder c = a.Cylinder();
+    const double at = gp_Vec(c.Location(), from).Dot(gp_Vec(c.Axis().Direction())), r = reach * 4;
+    return BRepBuilderAPI_MakeFace(c, 0, geom2d::kTwoPi, at - r, at + r);
+  }
+  if (a.GetType() == GeomAbs_Sphere) return BRepBuilderAPI_MakeFace(a.Sphere());
+  bad("it can only go up to a flat, cylindrical or spherical face");
+}
+
+Solid upTo(const ProfileOn& profile, const Frame& frame, const gp_Vec& dir, const TopoDS_Face& target,
+           const std::string& step, Progress* progress) {
+  const Profile p = outline(profile, frame);
+  const gp_Pnt o = frame.axes.Location();
+  const BRepAdaptor_Surface a(target);
+  if (a.GetType() == GeomAbs_Plane && a.Plane().Axis().Direction().IsParallel(gp_Dir(dir), 1e-9)) {
+    const double d = gp_Vec(o, a.Plane().Location()).Dot(dir);
+    if (d < 1e-7) bad("the face it goes up to isn't in front of the sketch");
+    return prism(p, dir * d, step);
+  }
+  const Reach own = reachOf(compoundOf(p.faces), o, dir), far = reachOf(target, o, dir);
+  const double reach = own.across + far.across + 1;
+  const Solid whole = prism(p, dir * (2 * reach), step);
+  const TopoDS_Face stop = extended(target, o, reach);
+  TopTools_ListOfShape objects, tools;
+  objects.Append(whole.shape());
+  tools.Append(stop);
+  BRepAlgoAPI_Splitter op;
+  op.SetArguments(objects);
+  op.SetTools(tools);
+  op.SetNonDestructive(true);
+  const auto indicator = watch(progress);
+  op.Build(indicator->Start());
+  checkCancel(progress);
+  if (!op.IsDone() || op.HasErrors()) bad("it can't be cut off at the face it goes up to");
+  // The pieces between the sketch and the face. The far end belongs to none of them.
+  const Solid cap(stop, {{stop, {step + "/end"}}});
+  NamedFaces sides;
+  for (int i = 1; i <= whole.faces().Extent(); ++i) {
+    const auto& f = whole.faces()(i);
+    sides.push_back({f, {whole.name(f) == step + "/end" ? step + "/beyond" : whole.name(f)}});
+  }
+  const Solid named(whole.shape(), sides);
+  const Solid all = carry(op, tidy(op.Shape()), {&named, &cap}, step);
+  TopoDS_Compound keep;
+  BRep_Builder b;
+  b.MakeCompound(keep);
+  const auto solids = subShapes(all.shape(), TopAbs_SOLID);
+  size_t kept = 0;
+  for (int i = 1; i <= solids.Extent(); ++i) {
+    bool starts = false, beyond = false;
+    const auto faces = subShapes(solids(i), TopAbs_FACE);
+    for (int k = 1; k <= faces.Extent(); ++k) {
+      starts = starts || all.name(faces(k)) == step + "/start";
+      beyond = beyond || all.name(faces(k)) == step + "/beyond";
+    }
+    if (starts && beyond) bad("the face it goes up to doesn't cover the whole outline");
+    if (starts) b.Add(keep, solids(i)), ++kept;
+  }
+  if (kept == 0) bad("the face it goes up to isn't in front of the sketch");
+  NamedFaces names;
+  for (int i = 1; i <= all.faces().Extent(); ++i) names.push_back({all.faces()(i), all.namesOf(all.faces()(i))});
+  return Solid(tidy(keep), names, step);
+}
+
+// Faces whose inward offset by `t` would vanish: convex roundings no larger than that.
+TopTools_ListOfShape vanishing(const Solid& s, double t) {
+  TopTools_ListOfShape out;
+  for (int i = 1; i <= s.faces().Extent(); ++i) {
+    const TopoDS_Face& f = TopoDS::Face(s.faces()(i));
+    const BRepAdaptor_Surface a(f);
+    double r = HUGE_VAL;
+    gp_Pnt centre;
+    gp_Pnt p;
+    gp_Vec u, v;
+    a.D1((a.FirstUParameter() + a.LastUParameter()) / 2, (a.FirstVParameter() + a.LastVParameter()) / 2, p, u, v);
+    if (a.GetType() == GeomAbs_Cylinder) {
+      const gp_Ax1 axis = a.Cylinder().Axis();
+      r = a.Cylinder().Radius();
+      centre = axis.Location().Translated(gp_Vec(axis.Direction()) * gp_Vec(axis.Location(), p).Dot(gp_Vec(axis.Direction())));
+    } else if (a.GetType() == GeomAbs_Torus) {
+      const gp_Torus k = a.Torus();
+      r = k.MinorRadius();
+      gp_Vec out2(k.Location(), p);
+      const gp_Vec n(k.Axis().Direction());
+      out2 -= n * out2.Dot(n);
+      if (out2.Magnitude() < 1e-9) continue;
+      centre = k.Location().Translated(out2.Normalized() * k.MajorRadius());
+    } else if (a.GetType() == GeomAbs_Sphere) {
+      r = a.Sphere().Radius();
+      centre = a.Sphere().Location();
+    } else {
+      continue;
+    }
+    if (r > t + 1e-6) continue;
+    if (a.GetType() == GeomAbs_Cylinder && a.LastUParameter() - a.FirstUParameter() > geom2d::kTwoPi - 1e-6) continue;
+    gp_Vec n = u.Crossed(v);
+    if (f.Orientation() == TopAbs_REVERSED) n.Reverse();
+    if (n.Dot(gp_Vec(centre, p)) > 0) out.Append(f);
+  }
+  return out;
+}
+
+// OCCT's shell, with sharp corners inside if it can, else with rounded ones (still `t` thick).
+// Without an error it may return a broken solid, or one that it didn't hollow out.
+Solid thicken(const Solid& s, const std::vector<TopoDS_Shape>& open, double t, const std::string& step,
+              const std::string& failure, Progress* progress) {
+  if (subShapes(s.shape(), TopAbs_SOLID).Extent() != 1) bad("only a body in one piece can be hollowed out");
+  TopTools_ListOfShape faces;
+  for (const auto& f : open) faces.Append(f);
+  const double before = volumeOf(s.shape());
+  for (const GeomAbs_JoinType join : {GeomAbs_Intersection, GeomAbs_Arc}) {
+    try {
+      BRepOffsetAPI_MakeThickSolid op;
+      const auto indicator = watch(progress);
+      op.MakeThickSolidByJoin(s.shape(), faces, -t, 1e-4, BRepOffset_Skin, false, false, join, false, indicator->Start());
+      checkCancel(progress);
+      if (!op.IsDone()) continue;
+      Solid out = carry(op, tidy(op.Shape()), {&s}, step);
+      if (sound(out.shape()) && volumeOf(out.shape()) < before * (1 - 1e-9)) return out;
+    } catch (const Standard_Failure&) {
+    }
+  }
+  bad(failure);
+}
+
+template <class Op>
+Solid edgeFeature(const Solid& body, const std::vector<TopoDS_Shape>& edges, double size, EntityId step, Progress* progress,
+                  const char* what) {
+  const auto run = [&](const std::vector<TopoDS_Shape>& on) {
+    Op op(body.shape());
+    for (const auto& e : on) {
+      if (op.Contour(TopoDS::Edge(e)) == 0) op.Add(size, TopoDS::Edge(e));  // else a tangent neighbour brought it in
+    }
+    op.Build();
+    checkCancel(progress);
+    if (!op.IsDone()) bad("failed");
+    Solid s = carry(op, tidy(op.Shape()), {&body}, std::to_string(step));
+    if (!sound(s.shape())) bad("failed");
+    return s;
+  };
+  const auto fails = [&](const std::vector<TopoDS_Shape>& on) {
+    try {
+      run(on);
+      return false;
+    } catch (const Standard_Failure&) {
+      return true;
+    } catch (const Error& e) {
+      if (e.kind() == ErrorKind::Cancelled) throw;
+      return true;
+    }
+  };
+  try {
+    return run(edges);
+  } catch (const Standard_Failure&) {
+  } catch (const Error& e) {
+    if (e.kind() == ErrorKind::Cancelled) throw;
+  }
+  std::vector<size_t> guilty;
+  if (edges.size() > 1 && edges.size() <= 100) {
+    for (size_t i = 0; i < edges.size(); ++i) {
+      if (fails({edges[i]})) guilty.push_back(i);
+    }
+  }
+  const std::string by = std::string(what) + " by " + number(size) + " mm";
+  if (edges.size() == 1) throw EdgeError("the edge can't be " + by, {0});
+  if (guilty.empty()) throw EdgeError("the edges can't be " + by + " together, only one by one", {});
+  throw EdgeError(std::to_string(guilty.size()) + " of the " + std::to_string(edges.size()) + " edges can't be " + by, guilty);
+}
+
+}  // namespace
+
+double volumeOf(const TopoDS_Shape& s) {
+  GProp_GProps g;
+  BRepGProp::VolumeProperties(s, g);
+  return g.Mass();
+}
+
+bool sound(const TopoDS_Shape& s) {
+  return !s.IsNull() && subShapes(s, TopAbs_SOLID).Extent() > 0 && BRepCheck_Analyzer(s).IsValid() && volumeOf(s) > 1e-9;
+}
+
+Solid extrude(const ProfileOn& profile, const Frame& frame, const Extent& e, const Solid* body, EntityId id,
+              Progress* progress) {
+  return made("the outline can't be extruded", [&] {
+    const std::string step = std::to_string(id);
+    const gp_Vec dir = gp_Vec(frame.axes.Direction()) * (e.reverse ? -1.0 : 1.0);
+    if (e.kind == Extent::ToFace) return unify(upTo(profile, frame, dir, *e.target, step, progress), step);
+    if (e.kind == Extent::Symmetric) {
+      const Frame back = frame.moved((e.reverse ? 0.5 : -0.5) * e.length);
+      return unify(prism(outline(profile, back), dir * e.length, step), step);
+    }
+    double length = e.length;
+    if (e.kind == Extent::Through) {
+      if (!body) bad("there is no body to go through");
+      const Reach r = reachOf(body->shape(), frame.axes.Location(), dir);
+      if (r.to < 1e-6) bad("the body is on the other side of the sketch");
+      length = r.to + std::max(1.0, 0.01 * r.to);
+    }
+    return unify(prism(outline(profile, frame), dir * length, step), step);
+  });
+}
+
+Solid revolve(const ProfileOn& profile, const Frame& frame, const gp_Ax1& axis, double angle, bool symmetric, bool reverse,
+              EntityId id) {
+  return made("the outline can't be turned about that line", [&] {
+    const std::string step = std::to_string(id);
+    const gp_Ax1 about = reverse ? axis.Reversed() : axis;
+    const double a = angle * geom2d::kPi / 180;
+    const bool full = angle >= 360 - 1e-9;
+    Frame from = frame;
+    if (symmetric && !full) from.axes.Rotate(about, -a / 2);
+    const Profile p = outline(profile, from);
+    // All of it on one side of the axis.
+    const gp_Vec side = gp_Vec(from.axes.Direction()).Crossed(gp_Vec(about.Direction()));
+    double least = 0, most = 0;
+    for (const auto& e : p.edges) {
+      const BRepAdaptor_Curve c(e.edge);
+      for (int i = 0; i <= 32; ++i) {
+        const gp_Pnt q = c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * i / 32);
+        const double d = gp_Vec(about.Location(), q).Dot(side);
+        least = std::min(least, d), most = std::max(most, d);
+      }
+    }
+    if (least < -1e-6 && most > 1e-6) bad("the outline crosses the line it turns about");
+    BRepPrimAPI_MakeRevol op = full ? BRepPrimAPI_MakeRevol(compoundOf(p.faces), about)
+                                    : BRepPrimAPI_MakeRevol(compoundOf(p.faces), about, a);
+    if (!op.IsDone()) bad("the outline can't be turned about that line");
+    return unify(swept(op, p, step, !full), step);
+  });
+}
+
+Solid combine(const Solid& body, const Solid& tool, Result result, EntityId id, Progress* progress) {
+  return made(result == Result::Cut ? "nothing would be left of the body" : "the solids can't be combined", [&] {
+    const std::string step = std::to_string(id);
+    if (result == Result::Add) return boolean<BRepAlgoAPI_Fuse>(body, tool, step, progress);
+    Solid s = result == Result::Cut ? boolean<BRepAlgoAPI_Cut>(body, tool, step, progress)
+                                    : boolean<BRepAlgoAPI_Common>(body, tool, step, progress);
+    const bool empty = subShapes(s.shape(), TopAbs_SOLID).IsEmpty();
+    if (result == Result::Keep && empty) bad("the solids don't overlap");
+    if (result == Result::Cut && !empty) {
+      const double before = volumeOf(body.shape());
+      if (std::abs(before - volumeOf(s.shape())) <= 1e-9 * before) bad("there is nothing to cut: it doesn't reach the body");
+    }
+    return s;
+  });
+}
+
+Solid fillet(const Solid& body, const std::vector<TopoDS_Shape>& edges, double radius, EntityId step, Progress* progress) {
+  return edgeFeature<BRepFilletAPI_MakeFillet>(body, edges, radius, step, progress, "rounded");
+}
+
+Solid chamfer(const Solid& body, const std::vector<TopoDS_Shape>& edges, double distance, EntityId step, Progress* progress) {
+  return edgeFeature<BRepFilletAPI_MakeChamfer>(body, edges, distance, step, progress, "chamfered");
+}
+
+Solid shell(const Solid& body, const std::vector<TopoDS_Shape>& open, double t, EntityId id, Progress* progress) {
+  const std::string failure = "walls of " + number(t) + " mm can't be made here";
+  const std::string step = std::to_string(id);
+  return made(failure.c_str(), [&]() -> Solid {
+    // OCCT can't offset a rounding to nothing. Hollow out the body without those, and keep what is
+    // inside the body as it is.
+    const TopTools_ListOfShape gone = vanishing(body, t);
+    if (gone.IsEmpty()) return thicken(body, open, t, step, failure, progress);
+    BRepAlgoAPI_Defeaturing d;
+    d.SetShape(body.shape());
+    d.AddFacesToRemove(gone);
+    d.Build();
+    checkCancel(progress);
+    if (!d.IsDone() || d.HasErrors()) bad(failure);
+    const Solid plain = carry(d, tidy(d.Shape()), {&body}, step);
+    std::vector<TopoDS_Shape> faces;
+    for (const auto& f : open) {
+      const TopTools_ListOfShape to = d.Modified(f);
+      if (to.IsEmpty() && !d.IsDeleted(f)) faces.push_back(f);
+      for (const TopoDS_Shape& x : to) faces.push_back(x);
+    }
+    if (faces.empty()) bad(failure);
+    const Solid thick = thicken(plain, faces, t, step, failure, progress);
+    Solid s = boolean<BRepAlgoAPI_Common>(body, thick, step, progress);
+    if (!(volumeOf(s.shape()) < volumeOf(body.shape()) * (1 - 1e-9))) bad(failure);
+    return s;
+  });
+}
+
+}  // namespace aiocad::part
