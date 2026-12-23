@@ -47,6 +47,50 @@ for attempt in 1 2; do
   adb -s "$DEV" shell am force-stop "$APP_ID" || true
 done
 
+draft_rc=1
+for attempt in 1 2; do
+  echo "== draft flow test, attempt $attempt" | tee -a "$OUT/emulator-draft-test.log"
+  timeout -k 30 900 flutter test integration_test/draft_flow_test.dart -d "$DEV" --timeout 10m 2>&1 \
+    | tee -a "$OUT/emulator-draft-test.log"
+  draft_rc=${PIPESTATUS[0]}
+  [[ "$draft_rc" == 0 ]] && break
+  adb -s "$DEV" shell am force-stop "$APP_ID" || true
+done
+
+# The plan flow holds the screen at its 2D plan and its 3D preview, with the view's name in a file
+# `aiocad_shot` in its test folder, until that file is gone. The watcher takes the screenshot, then
+# deletes the file. (`flutter test` relays the device's printed output only when the test ends.) The
+# test's folder is under the app's own storage, readable with run-as since this build is debuggable,
+# or under /data/local/tmp.
+: > "$OUT/emulator-plan-test.log"
+shot_watch() {
+  local name
+  while :; do
+    name="$(adb -s "$DEV" shell "find /data/local/tmp -name aiocad_shot -exec cat {} + 2>/dev/null; \
+      run-as $APP_ID find . -name aiocad_shot -exec cat {} + 2>/dev/null" < /dev/null 2>/dev/null | tr -cd 'a-z0-9')"
+    if [[ -n "$name" ]]; then
+      adb -s "$DEV" exec-out screencap -p > "$OUT/plan-$name.png" || true
+      echo "== screenshot plan-$name.png" | tee -a "$OUT/emulator-plan-test.log"
+      adb -s "$DEV" shell "find /data/local/tmp -name aiocad_shot -delete 2>/dev/null; \
+        run-as $APP_ID find . -name aiocad_shot -delete 2>/dev/null" < /dev/null > /dev/null 2>&1 || true
+    fi
+    sleep 0.5
+  done
+}
+rm -f "$OUT"/plan-*.png
+shot_watch &
+shot_watcher=$!
+plan_rc=1
+for attempt in 1 2; do
+  echo "== plan flow test (acceptance test 1), attempt $attempt" | tee -a "$OUT/emulator-plan-test.log"
+  timeout -k 30 900 flutter test integration_test/plan_flow_test.dart -d "$DEV" --timeout 10m \
+    --dart-define=AIOCAD_SCREENSHOTS=true 2>&1 | tee -a "$OUT/emulator-plan-test.log"
+  plan_rc=${PIPESTATUS[0]}
+  [[ "$plan_rc" == 0 ]] && break
+  adb -s "$DEV" shell am force-stop "$APP_ID" || true
+done
+kill "$shot_watcher" 2>/dev/null || true
+
 # Release build, installed once; the variants relaunch it with different debug properties.
 timeout -k 30 900 flutter run --release -d "$DEV" --no-resident > "$OUT/run-release.log" 2>&1 || true
 
@@ -131,6 +175,19 @@ kill_rc=$?
 {
   echo "integration test exit code: $test_rc"
   echo "document flow test exit code: $flow_rc"
+  echo "draft flow test exit code: $draft_rc"
+  echo "plan flow test exit code: $plan_rc"
+  # The plan on a phone: its drawing, then the 3D preview in its place (shaded walls).
+  python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/plan-2d.png"
+  echo "plan-2d: exit $?"
+  python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/plan-3d.png" \
+    --region 0.15,0.3,0.85,0.7 --shaded --min-fraction 0.15 --min-columns 0.3
+  rc3=$?
+  # The two views must differ: the same image twice would be a screen that never changed.
+  if [[ -f "$OUT/plan-2d.png" ]] && cmp -s "$OUT/plan-2d.png" "$OUT/plan-3d.png"; then
+    echo "plan-2d.png and plan-3d.png are the same image"; rc3=1
+  fi
+  echo "plan-3d: exit $rc3"
   echo "kill test exit code: $kill_rc"
   for name in "${VARIANTS[@]}"; do
     python3 -I "$ROOT/tools/ci/check_cube_png.py" "$OUT/screen-$name.png"
@@ -139,5 +196,8 @@ kill_rc=$?
   done
 } 2>&1 | tee "$OUT/summary.txt"
 default_rc=$(sed -n 's/^default: exit //p' "$OUT/summary.txt")
+plan2d_rc=$(sed -n 's/^plan-2d: exit //p' "$OUT/summary.txt")
+plan3d_rc=$(sed -n 's/^plan-3d: exit //p' "$OUT/summary.txt")
 
-[[ "$test_rc" == 0 && "$flow_rc" == 0 && "$kill_rc" == 0 && "$default_rc" == 0 ]]
+[[ "$test_rc" == 0 && "$flow_rc" == 0 && "$draft_rc" == 0 && "$plan_rc" == 0 && "$kill_rc" == 0 && "$default_rc" == 0 \
+   && "$plan2d_rc" == 0 && "$plan3d_rc" == 0 ]]

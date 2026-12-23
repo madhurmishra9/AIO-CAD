@@ -37,8 +37,46 @@ int main(int argc, char** argv) {
   full.set(kDocumentEntity, "units", std::string("ft-in"));
   full.rename(kDocumentEntity, "Seed ⌂");
   full.commit();
+  // Schema 2: one of every drawing entity, a variable and a binding.
+  Document drawing;
+  drawing.begin("seed");
+  const EntityId v = drawing.create("variable", "wall_t");
+  drawing.set(v, "expression", std::string("9\""));
+  const EntityId c = drawing.create("circle");
+  drawing.setExpression(c, "radius", "wall_t * 2");
+  const EntityId pl = drawing.create("polyline");
+  drawing.set(pl, "vertices", Points{{0, 0, 0}, {10, 0, 0.5}, {10, 10, 0}});
+  drawing.set(pl, "closed", true);
+  for (const char* t : {"point", "line", "arc", "ellipse", "spline", "text", "dimension", "dxf_raw"}) drawing.create(t);
+  const EntityId blk = drawing.create("block", "door");
+  const EntityId inBlock = drawing.create("line");
+  drawing.set(inBlock, "owner", Ref{blk});
+  const EntityId ins = drawing.create("insert");
+  drawing.set(ins, "block", Ref{blk});
+  drawing.commit();
+  // Schema 3: a plan (walls, openings, a room, a column, a plot, a north arrow) and a hatch.
+  Document planDoc;
+  planDoc.begin("seed");
+  const EntityId w1 = planDoc.create("wall");
+  const EntityId w2 = planDoc.create("wall");
+  planDoc.set(w2, "start", Point{3000, 0});
+  planDoc.set(w2, "end", Point{3000, 4000});
+  planDoc.set(w2, "justification", std::string("left"));
+  const EntityId door = planDoc.create("opening");
+  planDoc.set(door, "wall", Ref{w1});
+  const EntityId win = planDoc.create("opening");
+  planDoc.set(win, "wall", Ref{w2});
+  planDoc.set(win, "kind", std::string("window"));
+  planDoc.set(win, "sill", 900.0);
+  planDoc.set(planDoc.create("room", "Kitchen"), "label", Point{1500, 2000});
+  for (const char* t : {"column", "plot", "north_arrow"}) planDoc.create(t);
+  const EntityId h = planDoc.create("hatch");
+  planDoc.set(h, "vertices", Points{{0, 0, 0}, {10, 0, 0}, {10, 10, 0}, {0, 10, 0}, {4, 4, 0}, {6, 4, 1}});
+  planDoc.set(h, "loops", Numbers{4, 2});
+  planDoc.set(h, "pattern", std::string("ANSI31"));
+  planDoc.commit();
   int n = 0;
-  for (const Document* d : {&empty, &full}) {
+  for (const Document* d : {&empty, &full, &drawing, &planDoc}) {
     const auto snap = d->snapshotForSave();
     const auto bytes = aiocad::io::serialize(snap);
     write(dir + "/load/seed" + std::to_string(n) + ".aiocad", std::string(bytes.begin(), bytes.end()));

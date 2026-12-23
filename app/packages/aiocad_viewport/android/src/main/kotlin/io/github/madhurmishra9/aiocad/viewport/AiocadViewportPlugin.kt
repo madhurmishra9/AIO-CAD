@@ -6,6 +6,8 @@ import android.os.Looper
 import android.util.Log
 import android.view.Surface
 import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
@@ -45,8 +47,9 @@ private const val TAG = "AIO-CAD"
  * Android glue for the AIO-CAD viewport (ADR-006): a Flutter SurfaceProducer provides the Surface,
  * the engine renders into it directly through a Filament swapchain (zero copy).
  */
-class AiocadViewportPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
+class AiocadViewportPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware {
     private lateinit var channel: MethodChannel
+    private var openedFiles: OpenedFiles? = null
     private lateinit var textures: TextureRegistry
     private val instances = HashMap<Long, Instance>()
 
@@ -60,6 +63,7 @@ class AiocadViewportPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         textures = binding.textureRegistry
         channel = MethodChannel(binding.binaryMessenger, "io.github.madhurmishra9.aiocad/viewport")
         channel.setMethodCallHandler(this)
+        openedFiles = OpenedFiles(binding.binaryMessenger)
         // The engine renders on demand: tell Flutter each time a new image is in the producer,
         // otherwise the Texture keeps showing nothing until something else triggers a Flutter frame.
         NativeBridge.frameListener = { handle -> instances[handle]?.producer?.scheduleFrame() }
@@ -67,9 +71,28 @@ class AiocadViewportPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        openedFiles?.dispose()
+        openedFiles = null
         NativeBridge.frameListener = null
         for (inst in instances.values) release(inst)
         instances.clear()
+    }
+
+    // "Open with" intents reach the activity (OpenedFiles).
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        openedFiles?.attach(binding)
+    }
+
+    override fun onDetachedFromActivityForConfigChanges() {
+        openedFiles?.detach()
+    }
+
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
+        openedFiles?.attach(binding)
+    }
+
+    override fun onDetachedFromActivity() {
+        openedFiles?.detach()
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {

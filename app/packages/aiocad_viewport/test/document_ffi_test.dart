@@ -2,6 +2,7 @@
 // Document model and jobs through dart:ffi. Needs a built core:
 //   AIOCAD_CORE_LIB=$PWD/../../../build/core/libaiocad_core.so flutter test test/document_ffi_test.dart
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -137,7 +138,144 @@ void main() {
         throwsA(isA<AiocadCoreException>()
             .having((e) => e.status, 'status', anyOf(AC_ERR_CANCELLED, AC_ERR_FORMAT))),
       );
-      expect(core.fileSchemaVersion, 1);
+      expect(core.fileSchemaVersion, 3);
+    });
+
+    test('drawing values, variables and expressions', () {
+      final doc = AiocadDocument.create(core);
+      late int pl, c, sp;
+      doc.edit('Draw', () {
+        final v = doc.createEntity('variable', name: 'wall_t');
+        doc.setString(v, 'expression', '9"');
+        pl = doc.createEntity('polyline');
+        doc.setPoints(pl, 'vertices', const [PointW(0, 0), PointW(10, 0, 1), PointW(10, 10)]);
+        doc.setValue(pl, 'closed', true);
+        c = doc.createEntity('circle');
+        doc.setValue(c, 'centre', const Point2(1, 2));
+        doc.setExpression(c, 'radius', 'wall_t / 2');
+        sp = doc.createEntity('spline');
+        doc.setNumbers(sp, 'knots', [0, 0, 0, 0, 3, 3, 3, 3]);
+      });
+      expect(doc.getValue(pl, 'vertices'), const [PointW(0, 0), PointW(10, 0, 1), PointW(10, 10)]);
+      expect(doc.kindOf(pl, 'vertices'), ValueKind.points);
+      expect(doc.getPoint(c, 'centre'), const Point2(1, 2));
+      expect(doc.getNumber(c, 'radius'), closeTo(114.3, 1e-9));
+      expect(doc.getExpression(c, 'radius'), 'wall_t / 2');
+      expect(doc.getNumbers(sp, 'knots').last, 3);
+      expect(() => doc.edit('bad', () => doc.setExpression(c, 'radius', '1 +')), throwsA(isA<AiocadCoreException>()));
+
+      final r = core.evaluate('2*wall_t + 1', document: doc, expect: ExprExpect.length);
+      expect(r.value, closeTo(457.2 + 1, 1e-9)); // bare 1 = 1 mm in a mm document
+      expect(r.lengthDim, 1);
+      expect(core.evaluate("4' 6-1/2\"").value, closeTo(1384.3, 1e-9));
+      expect(
+        () => core.evaluate('2 * walls', document: doc),
+        throwsA(isA<ExpressionError>().having((e) => e.position, 'position', 4)),
+      );
+      expect(core.isValidVariableName('wall_t'), isTrue);
+      expect(core.isValidVariableName('mm'), isFalse);
+      doc.dispose();
+    });
+
+    test('2D edits', () {
+      final doc = AiocadDocument.create(core);
+      late int h, v;
+      doc.edit('L', () {
+        h = doc.createEntity('line');
+        v = doc.createEntity('line');
+        doc.setPoint(v, 'end', const Point2(0, 100));
+      });
+      final arc = doc.fillet(h, const Point2(50, 0), v, const Point2(0, 50), 10);
+      expect(doc.entityType(arc), 'arc');
+      expect(doc.getPoint(h, 'start').x, closeTo(10, 1e-9));
+      final copies = doc.move([h], const Point2(0, 20), copy: true);
+      expect(copies, hasLength(1));
+      expect(doc.undoLabel, 'Copy');
+      final rotated = doc.rotate([copies[0]], math.pi / 2, Point2.zero);
+      expect(doc.getPoint(rotated[0], 'end').x, closeTo(-20, 1e-9));
+      final m = Affine2.mirror(Point2.zero, const Point2(0, 1));
+      expect(m.apply(const Point2(3, 4)).x, closeTo(-3, 1e-12));
+      expect(Affine2.rotate(math.pi / 2, const Point2(1, 1)).apply(const Point2(2, 1)).y, closeTo(2, 1e-12));
+      final o = doc.offset(h, 30, const Point2(50, 40));
+      expect(doc.extend(o, const Point2(15, 30), boundaries: [v]), isTrue);
+      expect(doc.getPoint(o, 'start').x, closeTo(0, 1e-9));
+      final cutter = doc.move([v], const Point2(50, 0), copy: true).single; // x = 50
+      expect(doc.trim(o, const Point2(90, 30), cutters: [cutter]), [o]);
+      expect(doc.getPoint(o, 'end').x, closeTo(50, 1e-9));
+      expect(doc.trim(rotated[0], const Point2(-20, 50), cutters: [o]), isEmpty); // nothing crosses it
+      expect(() => doc.scale([v], 0, Point2.zero), throwsA(isA<AiocadCoreException>()));
+      doc.dispose();
+    });
+
+    test('dimension text follows the units and precision', () {
+      final doc = AiocadDocument.create(core);
+      late int d, a;
+      doc.edit('dims', () {
+        d = doc.createEntity('dimension');
+        doc.setPoints(d, 'points', const [PointW(0, 0), PointW(3822.7, 0), PointW(0, 500)]);
+        a = doc.createEntity('dimension');
+        doc.setString(a, 'kind', 'angular');
+        doc.setPoints(a, 'points', const [PointW(0, 0), PointW(10, 0), PointW(0, 10), PointW(5, 5)]);
+      });
+      expect(doc.dimensionText(d).text, '3822.7');
+      expect(doc.dimensionText(d).value, closeTo(3822.7, 1e-9));
+      expect(doc.dimensionText(a).text, '90\u00B0');
+      doc.edit('units', () {
+        doc.setString(AC_ENTITY_DOCUMENT, 'units', 'ft-in');
+        doc.setInt(AC_ENTITY_DOCUMENT, 'dim_precision', 1);
+      });
+      expect(doc.dimensionText(d).text, '12\'-6.5"');
+      final line = doc.edit('line', () => doc.createEntity('line'));
+      expect(() => doc.dimensionText(line), throwsA(isA<AiocadCoreException>()));
+      doc.dispose();
+    });
+
+    test('DXF import and export', () async {
+      final fixture = File('../../../tests/fixtures/dxf/basic_r12.dxf');
+      final imported = await AiocadDocument.importDxf(core, fixture.path).result;
+      expect(imported.report.version, 'AC1009');
+      expect(imported.report.converted, greaterThan(0));
+      final doc = imported.document;
+      expect(doc.list('line'), isNotEmpty);
+      expect(doc.isDirty, isFalse);
+
+      final out = '${tmp.path}/out.dxf';
+      final written = await doc.exportDxf(out, version: 'AC1015').result;
+      expect(written.version, 'AC1015');
+      expect(written.converted, imported.report.converted);
+      final again = await AiocadDocument.importDxfBytes(core, File(out).readAsBytesSync()).result;
+      expect(again.document.list('line').length, doc.list('line').length);
+      doc.dispose();
+      again.document.dispose();
+
+      await expectLater(
+        AiocadDocument.importDxfBytes(core, Uint8List.fromList('nonsense'.codeUnits)).result,
+        throwsA(isA<AiocadCoreException>().having((e) => e.status, 'status', AC_ERR_FORMAT)),
+      );
+    });
+
+    test('thumbnails are saved and read back without loading', () async {
+      final doc = AiocadDocument.create(core);
+      doc.edit('Add box', () => doc.createEntity('box'));
+      final path = '${tmp.path}/thumb.aiocad';
+      await doc.save(path).result;
+      final png = await AiocadDocument.readThumbnail(core, path).result;
+      expect(png.sublist(1, 4), 'PNG'.codeUnits);
+      doc.dispose();
+      final empty = AiocadDocument.create(core);
+      await empty.save(path).result;
+      expect(await AiocadDocument.readThumbnail(core, path).result, isEmpty);
+      empty.dispose();
+    });
+
+    test('DXF report JSON', () {
+      final r = DxfReport.fromJson(
+          '{"version":"AC1027","converted":3,"kept":{"HATCH":2},"left_out":{"IMAGE":1},"notes":["n"]}');
+      expect(r.keptCount, 2);
+      expect(r.leftOutCount, 1);
+      expect(r.notes, ['n']);
+      expect(r.hasNotice, isTrue);
+      expect(DxfReport.fromJson('{"version":"AC1009","converted":1}').hasNotice, isFalse);
     });
   }, skip: skip);
 }

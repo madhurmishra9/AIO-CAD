@@ -1,8 +1,12 @@
 name: CI
 
 on:
+  # Each commit runs once (owner, 2026-12-22): branch pushes run CI, and a pull request from a
+  # branch of this repository is already covered by that push run, so its jobs are skipped
+  # (the `if:` on each job). Pull requests from forks still run. This also keeps the Actions
+  # cache under GitHub's 10 GB limit: a pull request run keeps its own copy of every cache.
+  # The Flutter SDK isn't cached (it downloads in about a minute) to leave room for OCCT.
   push:
-    branches: ["**"]
   pull_request:
   workflow_dispatch:
 
@@ -16,6 +20,7 @@ env:
 jobs:
   # ---------------------------------------------------------------- Linux: core + app
   linux:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -25,17 +30,52 @@ jobs:
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clang ninja-build pkg-config \
             libc++-dev libc++abi-dev libgtk-3-dev xvfb mesa-vulkan-drivers libvulkan-dev libegl-dev \
-            libgles-dev libx11-dev libclang-dev xdotool x11-apps netpbm
+            libgles-dev libx11-dev libclang-dev xdotool x11-apps netpbm poppler-utils qpdf
       - uses: ./.github/actions/occt
         with: { target: linux }
       - uses: ./.github/actions/engine-deps
         with: { filament-target: linux }
+      - name: LibreDWG (CI only, never shipped) cache
+        uses: actions/cache@v4
+        with:
+          path: .deps/libredwg
+          key: libredwg-${{ hashFiles('third_party/versions.env', 'tools/build_libredwg.sh') }}-${{ runner.os }}
+      - name: LibreDWG's dwg2dxf and test DWG files, an independent reader and a corpus for the DWG tests
+        run: tools/build_libredwg.sh
       - name: Core build + tests (headless Vulkan via lavapipe)
         env: { CC: clang, CXX: clang++ }
         run: |
+          export PATH="$PWD/.deps/libredwg/bin:$PATH"
+          export AIOCAD_DWG_CORPUS="$PWD/.deps/libredwg/test-data"
           cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build/core
           ctest --test-dir build/core --output-on-failure
+          build/core/tests/model/aiocad_model_tests --gtest_filter=Dwg.Corpus | grep '\[ corpus \]' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Benchmarks, 50k-entity draft (lavapipe, a CPU rasteriser) and a 200-wall plan (recorded in the job summary)
+        run: |
+          build/core/tests/aiocad_core_tests --gtest_filter=RenderDraft.FiftyThousandEntities \
+            | grep '\[ benchmark \]' | tee -a "$GITHUB_STEP_SUMMARY"
+          build/core/tests/model/aiocad_model_tests --gtest_filter=PlanAreas.TwoHundredWallsBuildQuickly \
+            | grep '\[ benchmark \]' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: DXF exports read back by an independent reader (ezdxf audit)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ezdxf"
+          "$RUNNER_TEMP/ezdxf/bin/pip" install -q ezdxf==1.4.5
+          "$RUNNER_TEMP/ezdxf/bin/python" -I tools/ci/audit_dxf.py build/core/tests/model/roundtrip_AC10{09,15}.dxf \
+            build/core/tests/capi_export_r12.dxf \
+            --strict build/core/tests/model/roundtrip_AC1027.dxf build/core/tests/model/floorplan_AC1027*.dxf \
+            build/core/tests/model/tables_AC10{27,32}.dxf
+      - name: DXF exports open in LibreCAD (headless dxf2pdf, page must not be blank)
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends librecad poppler-utils
+          tools/ci/librecad_check.sh linux-dxf-evidence build/core/tests/model/roundtrip_*.dxf \
+            build/core/tests/capi_export_r12.dxf build/core/tests/model/floorplan_AC1027.dxf
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-dxf-evidence
+          path: linux-dxf-evidence/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -43,7 +83,7 @@ jobs:
           path: build/core/tests/*.ppm
           if-no-files-found: ignore
       - uses: subosito/flutter-action@v2
-        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable }
       - name: Flutter analyze + unit and shell widget tests (with the built engine)
         working-directory: app
         env:
@@ -71,7 +111,25 @@ jobs:
         run: |
           xvfb-run -a flutter test integration_test/document_flow_test.dart -d linux
           xvfb-run -a flutter test integration_test/document_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
-      - name: Linux app screenshot check (a box on screen, orbit changes it)
+      - name: Linux draft flow (desktop, phone, and no Vulkan driver)
+        working-directory: app
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          xvfb-run -a flutter test integration_test/draft_flow_test.dart -d linux
+          xvfb-run -a flutter test integration_test/draft_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
+          VK_ICD_FILENAMES=/nonexistent/icd.json VK_DRIVER_FILES=/nonexistent/icd.json \
+            xvfb-run -a flutter test integration_test/draft_flow_test.dart -d linux --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+      - name: Linux plan flow, acceptance test 1 (desktop, phone, and no Vulkan driver)
+        working-directory: app
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          xvfb-run -a flutter test integration_test/plan_flow_test.dart -d linux
+          xvfb-run -a flutter test integration_test/plan_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
+          VK_ICD_FILENAMES=/nonexistent/icd.json VK_DRIVER_FILES=/nonexistent/icd.json \
+            xvfb-run -a flutter test integration_test/plan_flow_test.dart -d linux --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+      - name: Linux C++ runtime check (engine errors are reported, not fatal)
+        run: tools/ci/linux_runtime_check.sh app/build/linux/x64/release/bundle linux-evidence
+      - name: Linux app screenshot check (a box, orbit changes it; a drawing; a plan in 2D and in 3D)
         run: tools/ci/linux_screenshot_check.sh app/build/linux/x64/release/bundle linux-evidence
       - name: Linux kill test (kill -9 after the autosave, restart, recover)
         run: tools/ci/linux_kill_test.sh app/build/linux/x64/release/bundle linux-evidence
@@ -89,6 +147,7 @@ jobs:
   # ---------------------------------------------------------------- Model: sanitizers + fuzzing
   # Document model and file format only (no OCCT/Filament), so this job takes a few minutes.
   model-sanitizers:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -97,6 +156,13 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clang libclang-rt-18-dev ninja-build
+      - id: ver
+        run: echo "libdxfrw=$(grep '^LIBDXFRW_LIBRECAD_COMMIT=' third_party/versions.env | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: .deps/libdxfrw
+          key: libdxfrw-${{ steps.ver.outputs.libdxfrw }}
+      - run: tools/fetch_libdxfrw.sh
       - name: Model tests under ASan + UBSan
         env: { CC: clang, CXX: clang++ }
         run: |
@@ -111,17 +177,19 @@ jobs:
             -DAIOCAD_SANITIZE=thread
           cmake --build build/tsan
           ctest --test-dir build/tsan --output-on-failure
-      - name: Fuzz the .aiocad loader (2 min)
+      - name: Fuzz the .aiocad loader, JSON, expressions, DXF import and its references, DWG import, the plan engine and hatch regions (1 min each)
         env: { CC: clang, CXX: clang++ }
         run: |
           cmake -S core -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DAIOCAD_MODEL_ONLY=ON \
             -DAIOCAD_BUILD_TESTS=OFF -DAIOCAD_FUZZ=ON -DAIOCAD_SANITIZE=address,undefined
           cmake --build build/fuzz
           mkdir -p fuzz-out
-          for t in load json; do
+          for t in load json expr dxf dxf_refs dwg plan region; do
             mkdir -p "fuzz-work/$t"
-            build/fuzz/fuzz/aiocad_${t}_fuzz -max_total_time=60 -max_len=65536 -artifact_prefix="fuzz-out/$t-" \
-              "fuzz-work/$t" "core/fuzz/corpus/$t"
+            seeds="core/fuzz/corpus/$t"; len=65536
+            case "$t" in dxf*) seeds=tests/fixtures/dxf; len=262144 ;; dwg) seeds=tests/fixtures/dwg; len=262144 ;; esac
+            build/fuzz/fuzz/aiocad_${t}_fuzz -max_total_time=60 -max_len=$len -artifact_prefix="fuzz-out/$t-" \
+              "fuzz-work/$t" "$seeds"
           done
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -132,6 +200,7 @@ jobs:
 
   # ---------------------------------------------------------------- Android: APK + emulator
   android:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 200
     steps:
@@ -141,7 +210,7 @@ jobs:
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clang ninja-build libc++-dev libc++abi-dev libx11-dev
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: "17" }
+        with: { distribution: temurin, java-version: "17", cache: gradle }
       - name: Android NDK
         run: |
           ndk=$(grep '^ANDROID_NDK_VERSION=' third_party/versions.env | cut -d= -f2)
@@ -155,7 +224,7 @@ jobs:
       - uses: ./.github/actions/engine-deps
         with: { filament-target: android }
       - uses: subosito/flutter-action@v2
-        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable }
       - name: Build APKs
         working-directory: app
         run: |
@@ -192,6 +261,7 @@ jobs:
 
   # ---------------------------------------------------------------- Apple: macOS + iOS build spike
   apple:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-15
     timeout-minutes: 240
     steps:
@@ -210,10 +280,14 @@ jobs:
           cmake -S core -B build/core-macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
           cmake --build build/core-macos
           ctest --test-dir build/core-macos --output-on-failure
+      - name: 50k-entity draft benchmark (recorded in the job summary; Metal)
+        run: |
+          build/core-macos/tests/aiocad_core_tests --gtest_filter=RenderDraft.FiftyThousandEntities \
+            | grep '\[ benchmark \]' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: AIOCADCore.xcframework (macOS, iOS, iOS simulator)
         run: tools/build_apple_framework.sh
       - uses: subosito/flutter-action@v2
-        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable }
       - name: Flutter macOS + iOS builds (Swift Package Manager; no codesign)
         working-directory: app
         run: |
@@ -223,11 +297,18 @@ jobs:
           flutter build ios --simulator
       - name: Integration tests on macOS (Metal)
         working-directory: app
+        # flutter drive, as on the simulator: `flutter test` has reported a passing integration test
+        # on macOS as "no tests ran" (exit 79) too.
         run: |
-          flutter test integration_test/cube_test.dart -d macos
-          flutter test integration_test/document_flow_test.dart -d macos
+          rc=0
+          for t in cube_test document_flow_test draft_flow_test plan_flow_test; do
+            flutter drive --driver=test_driver/integration_test.dart --target=integration_test/$t.dart -d macos \
+              || { rc=1; echo "::error::$t failed on macOS"; }
+          done
+          exit "$rc"
       - name: Integration tests on the iOS simulator
         working-directory: app
+        timeout-minutes: 40  # about 15 normally; a hung simulator would otherwise hold the job for hours
         run: |
           udid="$(xcrun simctl list devices available --json | python3 -I -c '
           import json, sys
@@ -236,8 +317,45 @@ jobs:
                      for d in devices[runtime] if d["name"].startswith("iPhone")))')"
           echo "simulator $udid"
           xcrun simctl bootstatus "$udid" -b
-          flutter test integration_test/document_flow_test.dart -d "$udid"
-          flutter test integration_test/cube_test.dart -d "$udid"
+          # flutter drive, not flutter test: on the simulator `flutter test` reports a passing
+          # integration test as "no tests ran" (exit 79).
+          # The app's own log and any crash report are printed if a test fails.
+          xcrun simctl spawn "$udid" log stream --style compact --level debug \
+            --predicate 'process == "Runner"' > "$RUNNER_TEMP/simulator.log" 2>&1 &
+          logger=$!
+          rc=0
+          # The viewport is unavailable in the simulator (KNOWN_GAPS G25): the tests expect that.
+          # A launch can hang in the simulator before the app starts (seen once, with nothing logged
+          # for 34 minutes): each run gets 10 minutes, and a run that timed out is tried once more.
+          # A test that fails is not retried.
+          drive() {
+            rm -f "$RUNNER_TEMP/drive_timeout"
+            flutter drive --driver=test_driver/integration_test.dart --target=integration_test/$1.dart -d "$udid" \
+              --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true &
+            local pid=$!
+            ( sleep 600; touch "$RUNNER_TEMP/drive_timeout"; kill "$pid" 2>/dev/null ) &
+            local watchdog=$!
+            wait "$pid"; local r=$?
+            kill "$watchdog" 2>/dev/null || true
+            return "$r"
+          }
+          for t in document_flow_test draft_flow_test plan_flow_test cube_test; do
+            drive "$t" && continue
+            if [ -f "$RUNNER_TEMP/drive_timeout" ]; then
+              echo "::warning::$t timed out on the iOS simulator; trying once more"
+              drive "$t" && continue
+            fi
+            rc=1; echo "::error::$t failed on the iOS simulator"
+          done
+          kill "$logger" || true
+          if [ "$rc" != 0 ]; then
+            echo "--- simulator log (Runner, last 400 lines)"
+            grep -vE "CoreAnalytics|RunningBoard|BackBoard|UIKitCore.*(gesture|scene)" "$RUNNER_TEMP/simulator.log" | tail -400
+            for f in $(ls -t ~/Library/Logs/DiagnosticReports/Runner* 2>/dev/null | head -2); do
+              echo "--- crash report $f"; head -c 60000 "$f"
+            done
+          fi
+          exit "$rc"
       - name: Flutter macOS build with CocoaPods (fallback path)
         working-directory: app
         run: |
@@ -247,6 +365,7 @@ jobs:
 
   # ---------------------------------------------------------------- Windows: core + app build
   windows:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-2025
     timeout-minutes: 240
     defaults:
@@ -271,7 +390,7 @@ jobs:
           AIOCAD_EXPECT_NO_VULKAN=1 build/core/tests/aiocad_core_tests.exe --gtest_filter=NoVulkan.ViewportFailsSoftly
 
       - uses: subosito/flutter-action@v2
-        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable }
       - name: Flutter Windows build
         working-directory: app
         run: |
@@ -283,3 +402,5 @@ jobs:
         run: |
           flutter test integration_test/cube_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
           flutter test integration_test/document_flow_test.dart -d windows
+          flutter test integration_test/draft_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+          flutter test integration_test/plan_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true

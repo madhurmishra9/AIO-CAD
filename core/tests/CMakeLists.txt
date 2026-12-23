@@ -10,13 +10,17 @@ FetchContent_MakeAvailable(googletest)
 
 add_executable(aiocad_core_tests
   geom_test.cpp
+  geom2d_occt_test.cpp
   capi_test.cpp
   document_capi_test.cpp
   job_capi_test.cpp
+  plan_capi_test.cpp
   $<$<BOOL:${AIOCAD_WITH_RENDER}>:render_test.cpp>
   $<$<BOOL:${AIOCAD_WITH_RENDER}>:render_document_test.cpp>
+  $<$<BOOL:${AIOCAD_WITH_RENDER}>:render_draft_test.cpp>
 )
-target_link_libraries(aiocad_core_tests PRIVATE aiocad_geom aiocad_core GTest::gtest_main)
+target_link_libraries(aiocad_core_tests PRIVATE aiocad_geom aiocad_geom2d aiocad_core GTest::gtest_main)
+target_include_directories(aiocad_core_tests SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/../third_party/nlohmann_json")
 target_compile_definitions(aiocad_core_tests PRIVATE
   AIOCAD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}"
   AIOCAD_FIXTURES_DIR="${PROJECT_SOURCE_DIR}/../tests/fixtures"

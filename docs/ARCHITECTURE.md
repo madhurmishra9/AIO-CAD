@@ -1,12 +1,16 @@
 # AIO-CAD architecture
 
-Status: M1 (skeleton). This document describes what exists **now** and the intended shape. Sections marked *(planned)* aren't built yet.
+Status: M3 (Plan mode). This document describes what exists **now** and the intended shape. Sections marked *(planned)* aren't built yet.
 
 ## Layers
 
 ```
 ┌────────────────────────────── Flutter app (app/) ──────────────────────────────┐
-│  lib/src/ui/        start screen, document screen (adaptive), panels, About    │
+│  lib/src/ui/        start screen, document screen (adaptive), panels, dialogs  │
+│                     (DXF/DWG report, PDF export), About                        │
+│  lib/src/draft/     Draft tools, command line, snaps overlay, grips (M2)       │
+│  lib/src/plan/      Plan tools: walls, openings, rooms, site, furniture,       │
+│                     the 3D preview with Orbit/Walk (M3)                        │
 │  lib/src/model/     Workspace (open documents) → DocumentSession (one each)    │
 │  lib/src/services/  recent files, recovery store, file dialogs, app storage    │
 │  lib/l10n/          ARB strings (gen-l10n)                                     │
@@ -21,17 +25,27 @@ Status: M1 (skeleton). This document describes what exists **now** and the inten
 ├──────────────────────── C ABI: bindings/aiocad_core.h ────────────────────────┤
 │  ac_* functions, opaque handles, int32 status codes, no exceptions             │
 ├──────────────────────── aiocad_core (core/, C++20) ───────────────────────────┤
-│  document/ entities, schema validation, transactions, undo/redo, listeners     │
-│  io/       .aiocad zip read/write, crash-safe save, schema upgrades            │
+│  document/ entities, schema 3 types, transactions, undo/redo, listeners        │
+│  expr/     expressions with units, variables, dependency order (M2)            │
+│  geom2d/   2D curves, intersections, edits (trim, extend, offset, fillet),     │
+│            regions (M2)                                                        │
+│  draw2d/   drawing entities → strokes and fills: line types, stroke fonts,     │
+│            dimensions, hatch patterns; spatial index, snaps (M2–M3)            │
+│  plan/     walls → outlines and joins, openings, rooms and areas, automatic    │
+│            dimensions, 3D meshes, walk collision, Plan to Draft (M3)           │
+│  io/       .aiocad files, crash-safe save, thumbnails; DXF and DWG (libdxfrw), │
+│            PDF                                                                 │
 │  jobs/     worker pool, progress, cooperative cancel                           │
 │  geom/     OCCT wrappers: shapes, meshing, STEP I/O        (static aiocad_geom)│
-│  render/   Filament viewport (own render thread), DocumentView, Vulkan probe   │
+│  render/   Filament viewport (own render thread), DocumentView (3D boxes,      │
+│            2D drawings, plan meshes), Vulkan probe                             │
 │  capi/     ABI implementation, error translation                               │
-│  sketch/ solver/ commands for Draft, Plan, Part     (planned M2+)              │
+│  sketch/ solver/ (constraints, M4)   Part modelling (M5)        (planned)      │
 ├─────────────────────────────── third party ────────────────────────────────────┤
 │  OCCT 7.9.3 (shared; static inside AIOCADCore.framework on Apple)              │
-│  Filament 1.82.0 (static)   miniz, nlohmann/json (vendored)                    │
-│  PlaneGCS or libslvs (M4)   GoogleTest (tests only)                            │
+│  Filament 1.82.0 (static)   miniz, nlohmann/json, Clipper2, earcut (vendored)  │
+│  libdxfrw (LibreCAD's fork, fetched and pinned)   GoogleTest (tests only)      │
+│  PlaneGCS or libslvs (M4)                                                      │
 └────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -64,16 +78,35 @@ Materials are compiled at build time (`tools/build_materials.sh` → `core/tools
 | Windows | `aiocad_core.dll` (built inside the Flutter runner's CMake) and the OCCT DLLs next to the exe |
 | Linux bundle `lib/` | `libaiocad_core.so`, `libaiocad_viewport_plugin.so`, `libTK*.so*`, `libc++.so.1`, `libc++abi.so.1` (+`libunwind.so.1` if the toolchain needs it) |
 
-The Linux core is built with clang + libc++ (Filament's prebuilts require it). The Flutter runner and the GTK plugin use the system C++ runtime and talk to the core only through the C ABI.
+The Linux core is built with clang + libc++ (Filament's prebuilts require it). The Flutter runner and the GTK plugin use the system C++ runtime and talk to the core only through the C ABI. All of them share one process symbol scope, though, and libstdc++ and libc++abi define the same Itanium ABI names (`__cxa_throw`, the personality routine, `std::exception_ptr`). So the runner links libc++abi and libc++ as its first dependencies, and every C++ exception, the engine's and the runner's, goes through libc++abi.
 
-## Document model (M1)
+## Document model (M1, schema 3 since M3)
 
 - **Entities:** a `Document` holds entities by 64-bit id. Ids are monotonic, never reused, and saved in the file. Each entity has a type, a name and typed properties: number with a unit kind, int, bool, string, colour, and ref. Each type's schema validates them (`core/src/document/schema.cpp`). M1 types: `document` (units, current layer), `layer` (visible, locked, colour) and `box` (width, depth, height, x, y, z in mm, layer, colour; 0 means "by layer").
 - **Transactions:** every change is a transaction of before/after entity snapshots, so one undo/redo mechanism serves every entity type. A label names it in the UI. A revision counter and the changed ids drive listeners: the viewport's `DocumentView`, and Dart's `AiocadDocument.changes`.
-- **Files (ADR-013):** `.aiocad` is a zip of `manifest.json` (`format`, `schema`) and `document.json`, with `thumb.png` and `shapes/` reserved. The loader treats every file as untrusted, with size limits, schema checks and reference validation, and migrates older schemas through an upgrade chain. Saves are crash-safe (temp file, fsync, rename, fsync of the directory; `MoveFileEx` on Windows). A libFuzzer job fuzzes the loader.
+- **Files (ADR-013):** `.aiocad` is a zip of `manifest.json` (`format`, `schema`) and `document.json`, plus an optional `thumb.png` drawn on the CPU at save (start-screen thumbnails), with `shapes/` reserved. The loader treats every file as untrusted, with size limits, schema checks and reference validation, and migrates older schemas through an upgrade chain. Saves are crash-safe (temp file, fsync, rename, fsync of the directory; `MoveFileEx` on Windows). Where the folder refuses new files but the file is writable (the macOS sandbox grants only the chosen file), the temp file goes to the user's temporary folder and is renamed over the target; if that is refused too, the file is overwritten in place. A libFuzzer job fuzzes the loader.
 - **App side:**
   - `Workspace` holds the open documents. A `DocumentSession` adds a title, path, selection and recovery key to an `AiocadDocument`, and makes every edit one labelled transaction.
   - Autosave writes each changed document into the recovery store every 30 s and when the app is paused or hidden. Start-up offers copies that are newer than their files.
   - Desktops open and save anywhere through system dialogs. Phones and tablets keep documents in app storage and import or export copies (G20).
 
-`tests/fixtures/one_box.aiocad` is a schema 1 file that must keep loading. The Linux CI screenshot checks open it.
+`tests/fixtures/one_box.aiocad` is a schema 1 file and `schema2_drawing.aiocad` a schema 2 file; both must keep loading. The Linux CI screenshot checks open `one_box.aiocad`, a DXF fixture and `tests/fixtures/plan/house_20x30.aiocad`, the plan flow test's house (regenerated with `--dart-define=AIOCAD_SAVE_PLAN_TO=…`).
+
+## Drafting (M2)
+
+- Drawing entities (lines, arcs, circles, polylines, splines, ellipses, text, dimensions, hatches, blocks and inserts) are document entities like any other: one undo mechanism, one file format. Lengths and angles can be expressions over named variables (`expr/`, ADR-018; the 2D model is ADR-017); the core re-evaluates dependants in order after every change.
+- `draw2d` turns entities into strokes and fills once per change; the renderer draws them in one Filament scene, and the same strokes feed picking, snaps (spatial index), thumbnails and PDF. Text uses stroke fonts (ADR-007 amendment, G22).
+- Tools live in Dart (`lib/src/draft`): a tool receives points, values and options from the command line, taps or the mouse, previews in a Flutter overlay, and commits one transaction through the session.
+
+## Plans (M3, ADR-019)
+
+- Plan objects are **semantic**: `wall`, `opening`, `room`, `column`, `plot`, `north_arrow` store what was chosen (a wall from here to there, `wall_ext` thick). `plan::build` derives the geometry after every change: wall outlines with their joins (Clipper2 unions), openings cut into them, enclosed spaces and their areas (carpet, built-up), the schedule. Derived geometry is never saved and never in the undo history.
+- The same derived plan feeds the 2D symbols (`plan/drawing`), the automatic dimensions, the 3D preview meshes (earcut for slabs, `plan/mesh`) and the walk camera's collision (`plan/walk`).
+- **Plan to Draft** (`plan/to_drawing`) converts plan objects into ordinary drawing entities on `A-…` layers. *Export as drawing*, DXF, DWG and PDF export of a plan, and the plan's thumbnail all go through it, so other programs see lines, hatches, text and dimensions.
+
+## Interchange (M2–M3)
+
+- **DXF and DWG** go through libdxfrw (ADR-016, ADR-005). One reader maps libdxfrw's entities onto ours; DXF records we don't model are kept as `dxf_raw` (with their handles remapped on export) and written back to DXF (G26, G27). The writer is one template over libdxfrw's DXF and DWG writers. DWG export is experimental and keeps nothing raw (G6, G29).
+- **PDF** (`io/pdf`) writes vector pages at a chosen paper size and scale from the same strokes and fills as the screen, with an optional room schedule (G35).
+- Every importer treats its input as untrusted: size limits, and libFuzzer targets (`core/fuzz`) run with ASan/UBSan in CI. Imports run in the app's process, after an autosave of every open document (G30).
+- CI checks exports with independent readers: ezdxf's audit and LibreCAD for DXF, LibreDWG's `dwg2dxf` for DWG, and qpdf and poppler for PDF.

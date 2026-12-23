@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
+import '../model/units.dart';
 import '../model/workspace.dart';
 
 void showError(BuildContext context, Object error) {
@@ -202,3 +203,135 @@ Future<RgbaColour?> pickColour(BuildContext context, {required RgbaColour curren
     ),
   );
 }
+
+/// Asks for a text and its height (the Text tool). The height is an expression in the
+/// document's units.
+Future<({String text, double height})?> showTextDialog(BuildContext context, DocumentSession s, double height) {
+  final l = AppLocalizations.of(context);
+  final text = TextEditingController();
+  final h = TextEditingController(text: formatLength(height, s.units));
+  String? error;
+  return showDialog<({String text, double height})>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) {
+        void done() {
+          try {
+            final v = AiocadCore.instance!.evaluate(h.text, document: s.document, expect: ExprExpect.length).value;
+            if (!(v > 0)) throw const ExpressionError('the height must be more than zero', -1);
+            Navigator.of(context).pop((text: text.text, height: v));
+          } on ExpressionError catch (e) {
+            setState(() => error = e.message);
+          }
+        }
+
+        return AlertDialog(
+          title: Text(l.textDialogTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                key: const Key('textField'),
+                controller: text,
+                autofocus: true,
+                minLines: 1,
+                maxLines: 5,
+                decoration: InputDecoration(labelText: l.textField),
+              ),
+              TextField(
+                key: const Key('textHeight'),
+                controller: h,
+                decoration: InputDecoration(labelText: l.textHeight, errorText: error),
+                onSubmitted: (_) => done(),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l.cancel)),
+            FilledButton(key: const Key('textOk'), onPressed: done, child: Text(l.ok)),
+          ],
+        );
+      },
+    ),
+  ).whenComplete(() {
+    text.dispose();
+    h.dispose();
+  });
+}
+
+/// The Hatch tool's fill: solid or a pattern, with the pattern's scale and angle.
+Future<HatchFill?> showHatchDialog(BuildContext context, HatchFill current) {
+  final l = AppLocalizations.of(context);
+  final patterns = AiocadCore.instance!.hatchPatterns();
+  var pattern = current.pattern;
+  final scale = TextEditingController(text: _plain(current.scale));
+  final angle = TextEditingController(text: _plain(current.angle));
+  String? error;
+  return showDialog<HatchFill>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) {
+        void done() {
+          final s = double.tryParse(scale.text.trim());
+          final a = double.tryParse(angle.text.trim().replaceAll('°', ''));
+          if (s == null || !(s > 0) || a == null) {
+            setState(() => error = l.hatchScalePositive);
+            return;
+          }
+          Navigator.of(context).pop(HatchFill(pattern: pattern, scale: s, angle: a));
+        }
+
+        return AlertDialog(
+          title: Text(l.hatchDialogTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                key: const Key('hatchPattern'),
+                initialValue: pattern,
+                decoration: InputDecoration(labelText: l.hatchPattern),
+                items: [
+                  DropdownMenuItem(value: 'SOLID', child: Text(l.hatchSolidOption)),
+                  for (final p in patterns) DropdownMenuItem(value: p.name, child: Text(p.name)),
+                ],
+                onChanged: (v) => setState(() {
+                  if (v == null) return;
+                  pattern = v;
+                  // A new pattern starts at the scale that suits it.
+                  for (final p in patterns) {
+                    if (p.name == v) scale.text = _plain(p.suggestedScale);
+                  }
+                }),
+              ),
+              if (pattern != 'SOLID') ...[
+                TextField(
+                  key: const Key('hatchScale'),
+                  controller: scale,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(labelText: l.hatchScale, errorText: error),
+                  onSubmitted: (_) => done(),
+                ),
+                TextField(
+                  key: const Key('hatchAngle'),
+                  controller: angle,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                  decoration: InputDecoration(labelText: l.hatchAngle, suffixText: '°'),
+                  onSubmitted: (_) => done(),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l.cancel)),
+            FilledButton(key: const Key('hatchOk'), onPressed: done, child: Text(l.ok)),
+          ],
+        );
+      },
+    ),
+  ).whenComplete(() {
+    scale.dispose();
+    angle.dispose();
+  });
+}
+
+String _plain(double v) => v.toStringAsFixed(6).replaceFirst(RegExp(r'\.?0+$'), '');

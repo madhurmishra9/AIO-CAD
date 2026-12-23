@@ -43,6 +43,12 @@ class FakeFileDialogs implements FileDialogs {
     exported[suggestedName] = bytes;
     return true;
   }
+
+  @override
+  Future<bool> exportFile(String fileName, Uint8List bytes) async {
+    exported[fileName] = bytes;
+    return true;
+  }
 }
 
 /// A temporary root with `recovery/` and `documents/`. Reuse [root] to "restart" the app.

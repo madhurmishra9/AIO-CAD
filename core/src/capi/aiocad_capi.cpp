@@ -2,6 +2,7 @@
 // C ABI implementation (ADR-002). Every function catches all exceptions and converts them.
 #include "aiocad_core.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <exception>
@@ -161,6 +162,8 @@ int32_t ac_viewport_fit_all(ac_viewport* vp) {
 int32_t ac_viewport_wait_idle(ac_viewport* vp, int32_t timeout_ms) {
   if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
   if (!vp->view) return AC_OK;
+  // Camera changes still queued may ask the view to regenerate curves: let them run first.
+  if (int32_t rc = guarded([&] { vp->impl->flush(); }); rc != AC_OK) return rc;
   const auto timeout = timeout_ms < 0 ? std::chrono::hours(24 * 365) : std::chrono::milliseconds(timeout_ms);
   return vp->view->waitIdle(std::chrono::duration_cast<std::chrono::milliseconds>(timeout))
              ? AC_OK
@@ -176,6 +179,143 @@ int32_t ac_viewport_orbit(ac_viewport* vp, float yaw_deg, float pitch_deg) {
 int32_t ac_viewport_zoom(ac_viewport* vp, float factor) {
   if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
   return guarded([&] { vp->impl->zoom(factor); });
+}
+
+int32_t ac_viewport_set_mode_2d(ac_viewport* vp, int32_t on) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  return guarded([&] { vp->impl->setMode2D(on != 0); });
+}
+
+int32_t ac_viewport_pan(ac_viewport* vp, float dx, float dy) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  return guarded([&] { vp->impl->pan(dx, dy); });
+}
+
+int32_t ac_viewport_zoom_at(ac_viewport* vp, float factor, float px, float py) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  return guarded([&] { vp->impl->zoomAt(factor, px, py); });
+}
+
+int32_t ac_viewport_set_view_2d(ac_viewport* vp, double cx, double cy, double mmPerPixel) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  return guarded([&] { vp->impl->setView2D(cx, cy, mmPerPixel); });
+}
+
+int32_t ac_viewport_walk_begin(ac_viewport* vp) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] { vp->view->walkBegin(); });
+}
+
+int32_t ac_viewport_walk(ac_viewport* vp, double forward_mm, double right_mm, double turn_deg, double look_deg) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] { vp->view->walk(forward_mm, right_mm, turn_deg, look_deg); });
+}
+
+int32_t ac_viewport_walk_end(ac_viewport* vp) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  if (!vp->view) return AC_OK;
+  return guarded([&] { vp->view->walkEnd(); });
+}
+
+int32_t ac_viewport_get_walk(const ac_viewport* vp, ac_walk* out) {
+  if (!vp || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  *out = ac_walk{};
+  if (!vp->view) return AC_OK;
+  return guarded([&] {
+    const auto w = vp->view->walkState();
+    *out = ac_walk{w.active ? 1 : 0, w.x, w.y, w.z, w.yaw, w.pitch};
+  });
+}
+
+int32_t ac_viewport_get_view_2d(const ac_viewport* vp, ac_view_2d* out) {
+  if (!vp || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return guarded([&] {
+    const aiocad::render::View2D v = vp->impl->view2d();
+    *out = ac_view_2d{};
+    out->cx = v.cx;
+    out->cy = v.cy;
+    out->mm_per_pixel = v.mmPerPixel;
+    out->grid_minor = v.gridMinor;
+    out->width = v.width;
+    out->height = v.height;
+    out->active = v.active ? 1 : 0;
+    out->seq = v.seq;
+  });
+}
+
+int32_t ac_viewport_set_grid(ac_viewport* vp, int32_t on) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  return guarded([&] { vp->impl->setGrid(on != 0); });
+}
+
+int32_t ac_viewport_set_pixel_ratio(ac_viewport* vp, float ratio) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  return guarded([&] { vp->impl->setPixelRatio(ratio); });
+}
+
+int32_t ac_viewport_pick(ac_viewport* vp, double x, double y, double tolerance, uint64_t* out_id) {
+  if (!vp || !out_id) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  if (!(tolerance >= 0) || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(tolerance)) {
+    return fail(AC_ERR_INVALID_ARGUMENT, "bad pick point or tolerance");
+  }
+  return guarded([&] { *out_id = vp->view->pick(x, y, tolerance); });
+}
+
+int32_t ac_viewport_pick_box(ac_viewport* vp, double x0, double y0, double x1, double y1, int32_t crossing,
+                             uint64_t* out_ids, size_t capacity, size_t* out_count) {
+  if (!vp || !out_count) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  if (!std::isfinite(x0) || !std::isfinite(y0) || !std::isfinite(x1) || !std::isfinite(y1)) {
+    return fail(AC_ERR_INVALID_ARGUMENT, "bad box");
+  }
+  return guarded([&] {
+    aiocad::geom2d::Box2 box;
+    box.add(aiocad::geom2d::Vec2{x0, y0});
+    box.add(aiocad::geom2d::Vec2{x1, y1});
+    const auto ids = vp->view->pickBox(box, crossing != 0);
+    if (out_ids) std::copy_n(ids.begin(), std::min(capacity, ids.size()), out_ids);
+    *out_count = ids.size();
+  });
+}
+
+int32_t ac_viewport_snap(ac_viewport* vp, double x, double y, double aperture, uint32_t kinds, int32_t has_from,
+                         double fx, double fy, double grid, ac_snap* out) {
+  if (!vp || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  if (!std::isfinite(x) || !std::isfinite(y) || !(aperture >= 0) || !std::isfinite(aperture) || !std::isfinite(grid) ||
+      (has_from && (!std::isfinite(fx) || !std::isfinite(fy)))) {
+    return fail(AC_ERR_INVALID_ARGUMENT, "bad snap query");
+  }
+  return guarded([&] {
+    aiocad::draw2d::SnapQuery q;
+    q.cursor = {x, y};
+    q.aperture = aperture;
+    q.kinds = kinds & aiocad::draw2d::kSnapAll;
+    if (has_from) q.from = aiocad::geom2d::Vec2{fx, fy};
+    q.grid = grid;
+    const auto r = vp->view->snap(q);
+    *out = ac_snap{};
+    out->x = r.point.x;
+    out->y = r.point.y;
+    out->kind = r.kind;
+    out->id = r.id;
+    out->id2 = r.id2;
+  });
+}
+
+int32_t ac_viewport_set_selection(ac_viewport* vp, const uint64_t* ids, size_t count) {
+  if (!vp || (count && !ids)) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] { vp->view->setSelection(std::vector<uint64_t>(ids, ids + count)); });
+}
+
+int32_t ac_viewport_set_hover(ac_viewport* vp, uint64_t id) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] { vp->view->setHover(id); });
 }
 
 int32_t ac_viewport_request_frame(ac_viewport* vp) {
@@ -223,6 +363,32 @@ int32_t ac_viewport_fit_all(ac_viewport*) { return fail(AC_ERR_RENDER, "built wi
 int32_t ac_viewport_wait_idle(ac_viewport*, int32_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_orbit(ac_viewport*, float, float) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_zoom(ac_viewport*, float) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_set_mode_2d(ac_viewport*, int32_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_pan(ac_viewport*, float, float) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_zoom_at(ac_viewport*, float, float, float) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_set_view_2d(ac_viewport*, double, double, double) {
+  return fail(AC_ERR_RENDER, "built without rendering");
+}
+int32_t ac_viewport_get_view_2d(const ac_viewport*, ac_view_2d*) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_walk_begin(ac_viewport*) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_walk(ac_viewport*, double, double, double, double) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_walk_end(ac_viewport*) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_get_walk(const ac_viewport*, ac_walk*) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_set_grid(ac_viewport*, int32_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_set_pixel_ratio(ac_viewport*, float) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_pick(ac_viewport*, double, double, double, uint64_t*) {
+  return fail(AC_ERR_RENDER, "built without rendering");
+}
+int32_t ac_viewport_pick_box(ac_viewport*, double, double, double, double, int32_t, uint64_t*, size_t, size_t*) {
+  return fail(AC_ERR_RENDER, "built without rendering");
+}
+int32_t ac_viewport_snap(ac_viewport*, double, double, double, uint32_t, int32_t, double, double, double, ac_snap*) {
+  return fail(AC_ERR_RENDER, "built without rendering");
+}
+int32_t ac_viewport_set_selection(ac_viewport*, const uint64_t*, size_t) {
+  return fail(AC_ERR_RENDER, "built without rendering");
+}
+int32_t ac_viewport_set_hover(ac_viewport*, uint64_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_request_frame(ac_viewport*) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_render_sync(ac_viewport*) { return fail(AC_ERR_RENDER, "built without rendering"); }
 uint64_t ac_viewport_frame_count(const ac_viewport*) { return 0; }

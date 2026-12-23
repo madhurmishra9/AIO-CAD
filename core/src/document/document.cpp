@@ -3,9 +3,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <set>
 
 #include "error.h"
+#include "expr/expr.h"
 
 namespace aiocad::doc {
 
@@ -61,7 +63,34 @@ bool validUtf8(std::string_view s) {
 }
 
 std::string describe(const Entity& e) {
+  if (e.name.empty()) return e.type + " #" + std::to_string(e.id);
   return e.type + " '" + e.name + "' (#" + std::to_string(e.id) + ")";
+}
+
+std::string fmt(double x) {
+  std::string s = std::to_string(x);
+  while (s.size() > 1 && s.back() == '0') s.pop_back();
+  if (!s.empty() && s.back() == '.') s.pop_back();
+  return s;
+}
+
+void checkBounds(const Entity& e, const PropSpec& ps, double x) {
+  if (ps.minInclusive && x < *ps.minInclusive) invalid(describe(e) + ": '" + ps.name + "' must be at least " + fmt(*ps.minInclusive));
+  if (ps.maxInclusive && x > *ps.maxInclusive) invalid(describe(e) + ": '" + ps.name + "' must be at most " + fmt(*ps.maxInclusive));
+}
+
+void checkPoint(const Entity& e, const PropSpec& ps, double x, double y) {
+  if (!std::isfinite(x) || !std::isfinite(y)) invalid(describe(e) + ": '" + ps.name + "' must be finite");
+  if (std::fabs(x) > kMaxLength || std::fabs(y) > kMaxLength) invalid(describe(e) + ": '" + ps.name + "' is too far out");
+}
+
+expr::Expect expectFor(const PropSpec& ps) {
+  switch (ps.unit) {
+    case Unit::Length: return expr::Expect::Length;
+    case Unit::Angle: return expr::Expect::Angle;
+    case Unit::None: break;
+  }
+  return expr::Expect::Number;
 }
 
 }  // namespace
@@ -211,6 +240,7 @@ std::optional<Entity> Document::getPending(EntityId id) const {
 
 Entity& Document::touch(EntityId id) {
   if (!pending_) throw Error(ErrorKind::State, "no open transaction");
+  pending_->edited.insert(id);
   auto it = pending_->touched.find(id);
   if (it != pending_->touched.end()) {
     if (!it->second) throw Error(ErrorKind::NotFound, "entity #" + std::to_string(id) + " was removed");
@@ -231,8 +261,10 @@ EntityId Document::create(std::string_view type, std::string name) {
 
   std::shared_lock lock(mutex_);
   const EntityId id = nextId_;
-  if (name.empty()) {
-    // "Box 3": the first number not used by an entity of the same type.
+  if (name.empty() && !t->drawable2d && !t->plan) {
+    // "Box 3": the first number not used by an entity of the same type. Drawing entities stay
+    // unnamed, as in DXF (a drawing has tens of thousands; the UI labels them by type and id), and
+    // so do plan objects (a room is named by the user).
     std::set<std::string> used;
     for (const auto& [eid, e] : entities_) {
       if (const Entity* m = lookup(eid); m && m->type == t->name) used.insert(m->name);
@@ -249,7 +281,7 @@ EntityId Document::create(std::string_view type, std::string name) {
   // Refs without a default point at the document's current layer.
   for (auto& [pname, v] : e.props) {
     const PropSpec* ps = t->prop(pname);
-    if (ps->kind == ValueKind::Ref && std::get<Ref>(v).id == kNoEntity && ps->refType == "layer") {
+    if (ps->kind == ValueKind::Ref && std::get<Ref>(v).id == kNoEntity && ps->refType == "layer" && !ps->nullable) {
       const Entity* d = lookup(kDocumentEntity);
       v = d->props.at("current_layer");
     }
@@ -271,6 +303,24 @@ void Document::set(EntityId id, std::string_view prop, Value value) {
                                                 kindName(kindOf(value)));
   }
   e.props[ps->name] = std::move(value);
+  e.exprs.erase(ps->name);  // a typed value replaces an expression
+}
+
+void Document::setExpression(EntityId id, std::string_view prop, std::string text) {
+  std::lock_guard edit(editMutex_);
+  Entity& e = touch(id);
+  const TypeSpec* t = findType(e.type);
+  const PropSpec* ps = t ? t->prop(prop) : nullptr;
+  if (!ps) throw Error(ErrorKind::NotFound, describe(e) + " has no property '" + std::string(prop) + "'");
+  if (ps->kind != ValueKind::Number) {
+    throw Error(ErrorKind::InvalidArgument, "only number properties can hold an expression ('" + ps->name + "')");
+  }
+  if (text.empty()) {
+    e.exprs.erase(ps->name);
+    return;
+  }
+  (void)expr::variablesIn(text);  // syntax check now; the value is computed on commit
+  e.exprs[ps->name] = std::move(text);
 }
 
 void Document::rename(EntityId id, std::string name) {
@@ -291,6 +341,212 @@ void Document::abort() {
   pending_.reset();
 }
 
+void Document::resolveExpressions(Pending& p) const {
+  // Callers hold editMutex_, and every writer of entities_ does too, so reading it is safe here.
+  auto find = [&](EntityId id) -> const Entity* {
+    auto it = p.touched.find(id);
+    if (it != p.touched.end()) return it->second ? &*it->second : nullptr;
+    auto c = entities_.find(id);
+    return c == entities_.end() ? nullptr : &c->second;
+  };
+  auto touchP = [&](EntityId id) -> Entity& {
+    auto it = p.touched.find(id);
+    if (it != p.touched.end()) return *it->second;
+    return *p.touched.emplace(id, entities_.at(id)).first->second;
+  };
+
+  // Anything to do? Variables, units or bindings changed (a removed variable counts).
+  bool trigger = false;
+  for (const auto& [id, pe] : p.touched) {
+    const Entity* old = nullptr;
+    if (auto c = entities_.find(id); c != entities_.end()) old = &c->second;
+    if (pe && (pe->type == "variable" || id == kDocumentEntity || !pe->exprs.empty())) trigger = true;
+    if (old && old->type == "variable") trigger = true;
+  }
+  if (!trigger) return;
+
+  // Variables by name, merged view.
+  std::map<std::string, EntityId, std::less<>> vars;
+  auto collect = [&](EntityId id) {
+    const Entity* e = find(id);
+    if (e && e->type == "variable") vars[e->name] = id;
+  };
+  for (const auto& [id, e] : entities_) collect(id);
+  for (const auto& [id, e] : p.touched) collect(id);
+
+  const Entity* docE = find(kDocumentEntity);
+  expr::Context ctx;
+  ctx.lengthUnit = expr::lengthUnitOf(std::get<std::string>(docE->props.at("units")));
+
+  // Evaluate variables depth-first in dependency order; a variable refers to others by name.
+  std::map<std::string, expr::Quantity, std::less<>> done;
+  std::vector<std::string> stack;
+  std::function<expr::Quantity(const std::string&)> eval = [&](const std::string& name) -> expr::Quantity {
+    if (auto d = done.find(name); d != done.end()) return d->second;
+    if (std::find(stack.begin(), stack.end(), name) != stack.end()) {
+      std::string chain;
+      for (auto it = std::find(stack.begin(), stack.end(), name); it != stack.end(); ++it) chain += *it + " → ";
+      invalid("variables refer to each other: " + chain + name);
+    }
+    if (stack.size() > 256) invalid("variables refer to each other too deeply");
+    const Entity* v = find(vars.at(name));
+    stack.push_back(name);
+    expr::Context c = ctx;
+    c.variable = [&](std::string_view n) -> std::optional<expr::Quantity> {
+      auto it = vars.find(n);
+      if (it == vars.end()) return std::nullopt;
+      return eval(std::string(n));
+    };
+    expr::Quantity q;
+    const std::string& text = std::get<std::string>(v->props.at("expression"));
+    try {
+      q = expr::evaluate(text, c);
+    } catch (const expr::ExprError& err) {
+      invalid("variable " + name + " = " + text + ": " + err.what());
+    }
+    stack.pop_back();
+    done[name] = q;
+    return q;
+  };
+  for (const auto& [name, id] : vars) {
+    const expr::Quantity q = eval(name);
+    const Entity* v = find(id);
+    if (std::get<double>(v->props.at("value")) != q.value || std::get<int64_t>(v->props.at("length")) != q.length ||
+        std::get<int64_t>(v->props.at("angle")) != q.angle) {
+      Entity& w = touchP(id);
+      w.props["value"] = q.value;
+      w.props["length"] = int64_t{q.length};
+      w.props["angle"] = int64_t{q.angle};
+    }
+  }
+
+  // Bound properties, everywhere (a variable may be used anywhere).
+  ctx.variable = [&](std::string_view n) -> std::optional<expr::Quantity> {
+    auto it = done.find(n);
+    if (it == done.end()) return std::nullopt;
+    return it->second;
+  };
+  auto bind = [&](EntityId id) {
+    const Entity* e = find(id);
+    if (!e || e->exprs.empty()) return;
+    const TypeSpec* t = findType(e->type);
+    if (!t) return;  // validate() reports it
+    for (const auto& [prop, text] : e->exprs) {
+      const PropSpec* ps = t->prop(prop);
+      if (!ps || ps->kind != ValueKind::Number) continue;  // validate() reports it
+      double x = 0;
+      try {
+        x = expr::evaluateFor(text, expectFor(*ps), ctx);
+      } catch (const expr::ExprError& err) {
+        invalid(describe(*e) + ": " + prop + " = " + text + ": " + err.what());
+      }
+      if (std::get<double>(e->props.at(prop)) != x) {
+        touchP(id).props[prop] = x;
+        e = find(id);  // touchP may have copied it
+      }
+    }
+  };
+  std::vector<EntityId> ids;
+  for (const auto& [id, e] : entities_) ids.push_back(id);
+  for (const auto& [id, e] : p.touched) ids.push_back(id);
+  std::sort(ids.begin(), ids.end());
+  ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+  for (EntityId id : ids) bind(id);
+}
+
+void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)>& find) {
+  const TypeSpec* t = findType(e.type);
+  if (!t) invalid("unknown entity type '" + e.type + "' (#" + std::to_string(e.id) + ")");
+  if (t->singleton && e.id != kDocumentEntity) invalid(describe(e) + ": only one " + t->name + " is allowed");
+  if (e.props.size() != t->props.size()) invalid(describe(e) + " has unknown or missing properties");
+  for (const auto& ps : t->props) {
+    auto it = e.props.find(ps.name);
+    if (it == e.props.end()) invalid(describe(e) + " is missing property '" + ps.name + "'");
+    const Value& v = it->second;
+    if (kindOf(v) != ps.kind) invalid(describe(e) + ": '" + ps.name + "' must be a " + kindName(ps.kind));
+    switch (ps.kind) {
+      case ValueKind::Number: {
+        const double x = std::get<double>(v);
+        if (!std::isfinite(x)) invalid(describe(e) + ": '" + ps.name + "' must be a finite number");
+        if ((ps.unit == Unit::Length || ps.unit == Unit::Angle) && std::fabs(x) > kMaxLength) {
+          invalid(describe(e) + ": '" + ps.name + "' is too large");
+        }
+        if (ps.minExclusive && !(x > *ps.minExclusive)) {
+          invalid(describe(e) + ": '" + ps.name + "' must be greater than " + fmt(*ps.minExclusive));
+        }
+        checkBounds(e, ps, x);
+        break;
+      }
+      case ValueKind::Int: {
+        const int64_t x = std::get<int64_t>(v);
+        checkBounds(e, ps, static_cast<double>(x));
+        if (ps.name == "lineweight" && !validLineWeight(x)) {
+          invalid(describe(e) + ": " + std::to_string(x) + " isn't a DXF line weight");
+        }
+        break;
+      }
+      case ValueKind::Point: checkPoint(e, ps, std::get<Point>(v).x, std::get<Point>(v).y); break;
+      case ValueKind::Points: {
+        const Points& pts = std::get<Points>(v);
+        if (pts.size() > (ps.maxItems ? ps.maxItems : kMaxListItems)) invalid(describe(e) + ": '" + ps.name + "' has too many points");
+        for (const auto& q : pts) {
+          checkPoint(e, ps, q.x, q.y);
+          if (!std::isfinite(q.w)) invalid(describe(e) + ": '" + ps.name + "' must be finite");
+        }
+        break;
+      }
+      case ValueKind::Numbers: {
+        const Numbers& xs = std::get<Numbers>(v);
+        if (xs.size() > (ps.maxItems ? ps.maxItems : kMaxListItems)) invalid(describe(e) + ": '" + ps.name + "' has too many values");
+        for (double x : xs) {
+          if (!std::isfinite(x) || std::fabs(x) > kMaxLength) invalid(describe(e) + ": '" + ps.name + "' must be finite");
+        }
+        break;
+      }
+      case ValueKind::String:
+        if (std::get<std::string>(v).size() > (ps.maxItems ? ps.maxItems : kMaxStringBytes)) {
+          invalid(describe(e) + ": '" + ps.name + "' is too long");
+        }
+        if (!validUtf8(std::get<std::string>(v))) invalid(describe(e) + ": '" + ps.name + "' is not valid UTF-8");
+        if (!ps.choices.empty() &&
+            std::find(ps.choices.begin(), ps.choices.end(), std::get<std::string>(v)) == ps.choices.end()) {
+          invalid(describe(e) + ": '" + std::get<std::string>(v) + "' is not a valid " + ps.name);
+        }
+        break;
+      case ValueKind::Ref: {
+        if (ps.nullable && std::get<Ref>(v).id == kNoEntity) break;
+        const Entity* target = find(std::get<Ref>(v).id);
+        if (!target) invalid(describe(e) + ": '" + ps.name + "' points to a missing entity");
+        if (!ps.refType.empty() && target->type != ps.refType) {
+          invalid(describe(e) + ": '" + ps.name + "' must point to a " + ps.refType);
+        }
+        break;
+      }
+      default: break;
+    }
+  }
+  if (e.name.size() > 255) invalid(describe(e) + ": name is longer than 255 bytes");
+  if (!validUtf8(e.name)) invalid("entity #" + std::to_string(e.id) + ": name is not valid UTF-8");
+  for (const auto& [prop, text] : e.exprs) {
+    const PropSpec* ps = t->prop(prop);
+    if (!ps || ps->kind != ValueKind::Number) invalid(describe(e) + ": '" + prop + "' can't hold an expression");
+    if (text.empty() || text.size() > expr::kMaxLength || !validUtf8(text)) {
+      invalid(describe(e) + ": the expression for '" + prop + "' is empty, too long or not UTF-8");
+    }
+  }
+  if (e.type == "variable" && !expr::validVariableName(e.name)) {
+    invalid("'" + e.name + "' can't name a variable: use letters, digits and _, not starting with a digit, "
+            "and not a unit or function name");
+  }
+  if (t->check) {
+    try {
+      t->check(e);
+    } catch (const Error& err) {
+      invalid(describe(e) + ": " + err.what());
+    }
+  }
+}
+
 void Document::validate(const Pending& p) const {
   // Merged view: committed entities overlaid with the pending ones.
   auto find = [&](EntityId id) -> const Entity* {
@@ -299,6 +555,28 @@ void Document::validate(const Pending& p) const {
     auto c = entities_.find(id);
     return c == entities_.end() ? nullptr : &c->second;
   };
+
+  // Entities on a locked layer can't be changed or removed, unless this transaction locked it.
+  // Expression updates (variables changing) still reach them.
+  for (EntityId id : p.edited) {
+    auto c = entities_.find(id);
+    if (c == entities_.end()) continue;  // created in this transaction
+    auto l = c->second.props.find("layer");
+    if (l == c->second.props.end() || c->second.type == "dxf_raw") continue;
+    const EntityId layerId = std::get<Ref>(l->second).id;
+    auto committedLayer = entities_.find(layerId);
+    const Entity* layer = find(layerId);
+    if (committedLayer == entities_.end() || !layer || !std::get<bool>(committedLayer->second.props.at("locked")) ||
+        !std::get<bool>(layer->props.at("locked"))) {
+      continue;
+    }
+    auto pe = p.touched.find(id);
+    if (pe != p.touched.end() && pe->second && pe->second->props == c->second.props &&
+        pe->second->name == c->second.name && pe->second->exprs == c->second.exprs) {
+      continue;  // touched but unchanged
+    }
+    invalid(describe(c->second) + " is on locked layer '" + layer->name + "'");
+  }
 
   bool removedAny = false;
   bool layersTouched = false;
@@ -310,59 +588,20 @@ void Document::validate(const Pending& p) const {
     }
     const Entity& e = *pe;
     if (e.id != id) invalid("entity id mismatch for #" + std::to_string(id));
-    const TypeSpec* t = findType(e.type);
-    if (!t) invalid("unknown entity type '" + e.type + "' (#" + std::to_string(id) + ")");
-    if (t->singleton && id != kDocumentEntity) invalid(describe(e) + ": only one " + t->name + " is allowed");
-    if (e.type == "layer") layersTouched = true;
-    if (e.props.size() != t->props.size()) invalid(describe(e) + " has unknown or missing properties");
-    for (const auto& ps : t->props) {
-      auto it = e.props.find(ps.name);
-      if (it == e.props.end()) invalid(describe(e) + " is missing property '" + ps.name + "'");
-      const Value& v = it->second;
-      if (kindOf(v) != ps.kind) invalid(describe(e) + ": '" + ps.name + "' must be a " + kindName(ps.kind));
-      switch (ps.kind) {
-        case ValueKind::Number: {
-          const double x = std::get<double>(v);
-          if (!std::isfinite(x)) invalid(describe(e) + ": '" + ps.name + "' must be a finite number");
-          if (ps.unit == Unit::Length && std::fabs(x) > kMaxLength) {
-            invalid(describe(e) + ": '" + ps.name + "' is too large");
-          }
-          if (ps.minExclusive && !(x > *ps.minExclusive)) {
-            invalid(describe(e) + ": '" + ps.name + "' must be greater than " + std::to_string(*ps.minExclusive));
-          }
-          break;
-        }
-        case ValueKind::String:
-          if (!validUtf8(std::get<std::string>(v))) invalid(describe(e) + ": '" + ps.name + "' is not valid UTF-8");
-          if (!ps.choices.empty() &&
-              std::find(ps.choices.begin(), ps.choices.end(), std::get<std::string>(v)) == ps.choices.end()) {
-            invalid(describe(e) + ": '" + std::get<std::string>(v) + "' is not a valid " + ps.name);
-          }
-          break;
-        case ValueKind::Ref: {
-          const Entity* target = find(std::get<Ref>(v).id);
-          if (!target) invalid(describe(e) + ": '" + ps.name + "' points to a missing entity");
-          if (!ps.refType.empty() && target->type != ps.refType) {
-            invalid(describe(e) + ": '" + ps.name + "' must point to a " + ps.refType);
-          }
-          break;
-        }
-        default: break;
-      }
-    }
-    if (e.name.size() > 255) invalid(describe(e) + ": name is longer than 255 bytes");
-    if (!validUtf8(e.name)) invalid("entity #" + std::to_string(id) + ": name is not valid UTF-8");
+    if (e.type == "layer" || e.type == "block" || e.type == "variable") layersTouched = true;
+    validateEntity(e, find);
   }
 
   if (layersTouched) {
-    // Layer names are unique and non-empty (DXF requires it); at least one layer remains.
-    std::set<std::string> names;
+    // Layer, block and variable names are unique and non-empty (DXF requires it for layers and
+    // blocks; expressions need it for variables); at least one layer remains.
+    std::set<std::pair<std::string, std::string>> names;
     size_t layers = 0;
     auto checkLayer = [&](const Entity& e) {
-      if (e.type != "layer") return;
-      ++layers;
-      if (e.name.empty()) invalid("layer names can't be empty");
-      if (!names.insert(e.name).second) invalid("there is already a layer named '" + e.name + "'");
+      if (e.type != "layer" && e.type != "block" && e.type != "variable") return;
+      if (e.type == "layer") ++layers;
+      if (e.name.empty()) invalid(e.type + " names can't be empty");
+      if (!names.insert({e.type, e.name}).second) invalid("there is already a " + e.type + " named '" + e.name + "'");
     };
     for (const auto& [id, e] : entities_) {
       if (!p.touched.count(id)) checkLayer(e);
@@ -405,6 +644,7 @@ void Document::commit() {
     if (!pending_) throw Error(ErrorKind::State, "no open transaction");
     Pending p = std::move(*pending_);
     pending_.reset();
+    resolveExpressions(p);  // throws: the pending state is already discarded
 
     std::unique_lock lock(mutex_);
     Transaction tx;

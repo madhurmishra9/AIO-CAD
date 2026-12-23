@@ -9,11 +9,32 @@ import '../services/recovery_store.dart';
 /// Box properties edited as lengths (millimetres in the engine), in panel order.
 const boxLengthProps = ['width', 'depth', 'height', 'x', 'y', 'z'];
 
+/// Part mode (3D, the M1 box primitive) or Draft mode (2D drawing). Plan mode arrives in M3.
+/// Part (3D boxes), Draft (2D drawing) and Plan (walls, openings and rooms, drawn in 2D).
+enum WorkMode { part, draft, plan }
+
+/// Draft and Plan both work in the 2D view, with the same tools for drawing and editing.
+extension WorkModeView on WorkMode {
+  bool get is2d => this != WorkMode.part;
+}
+
+/// Entity types drawn in Draft mode.
+const draftTypes = ['line', 'circle', 'arc', 'ellipse', 'spline', 'polyline', 'point', 'text', 'dimension', 'insert'];
+
+/// Plan mode objects (ADR-019).
+const planTypes = ['wall', 'opening', 'room', 'column', 'plot', 'north_arrow'];
+
 /// One open document: the engine document plus what the UI tracks about it (file, title,
 /// selection, autosave state). Every edit method is one undoable transaction.
 class DocumentSession extends ChangeNotifier {
-  DocumentSession({required this.document, required this.title, this.path, String? recoveryKey})
-    : recoveryKey = recoveryKey ?? RecoveryStore.newKey() {
+  DocumentSession({
+    required this.document,
+    required this.title,
+    this.path,
+    String? recoveryKey,
+    this.importReport,
+    this.importFormat = 'DXF',
+  }) : recoveryKey = recoveryKey ?? RecoveryStore.newKey() {
     _changes = document.changes.listen((_) => _changed());
   }
 
@@ -27,11 +48,39 @@ class DocumentSession extends ChangeNotifier {
   /// Where the document lives, or null if it was never saved.
   String? path;
 
+  /// What importing the file this session came from did, while the user hasn't dismissed it.
+  DxfReport? importReport;
+
+  /// The format of the file this session was imported from: "DXF" or "DWG".
+  final String importFormat;
+
+  void dismissImportReport() {
+    importReport = null;
+    _changed();
+  }
+
   /// Revision written by the last autosave (to skip unchanged documents).
   int autosavedRevision = -1;
 
   late final StreamSubscription<int> _changes;
-  int? _selected;
+  List<int> _selection = const [];
+  WorkMode? _mode;
+
+  /// Until changed: Plan for documents with plan objects and no boxes, Draft for documents with
+  /// drawing entities and no boxes, Part otherwise.
+  WorkMode get mode => _mode ??= boxes.isNotEmpty
+      ? WorkMode.part
+      : planTypes.any((t) => document.list(t).isNotEmpty)
+      ? WorkMode.plan
+      : draftTypes.any((t) => document.list(t).isNotEmpty)
+      ? WorkMode.draft
+      : WorkMode.part;
+  set mode(WorkMode m) {
+    if (m == _mode) return;
+    _mode = m;
+    _changed();
+  }
+
   bool _disposed = false;
 
   void _changed() {
@@ -45,15 +94,25 @@ class DocumentSession extends ChangeNotifier {
 
   // ------------------------------------------------------------------ queries
 
-  int? get selected {
-    final id = _selected;
-    return id != null && document.exists(id) ? id : null;
-  }
-
-  set selected(int? id) {
-    _selected = id;
+  /// The selected entities, in the order they were picked (deleted ones drop out).
+  List<int> get selection => [
+    for (final id in _selection)
+      if (document.exists(id)) id,
+  ];
+  set selection(List<int> ids) {
+    final next = List<int>.unmodifiable(ids.toSet());
+    if (listEquals(next, _selection)) return;
+    _selection = next;
     _changed();
   }
+
+  /// The one selected entity, or null for none or several.
+  int? get selected {
+    final sel = selection;
+    return sel.length == 1 ? sel.first : null;
+  }
+
+  set selected(int? id) => selection = id == null ? const [] : [id];
 
   List<int> get boxes => document.list('box');
   List<int> get layers => document.list('layer');
@@ -96,7 +155,36 @@ class DocumentSession extends ChangeNotifier {
 
   void remove(String label, int id) {
     _edit(label, () => document.removeEntity(id));
-    if (_selected == id) selected = null;
+    if (_selection.contains(id)) {
+      selection = [
+        for (final s in _selection)
+          if (s != id) s,
+      ];
+    }
+  }
+
+  /// Erases entities in one transaction. A wall's openings go with it.
+  void erase(String label, List<int> ids) {
+    if (ids.isEmpty) return;
+    final walls = {
+      for (final id in ids)
+        if (document.exists(id) && document.entityType(id) == 'wall') id,
+    };
+    final openings = walls.isEmpty
+        ? const <int>[]
+        : [
+            for (final o in document.list('opening'))
+              if (walls.contains(document.getRef(o, 'wall').id) && !ids.contains(o)) o,
+          ];
+    _edit(label, () {
+      for (final id in [...openings, ...ids]) {
+        if (document.exists(id)) document.removeEntity(id);
+      }
+    });
+    selection = [
+      for (final s in _selection)
+        if (!ids.contains(s)) s,
+    ];
   }
 
   int addLayer(String label, String name) => _edit(label, () => document.createEntity('layer', name: name));
@@ -119,6 +207,9 @@ class DocumentSession extends ChangeNotifier {
     if (document.canRedo) document.redo();
     _changed();
   }
+
+  /// One transaction (Draft tools); listeners hear about it at once.
+  R edit<R>(String label, R Function() body) => _edit(label, body);
 
   /// One transaction; listeners hear about it at once (engine change events follow later).
   R _edit<R>(String label, R Function() body) {

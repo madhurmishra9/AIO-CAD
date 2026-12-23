@@ -1,0 +1,1323 @@
+{
+ "format": "aiocad-library",
+ "version": 1,
+ "license": "GPL-3.0-or-later; AIO-CAD's own drawings",
+ "frame": "x along the item's back, y into the room, mm; the back edge's centre is the origin",
+ "layers": {
+  "A-FURN": "808080FF",
+  "P-FIXT": "2080C0FF",
+  "P-PLUMB": "2060E0FF",
+  "E-POWR": "E07000FF",
+  "E-LITE": "C09000FF"
+ },
+ "items": [
+  {
+   "id": "bed_double",
+   "name": "Double bed",
+   "category": "Bedroom",
+   "layer": "A-FURN",
+   "width": 1500,
+   "depth": 2000,
+   "height": 500,
+   "wall": true,
+   "keywords": "bed queen",
+   "shapes": [
+    [
+     "rect",
+     -750.0,
+     0,
+     750.0,
+     2000
+    ],
+    [
+     "rect",
+     -750.0,
+     0,
+     750.0,
+     80
+    ],
+    [
+     "rrect",
+     -680.0,
+     120,
+     -30,
+     520,
+     60
+    ],
+    [
+     "rrect",
+     30,
+     120,
+     680.0,
+     520,
+     60
+    ],
+    [
+     "line",
+     -750.0,
+     700,
+     750.0,
+     700
+    ],
+    [
+     "line",
+     300.0,
+     700,
+     750.0,
+     1150
+    ]
+   ]
+  },
+  {
+   "id": "bed_king",
+   "name": "King bed",
+   "category": "Bedroom",
+   "layer": "A-FURN",
+   "width": 1800,
+   "depth": 2000,
+   "height": 500,
+   "wall": true,
+   "keywords": "bed",
+   "shapes": [
+    [
+     "rect",
+     -900.0,
+     0,
+     900.0,
+     2000
+    ],
+    [
+     "rect",
+     -900.0,
+     0,
+     900.0,
+     80
+    ],
+    [
+     "rrect",
+     -830.0,
+     120,
+     -30,
+     520,
+     60
+    ],
+    [
+     "rrect",
+     30,
+     120,
+     830.0,
+     520,
+     60
+    ],
+    [
+     "line",
+     -900.0,
+     700,
+     900.0,
+     700
+    ],
+    [
+     "line",
+     450.0,
+     700,
+     900.0,
+     1150
+    ]
+   ]
+  },
+  {
+   "id": "bed_single",
+   "name": "Single bed",
+   "category": "Bedroom",
+   "layer": "A-FURN",
+   "width": 900,
+   "depth": 2000,
+   "height": 500,
+   "wall": true,
+   "keywords": "bed",
+   "shapes": [
+    [
+     "rect",
+     -450.0,
+     0,
+     450.0,
+     2000
+    ],
+    [
+     "rect",
+     -450.0,
+     0,
+     450.0,
+     80
+    ],
+    [
+     "rrect",
+     -380.0,
+     120,
+     380.0,
+     520,
+     60
+    ],
+    [
+     "line",
+     -450.0,
+     700,
+     450.0,
+     700
+    ],
+    [
+     "line",
+     0.0,
+     700,
+     450.0,
+     1150
+    ]
+   ]
+  },
+  {
+   "id": "wardrobe",
+   "name": "Wardrobe",
+   "category": "Bedroom",
+   "layer": "A-FURN",
+   "width": 1200,
+   "depth": 600,
+   "height": 2100,
+   "wall": true,
+   "keywords": "closet cupboard",
+   "shapes": [
+    [
+     "rect",
+     -600,
+     0,
+     600,
+     600
+    ],
+    [
+     "line",
+     -560,
+     300,
+     560,
+     300
+    ],
+    [
+     "line",
+     0,
+     560,
+     0,
+     600
+    ],
+    [
+     "line",
+     -450,
+     230,
+     -380,
+     370
+    ],
+    [
+     "line",
+     -200,
+     230,
+     -130,
+     370
+    ],
+    [
+     "line",
+     130,
+     230,
+     200,
+     370
+    ],
+    [
+     "line",
+     380,
+     230,
+     450,
+     370
+    ]
+   ]
+  },
+  {
+   "id": "bedside_table",
+   "name": "Bedside table",
+   "category": "Bedroom",
+   "layer": "A-FURN",
+   "width": 450,
+   "depth": 400,
+   "height": 550,
+   "wall": true,
+   "keywords": "nightstand",
+   "shapes": [
+    [
+     "rect",
+     -225,
+     0,
+     225,
+     400
+    ],
+    [
+     "circle",
+     0,
+     200,
+     110
+    ]
+   ]
+  },
+  {
+   "id": "desk",
+   "name": "Desk and chair",
+   "category": "Bedroom",
+   "layer": "A-FURN",
+   "width": 1200,
+   "depth": 1050,
+   "height": 750,
+   "wall": true,
+   "keywords": "study table office",
+   "shapes": [
+    [
+     "rect",
+     -600,
+     0,
+     600,
+     600
+    ],
+    [
+     "rrect",
+     -225.0,
+     555.0,
+     225.0,
+     1005.0,
+     40
+    ],
+    [
+     "line",
+     -225.0,
+     925.0,
+     225.0,
+     925.0
+    ]
+   ]
+  },
+  {
+   "id": "sofa_3",
+   "name": "Three-seat sofa",
+   "category": "Living",
+   "layer": "A-FURN",
+   "width": 2100,
+   "depth": 900,
+   "height": 800,
+   "wall": true,
+   "keywords": "couch settee",
+   "shapes": [
+    [
+     "rect",
+     -1050.0,
+     0,
+     1050.0,
+     900
+    ],
+    [
+     "rect",
+     -1050.0,
+     0,
+     1050.0,
+     200
+    ],
+    [
+     "rect",
+     -1050.0,
+     0,
+     -870.0,
+     900
+    ],
+    [
+     "rect",
+     870.0,
+     0,
+     1050.0,
+     900
+    ],
+    [
+     "rrect",
+     -860.0,
+     210,
+     -300.0,
+     880,
+     40
+    ],
+    [
+     "rrect",
+     -280.0,
+     210,
+     280.0,
+     880,
+     40
+    ],
+    [
+     "rrect",
+     300.0,
+     210,
+     860.0,
+     880,
+     40
+    ]
+   ]
+  },
+  {
+   "id": "sofa_2",
+   "name": "Two-seat sofa",
+   "category": "Living",
+   "layer": "A-FURN",
+   "width": 1500,
+   "depth": 900,
+   "height": 800,
+   "wall": true,
+   "keywords": "couch settee",
+   "shapes": [
+    [
+     "rect",
+     -750.0,
+     0,
+     750.0,
+     900
+    ],
+    [
+     "rect",
+     -750.0,
+     0,
+     750.0,
+     200
+    ],
+    [
+     "rect",
+     -750.0,
+     0,
+     -570.0,
+     900
+    ],
+    [
+     "rect",
+     570.0,
+     0,
+     750.0,
+     900
+    ],
+    [
+     "rrect",
+     -560.0,
+     210,
+     -10.0,
+     880,
+     40
+    ],
+    [
+     "rrect",
+     10.0,
+     210,
+     560.0,
+     880,
+     40
+    ]
+   ]
+  },
+  {
+   "id": "armchair",
+   "name": "Armchair",
+   "category": "Living",
+   "layer": "A-FURN",
+   "width": 850,
+   "depth": 900,
+   "height": 800,
+   "wall": true,
+   "keywords": "couch settee",
+   "shapes": [
+    [
+     "rect",
+     -425.0,
+     0,
+     425.0,
+     900
+    ],
+    [
+     "rect",
+     -425.0,
+     0,
+     425.0,
+     200
+    ],
+    [
+     "rect",
+     -425.0,
+     0,
+     -245.0,
+     900
+    ],
+    [
+     "rect",
+     245.0,
+     0,
+     425.0,
+     900
+    ],
+    [
+     "rrect",
+     -235.0,
+     210,
+     235.0,
+     880,
+     40
+    ]
+   ]
+  },
+  {
+   "id": "coffee_table",
+   "name": "Coffee table",
+   "category": "Living",
+   "layer": "A-FURN",
+   "width": 1100,
+   "depth": 600,
+   "height": 400,
+   "wall": false,
+   "keywords": "centre table",
+   "shapes": [
+    [
+     "rrect",
+     -550,
+     0,
+     550,
+     600,
+     50
+    ]
+   ]
+  },
+  {
+   "id": "tv_unit",
+   "name": "TV unit",
+   "category": "Living",
+   "layer": "A-FURN",
+   "width": 1800,
+   "depth": 450,
+   "height": 500,
+   "wall": true,
+   "keywords": "television cabinet",
+   "shapes": [
+    [
+     "rect",
+     -900.0,
+     0,
+     900,
+     450
+    ],
+    [
+     "rect",
+     -600,
+     60,
+     600,
+     120
+    ]
+   ]
+  },
+  {
+   "id": "dining_4",
+   "name": "Dining table, 4 chairs",
+   "category": "Dining",
+   "layer": "A-FURN",
+   "width": 1200,
+   "depth": 1400,
+   "height": 750,
+   "wall": false,
+   "keywords": "table chairs",
+   "shapes": [
+    [
+     "rect",
+     -600.0,
+     300,
+     600.0,
+     1100
+    ],
+    [
+     "rrect",
+     -525.0,
+     0.0,
+     -75.0,
+     450.0,
+     40
+    ],
+    [
+     "line",
+     -525.0,
+     80.0,
+     -75.0,
+     80.0
+    ],
+    [
+     "rrect",
+     -525.0,
+     950.0,
+     -75.0,
+     1400.0,
+     40
+    ],
+    [
+     "line",
+     -525.0,
+     1320.0,
+     -75.0,
+     1320.0
+    ],
+    [
+     "rrect",
+     75.0,
+     0.0,
+     525.0,
+     450.0,
+     40
+    ],
+    [
+     "line",
+     75.0,
+     80.0,
+     525.0,
+     80.0
+    ],
+    [
+     "rrect",
+     75.0,
+     950.0,
+     525.0,
+     1400.0,
+     40
+    ],
+    [
+     "line",
+     75.0,
+     1320.0,
+     525.0,
+     1320.0
+    ]
+   ]
+  },
+  {
+   "id": "dining_6",
+   "name": "Dining table, 6 chairs",
+   "category": "Dining",
+   "layer": "A-FURN",
+   "width": 1800,
+   "depth": 1400,
+   "height": 750,
+   "wall": false,
+   "keywords": "table chairs",
+   "shapes": [
+    [
+     "rect",
+     -900.0,
+     300,
+     900.0,
+     1100
+    ],
+    [
+     "rrect",
+     -825.0,
+     0.0,
+     -375.0,
+     450.0,
+     40
+    ],
+    [
+     "line",
+     -825.0,
+     80.0,
+     -375.0,
+     80.0
+    ],
+    [
+     "rrect",
+     -825.0,
+     950.0,
+     -375.0,
+     1400.0,
+     40
+    ],
+    [
+     "line",
+     -825.0,
+     1320.0,
+     -375.0,
+     1320.0
+    ],
+    [
+     "rrect",
+     -225.0,
+     0.0,
+     225.0,
+     450.0,
+     40
+    ],
+    [
+     "line",
+     -225.0,
+     80.0,
+     225.0,
+     80.0
+    ],
+    [
+     "rrect",
+     -225.0,
+     950.0,
+     225.0,
+     1400.0,
+     40
+    ],
+    [
+     "line",
+     -225.0,
+     1320.0,
+     225.0,
+     1320.0
+    ],
+    [
+     "rrect",
+     375.0,
+     0.0,
+     825.0,
+     450.0,
+     40
+    ],
+    [
+     "line",
+     375.0,
+     80.0,
+     825.0,
+     80.0
+    ],
+    [
+     "rrect",
+     375.0,
+     950.0,
+     825.0,
+     1400.0,
+     40
+    ],
+    [
+     "line",
+     375.0,
+     1320.0,
+     825.0,
+     1320.0
+    ]
+   ]
+  },
+  {
+   "id": "counter",
+   "name": "Kitchen counter",
+   "category": "Kitchen",
+   "layer": "A-FURN",
+   "width": 2400,
+   "depth": 600,
+   "height": 900,
+   "wall": true,
+   "keywords": "platform worktop cabinet",
+   "shapes": [
+    [
+     "rect",
+     -1200,
+     0,
+     1200,
+     600
+    ],
+    [
+     "line",
+     -1200,
+     550,
+     1200,
+     550
+    ]
+   ]
+  },
+  {
+   "id": "kitchen_sink",
+   "name": "Kitchen sink",
+   "category": "Kitchen",
+   "layer": "P-FIXT",
+   "width": 800,
+   "depth": 500,
+   "height": 900,
+   "wall": true,
+   "keywords": "wash basin",
+   "shapes": [
+    [
+     "rrect",
+     -400,
+     0,
+     400,
+     500,
+     30
+    ],
+    [
+     "rrect",
+     -340,
+     80,
+     340,
+     460,
+     60
+    ],
+    [
+     "circle",
+     0,
+     270,
+     30
+    ],
+    [
+     "circle",
+     0,
+     40,
+     25
+    ]
+   ]
+  },
+  {
+   "id": "hob",
+   "name": "Hob",
+   "category": "Kitchen",
+   "layer": "A-FURN",
+   "width": 600,
+   "depth": 520,
+   "height": 900,
+   "wall": true,
+   "keywords": "stove cooktop gas",
+   "shapes": [
+    [
+     "rect",
+     -300,
+     0,
+     300,
+     520
+    ],
+    [
+     "circle",
+     -140,
+     140,
+     90
+    ],
+    [
+     "circle",
+     140,
+     140,
+     70
+    ],
+    [
+     "circle",
+     -140,
+     380,
+     70
+    ],
+    [
+     "circle",
+     140,
+     380,
+     90
+    ]
+   ]
+  },
+  {
+   "id": "fridge",
+   "name": "Refrigerator",
+   "category": "Kitchen",
+   "layer": "A-FURN",
+   "width": 700,
+   "depth": 700,
+   "height": 1800,
+   "wall": true,
+   "keywords": "fridge",
+   "shapes": [
+    [
+     "rect",
+     -350,
+     0,
+     350,
+     700
+    ],
+    [
+     "line",
+     -350,
+     620,
+     350,
+     620
+    ],
+    [
+     "line",
+     -250,
+     640,
+     250,
+     640
+    ]
+   ]
+  },
+  {
+   "id": "wc",
+   "name": "WC",
+   "category": "Bathroom",
+   "layer": "P-FIXT",
+   "width": 400,
+   "depth": 700,
+   "height": 400,
+   "wall": true,
+   "keywords": "toilet commode water closet",
+   "shapes": [
+    [
+     "rrect",
+     -200,
+     0,
+     200,
+     180,
+     30
+    ],
+    [
+     "poly",
+     1,
+     180.0,
+     450.0,
+     173.9,
+     514.7,
+     155.9,
+     575.0,
+     127.3,
+     626.8,
+     90.0,
+     666.5,
+     46.6,
+     691.5,
+     0.0,
+     700.0,
+     -46.6,
+     691.5,
+     -90.0,
+     666.5,
+     -127.3,
+     626.8,
+     -155.9,
+     575.0,
+     -173.9,
+     514.7,
+     -180.0,
+     450.0,
+     -173.9,
+     385.3,
+     -155.9,
+     325.0,
+     -127.3,
+     273.2,
+     -90.0,
+     233.5,
+     -46.6,
+     208.5,
+     -0.0,
+     200.0,
+     46.6,
+     208.5,
+     90.0,
+     233.5,
+     127.3,
+     273.2,
+     155.9,
+     325.0,
+     173.9,
+     385.3
+    ]
+   ]
+  },
+  {
+   "id": "basin",
+   "name": "Wash basin",
+   "category": "Bathroom",
+   "layer": "P-FIXT",
+   "width": 550,
+   "depth": 450,
+   "height": 850,
+   "wall": true,
+   "keywords": "sink lavatory",
+   "shapes": [
+    [
+     "rrect",
+     -275,
+     0,
+     275,
+     450,
+     40
+    ],
+    [
+     "poly",
+     1,
+     200.0,
+     240.0,
+     193.2,
+     278.8,
+     173.2,
+     315.0,
+     141.4,
+     346.1,
+     100.0,
+     369.9,
+     51.8,
+     384.9,
+     0.0,
+     390.0,
+     -51.8,
+     384.9,
+     -100.0,
+     369.9,
+     -141.4,
+     346.1,
+     -173.2,
+     315.0,
+     -193.2,
+     278.8,
+     -200.0,
+     240.0,
+     -193.2,
+     201.2,
+     -173.2,
+     165.0,
+     -141.4,
+     133.9,
+     -100.0,
+     110.1,
+     -51.8,
+     95.1,
+     -0.0,
+     90.0,
+     51.8,
+     95.1,
+     100.0,
+     110.1,
+     141.4,
+     133.9,
+     173.2,
+     165.0,
+     193.2,
+     201.2
+    ],
+    [
+     "circle",
+     0,
+     60,
+     25
+    ]
+   ]
+  },
+  {
+   "id": "shower",
+   "name": "Shower tray",
+   "category": "Bathroom",
+   "layer": "P-FIXT",
+   "width": 900,
+   "depth": 900,
+   "height": 50,
+   "wall": true,
+   "keywords": "shower",
+   "shapes": [
+    [
+     "rect",
+     -450,
+     0,
+     450,
+     900
+    ],
+    [
+     "line",
+     -450,
+     0,
+     450,
+     900
+    ],
+    [
+     "line",
+     450,
+     0,
+     -450,
+     900
+    ],
+    [
+     "circle",
+     0,
+     450,
+     50
+    ]
+   ]
+  },
+  {
+   "id": "bathtub",
+   "name": "Bathtub",
+   "category": "Bathroom",
+   "layer": "P-FIXT",
+   "width": 1700,
+   "depth": 750,
+   "height": 550,
+   "wall": true,
+   "keywords": "bath",
+   "shapes": [
+    [
+     "rect",
+     -850,
+     0,
+     850,
+     750
+    ],
+    [
+     "rrect",
+     -780,
+     70,
+     780,
+     680,
+     200
+    ],
+    [
+     "circle",
+     -650,
+     375,
+     35
+    ]
+   ]
+  },
+  {
+   "id": "floor_trap",
+   "name": "Floor trap",
+   "category": "Plumbing",
+   "layer": "P-PLUMB",
+   "width": 150,
+   "depth": 150,
+   "height": 0,
+   "wall": false,
+   "keywords": "drain gully nahani",
+   "shapes": [
+    [
+     "circle",
+     0,
+     75,
+     75
+    ],
+    [
+     "line",
+     -53,
+     22,
+     53,
+     128
+    ],
+    [
+     "line",
+     53,
+     22,
+     -53,
+     128
+    ]
+   ]
+  },
+  {
+   "id": "water_point",
+   "name": "Water point",
+   "category": "Plumbing",
+   "layer": "P-PLUMB",
+   "width": 100,
+   "depth": 100,
+   "height": 0,
+   "wall": true,
+   "keywords": "tap inlet",
+   "shapes": [
+    [
+     "circle",
+     0,
+     50,
+     50
+    ],
+    [
+     "line",
+     0,
+     0,
+     0,
+     100
+    ]
+   ]
+  },
+  {
+   "id": "inspection_chamber",
+   "name": "Inspection chamber",
+   "category": "Plumbing",
+   "layer": "P-PLUMB",
+   "width": 450,
+   "depth": 450,
+   "height": 0,
+   "wall": false,
+   "keywords": "manhole",
+   "shapes": [
+    [
+     "rect",
+     -225,
+     0,
+     225,
+     450
+    ],
+    [
+     "line",
+     -225,
+     0,
+     225,
+     450
+    ],
+    [
+     "line",
+     225,
+     0,
+     -225,
+     450
+    ]
+   ]
+  },
+  {
+   "id": "socket",
+   "name": "Socket",
+   "category": "Electrical",
+   "layer": "E-POWR",
+   "width": 200,
+   "depth": 100,
+   "height": 0,
+   "wall": true,
+   "keywords": "power outlet plug",
+   "shapes": [
+    [
+     "line",
+     -100,
+     0,
+     100,
+     0
+    ],
+    [
+     "arc",
+     0,
+     0,
+     100,
+     0,
+     180
+    ],
+    [
+     "line",
+     -40,
+     30,
+     -40,
+     70
+    ],
+    [
+     "line",
+     40,
+     30,
+     40,
+     70
+    ]
+   ]
+  },
+  {
+   "id": "switch",
+   "name": "Switch",
+   "category": "Electrical",
+   "layer": "E-LITE",
+   "width": 300,
+   "depth": 200,
+   "height": 0,
+   "wall": true,
+   "keywords": "light switch",
+   "shapes": [
+    [
+     "circle",
+     0,
+     60,
+     40
+    ],
+    [
+     "line",
+     28,
+     88,
+     110,
+     170
+    ],
+    [
+     "line",
+     110,
+     170,
+     140,
+     140
+    ]
+   ]
+  },
+  {
+   "id": "light",
+   "name": "Light point",
+   "category": "Electrical",
+   "layer": "E-LITE",
+   "width": 200,
+   "depth": 200,
+   "height": 0,
+   "wall": false,
+   "keywords": "lamp ceiling",
+   "shapes": [
+    [
+     "circle",
+     0,
+     100,
+     100
+    ],
+    [
+     "line",
+     -71,
+     29,
+     71,
+     171
+    ],
+    [
+     "line",
+     71,
+     29,
+     -71,
+     171
+    ]
+   ]
+  },
+  {
+   "id": "fan",
+   "name": "Ceiling fan",
+   "category": "Electrical",
+   "layer": "E-LITE",
+   "width": 400,
+   "depth": 400,
+   "height": 0,
+   "wall": false,
+   "keywords": "fan",
+   "shapes": [
+    [
+     "circle",
+     0,
+     200,
+     40
+    ],
+    [
+     "line",
+     0.0,
+     240.0,
+     0.0,
+     400.0
+    ],
+    [
+     "line",
+     -34.6,
+     180.0,
+     -173.2,
+     100.0
+    ],
+    [
+     "line",
+     34.6,
+     180.0,
+     173.2,
+     100.0
+    ]
+   ]
+  }
+ ]
+}

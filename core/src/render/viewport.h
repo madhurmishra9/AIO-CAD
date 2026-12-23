@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "draw2d/drawing.h"
 #include "geom/mesh.h"
 
 namespace aiocad::render {
@@ -23,8 +24,40 @@ enum class Backend { Default, OpenGL, Vulkan, Metal };
 // How one item is drawn. Colours are sRGB 0..1 (as shown in the UI); the viewport converts.
 struct ItemStyle {
   float rgb[3] = {0.357f, 0.498f, 0.710f};
+  // Below 1: translucent (the plan preview's glass). On the GLES backend, where blending renders
+  // wrongly on the emulator (KNOWN_GAPS G16), it is drawn opaque, paler.
+  float alpha = 1.0f;
   bool visible = true;
   bool operator==(const ItemStyle&) const = default;
+};
+
+// How one batch of 2D lines is drawn (ADR-007).
+struct LineStyle {
+  float rgba[4] = {0, 0, 0, 1};  // sRGB, straight alpha. Pure white shows as the foreground colour.
+  float widthPx = 1;             // logical pixels; the viewport multiplies by the pixel ratio
+  float pattern[6] = {};         // world mm: dash > 0, gap < 0, dot 0
+  int patternCount = 0;          // 0: continuous
+  bool visible = true;
+  uint8_t priority = 4;  // draw order, 0 first .. 7 last (highlights under lines: 3)
+  bool operator==(const LineStyle&) const = default;
+};
+
+// How one batch of 2D fills is drawn (solid hatches, wall poché).
+struct FillStyle {
+  float rgba[4] = {0, 0, 0, 1};  // sRGB, straight alpha. Pure white shows as the foreground colour.
+  bool visible = true;
+  uint8_t priority = 2;  // under highlights (3) and lines (4)
+  bool operator==(const FillStyle&) const = default;
+};
+
+// The plan view (Draft mode): world point (cx, cy) at the centre of the frame.
+struct View2D {
+  double cx = 0, cy = 0;
+  double mmPerPixel = 1;      // world mm per device pixel
+  uint32_t width = 0, height = 0;  // device pixels
+  double gridMinor = 10;      // grid spacing in mm (minor lines; major lines every 10)
+  bool active = false;        // the viewport is in 2D mode
+  uint32_t seq = 0;           // incremented on every change
 };
 
 struct ViewportDesc {
@@ -56,11 +89,37 @@ class Viewport {
   // Frames all visible items (all items if none is visible).
   void fitAll();
   size_t itemCount();  // blocking (tests, diagnostics)
+  // 2D drawing lines, keyed by the caller. clearItems() removes them too.
+  void setLines(uint64_t key, draw2d::LineMesh mesh, const LineStyle& style);
+  void setLineStyle(uint64_t key, const LineStyle& style);
+  void removeLines(uint64_t key);
+  // 2D fills, keyed separately from lines.
+  void setFills(uint64_t key, draw2d::FillMesh mesh, const FillStyle& style);
+  void setFillStyle(uint64_t key, const FillStyle& style);
+  void removeFills(uint64_t key);
+
+  // 2D mode: an orthographic plan view with a grid, panned and zoomed in pixels. 3D mode is the
+  // orbit camera. Both show the same scene.
+  void setMode2D(bool on);
+  void pan(float dxPx, float dyPx);               // moves the drawing with the pointer
+  void zoomAt(float factor, float px, float py);  // mm per pixel × factor, keeping (px, py) still
+  void setView2D(double cx, double cy, double mmPerPixel);
+  View2D view2d() const;  // as of the last camera change
+  void setGrid(bool on);
+  void setPixelRatio(float ratio);  // device pixels per logical pixel (line widths)
+  // Called on the render thread after every 2D camera change (DocumentView regenerates curves).
+  void setView2DListener(std::function<void(const View2D&)> fn);
+
   void orbit(float yawDeg, float pitchDeg);
+  // First-person camera (the plan's walk mode): the eye in mm, yaw from +X anticlockwise, pitch
+  // up from level, degrees. Orbiting and fitting don't move it; endWalk returns to the orbit.
+  void setWalkCamera(double x, double y, double z, double yawDeg, double pitchDeg);
+  void endWalk();
   void zoom(float factor);
   void resize(uint32_t w, uint32_t h);
   void setNativeWindow(void* window, bool appleCVPixelBuffer, uint32_t w, uint32_t h);  // blocking
   void requestFrame();
+  void flush();  // blocking: runs the tasks posted so far
   void renderSync();  // blocking: renders one frame and waits until it is available
 
   uint64_t frameCount() const { return frames_.load(); }
@@ -75,6 +134,7 @@ class Viewport {
   void postAndWait(std::function<void(Impl&)> task);
   void threadMain(ViewportDesc desc, std::promise<void>* ready);
   void publish(Impl& i);  // render thread only
+  void publishView(Impl& i);  // render thread only
 
   std::function<void(uint64_t)> onFrame_;
 
@@ -93,6 +153,10 @@ class Viewport {
   std::mutex frameMutex_;
   std::vector<uint8_t> front_;
   uint32_t frontW_ = 0, frontH_ = 0;
+
+  mutable std::mutex viewMutex_;
+  View2D view_;
+  std::function<void(const View2D&)> viewListener_;  // render thread
 
   std::unique_ptr<Impl> impl_;
 };

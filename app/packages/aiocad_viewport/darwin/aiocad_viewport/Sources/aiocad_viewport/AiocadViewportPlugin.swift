@@ -132,6 +132,7 @@ public final class AiocadViewportPlugin: NSObject, FlutterPlugin {
     #endif
     let channel = FlutterMethodChannel(name: channelName, binaryMessenger: messenger)
     registrar.addMethodCallDelegate(AiocadViewportPlugin(registry: textures), channel: channel)
+    OpenedFiles.register(with: registrar, messenger: messenger)
   }
 
   public func detachFromEngine(for registrar: FlutterPluginRegistrar) {

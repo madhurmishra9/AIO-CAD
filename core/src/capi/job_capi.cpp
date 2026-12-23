@@ -7,6 +7,9 @@
 #include "capi/guard.h"
 #include "capi/handles.h"
 #include "io/aiocad_file.h"
+#include "io/dxf.h"
+#include "io/pdf.h"
+#include "io/thumbnail.h"
 #include "jobs/job.h"
 
 using aiocad::Progress;
@@ -95,6 +98,153 @@ int32_t ac_job_serialize(ac_document* d, ac_job_callback cb, void* user, ac_job*
       cb, user, out);
 }
 
+int32_t ac_job_import_dxf(const char* path, ac_job_callback cb, void* user, ac_job** out) {
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  return startJob(
+      [p = std::string(path)](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        auto r = io::importDxfFile(p);
+        progress.check();
+        s.report = r.report.toJson();
+        s.document = std::move(r.document);
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_import_dxf_bytes(const uint8_t* data, size_t size, ac_job_callback cb, void* user, ac_job** out) {
+  if (!data && size) return fail(AC_ERR_INVALID_ARGUMENT, "null data");
+  std::string copy;
+  const int32_t st = guarded([&] { copy.assign(reinterpret_cast<const char*>(data), size); });
+  if (st != AC_OK) return st;
+  return startJob(
+      [bytes = std::move(copy)](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        auto r = io::importDxf(bytes);
+        progress.check();
+        s.report = r.report.toJson();
+        s.document = std::move(r.document);
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_export_dxf(ac_document* d, const char* path, const char* version, ac_job_callback cb, void* user,
+                          ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  return startJob(
+      [docRef = d->impl, p = std::string(path), v = std::string(version && *version ? version : "AC1027")](
+          ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        progress.check();
+        s.report = io::exportDxf(*docRef, p, v).toJson();
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_import_dwg(const char* path, ac_job_callback cb, void* user, ac_job** out) {
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  return startJob(
+      [p = std::string(path)](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        auto r = io::importDwgFile(p);
+        progress.check();
+        s.report = r.report.toJson();
+        s.document = std::move(r.document);
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_import_dwg_bytes(const uint8_t* data, size_t size, ac_job_callback cb, void* user, ac_job** out) {
+  if (!data && size) return fail(AC_ERR_INVALID_ARGUMENT, "null data");
+  std::string copy;
+  const int32_t st = guarded([&] { copy.assign(reinterpret_cast<const char*>(data), size); });
+  if (st != AC_OK) return st;
+  return startJob(
+      [bytes = std::move(copy)](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        auto r = io::importDwg(bytes);
+        progress.check();
+        s.report = r.report.toJson();
+        s.document = std::move(r.document);
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_export_dwg(ac_document* d, const char* path, const char* version, ac_job_callback cb, void* user,
+                          ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  return startJob(
+      [docRef = d->impl, p = std::string(path), v = std::string(version && *version ? version : "AC1027")](
+          ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        progress.check();
+        s.report = io::exportDwg(*docRef, p, v).toJson();
+      },
+      cb, user, out);
+}
+
+int32_t ac_pdf_layout(ac_document* d, const char* options, char* buf, size_t capacity, size_t* out_len) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  return guarded([&] {
+    const io::PdfOptions o = io::pdfOptionsFromJson(options ? options : "");
+    copyOut(io::pdfLayoutJson(io::pdfLayout(*d->impl, o)), buf, capacity, out_len);
+  });
+}
+
+int32_t ac_job_export_pdf(ac_document* d, const char* path, const char* options, ac_job_callback cb, void* user,
+                          ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  io::PdfOptions o;
+  if (int32_t st = guarded([&] { o = io::pdfOptionsFromJson(options ? options : ""); }); st != AC_OK) return st;
+  return startJob(
+      [docRef = d->impl, p = std::string(path), o](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        progress.check();
+        s.report = io::pdfLayoutJson(io::exportPdf(*docRef, p, o));
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_pdf_preview(ac_document* d, const char* options, int32_t width, ac_job_callback cb, void* user,
+                           ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  if (width < 64 || width > 4096) return fail(AC_ERR_INVALID_ARGUMENT, "preview width out of range");
+  io::PdfOptions o;
+  if (int32_t st = guarded([&] { o = io::pdfOptionsFromJson(options ? options : ""); }); st != AC_OK) return st;
+  return startJob(
+      [docRef = d->impl, o, width](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        progress.check();
+        io::PdfLayout l;
+        auto b = std::make_unique<ac_bytes>();
+        b->data = io::pdfPreviewPng(*docRef, o, width, &l);
+        s.bytes = std::move(b);
+        s.report = io::pdfLayoutJson(l);
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_report(const ac_job* j, char* buf, size_t capacity, size_t* out_len) {
+  if (!j) return fail(AC_ERR_INVALID_ARGUMENT, "null job");
+  if (!j->job->finished()) return fail(AC_ERR_STATE, "job still running");
+  if (!j->state->hasReport) return fail(AC_ERR_STATE, "not a DXF, DWG or PDF job");
+  copyOut(finalStatus(j) == AC_OK ? j->state->report : std::string(), buf, capacity, out_len);
+  return AC_OK;
+}
+
+int32_t ac_job_thumbnail(const char* path, ac_job_callback cb, void* user, ac_job** out) {
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  return startJob(
+      [p = std::string(path)](ac_job_state& s, Progress&) {
+        auto b = std::make_unique<ac_bytes>();
+        b->data = io::readThumbnail(p);
+        s.bytes = std::move(b);
+      },
+      cb, user, out);
+}
+
 double ac_job_progress(const ac_job* j) { return j ? j->job->fraction() : 0.0; }
 
 void ac_job_cancel(ac_job* j) {
@@ -151,7 +301,7 @@ int32_t ac_job_take_bytes(ac_job* j, ac_bytes** out, uint64_t* out_save_token) {
   if (!j->job->finished()) return fail(AC_ERR_STATE, "job still running");
   std::string message;
   if (finalStatus(j, &message) != AC_OK) return fail(AC_ERR_STATE, "job failed: " + message);
-  if (!j->state->bytes) return fail(AC_ERR_STATE, "no bytes (not a serialize job, or already taken)");
+  if (!j->state->bytes) return fail(AC_ERR_STATE, "no bytes (not a serialize or thumbnail job, or already taken)");
   *out = j->state->bytes.release();
   *out_save_token = j->state->saveToken;
   return AC_OK;

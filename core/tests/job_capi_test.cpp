@@ -151,3 +151,116 @@ TEST(JobCApi, FailuresAndCancel) {
   EXPECT_EQ(ac_job_load("", nullptr, nullptr, &job), AC_ERR_INVALID_ARGUMENT);
   EXPECT_EQ(ac_job_wait(nullptr, 0), AC_ERR_INVALID_ARGUMENT);
 }
+
+namespace {
+
+std::string jobReport(ac_job* j) {
+  size_t len = 0;
+  EXPECT_EQ(ac_job_report(j, nullptr, 0, &len), AC_OK);
+  std::string s(len + 1, '\0');
+  EXPECT_EQ(ac_job_report(j, s.data(), s.size(), &len), AC_OK);
+  s.resize(len);
+  return s;
+}
+
+size_t countOf(const ac_document* d, const char* type) {
+  size_t n = 0;
+  EXPECT_EQ(ac_document_list(d, type, nullptr, 0, &n), AC_OK);
+  return n;
+}
+
+// Runs a DXF job to completion and returns its document (null unless `want` documents).
+ac_document* finish(ac_job* job, std::string* report, bool want = true) {
+  EXPECT_EQ(ac_job_wait(job, 30000), AC_OK);
+  int32_t status = 1;
+  EXPECT_EQ(ac_job_status(job, &status), AC_OK);
+  EXPECT_EQ(status, AC_OK) << jobError(job);
+  *report = jobReport(job);
+  ac_document* d = nullptr;
+  if (want) EXPECT_EQ(ac_job_take_document(job, &d), AC_OK);
+  ac_job_destroy(job);
+  return d;
+}
+
+}  // namespace
+
+TEST(JobCApi, DxfImportExport) {
+  const std::string src = std::string(AIOCAD_FIXTURES_DIR) + "/dxf/full_r2013.dxf";
+  ac_job* job = nullptr;
+  std::string report;
+  ASSERT_EQ(ac_job_import_dxf(src.c_str(), nullptr, nullptr, &job), AC_OK);
+  ac_document* d = finish(job, &report);
+  ASSERT_NE(d, nullptr);
+  EXPECT_NE(report.find("\"version\":\"AC1027\""), std::string::npos) << report;
+  EXPECT_NE(report.find("\"converted\":42"), std::string::npos) << report;
+  EXPECT_EQ(countOf(d, "circle"), 2u);
+  EXPECT_EQ(countOf(d, "dimension"), 7u);
+  EXPECT_EQ(ac_document_is_dirty(d), 0);
+
+  const std::string out = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/capi_export_r12.dxf";
+  ASSERT_EQ(ac_job_export_dxf(d, out.c_str(), "AC1009", nullptr, nullptr, &job), AC_OK);
+  finish(job, &report, false);
+  EXPECT_NE(report.find("\"version\":\"AC1009\""), std::string::npos) << report;
+  ac_document_destroy(d);
+
+  ASSERT_EQ(ac_job_import_dxf(out.c_str(), nullptr, nullptr, &job), AC_OK);
+  ac_document* again = finish(job, &report);
+  ASSERT_NE(again, nullptr);
+  EXPECT_EQ(countOf(again, "circle"), 2u);
+  ac_document_destroy(again);
+}
+
+TEST(JobCApi, DxfRejectsGarbageAndOtherJobs) {
+  const std::string junk = "not a drawing";
+  ac_job* job = nullptr;
+  ASSERT_EQ(ac_job_import_dxf_bytes(reinterpret_cast<const uint8_t*>(junk.data()), junk.size(), nullptr, nullptr,
+                                    &job),
+            AC_OK);
+  ASSERT_EQ(ac_job_wait(job, 30000), AC_OK);
+  int32_t status = AC_OK;
+  EXPECT_EQ(ac_job_status(job, &status), AC_OK);
+  EXPECT_EQ(status, AC_ERR_FORMAT);
+  EXPECT_EQ(jobReport(job), "");
+  ac_job_destroy(job);
+
+  ac_document* d = sampleDoc();
+  EXPECT_EQ(ac_job_export_dxf(d, "", nullptr, nullptr, nullptr, &job), AC_ERR_INVALID_ARGUMENT);
+  const std::string out = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/capi_bad_version.dxf";
+  ASSERT_EQ(ac_job_export_dxf(d, out.c_str(), "AC1036", nullptr, nullptr, &job), AC_OK);
+  ASSERT_EQ(ac_job_wait(job, 30000), AC_OK);
+  EXPECT_EQ(ac_job_status(job, &status), AC_OK);
+  EXPECT_EQ(status, AC_ERR_INVALID_ARGUMENT);
+  ac_job_destroy(job);
+
+  ASSERT_EQ(ac_job_serialize(d, nullptr, nullptr, &job), AC_OK);
+  ASSERT_EQ(ac_job_wait(job, 30000), AC_OK);
+  size_t len = 0;
+  EXPECT_EQ(ac_job_report(job, nullptr, 0, &len), AC_ERR_STATE);
+  ac_job_destroy(job);
+  ac_document_destroy(d);
+}
+
+TEST(JobCApi, Thumbnail) {
+  const std::string path = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/thumb_job.aiocad";
+  ac_document* d = sampleDoc();
+  ASSERT_EQ(ac_document_save(d, path.c_str()), AC_OK);
+  ac_document_destroy(d);
+  ac_job* job = nullptr;
+  ASSERT_EQ(ac_job_thumbnail(path.c_str(), nullptr, nullptr, &job), AC_OK);
+  ASSERT_EQ(ac_job_wait(job, 30000), AC_OK);
+  ac_bytes* bytes = nullptr;
+  uint64_t token = 1;
+  ASSERT_EQ(ac_job_take_bytes(job, &bytes, &token), AC_OK);
+  EXPECT_EQ(token, 0u);
+  ASSERT_GT(ac_bytes_size(bytes), 8u);
+  EXPECT_EQ(std::string(reinterpret_cast<const char*>(ac_bytes_data(bytes)) + 1, 3), "PNG");
+  ac_bytes_destroy(bytes);
+  ac_job_destroy(job);
+
+  ASSERT_EQ(ac_job_thumbnail("/nonexistent/x.aiocad", nullptr, nullptr, &job), AC_OK);
+  ASSERT_EQ(ac_job_wait(job, 30000), AC_OK);
+  int32_t status = AC_OK;
+  EXPECT_EQ(ac_job_status(job, &status), AC_OK);
+  EXPECT_EQ(status, AC_ERR_IO);
+  ac_job_destroy(job);
+}

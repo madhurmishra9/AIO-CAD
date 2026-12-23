@@ -7,6 +7,7 @@ import 'package:ffi/ffi.dart';
 
 import 'aiocad_core_bindings.g.dart';
 import 'core.dart';
+import 'dxf.dart';
 import 'job.dart';
 
 export 'aiocad_core_bindings.g.dart'
@@ -47,11 +48,44 @@ final class EntityRef {
   String toString() => 'EntityRef($id)';
 }
 
+/// A 2D point or vector in millimetres (`AC_VALUE_POINT`).
+final class Point2 {
+  const Point2(this.x, this.y);
+  static const zero = Point2(0, 0);
+  final double x, y;
+  Point2 operator +(Point2 o) => Point2(x + o.x, y + o.y);
+  Point2 operator -(Point2 o) => Point2(x - o.x, y - o.y);
+  Point2 operator *(double s) => Point2(x * s, y * s);
+  @override
+  bool operator ==(Object other) => other is Point2 && other.x == x && other.y == y;
+  @override
+  int get hashCode => Object.hash(x, y);
+  @override
+  String toString() => 'Point2($x, $y)';
+}
+
+/// A point with a third value: a polyline vertex's bulge or a spline control point's weight
+/// (`AC_VALUE_POINTS` items).
+final class PointW {
+  const PointW(this.x, this.y, [this.w = 0]);
+  final double x, y, w;
+  Point2 get point => Point2(x, y);
+  @override
+  bool operator ==(Object other) => other is PointW && other.x == x && other.y == y && other.w == w;
+  @override
+  int get hashCode => Object.hash(x, y, w);
+  @override
+  String toString() => 'PointW($x, $y, $w)';
+}
+
 /// Kinds of property values (`AC_VALUE_*`).
-enum ValueKind { number, integer, boolean, string, colour, ref }
+enum ValueKind { number, integer, boolean, string, colour, ref, point, points, numbers }
 
 /// The result of [AiocadDocument.serialize]: the file bytes and the token that marks the
 /// document saved once they are safely written ([AiocadDocument.markSaved]).
+/// A DXF import's document and report.
+typedef DxfImport = ({AiocadDocument document, DxfReport report});
+
 typedef SerializedDocument = ({Uint8List bytes, int saveToken});
 
 /// A document in the engine (ADR-013). All calls are cheap and synchronous except [save],
@@ -70,6 +104,16 @@ class AiocadDocument implements Finalizable {
       final out = arena<Pointer<ac_document>>();
       core.check(core.raw.ac_document_create(out));
       return AiocadDocument._(core, out.value);
+    });
+  }
+
+  /// Plan to Draft: a new document with the committed plan objects as ordinary drawing
+  /// entities on the A-WALL, A-DOOR, A-GLAZ... layers, and everything else copied. Not dirty.
+  AiocadDocument asDrawing() {
+    return using((arena) {
+      final out = arena<Pointer<ac_document>>();
+      _core.check(_core.raw.ac_plan_as_drawing(_p, out, nullptr));
+      return AiocadDocument._(_core, out.value);
     });
   }
 
@@ -94,6 +138,60 @@ class AiocadDocument implements Finalizable {
       calloc.free(buf); // the engine copied the bytes
     }
   }
+
+  /// Imports a DXF file on the worker pool. The document is new and not dirty; the report
+  /// says what was converted, kept unshown and left out.
+  static AiocadJob<DxfImport> importDxf(AiocadCore core, String path) {
+    final cPath = path.toNativeUtf8();
+    try {
+      return AiocadJob.start(
+          core, (cb, out) => core.raw.ac_job_import_dxf(cPath.cast(), cb, nullptr, out), _takeDxfImport);
+    } finally {
+      calloc.free(cPath);
+    }
+  }
+
+  /// As [importDxf], from bytes (e.g. read from an Android SAF or iOS document URI).
+  static AiocadJob<DxfImport> importDxfBytes(AiocadCore core, Uint8List bytes) {
+    final buf = calloc<Uint8>(bytes.isEmpty ? 1 : bytes.length);
+    try {
+      buf.asTypedList(bytes.length).setAll(0, bytes);
+      return AiocadJob.start(core,
+          (cb, out) => core.raw.ac_job_import_dxf_bytes(buf, bytes.length, cb, nullptr, out), _takeDxfImport);
+    } finally {
+      calloc.free(buf); // the engine copied the bytes
+    }
+  }
+
+  /// The PNG thumbnail saved in a .aiocad file, without loading it; empty if it has none.
+  static AiocadJob<Uint8List> readThumbnail(AiocadCore core, String path) {
+    final cPath = path.toNativeUtf8();
+    try {
+      return AiocadJob.start(core, (cb, out) => core.raw.ac_job_thumbnail(cPath.cast(), cb, nullptr, out), (core, job) {
+        return using((arena) {
+          final bytes = arena<Pointer<ac_bytes>>();
+          final token = arena<Uint64>();
+          core.check(core.raw.ac_job_take_bytes(job, bytes, token));
+          try {
+            final size = core.raw.ac_bytes_size(bytes.value);
+            return size == 0 ? Uint8List(0) : Uint8List.fromList(core.raw.ac_bytes_data(bytes.value).asTypedList(size));
+          } finally {
+            core.raw.ac_bytes_destroy(bytes.value);
+          }
+        });
+      });
+    } finally {
+      calloc.free(cPath);
+    }
+  }
+
+  static DxfImport _takeDxfImport(AiocadCore core, Pointer<ac_job> job) {
+    final report = _report(core, job);
+    return (document: _takeDocument(core, job), report: report);
+  }
+
+  static DxfReport _report(AiocadCore core, Pointer<ac_job> job) =>
+      DxfReport.fromJson(core.readString((buf, cap, len) => core.raw.ac_job_report(job, buf, cap, len)));
 
   static AiocadDocument _takeDocument(AiocadCore core, Pointer<ac_job> job) {
     return using((arena) {
@@ -150,8 +248,59 @@ class AiocadDocument implements Finalizable {
     }
   }
 
+  /// Imports a DWG file (libdxfrw's DWG reader, ADR-005) on the worker pool. As [importDxf];
+  /// what isn't modelled is left out rather than kept.
+  static AiocadJob<DxfImport> importDwg(AiocadCore core, String path) {
+    final cPath = path.toNativeUtf8();
+    try {
+      return AiocadJob.start(
+          core, (cb, out) => core.raw.ac_job_import_dwg(cPath.cast(), cb, nullptr, out), _takeDxfImport);
+    } finally {
+      calloc.free(cPath);
+    }
+  }
+
+  /// As [importDwg], from bytes.
+  static AiocadJob<DxfImport> importDwgBytes(AiocadCore core, Uint8List bytes) {
+    final buf = calloc<Uint8>(bytes.isEmpty ? 1 : bytes.length);
+    try {
+      buf.asTypedList(bytes.length).setAll(0, bytes);
+      return AiocadJob.start(core,
+          (cb, out) => core.raw.ac_job_import_dwg_bytes(buf, bytes.length, cb, nullptr, out), _takeDxfImport);
+    } finally {
+      calloc.free(buf); // the engine copied the bytes
+    }
+  }
+
   /// The document as `.aiocad` bytes, for destinations that aren't paths. Call [markSaved]
   /// with the token once the bytes are safely stored.
+  /// Writes the committed state as DXF to a local path (replaced atomically). [version] is a
+  /// key of [dxfVersions]. Doesn't change the dirty state: a DXF isn't the document's file.
+  AiocadJob<DxfReport> exportDxf(String path, {String version = 'AC1027'}) {
+    final cPath = path.toNativeUtf8();
+    final cVersion = version.toNativeUtf8();
+    try {
+      return AiocadJob.start(
+          core, (cb, out) => _raw.ac_job_export_dxf(_p, cPath.cast(), cVersion.cast(), cb, nullptr, out), _report);
+    } finally {
+      calloc.free(cPath);
+      calloc.free(cVersion);
+    }
+  }
+  /// Experimental: writes the committed state as DWG (libdxfrw's DWG writer). [version] is a
+  /// key of [dwgVersions]. As [exportDxf], except that data kept from a DXF file isn't written.
+  AiocadJob<DxfReport> exportDwg(String path, {String version = 'AC1027'}) {
+    final cPath = path.toNativeUtf8();
+    final cVersion = version.toNativeUtf8();
+    try {
+      return AiocadJob.start(
+          core, (cb, out) => _raw.ac_job_export_dwg(_p, cPath.cast(), cVersion.cast(), cb, nullptr, out), _report);
+    } finally {
+      calloc.free(cPath);
+      calloc.free(cVersion);
+    }
+  }
+
   AiocadJob<SerializedDocument> serialize() {
     return AiocadJob.start(core, (cb, out) => _raw.ac_job_serialize(_p, cb, nullptr, out), (core, job) {
       return using((arena) {
@@ -281,6 +430,40 @@ class AiocadDocument implements Finalizable {
       _withString(prop, (p) => _core.check(_raw.ac_document_set_colour(_p, id, p, v.rgba)));
   void setRef(int id, String prop, EntityRef v) =>
       _withString(prop, (p) => _core.check(_raw.ac_document_set_ref(_p, id, p, v.id)));
+  void setPoint(int id, String prop, Point2 v) =>
+      _withString(prop, (p) => _core.check(_raw.ac_document_set_point(_p, id, p, v.x, v.y)));
+  void setPoints(int id, String prop, List<PointW> v) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final buf = arena<Double>(v.isEmpty ? 1 : v.length * 3);
+        for (var i = 0; i < v.length; i++) {
+          buf[3 * i] = v[i].x;
+          buf[3 * i + 1] = v[i].y;
+          buf[3 * i + 2] = v[i].w;
+        }
+        _core.check(_raw.ac_document_set_points(_p, id, p, buf, v.length));
+      });
+  void setNumbers(int id, String prop, List<double> v) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final buf = arena<Double>(v.isEmpty ? 1 : v.length);
+        for (var i = 0; i < v.length; i++) {
+          buf[i] = v[i];
+        }
+        _core.check(_raw.ac_document_set_numbers(_p, id, p, buf, v.length));
+      });
+
+  /// Binds a number property to an expression such as `wall_t / 2` (ADR-018), or unbinds it
+  /// with `''`. The value is computed on commit. Throws [AiocadCoreException] on a syntax error.
+  void setExpression(int id, String prop, String text) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final t = text.toNativeUtf8(allocator: arena).cast<Char>();
+        _core.check(_raw.ac_document_set_expression(_p, id, p, t));
+      });
+
+  /// The expression bound to [prop], or `''`.
+  String getExpression(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        return _core.readString((b, c, l) => _raw.ac_document_get_expression(_p, id, p, b, c, l));
+      });
 
   /// Sets a property from a Dart value of the property's kind.
   void setValue(int id, String prop, Object value) {
@@ -299,6 +482,12 @@ class AiocadDocument implements Finalizable {
         setColour(id, prop, v);
       case EntityRef v:
         setRef(id, prop, v);
+      case Point2 v:
+        setPoint(id, prop, v);
+      case List<PointW> v:
+        setPoints(id, prop, v);
+      case List<double> v:
+        setNumbers(id, prop, v);
       default:
         throw ArgumentError.value(value, 'value', 'unsupported property value type');
     }
@@ -322,6 +511,14 @@ class AiocadDocument implements Finalizable {
   bool exists(int id) => _raw.ac_document_exists(_p, id) != 0;
   String entityType(int id) => _core.readString((b, c, l) => _raw.ac_document_entity_type(_p, id, b, c, l));
   String entityName(int id) => _core.readString((b, c, l) => _raw.ac_document_entity_name(_p, id, b, c, l));
+
+  /// A dimension's text as drawn, and what it measures: mm, or degrees for an angular one (NaN
+  /// if its points are degenerate).
+  ({String text, double value}) dimensionText(int id) => using((arena) {
+        final v = arena<Double>();
+        final text = _core.readString((b, c, l) => _raw.ac_dimension_text(_p, id, b, c, l, v));
+        return (text: text, value: v.value);
+      });
 
   ValueKind kindOf(int id, String prop) => using((arena) {
         final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
@@ -360,7 +557,33 @@ class AiocadDocument implements Finalizable {
         return EntityRef(out.value);
       });
 
-  /// The value of any property as double, int, bool, String, [RgbaColour] or [EntityRef].
+  Point2 getPoint(int id, String prop) => using((arena) {
+        final x = arena<Double>(), y = arena<Double>();
+        _core.check(_raw.ac_document_get_point(_p, id, prop.toNativeUtf8(allocator: arena).cast(), x, y));
+        return Point2(x.value, y.value);
+      });
+  List<PointW> getPoints(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final count = arena<Size>();
+        _core.check(_raw.ac_document_get_points(_p, id, p, nullptr, 0, count));
+        final n = count.value;
+        final buf = arena<Double>(n == 0 ? 3 : n * 3);
+        _core.check(_raw.ac_document_get_points(_p, id, p, buf, n, count));
+        final m = count.value < n ? count.value : n;
+        return List<PointW>.generate(m, (i) => PointW(buf[3 * i], buf[3 * i + 1], buf[3 * i + 2]));
+      });
+  List<double> getNumbers(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final count = arena<Size>();
+        _core.check(_raw.ac_document_get_numbers(_p, id, p, nullptr, 0, count));
+        final n = count.value;
+        final buf = arena<Double>(n == 0 ? 1 : n);
+        _core.check(_raw.ac_document_get_numbers(_p, id, p, buf, n, count));
+        return List<double>.generate(count.value < n ? count.value : n, (i) => buf[i]);
+      });
+
+  /// The value of any property as double, int, bool, String, [RgbaColour], [EntityRef],
+  /// [Point2], `List<PointW>` or `List<double>`.
   Object getValue(int id, String prop) => switch (kindOf(id, prop)) {
         ValueKind.number => getNumber(id, prop),
         ValueKind.integer => getInt(id, prop),
@@ -368,6 +591,9 @@ class AiocadDocument implements Finalizable {
         ValueKind.string => getString(id, prop),
         ValueKind.colour => getColour(id, prop),
         ValueKind.ref => getRef(id, prop),
+        ValueKind.point => getPoint(id, prop),
+        ValueKind.points => getPoints(id, prop),
+        ValueKind.numbers => getNumbers(id, prop),
       };
 
   // ------------------------------------------------------------------ undo

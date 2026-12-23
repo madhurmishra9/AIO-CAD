@@ -695,6 +695,2556 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Viewport starting…'**
   String get viewportStarting;
+
+  /// No description provided for @toolLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Line'**
+  String get toolLine;
+
+  /// No description provided for @toolPolyline.
+  ///
+  /// In en, this message translates to:
+  /// **'Polyline'**
+  String get toolPolyline;
+
+  /// No description provided for @toolCircle.
+  ///
+  /// In en, this message translates to:
+  /// **'Circle'**
+  String get toolCircle;
+
+  /// No description provided for @toolArc.
+  ///
+  /// In en, this message translates to:
+  /// **'Arc'**
+  String get toolArc;
+
+  /// No description provided for @toolRectangle.
+  ///
+  /// In en, this message translates to:
+  /// **'Rectangle'**
+  String get toolRectangle;
+
+  /// No description provided for @toolPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Point'**
+  String get toolPoint;
+
+  /// No description provided for @toolText.
+  ///
+  /// In en, this message translates to:
+  /// **'Text'**
+  String get toolText;
+
+  /// No description provided for @toolLineTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Line (L): consecutive line segments'**
+  String get toolLineTip;
+
+  /// No description provided for @toolPolylineTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Polyline (PL): one connected shape'**
+  String get toolPolylineTip;
+
+  /// No description provided for @toolCircleTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Circle (C): centre and radius'**
+  String get toolCircleTip;
+
+  /// No description provided for @toolArcTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Arc (A): start, a point on the arc, end'**
+  String get toolArcTip;
+
+  /// No description provided for @toolRectangleTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Rectangle (REC): two opposite corners'**
+  String get toolRectangleTip;
+
+  /// No description provided for @toolPointTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Point (PO)'**
+  String get toolPointTip;
+
+  /// No description provided for @toolTextTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Text (T)'**
+  String get toolTextTip;
+
+  /// No description provided for @groupDraw.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw'**
+  String get groupDraw;
+
+  /// No description provided for @promptFirstPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify first point:'**
+  String get promptFirstPoint;
+
+  /// No description provided for @promptNextPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify next point:'**
+  String get promptNextPoint;
+
+  /// No description provided for @promptNextPointOrEnter.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify next point or press Enter to finish:'**
+  String get promptNextPointOrEnter;
+
+  /// No description provided for @promptCentre.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify centre point:'**
+  String get promptCentre;
+
+  /// No description provided for @promptRadius.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify radius:'**
+  String get promptRadius;
+
+  /// No description provided for @promptDiameter.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify diameter:'**
+  String get promptDiameter;
+
+  /// No description provided for @promptArcStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify start point of arc:'**
+  String get promptArcStart;
+
+  /// No description provided for @promptArcSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify second point of arc:'**
+  String get promptArcSecond;
+
+  /// No description provided for @promptArcEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify end point of arc:'**
+  String get promptArcEnd;
+
+  /// No description provided for @promptCorner.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify first corner:'**
+  String get promptCorner;
+
+  /// No description provided for @promptOtherCorner.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify other corner:'**
+  String get promptOtherCorner;
+
+  /// No description provided for @promptPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify a point:'**
+  String get promptPoint;
+
+  /// No description provided for @promptTextPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify text position:'**
+  String get promptTextPosition;
+
+  /// No description provided for @promptCommand.
+  ///
+  /// In en, this message translates to:
+  /// **'Type a command, or pick a tool'**
+  String get promptCommand;
+
+  /// No description provided for @optionClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get optionClose;
+
+  /// No description provided for @optionUndo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get optionUndo;
+
+  /// No description provided for @optionDiameter.
+  ///
+  /// In en, this message translates to:
+  /// **'Diameter'**
+  String get optionDiameter;
+
+  /// No description provided for @draftNeedPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick or type a point first'**
+  String get draftNeedPoint;
+
+  /// No description provided for @draftNeedDirection.
+  ///
+  /// In en, this message translates to:
+  /// **'Move the cursor away from the last point to give a direction'**
+  String get draftNeedDirection;
+
+  /// No description provided for @draftRadiusPositive.
+  ///
+  /// In en, this message translates to:
+  /// **'The radius must be more than zero'**
+  String get draftRadiusPositive;
+
+  /// No description provided for @draftPointsInLine.
+  ///
+  /// In en, this message translates to:
+  /// **'The three points are in a line: no arc goes through them'**
+  String get draftPointsInLine;
+
+  /// No description provided for @draftRectangleFlat.
+  ///
+  /// In en, this message translates to:
+  /// **'The corners must differ in both x and y'**
+  String get draftRectangleFlat;
+
+  /// No description provided for @draftUnknownCommand.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown command: {text}'**
+  String draftUnknownCommand(String text);
+
+  /// No description provided for @commandBarHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Command, x,y, @dx,dy or @distance<angle'**
+  String get commandBarHint;
+
+  /// No description provided for @commandBar.
+  ///
+  /// In en, this message translates to:
+  /// **'Command line'**
+  String get commandBar;
+
+  /// No description provided for @snapToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Object snap (F3)'**
+  String get snapToggle;
+
+  /// No description provided for @orthoToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Ortho (F8)'**
+  String get orthoToggle;
+
+  /// No description provided for @polarToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Polar tracking (F10)'**
+  String get polarToggle;
+
+  /// No description provided for @gridSnapToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Grid snap (F9)'**
+  String get gridSnapToggle;
+
+  /// No description provided for @offsetCursor.
+  ///
+  /// In en, this message translates to:
+  /// **'Offset cursor above the finger'**
+  String get offsetCursor;
+
+  /// No description provided for @snapSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Snap settings'**
+  String get snapSettings;
+
+  /// No description provided for @keyboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Keyboard'**
+  String get keyboard;
+
+  /// No description provided for @finishTool.
+  ///
+  /// In en, this message translates to:
+  /// **'Finish'**
+  String get finishTool;
+
+  /// No description provided for @cancelTool.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get cancelTool;
+
+  /// No description provided for @textDialogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Text'**
+  String get textDialogTitle;
+
+  /// No description provided for @textField.
+  ///
+  /// In en, this message translates to:
+  /// **'Text'**
+  String get textField;
+
+  /// No description provided for @textHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Height'**
+  String get textHeight;
+
+  /// No description provided for @ok.
+  ///
+  /// In en, this message translates to:
+  /// **'OK'**
+  String get ok;
+
+  /// No description provided for @cursorAt.
+  ///
+  /// In en, this message translates to:
+  /// **'{x}, {y}'**
+  String cursorAt(String x, String y);
+
+  /// No description provided for @draftEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a Draw tool, or type L for a line.'**
+  String get draftEmptyHint;
+
+  /// No description provided for @planEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick Wall to start a plan, or type WA. Walls join where they meet.'**
+  String get planEmptyHint;
+
+  /// No description provided for @toolCursor.
+  ///
+  /// In en, this message translates to:
+  /// **'Cursor'**
+  String get toolCursor;
+
+  /// No description provided for @groupModify.
+  ///
+  /// In en, this message translates to:
+  /// **'Modify'**
+  String get groupModify;
+
+  /// No description provided for @toolErase.
+  ///
+  /// In en, this message translates to:
+  /// **'Erase'**
+  String get toolErase;
+
+  /// No description provided for @toolMove.
+  ///
+  /// In en, this message translates to:
+  /// **'Move'**
+  String get toolMove;
+
+  /// No description provided for @toolCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get toolCopy;
+
+  /// No description provided for @toolRotate.
+  ///
+  /// In en, this message translates to:
+  /// **'Rotate'**
+  String get toolRotate;
+
+  /// No description provided for @toolScale.
+  ///
+  /// In en, this message translates to:
+  /// **'Scale'**
+  String get toolScale;
+
+  /// No description provided for @toolMirror.
+  ///
+  /// In en, this message translates to:
+  /// **'Mirror'**
+  String get toolMirror;
+
+  /// No description provided for @toolOffset.
+  ///
+  /// In en, this message translates to:
+  /// **'Offset'**
+  String get toolOffset;
+
+  /// No description provided for @toolTrim.
+  ///
+  /// In en, this message translates to:
+  /// **'Trim'**
+  String get toolTrim;
+
+  /// No description provided for @toolExtend.
+  ///
+  /// In en, this message translates to:
+  /// **'Extend'**
+  String get toolExtend;
+
+  /// No description provided for @toolFillet.
+  ///
+  /// In en, this message translates to:
+  /// **'Fillet'**
+  String get toolFillet;
+
+  /// No description provided for @toolEraseTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Erase (E)'**
+  String get toolEraseTip;
+
+  /// No description provided for @toolMoveTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Move (M): base point, then where to'**
+  String get toolMoveTip;
+
+  /// No description provided for @toolCopyTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy (CO): base point, then each copy'**
+  String get toolCopyTip;
+
+  /// No description provided for @toolRotateTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Rotate (RO): base point, then an angle'**
+  String get toolRotateTip;
+
+  /// No description provided for @toolScaleTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Scale (SC): base point, then a factor'**
+  String get toolScaleTip;
+
+  /// No description provided for @toolMirrorTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Mirror (MI): two points on the mirror line'**
+  String get toolMirrorTip;
+
+  /// No description provided for @toolOffsetTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Offset (O): distance, object, side'**
+  String get toolOffsetTip;
+
+  /// No description provided for @toolTrimTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Trim (TR): pick the pieces to cut away'**
+  String get toolTrimTip;
+
+  /// No description provided for @toolExtendTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Extend (EX): pick the ends to lengthen'**
+  String get toolExtendTip;
+
+  /// No description provided for @toolFilletTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Fillet (F): round or join two objects'**
+  String get toolFilletTip;
+
+  /// No description provided for @promptSelectObjects.
+  ///
+  /// In en, this message translates to:
+  /// **'Select objects, then press Enter:'**
+  String get promptSelectObjects;
+
+  /// No description provided for @promptBasePoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify base point:'**
+  String get promptBasePoint;
+
+  /// No description provided for @promptSecondPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify second point:'**
+  String get promptSecondPoint;
+
+  /// No description provided for @promptRotation.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify rotation angle:'**
+  String get promptRotation;
+
+  /// No description provided for @promptScaleFactor.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify scale factor:'**
+  String get promptScaleFactor;
+
+  /// No description provided for @promptMirrorFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify first point of mirror line:'**
+  String get promptMirrorFirst;
+
+  /// No description provided for @promptMirrorSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify second point of mirror line:'**
+  String get promptMirrorSecond;
+
+  /// No description provided for @promptEraseSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Erase source objects? [Yes/No] <No>:'**
+  String get promptEraseSource;
+
+  /// No description provided for @promptOffsetDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify offset distance:'**
+  String get promptOffsetDistance;
+
+  /// No description provided for @promptOffsetObject.
+  ///
+  /// In en, this message translates to:
+  /// **'Select object to offset, or press Enter to finish:'**
+  String get promptOffsetObject;
+
+  /// No description provided for @promptOffsetSide.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify point on side to offset:'**
+  String get promptOffsetSide;
+
+  /// No description provided for @promptTrimObject.
+  ///
+  /// In en, this message translates to:
+  /// **'Select object to trim (all objects cut), or press Enter to finish:'**
+  String get promptTrimObject;
+
+  /// No description provided for @promptExtendObject.
+  ///
+  /// In en, this message translates to:
+  /// **'Select object to extend (all objects are boundaries), or press Enter to finish:'**
+  String get promptExtendObject;
+
+  /// No description provided for @promptFilletSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Select second object:'**
+  String get promptFilletSecond;
+
+  /// No description provided for @promptFilletRadius.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify fillet radius:'**
+  String get promptFilletRadius;
+
+  /// No description provided for @optionYes.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes'**
+  String get optionYes;
+
+  /// No description provided for @optionNo.
+  ///
+  /// In en, this message translates to:
+  /// **'No'**
+  String get optionNo;
+
+  /// No description provided for @optionRadius.
+  ///
+  /// In en, this message translates to:
+  /// **'Radius'**
+  String get optionRadius;
+
+  /// No description provided for @draftScalePositive.
+  ///
+  /// In en, this message translates to:
+  /// **'The scale factor must be more than zero'**
+  String get draftScalePositive;
+
+  /// No description provided for @draftDistancePositive.
+  ///
+  /// In en, this message translates to:
+  /// **'The distance must be more than zero'**
+  String get draftDistancePositive;
+
+  /// No description provided for @draftRadiusNotNegative.
+  ///
+  /// In en, this message translates to:
+  /// **'The radius can\'t be negative'**
+  String get draftRadiusNotNegative;
+
+  /// No description provided for @draftNothingToExtendTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing in that direction to extend to'**
+  String get draftNothingToExtendTo;
+
+  /// No description provided for @draftNoObject.
+  ///
+  /// In en, this message translates to:
+  /// **'No object there'**
+  String get draftNoObject;
+
+  /// No description provided for @toolHatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Hatch'**
+  String get toolHatch;
+
+  /// No description provided for @toolHatchTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Hatch (H): pick inside closed areas, or select closed shapes first'**
+  String get toolHatchTip;
+
+  /// No description provided for @promptHatchPick.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick inside an area to fill with {pattern} [Pattern/Objects], or press Enter to finish:'**
+  String promptHatchPick(String pattern);
+
+  /// No description provided for @promptHatchObjects.
+  ///
+  /// In en, this message translates to:
+  /// **'Select closed shapes to hatch, then press Enter:'**
+  String get promptHatchObjects;
+
+  /// No description provided for @optionPattern.
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern'**
+  String get optionPattern;
+
+  /// No description provided for @optionObjects.
+  ///
+  /// In en, this message translates to:
+  /// **'Objects'**
+  String get optionObjects;
+
+  /// No description provided for @hatchSolid.
+  ///
+  /// In en, this message translates to:
+  /// **'solid fill'**
+  String get hatchSolid;
+
+  /// No description provided for @draftNoClosedArea.
+  ///
+  /// In en, this message translates to:
+  /// **'No closed area around that point'**
+  String get draftNoClosedArea;
+
+  /// No description provided for @hatchDialogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Hatch pattern'**
+  String get hatchDialogTitle;
+
+  /// No description provided for @hatchPattern.
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern'**
+  String get hatchPattern;
+
+  /// No description provided for @hatchSolidOption.
+  ///
+  /// In en, this message translates to:
+  /// **'Solid fill'**
+  String get hatchSolidOption;
+
+  /// No description provided for @hatchScale.
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern scale'**
+  String get hatchScale;
+
+  /// No description provided for @hatchAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern angle'**
+  String get hatchAngle;
+
+  /// No description provided for @hatchScalePositive.
+  ///
+  /// In en, this message translates to:
+  /// **'The pattern scale must be more than zero'**
+  String get hatchScalePositive;
+
+  /// No description provided for @propHatchLoops.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} boundary loops'**
+  String propHatchLoops(int n);
+
+  /// No description provided for @propHatchForeign.
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern lines from the drawing file'**
+  String get propHatchForeign;
+
+  /// No description provided for @opStretch.
+  ///
+  /// In en, this message translates to:
+  /// **'Stretch'**
+  String get opStretch;
+
+  /// No description provided for @promptOffsetDistanceLast.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify offset distance <{distance}>:'**
+  String promptOffsetDistanceLast(String distance);
+
+  /// No description provided for @promptFilletFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Select first object or [Radius] (radius {radius}):'**
+  String promptFilletFirst(String radius);
+
+  /// No description provided for @draftNothingSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Select objects to edit their properties.'**
+  String get draftNothingSelected;
+
+  /// No description provided for @objectsSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} objects selected'**
+  String objectsSelected(int n);
+
+  /// No description provided for @propStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get propStart;
+
+  /// No description provided for @propEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'End'**
+  String get propEnd;
+
+  /// No description provided for @propCentre.
+  ///
+  /// In en, this message translates to:
+  /// **'Centre'**
+  String get propCentre;
+
+  /// No description provided for @propRadius.
+  ///
+  /// In en, this message translates to:
+  /// **'Radius'**
+  String get propRadius;
+
+  /// No description provided for @propStartAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'Start angle'**
+  String get propStartAngle;
+
+  /// No description provided for @propEndAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'End angle'**
+  String get propEndAngle;
+
+  /// No description provided for @propPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Position'**
+  String get propPosition;
+
+  /// No description provided for @propMajor.
+  ///
+  /// In en, this message translates to:
+  /// **'Major axis end'**
+  String get propMajor;
+
+  /// No description provided for @propRatio.
+  ///
+  /// In en, this message translates to:
+  /// **'Axis ratio'**
+  String get propRatio;
+
+  /// No description provided for @propClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed'**
+  String get propClosed;
+
+  /// No description provided for @propPolylineWidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Width'**
+  String get propPolylineWidth;
+
+  /// No description provided for @propText.
+  ///
+  /// In en, this message translates to:
+  /// **'Text'**
+  String get propText;
+
+  /// No description provided for @propTextHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Height'**
+  String get propTextHeight;
+
+  /// No description provided for @propRotation.
+  ///
+  /// In en, this message translates to:
+  /// **'Rotation'**
+  String get propRotation;
+
+  /// No description provided for @propHAlign.
+  ///
+  /// In en, this message translates to:
+  /// **'Horizontal alignment'**
+  String get propHAlign;
+
+  /// No description provided for @propVAlign.
+  ///
+  /// In en, this message translates to:
+  /// **'Vertical alignment'**
+  String get propVAlign;
+
+  /// No description provided for @propScaleX.
+  ///
+  /// In en, this message translates to:
+  /// **'Scale X'**
+  String get propScaleX;
+
+  /// No description provided for @propScaleY.
+  ///
+  /// In en, this message translates to:
+  /// **'Scale Y'**
+  String get propScaleY;
+
+  /// No description provided for @propLength.
+  ///
+  /// In en, this message translates to:
+  /// **'Length'**
+  String get propLength;
+
+  /// No description provided for @propAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'Angle'**
+  String get propAngle;
+
+  /// No description provided for @propLineType.
+  ///
+  /// In en, this message translates to:
+  /// **'Line type'**
+  String get propLineType;
+
+  /// No description provided for @propLineWeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Line weight'**
+  String get propLineWeight;
+
+  /// No description provided for @propConstruction.
+  ///
+  /// In en, this message translates to:
+  /// **'Construction geometry'**
+  String get propConstruction;
+
+  /// No description provided for @byLayerOption.
+  ///
+  /// In en, this message translates to:
+  /// **'By layer'**
+  String get byLayerOption;
+
+  /// No description provided for @defaultWeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get defaultWeight;
+
+  /// No description provided for @propDimText.
+  ///
+  /// In en, this message translates to:
+  /// **'Text override'**
+  String get propDimText;
+
+  /// No description provided for @variables.
+  ///
+  /// In en, this message translates to:
+  /// **'Variables'**
+  String get variables;
+
+  /// No description provided for @addVariable.
+  ///
+  /// In en, this message translates to:
+  /// **'Add variable'**
+  String get addVariable;
+
+  /// No description provided for @variableName.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get variableName;
+
+  /// No description provided for @variableExpression.
+  ///
+  /// In en, this message translates to:
+  /// **'Value'**
+  String get variableExpression;
+
+  /// No description provided for @noVariables.
+  ///
+  /// In en, this message translates to:
+  /// **'No variables yet. Any field can use them, as in wall/2 or 3*gap.'**
+  String get noVariables;
+
+  /// No description provided for @opAddVariable.
+  ///
+  /// In en, this message translates to:
+  /// **'Add variable'**
+  String get opAddVariable;
+
+  /// No description provided for @layerProperties.
+  ///
+  /// In en, this message translates to:
+  /// **'Layer'**
+  String get layerProperties;
+
+  /// No description provided for @lockLayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock the layer'**
+  String get lockLayer;
+
+  /// No description provided for @unlockLayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock the layer'**
+  String get unlockLayer;
+
+  /// No description provided for @opLockLayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock layer'**
+  String get opLockLayer;
+
+  /// No description provided for @opUnlockLayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock layer'**
+  String get opUnlockLayer;
+
+  /// No description provided for @opLineType.
+  ///
+  /// In en, this message translates to:
+  /// **'Change line type'**
+  String get opLineType;
+
+  /// No description provided for @opLineWeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Change line weight'**
+  String get opLineWeight;
+
+  /// No description provided for @opProperty.
+  ///
+  /// In en, this message translates to:
+  /// **'Change property'**
+  String get opProperty;
+
+  /// No description provided for @typeEllipse.
+  ///
+  /// In en, this message translates to:
+  /// **'Ellipse'**
+  String get typeEllipse;
+
+  /// No description provided for @typeSpline.
+  ///
+  /// In en, this message translates to:
+  /// **'Spline'**
+  String get typeSpline;
+
+  /// No description provided for @typeDimension.
+  ///
+  /// In en, this message translates to:
+  /// **'Dimension'**
+  String get typeDimension;
+
+  /// No description provided for @typeInsert.
+  ///
+  /// In en, this message translates to:
+  /// **'Block reference'**
+  String get typeInsert;
+
+  /// No description provided for @selectAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all'**
+  String get selectAll;
+
+  /// No description provided for @draftNoObjects.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing drawn yet.'**
+  String get draftNoObjects;
+
+  /// No description provided for @close.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get close;
+
+  /// No description provided for @propVertices.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} vertices'**
+  String propVertices(int n);
+
+  /// No description provided for @coordinateLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} {axis}'**
+  String coordinateLabel(String name, String axis);
+
+  /// No description provided for @expressionValue.
+  ///
+  /// In en, this message translates to:
+  /// **'= {value}'**
+  String expressionValue(String value);
+
+  /// No description provided for @opChangeVariable.
+  ///
+  /// In en, this message translates to:
+  /// **'Change {name}'**
+  String opChangeVariable(String name);
+
+  /// No description provided for @badExpression.
+  ///
+  /// In en, this message translates to:
+  /// **'Not a valid value: {message}'**
+  String badExpression(String message);
+
+  /// No description provided for @groupAnnotate.
+  ///
+  /// In en, this message translates to:
+  /// **'Annotate'**
+  String get groupAnnotate;
+
+  /// No description provided for @groupMeasure.
+  ///
+  /// In en, this message translates to:
+  /// **'Measure'**
+  String get groupMeasure;
+
+  /// No description provided for @toolDimLinear.
+  ///
+  /// In en, this message translates to:
+  /// **'Linear'**
+  String get toolDimLinear;
+
+  /// No description provided for @toolDimAligned.
+  ///
+  /// In en, this message translates to:
+  /// **'Aligned'**
+  String get toolDimAligned;
+
+  /// No description provided for @toolDimAngular.
+  ///
+  /// In en, this message translates to:
+  /// **'Angular'**
+  String get toolDimAngular;
+
+  /// No description provided for @toolDimRadius.
+  ///
+  /// In en, this message translates to:
+  /// **'Radius'**
+  String get toolDimRadius;
+
+  /// No description provided for @toolDimDiameter.
+  ///
+  /// In en, this message translates to:
+  /// **'Diameter'**
+  String get toolDimDiameter;
+
+  /// No description provided for @toolMeasure.
+  ///
+  /// In en, this message translates to:
+  /// **'Measure'**
+  String get toolMeasure;
+
+  /// No description provided for @toolDimLinearTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Linear dimension (DLI): horizontal or vertical'**
+  String get toolDimLinearTip;
+
+  /// No description provided for @toolDimAlignedTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Aligned dimension (DAL): parallel to the points'**
+  String get toolDimAlignedTip;
+
+  /// No description provided for @toolDimAngularTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Angular dimension (DAN): between two lines'**
+  String get toolDimAngularTip;
+
+  /// No description provided for @toolDimRadiusTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Radius dimension (DRA)'**
+  String get toolDimRadiusTip;
+
+  /// No description provided for @toolDimDiameterTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Diameter dimension (DDI)'**
+  String get toolDimDiameterTip;
+
+  /// No description provided for @toolMeasureTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Measure (MEA, DI): distance, angle, area'**
+  String get toolMeasureTip;
+
+  /// No description provided for @promptDimFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify first extension line origin or <select object>:'**
+  String get promptDimFirst;
+
+  /// No description provided for @promptDimSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify second extension line origin:'**
+  String get promptDimSecond;
+
+  /// No description provided for @promptDimObject.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a line to dimension:'**
+  String get promptDimObject;
+
+  /// No description provided for @promptDimLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify dimension line location:'**
+  String get promptDimLocation;
+
+  /// No description provided for @promptAngularFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Select first line or <specify vertex>:'**
+  String get promptAngularFirst;
+
+  /// No description provided for @promptAngularSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Select second line:'**
+  String get promptAngularSecond;
+
+  /// No description provided for @promptAngularVertex.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify angle vertex:'**
+  String get promptAngularVertex;
+
+  /// No description provided for @promptAngularLeg1.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify first angle endpoint:'**
+  String get promptAngularLeg1;
+
+  /// No description provided for @promptAngularLeg2.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify second angle endpoint:'**
+  String get promptAngularLeg2;
+
+  /// No description provided for @promptAngularArc.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify dimension arc location:'**
+  String get promptAngularArc;
+
+  /// No description provided for @promptDimCircle.
+  ///
+  /// In en, this message translates to:
+  /// **'Select arc or circle:'**
+  String get promptDimCircle;
+
+  /// No description provided for @promptMeasureArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify next point, or press Enter to total:'**
+  String get promptMeasureArea;
+
+  /// No description provided for @promptMeasureObject.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a circle, closed polyline or ellipse:'**
+  String get promptMeasureObject;
+
+  /// No description provided for @optionHorizontal.
+  ///
+  /// In en, this message translates to:
+  /// **'Horizontal'**
+  String get optionHorizontal;
+
+  /// No description provided for @optionVertical.
+  ///
+  /// In en, this message translates to:
+  /// **'Vertical'**
+  String get optionVertical;
+
+  /// No description provided for @optionDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Distance'**
+  String get optionDistance;
+
+  /// No description provided for @optionAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'Angle'**
+  String get optionAngle;
+
+  /// No description provided for @optionArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Area'**
+  String get optionArea;
+
+  /// No description provided for @optionObject.
+  ///
+  /// In en, this message translates to:
+  /// **'Object'**
+  String get optionObject;
+
+  /// No description provided for @draftPickLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a line'**
+  String get draftPickLine;
+
+  /// No description provided for @draftPickCircle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a circle or arc'**
+  String get draftPickCircle;
+
+  /// No description provided for @draftPickClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a circle, closed polyline or full ellipse'**
+  String get draftPickClosed;
+
+  /// No description provided for @draftParallel.
+  ///
+  /// In en, this message translates to:
+  /// **'The lines are parallel'**
+  String get draftParallel;
+
+  /// No description provided for @draftPickAwayFromVertex.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the lines away from where they meet'**
+  String get draftPickAwayFromVertex;
+
+  /// No description provided for @draftSamePoint.
+  ///
+  /// In en, this message translates to:
+  /// **'That is the same point'**
+  String get draftSamePoint;
+
+  /// No description provided for @propMeasured.
+  ///
+  /// In en, this message translates to:
+  /// **'Measured'**
+  String get propMeasured;
+
+  /// No description provided for @measureDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Distance = {distance}, ΔX = {dx}, ΔY = {dy}, angle {angle}'**
+  String measureDistance(String distance, String dx, String dy, String angle);
+
+  /// No description provided for @measureAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'Angle = {angle}'**
+  String measureAngle(String angle);
+
+  /// No description provided for @measureArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Area = {area}, perimeter = {perimeter}'**
+  String measureArea(String area, String perimeter);
+
+  /// No description provided for @dimStyleMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Dimension style…'**
+  String get dimStyleMenu;
+
+  /// No description provided for @dimStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'Dimension style'**
+  String get dimStyle;
+
+  /// No description provided for @dimTextHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Text height'**
+  String get dimTextHeight;
+
+  /// No description provided for @dimArrowSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrow size'**
+  String get dimArrowSize;
+
+  /// No description provided for @dimTextGap.
+  ///
+  /// In en, this message translates to:
+  /// **'Text gap'**
+  String get dimTextGap;
+
+  /// No description provided for @dimExtOffset.
+  ///
+  /// In en, this message translates to:
+  /// **'Extension line offset'**
+  String get dimExtOffset;
+
+  /// No description provided for @dimExtBeyond.
+  ///
+  /// In en, this message translates to:
+  /// **'Extension beyond dimension line'**
+  String get dimExtBeyond;
+
+  /// No description provided for @dimPrecision.
+  ///
+  /// In en, this message translates to:
+  /// **'Decimal places'**
+  String get dimPrecision;
+
+  /// No description provided for @dimScaleAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Scale all sizes ×'**
+  String get dimScaleAll;
+
+  /// No description provided for @dimScaleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'For a drawing at 1:100, multiply by 100'**
+  String get dimScaleHint;
+
+  /// No description provided for @opDimStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'Change dimension style'**
+  String get opDimStyle;
+
+  /// No description provided for @details.
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get details;
+
+  /// No description provided for @dismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get dismiss;
+
+  /// No description provided for @exportDxf.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as DXF…'**
+  String get exportDxf;
+
+  /// No description provided for @dxfExportVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'DXF version'**
+  String get dxfExportVersion;
+
+  /// No description provided for @dxfRecommended.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} (recommended)'**
+  String dxfRecommended(String name);
+
+  /// No description provided for @dxfExported.
+  ///
+  /// In en, this message translates to:
+  /// **'Exported as DXF'**
+  String get dxfExported;
+
+  /// No description provided for @dxfImportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{format} import'**
+  String dxfImportTitle(String format);
+
+  /// No description provided for @dxfExportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{format} export'**
+  String dxfExportTitle(String format);
+
+  /// No description provided for @dxfVersionLine.
+  ///
+  /// In en, this message translates to:
+  /// **'File version: {name}'**
+  String dxfVersionLine(String name);
+
+  /// No description provided for @dxfConvertedImport.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item imported} other{{count} items imported}}'**
+  String dxfConvertedImport(int count);
+
+  /// No description provided for @dxfConvertedExport.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item written} other{{count} items written}}'**
+  String dxfConvertedExport(int count);
+
+  /// No description provided for @dxfKeptTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Kept but not shown'**
+  String get dxfKeptTitle;
+
+  /// No description provided for @dxfKeptExplanation.
+  ///
+  /// In en, this message translates to:
+  /// **'AIO-CAD can\'t show or edit these yet. They are kept and written back when you export as DXF.'**
+  String get dxfKeptExplanation;
+
+  /// No description provided for @dxfLeftOutImport.
+  ///
+  /// In en, this message translates to:
+  /// **'Not imported'**
+  String get dxfLeftOutImport;
+
+  /// No description provided for @dxfLeftOutExport.
+  ///
+  /// In en, this message translates to:
+  /// **'Not written'**
+  String get dxfLeftOutExport;
+
+  /// No description provided for @dxfLeftOutExplanation.
+  ///
+  /// In en, this message translates to:
+  /// **'AIO-CAD doesn\'t support these.'**
+  String get dxfLeftOutExplanation;
+
+  /// No description provided for @dxfImportChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Some things in the {format} file were changed on import.'**
+  String dxfImportChanged(String format);
+
+  /// No description provided for @dxfImportSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{kept, plural, =0{} =1{1 item from the {format} file isn\'t shown. } other{{kept} items from the {format} file aren\'t shown. }}{leftOut, plural, =0{} =1{1 item wasn\'t imported.} other{{leftOut} items weren\'t imported.}}'**
+  String dxfImportSummary(int kept, int leftOut, String format);
+
+  /// No description provided for @exportDwg.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as DWG (experimental)…'**
+  String get exportDwg;
+
+  /// No description provided for @dwgExportVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'DWG version (via libdxfrw)'**
+  String get dwgExportVersion;
+
+  /// No description provided for @dwgExportNote.
+  ///
+  /// In en, this message translates to:
+  /// **'DWG export is experimental. Check the file in the program it is for.'**
+  String get dwgExportNote;
+
+  /// No description provided for @dwgExported.
+  ///
+  /// In en, this message translates to:
+  /// **'Exported as DWG'**
+  String get dwgExported;
+
+  /// No description provided for @groupBuild.
+  ///
+  /// In en, this message translates to:
+  /// **'Build'**
+  String get groupBuild;
+
+  /// No description provided for @toolWall.
+  ///
+  /// In en, this message translates to:
+  /// **'Wall'**
+  String get toolWall;
+
+  /// No description provided for @toolWallTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Wall (WA): click points; thickness from wall_ext or wall_int, [Justify] to draw by a face'**
+  String get toolWallTip;
+
+  /// No description provided for @toolDoor.
+  ///
+  /// In en, this message translates to:
+  /// **'Door'**
+  String get toolDoor;
+
+  /// No description provided for @toolDoorTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Door (DO): move along a wall and click; it opens to the side you\'re on'**
+  String get toolDoorTip;
+
+  /// No description provided for @toolWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Window'**
+  String get toolWindow;
+
+  /// No description provided for @toolWindowTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Window (WI): move along a wall and click'**
+  String get toolWindowTip;
+
+  /// No description provided for @toolOpening.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening'**
+  String get toolOpening;
+
+  /// No description provided for @toolOpeningTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening (OP): a gap in a wall without a door or window'**
+  String get toolOpeningTip;
+
+  /// No description provided for @toolColumn.
+  ///
+  /// In en, this message translates to:
+  /// **'Column'**
+  String get toolColumn;
+
+  /// No description provided for @toolColumnTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Column (COL): click to place; [Shape] for round, type a number for the size'**
+  String get toolColumnTip;
+
+  /// No description provided for @promptWallStart.
+  ///
+  /// In en, this message translates to:
+  /// **'First point of the wall:'**
+  String get promptWallStart;
+
+  /// No description provided for @promptWallThickness.
+  ///
+  /// In en, this message translates to:
+  /// **'Wall thickness:'**
+  String get promptWallThickness;
+
+  /// No description provided for @wallInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'Wall {thickness} ({source}), {justification}'**
+  String wallInfo(String thickness, String source, String justification);
+
+  /// No description provided for @wallTyped.
+  ///
+  /// In en, this message translates to:
+  /// **'typed'**
+  String get wallTyped;
+
+  /// No description provided for @justifyCentre.
+  ///
+  /// In en, this message translates to:
+  /// **'on the centre line'**
+  String get justifyCentre;
+
+  /// No description provided for @justifyLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'body to the left'**
+  String get justifyLeft;
+
+  /// No description provided for @justifyRight.
+  ///
+  /// In en, this message translates to:
+  /// **'body to the right'**
+  String get justifyRight;
+
+  /// No description provided for @optionExterior.
+  ///
+  /// In en, this message translates to:
+  /// **'Exterior'**
+  String get optionExterior;
+
+  /// No description provided for @optionInterior.
+  ///
+  /// In en, this message translates to:
+  /// **'Interior'**
+  String get optionInterior;
+
+  /// No description provided for @optionThickness.
+  ///
+  /// In en, this message translates to:
+  /// **'Thickness'**
+  String get optionThickness;
+
+  /// No description provided for @optionJustify.
+  ///
+  /// In en, this message translates to:
+  /// **'Justify'**
+  String get optionJustify;
+
+  /// No description provided for @wallThicknessPositive.
+  ///
+  /// In en, this message translates to:
+  /// **'The thickness must be more than zero'**
+  String get wallThicknessPositive;
+
+  /// No description provided for @promptOpeningWall.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a wall to place, or type a width:'**
+  String get promptOpeningWall;
+
+  /// No description provided for @openingInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind}, {width} wide'**
+  String openingInfo(String kind, String width);
+
+  /// No description provided for @optionType.
+  ///
+  /// In en, this message translates to:
+  /// **'Type'**
+  String get optionType;
+
+  /// No description provided for @optionFlip.
+  ///
+  /// In en, this message translates to:
+  /// **'Flip'**
+  String get optionFlip;
+
+  /// No description provided for @optionSwing.
+  ///
+  /// In en, this message translates to:
+  /// **'Swing'**
+  String get optionSwing;
+
+  /// No description provided for @openingNeedsWall.
+  ///
+  /// In en, this message translates to:
+  /// **'Click on a wall long enough for the opening'**
+  String get openingNeedsWall;
+
+  /// No description provided for @openingWidthPositive.
+  ///
+  /// In en, this message translates to:
+  /// **'The width must be more than zero'**
+  String get openingWidthPositive;
+
+  /// No description provided for @kindDoor.
+  ///
+  /// In en, this message translates to:
+  /// **'Door'**
+  String get kindDoor;
+
+  /// No description provided for @kindDoubleDoor.
+  ///
+  /// In en, this message translates to:
+  /// **'Double door'**
+  String get kindDoubleDoor;
+
+  /// No description provided for @kindSlidingDoor.
+  ///
+  /// In en, this message translates to:
+  /// **'Sliding door'**
+  String get kindSlidingDoor;
+
+  /// No description provided for @kindWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Window'**
+  String get kindWindow;
+
+  /// No description provided for @kindSlidingWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Sliding window'**
+  String get kindSlidingWindow;
+
+  /// No description provided for @kindFixedWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Fixed window'**
+  String get kindFixedWindow;
+
+  /// No description provided for @kindVentilator.
+  ///
+  /// In en, this message translates to:
+  /// **'Ventilator'**
+  String get kindVentilator;
+
+  /// No description provided for @kindOpening.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening'**
+  String get kindOpening;
+
+  /// No description provided for @promptColumn.
+  ///
+  /// In en, this message translates to:
+  /// **'Click to place a column, or type its size:'**
+  String get promptColumn;
+
+  /// No description provided for @columnInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'{shape} column, {size}'**
+  String columnInfo(String shape, String size);
+
+  /// No description provided for @shapeRound.
+  ///
+  /// In en, this message translates to:
+  /// **'Round'**
+  String get shapeRound;
+
+  /// No description provided for @shapeRectangle.
+  ///
+  /// In en, this message translates to:
+  /// **'Rectangular'**
+  String get shapeRectangle;
+
+  /// No description provided for @optionShape.
+  ///
+  /// In en, this message translates to:
+  /// **'Shape'**
+  String get optionShape;
+
+  /// No description provided for @optionSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get optionSize;
+
+  /// No description provided for @columnSizePositive.
+  ///
+  /// In en, this message translates to:
+  /// **'The size must be more than zero'**
+  String get columnSizePositive;
+
+  /// No description provided for @typeWall.
+  ///
+  /// In en, this message translates to:
+  /// **'Wall'**
+  String get typeWall;
+
+  /// No description provided for @typeOpening.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening'**
+  String get typeOpening;
+
+  /// No description provided for @typeColumn.
+  ///
+  /// In en, this message translates to:
+  /// **'Column'**
+  String get typeColumn;
+
+  /// No description provided for @typeRoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Room'**
+  String get typeRoom;
+
+  /// No description provided for @typePlot.
+  ///
+  /// In en, this message translates to:
+  /// **'Plot'**
+  String get typePlot;
+
+  /// No description provided for @typeNorthArrow.
+  ///
+  /// In en, this message translates to:
+  /// **'North arrow'**
+  String get typeNorthArrow;
+
+  /// No description provided for @propThickness.
+  ///
+  /// In en, this message translates to:
+  /// **'Thickness'**
+  String get propThickness;
+
+  /// No description provided for @propJustification.
+  ///
+  /// In en, this message translates to:
+  /// **'Drawn line'**
+  String get propJustification;
+
+  /// No description provided for @propWallFill.
+  ///
+  /// In en, this message translates to:
+  /// **'Fill'**
+  String get propWallFill;
+
+  /// No description provided for @propKind.
+  ///
+  /// In en, this message translates to:
+  /// **'Kind'**
+  String get propKind;
+
+  /// No description provided for @propOffset.
+  ///
+  /// In en, this message translates to:
+  /// **'Centre from the wall\'s start'**
+  String get propOffset;
+
+  /// No description provided for @propSill.
+  ///
+  /// In en, this message translates to:
+  /// **'Sill height'**
+  String get propSill;
+
+  /// No description provided for @propHinge.
+  ///
+  /// In en, this message translates to:
+  /// **'Hinge at'**
+  String get propHinge;
+
+  /// No description provided for @propSide.
+  ///
+  /// In en, this message translates to:
+  /// **'Opens to'**
+  String get propSide;
+
+  /// No description provided for @propFrame.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame'**
+  String get propFrame;
+
+  /// No description provided for @propShape.
+  ///
+  /// In en, this message translates to:
+  /// **'Shape'**
+  String get propShape;
+
+  /// No description provided for @propWall.
+  ///
+  /// In en, this message translates to:
+  /// **'In wall'**
+  String get propWall;
+
+  /// No description provided for @valueStart.
+  ///
+  /// In en, this message translates to:
+  /// **'start'**
+  String get valueStart;
+
+  /// No description provided for @valueEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'end'**
+  String get valueEnd;
+
+  /// No description provided for @valueLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'left'**
+  String get valueLeft;
+
+  /// No description provided for @valueRight.
+  ///
+  /// In en, this message translates to:
+  /// **'right'**
+  String get valueRight;
+
+  /// No description provided for @valueCentre.
+  ///
+  /// In en, this message translates to:
+  /// **'centre'**
+  String get valueCentre;
+
+  /// No description provided for @toolRoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Room'**
+  String get toolRoom;
+
+  /// No description provided for @toolRoomTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Room (RM): click inside a space closed by walls to name it'**
+  String get toolRoomTip;
+
+  /// No description provided for @promptRoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Click inside a space to name it:'**
+  String get promptRoom;
+
+  /// No description provided for @roomNeedsSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'That isn\'t inside a space closed by walls'**
+  String get roomNeedsSpace;
+
+  /// No description provided for @roomNameTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Room name'**
+  String get roomNameTitle;
+
+  /// No description provided for @roomDefaultName.
+  ///
+  /// In en, this message translates to:
+  /// **'Room {n}'**
+  String roomDefaultName(int n);
+
+  /// No description provided for @opRenameRoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename room'**
+  String get opRenameRoom;
+
+  /// No description provided for @rooms.
+  ///
+  /// In en, this message translates to:
+  /// **'Rooms'**
+  String get rooms;
+
+  /// No description provided for @scheduleEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No rooms yet. Close a space with walls and its areas show here.'**
+  String get scheduleEmpty;
+
+  /// No description provided for @unnamedSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Unnamed space'**
+  String get unnamedSpace;
+
+  /// No description provided for @nameSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Name this space'**
+  String get nameSpace;
+
+  /// No description provided for @scheduleRowText.
+  ///
+  /// In en, this message translates to:
+  /// **'Carpet {carpet} · built-up {builtUp} · perimeter {perimeter}'**
+  String scheduleRowText(String carpet, String builtUp, String perimeter);
+
+  /// No description provided for @scheduleTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Total'**
+  String get scheduleTotal;
+
+  /// No description provided for @scheduleTotalText.
+  ///
+  /// In en, this message translates to:
+  /// **'Carpet {carpet} · built-up {builtUp} · floor built-up {floor}'**
+  String scheduleTotalText(String carpet, String builtUp, String floor);
+
+  /// No description provided for @groupFurnish.
+  ///
+  /// In en, this message translates to:
+  /// **'Furnish'**
+  String get groupFurnish;
+
+  /// No description provided for @toolLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Library'**
+  String get toolLibrary;
+
+  /// No description provided for @toolLibraryTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Library (LIB): beds, sofas, tables, kitchen and bathroom fittings, and your own blocks'**
+  String get toolLibraryTip;
+
+  /// No description provided for @toolSymbols.
+  ///
+  /// In en, this message translates to:
+  /// **'Symbols'**
+  String get toolSymbols;
+
+  /// No description provided for @toolSymbolsTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Symbols (SYM): plumbing and electrical symbols, on their own layers'**
+  String get toolSymbolsTip;
+
+  /// No description provided for @toolMakeBlock.
+  ///
+  /// In en, this message translates to:
+  /// **'Make block'**
+  String get toolMakeBlock;
+
+  /// No description provided for @toolMakeBlockTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Make block (B): select objects, pick a base point and name the block; place it again from the Library'**
+  String get toolMakeBlockTip;
+
+  /// No description provided for @promptPickItem.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick an item from the library:'**
+  String get promptPickItem;
+
+  /// No description provided for @promptPlace.
+  ///
+  /// In en, this message translates to:
+  /// **'Click to place, type an angle, or:'**
+  String get promptPlace;
+
+  /// No description provided for @promptPlaceAgainstWall.
+  ///
+  /// In en, this message translates to:
+  /// **'Move against a wall and click to place, or:'**
+  String get promptPlaceAgainstWall;
+
+  /// No description provided for @optionRotate.
+  ///
+  /// In en, this message translates to:
+  /// **'Rotate'**
+  String get optionRotate;
+
+  /// No description provided for @placedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 placed} other{{n} placed}}'**
+  String placedCount(int n);
+
+  /// No description provided for @promptBlockBase.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify the block\'s base point:'**
+  String get promptBlockBase;
+
+  /// No description provided for @blockNoPlanObjects.
+  ///
+  /// In en, this message translates to:
+  /// **'Walls, openings, columns, rooms and other plan objects can\'t go in a block'**
+  String get blockNoPlanObjects;
+
+  /// No description provided for @blockDefaultName.
+  ///
+  /// In en, this message translates to:
+  /// **'Block {n}'**
+  String blockDefaultName(int n);
+
+  /// No description provided for @blockNameTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Block name'**
+  String get blockNameTitle;
+
+  /// No description provided for @blockNameStar.
+  ///
+  /// In en, this message translates to:
+  /// **'Block names can\'t start with *'**
+  String get blockNameStar;
+
+  /// No description provided for @blockNameTaken.
+  ///
+  /// In en, this message translates to:
+  /// **'There is already a block called {name}'**
+  String blockNameTaken(String name);
+
+  /// No description provided for @searchLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Search furniture and fittings'**
+  String get searchLibrary;
+
+  /// No description provided for @searchSymbols.
+  ///
+  /// In en, this message translates to:
+  /// **'Search symbols'**
+  String get searchSymbols;
+
+  /// No description provided for @yourBlocks.
+  ///
+  /// In en, this message translates to:
+  /// **'Your blocks'**
+  String get yourBlocks;
+
+  /// No description provided for @libraryNoMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing matches.'**
+  String get libraryNoMatch;
+
+  /// No description provided for @groupSite.
+  ///
+  /// In en, this message translates to:
+  /// **'Site'**
+  String get groupSite;
+
+  /// No description provided for @toolPlot.
+  ///
+  /// In en, this message translates to:
+  /// **'Plot'**
+  String get toolPlot;
+
+  /// No description provided for @toolPlotTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Plot (PLOT): the site boundary, a rectangle from two corners or a polygon; its first edge is the front'**
+  String get toolPlotTip;
+
+  /// No description provided for @toolSetbacks.
+  ///
+  /// In en, this message translates to:
+  /// **'Setbacks'**
+  String get toolSetbacks;
+
+  /// No description provided for @toolSetbacksTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Setbacks (SB): type the setback of each plot edge in turn, from the front'**
+  String get toolSetbacksTip;
+
+  /// No description provided for @toolNorth.
+  ///
+  /// In en, this message translates to:
+  /// **'North'**
+  String get toolNorth;
+
+  /// No description provided for @toolNorthTip.
+  ///
+  /// In en, this message translates to:
+  /// **'North (NORTH): place a north arrow and point it north'**
+  String get toolNorthTip;
+
+  /// No description provided for @promptPlotFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'First corner of the plot (the front\'s left end):'**
+  String get promptPlotFirst;
+
+  /// No description provided for @promptPlotOpposite.
+  ///
+  /// In en, this message translates to:
+  /// **'Opposite corner (try @20\',30\' or @6000,9000):'**
+  String get promptPlotOpposite;
+
+  /// No description provided for @promptPlotNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next corner, or Close:'**
+  String get promptPlotNext;
+
+  /// No description provided for @optionPolygon.
+  ///
+  /// In en, this message translates to:
+  /// **'Polygon'**
+  String get optionPolygon;
+
+  /// No description provided for @optionRectangle.
+  ///
+  /// In en, this message translates to:
+  /// **'Rectangle'**
+  String get optionRectangle;
+
+  /// No description provided for @optionSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip'**
+  String get optionSkip;
+
+  /// No description provided for @optionUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Up'**
+  String get optionUp;
+
+  /// No description provided for @plotExists.
+  ///
+  /// In en, this message translates to:
+  /// **'The document has a plot: drag its corners, or delete it first'**
+  String get plotExists;
+
+  /// No description provided for @plotNeedsArea.
+  ///
+  /// In en, this message translates to:
+  /// **'A plot needs an area'**
+  String get plotNeedsArea;
+
+  /// No description provided for @setbacksNeedPlot.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw the plot first'**
+  String get setbacksNeedPlot;
+
+  /// No description provided for @setbackNotNegative.
+  ///
+  /// In en, this message translates to:
+  /// **'A setback can\'t be negative'**
+  String get setbackNotNegative;
+
+  /// No description provided for @promptSetback.
+  ///
+  /// In en, this message translates to:
+  /// **'{edge} setback ({current}):'**
+  String promptSetback(String edge, String current);
+
+  /// No description provided for @promptNorthPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Where the north arrow goes:'**
+  String get promptNorthPosition;
+
+  /// No description provided for @promptNorthDirection.
+  ///
+  /// In en, this message translates to:
+  /// **'Point north, or type its angle (90 is up):'**
+  String get promptNorthDirection;
+
+  /// No description provided for @edgeFront.
+  ///
+  /// In en, this message translates to:
+  /// **'Front'**
+  String get edgeFront;
+
+  /// No description provided for @edgeRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Right side'**
+  String get edgeRight;
+
+  /// No description provided for @edgeRear.
+  ///
+  /// In en, this message translates to:
+  /// **'Rear'**
+  String get edgeRear;
+
+  /// No description provided for @edgeLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Left side'**
+  String get edgeLeft;
+
+  /// No description provided for @edgeNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Edge {n}'**
+  String edgeNumber(int n);
+
+  /// No description provided for @compassNorth.
+  ///
+  /// In en, this message translates to:
+  /// **'North'**
+  String get compassNorth;
+
+  /// No description provided for @compassNorthEast.
+  ///
+  /// In en, this message translates to:
+  /// **'North-east'**
+  String get compassNorthEast;
+
+  /// No description provided for @compassEast.
+  ///
+  /// In en, this message translates to:
+  /// **'East'**
+  String get compassEast;
+
+  /// No description provided for @compassSouthEast.
+  ///
+  /// In en, this message translates to:
+  /// **'South-east'**
+  String get compassSouthEast;
+
+  /// No description provided for @compassSouth.
+  ///
+  /// In en, this message translates to:
+  /// **'South'**
+  String get compassSouth;
+
+  /// No description provided for @compassSouthWest.
+  ///
+  /// In en, this message translates to:
+  /// **'South-west'**
+  String get compassSouthWest;
+
+  /// No description provided for @compassWest.
+  ///
+  /// In en, this message translates to:
+  /// **'West'**
+  String get compassWest;
+
+  /// No description provided for @compassNorthWest.
+  ///
+  /// In en, this message translates to:
+  /// **'North-west'**
+  String get compassNorthWest;
+
+  /// No description provided for @propFacing.
+  ///
+  /// In en, this message translates to:
+  /// **'Facing'**
+  String get propFacing;
+
+  /// No description provided for @propSetback.
+  ///
+  /// In en, this message translates to:
+  /// **'{edge} setback'**
+  String propSetback(String edge);
+
+  /// No description provided for @propNorthAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'North (degrees from +X; the whole drawing)'**
+  String get propNorthAngle;
+
+  /// No description provided for @propLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Label'**
+  String get propLabel;
+
+  /// No description provided for @propFinish.
+  ///
+  /// In en, this message translates to:
+  /// **'Floor finish'**
+  String get propFinish;
+
+  /// No description provided for @propSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get propSize;
+
+  /// No description provided for @toolAutoDimensions.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto dimensions'**
+  String get toolAutoDimensions;
+
+  /// No description provided for @toolAutoDimensionsTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto dimensions (AD): show or hide the wall dimension strings outside the building'**
+  String get toolAutoDimensionsTip;
+
+  /// No description provided for @opAutoDimensionsOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Show auto dimensions'**
+  String get opAutoDimensionsOn;
+
+  /// No description provided for @opAutoDimensionsOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide auto dimensions'**
+  String get opAutoDimensionsOff;
+
+  /// No description provided for @previewShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the 3D preview'**
+  String get previewShow;
+
+  /// No description provided for @previewHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide the 3D preview'**
+  String get previewHide;
+
+  /// No description provided for @previewOrbit.
+  ///
+  /// In en, this message translates to:
+  /// **'Orbit'**
+  String get previewOrbit;
+
+  /// No description provided for @previewOrbitTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Orbit: drag to turn the model, pinch or scroll to zoom'**
+  String get previewOrbitTip;
+
+  /// No description provided for @previewWalk.
+  ///
+  /// In en, this message translates to:
+  /// **'Walk'**
+  String get previewWalk;
+
+  /// No description provided for @previewWalkTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Walk through at eye height'**
+  String get previewWalkTip;
+
+  /// No description provided for @previewWalkHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Stick or WASD to move · drag to look · Esc to stop'**
+  String get previewWalkHint;
+
+  /// No description provided for @previewClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to the plan'**
+  String get previewClose;
+
+  /// No description provided for @previewJoystick.
+  ///
+  /// In en, this message translates to:
+  /// **'Move: drag the stick'**
+  String get previewJoystick;
+
+  /// No description provided for @exportDrawing.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as drawing'**
+  String get exportDrawing;
+
+  /// No description provided for @drawingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{title} (drawing)'**
+  String drawingTitle(String title);
+
+  /// No description provided for @exportPdf.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as PDF…'**
+  String get exportPdf;
+
+  /// No description provided for @pdfDialogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as PDF'**
+  String get pdfDialogTitle;
+
+  /// No description provided for @pdfPaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Paper'**
+  String get pdfPaper;
+
+  /// No description provided for @pdfPortrait.
+  ///
+  /// In en, this message translates to:
+  /// **'Portrait'**
+  String get pdfPortrait;
+
+  /// No description provided for @pdfLandscape.
+  ///
+  /// In en, this message translates to:
+  /// **'Landscape'**
+  String get pdfLandscape;
+
+  /// No description provided for @pdfScale.
+  ///
+  /// In en, this message translates to:
+  /// **'Scale'**
+  String get pdfScale;
+
+  /// No description provided for @pdfFit.
+  ///
+  /// In en, this message translates to:
+  /// **'Fit to page'**
+  String get pdfFit;
+
+  /// No description provided for @pdfArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Area'**
+  String get pdfArea;
+
+  /// No description provided for @pdfExtents.
+  ///
+  /// In en, this message translates to:
+  /// **'The whole drawing'**
+  String get pdfExtents;
+
+  /// No description provided for @pdfCurrentView.
+  ///
+  /// In en, this message translates to:
+  /// **'The current view'**
+  String get pdfCurrentView;
+
+  /// No description provided for @pdfMonochrome.
+  ///
+  /// In en, this message translates to:
+  /// **'Black and grey (monochrome)'**
+  String get pdfMonochrome;
+
+  /// No description provided for @pdfSchedule.
+  ///
+  /// In en, this message translates to:
+  /// **'Room schedule beside the plan'**
+  String get pdfSchedule;
+
+  /// No description provided for @pdfTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Title'**
+  String get pdfTitle;
+
+  /// No description provided for @pdfExport.
+  ///
+  /// In en, this message translates to:
+  /// **'Export'**
+  String get pdfExport;
+
+  /// No description provided for @pdfPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview of the page'**
+  String get pdfPreview;
+
+  /// No description provided for @pdfNothing.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing visible to print'**
+  String get pdfNothing;
+
+  /// No description provided for @pdfExported.
+  ///
+  /// In en, this message translates to:
+  /// **'PDF exported at {scale}'**
+  String pdfExported(String scale);
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

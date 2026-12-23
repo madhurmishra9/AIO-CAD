@@ -6,6 +6,7 @@
 #include <map>
 #include <string>
 #include <variant>
+#include <vector>
 
 namespace aiocad::doc {
 
@@ -25,9 +26,34 @@ struct Ref {
   bool operator==(const Ref&) const = default;
 };
 
+// A 2D point or vector, in millimetres.
+struct Point {
+  double x = 0, y = 0;
+  bool operator==(const Point&) const = default;
+};
+
+// A point with a third value: the bulge of the segment to the next vertex (polyline vertices)
+// or the weight (spline control points).
+struct PointW {
+  double x = 0, y = 0, w = 0;
+  bool operator==(const PointW&) const = default;
+};
+using Points = std::vector<PointW>;
+using Numbers = std::vector<double>;
+
 // Index order matches ValueKind (used by the C ABI and the file format).
-using Value = std::variant<double, int64_t, bool, std::string, Colour, Ref>;
-enum class ValueKind : int { Number = 0, Int = 1, Bool = 2, String = 3, Colour = 4, Ref = 5 };
+using Value = std::variant<double, int64_t, bool, std::string, Colour, Ref, Point, Points, Numbers>;
+enum class ValueKind : int {
+  Number = 0,
+  Int = 1,
+  Bool = 2,
+  String = 3,
+  Colour = 4,
+  Ref = 5,
+  Point = 6,    // schema 2
+  Points = 7,   // schema 2
+  Numbers = 8,  // schema 2
+};
 
 inline ValueKind kindOf(const Value& v) { return static_cast<ValueKind>(v.index()); }
 const char* kindName(ValueKind k);
@@ -41,6 +67,9 @@ struct Entity {
   std::string type;
   std::string name;
   std::map<std::string, Value, std::less<>> props;
+  // Number properties bound to an expression (ADR-018): prop -> expression text. The bound
+  // value is computed when a transaction commits, and kept in `props` as usual.
+  std::map<std::string, std::string, std::less<>> exprs;
   bool operator==(const Entity&) const = default;
 };
 

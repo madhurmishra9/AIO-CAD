@@ -364,4 +364,1384 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get viewportStarting => 'Viewport starting…';
+
+  @override
+  String get toolLine => 'Line';
+
+  @override
+  String get toolPolyline => 'Polyline';
+
+  @override
+  String get toolCircle => 'Circle';
+
+  @override
+  String get toolArc => 'Arc';
+
+  @override
+  String get toolRectangle => 'Rectangle';
+
+  @override
+  String get toolPoint => 'Point';
+
+  @override
+  String get toolText => 'Text';
+
+  @override
+  String get toolLineTip => 'Line (L): consecutive line segments';
+
+  @override
+  String get toolPolylineTip => 'Polyline (PL): one connected shape';
+
+  @override
+  String get toolCircleTip => 'Circle (C): centre and radius';
+
+  @override
+  String get toolArcTip => 'Arc (A): start, a point on the arc, end';
+
+  @override
+  String get toolRectangleTip => 'Rectangle (REC): two opposite corners';
+
+  @override
+  String get toolPointTip => 'Point (PO)';
+
+  @override
+  String get toolTextTip => 'Text (T)';
+
+  @override
+  String get groupDraw => 'Draw';
+
+  @override
+  String get promptFirstPoint => 'Specify first point:';
+
+  @override
+  String get promptNextPoint => 'Specify next point:';
+
+  @override
+  String get promptNextPointOrEnter => 'Specify next point or press Enter to finish:';
+
+  @override
+  String get promptCentre => 'Specify centre point:';
+
+  @override
+  String get promptRadius => 'Specify radius:';
+
+  @override
+  String get promptDiameter => 'Specify diameter:';
+
+  @override
+  String get promptArcStart => 'Specify start point of arc:';
+
+  @override
+  String get promptArcSecond => 'Specify second point of arc:';
+
+  @override
+  String get promptArcEnd => 'Specify end point of arc:';
+
+  @override
+  String get promptCorner => 'Specify first corner:';
+
+  @override
+  String get promptOtherCorner => 'Specify other corner:';
+
+  @override
+  String get promptPoint => 'Specify a point:';
+
+  @override
+  String get promptTextPosition => 'Specify text position:';
+
+  @override
+  String get promptCommand => 'Type a command, or pick a tool';
+
+  @override
+  String get optionClose => 'Close';
+
+  @override
+  String get optionUndo => 'Undo';
+
+  @override
+  String get optionDiameter => 'Diameter';
+
+  @override
+  String get draftNeedPoint => 'Pick or type a point first';
+
+  @override
+  String get draftNeedDirection => 'Move the cursor away from the last point to give a direction';
+
+  @override
+  String get draftRadiusPositive => 'The radius must be more than zero';
+
+  @override
+  String get draftPointsInLine => 'The three points are in a line: no arc goes through them';
+
+  @override
+  String get draftRectangleFlat => 'The corners must differ in both x and y';
+
+  @override
+  String draftUnknownCommand(String text) {
+    return 'Unknown command: $text';
+  }
+
+  @override
+  String get commandBarHint => 'Command, x,y, @dx,dy or @distance<angle';
+
+  @override
+  String get commandBar => 'Command line';
+
+  @override
+  String get snapToggle => 'Object snap (F3)';
+
+  @override
+  String get orthoToggle => 'Ortho (F8)';
+
+  @override
+  String get polarToggle => 'Polar tracking (F10)';
+
+  @override
+  String get gridSnapToggle => 'Grid snap (F9)';
+
+  @override
+  String get offsetCursor => 'Offset cursor above the finger';
+
+  @override
+  String get snapSettings => 'Snap settings';
+
+  @override
+  String get keyboard => 'Keyboard';
+
+  @override
+  String get finishTool => 'Finish';
+
+  @override
+  String get cancelTool => 'Cancel';
+
+  @override
+  String get textDialogTitle => 'Text';
+
+  @override
+  String get textField => 'Text';
+
+  @override
+  String get textHeight => 'Height';
+
+  @override
+  String get ok => 'OK';
+
+  @override
+  String cursorAt(String x, String y) {
+    return '$x, $y';
+  }
+
+  @override
+  String get draftEmptyHint => 'Pick a Draw tool, or type L for a line.';
+
+  @override
+  String get planEmptyHint => 'Pick Wall to start a plan, or type WA. Walls join where they meet.';
+
+  @override
+  String get toolCursor => 'Cursor';
+
+  @override
+  String get groupModify => 'Modify';
+
+  @override
+  String get toolErase => 'Erase';
+
+  @override
+  String get toolMove => 'Move';
+
+  @override
+  String get toolCopy => 'Copy';
+
+  @override
+  String get toolRotate => 'Rotate';
+
+  @override
+  String get toolScale => 'Scale';
+
+  @override
+  String get toolMirror => 'Mirror';
+
+  @override
+  String get toolOffset => 'Offset';
+
+  @override
+  String get toolTrim => 'Trim';
+
+  @override
+  String get toolExtend => 'Extend';
+
+  @override
+  String get toolFillet => 'Fillet';
+
+  @override
+  String get toolEraseTip => 'Erase (E)';
+
+  @override
+  String get toolMoveTip => 'Move (M): base point, then where to';
+
+  @override
+  String get toolCopyTip => 'Copy (CO): base point, then each copy';
+
+  @override
+  String get toolRotateTip => 'Rotate (RO): base point, then an angle';
+
+  @override
+  String get toolScaleTip => 'Scale (SC): base point, then a factor';
+
+  @override
+  String get toolMirrorTip => 'Mirror (MI): two points on the mirror line';
+
+  @override
+  String get toolOffsetTip => 'Offset (O): distance, object, side';
+
+  @override
+  String get toolTrimTip => 'Trim (TR): pick the pieces to cut away';
+
+  @override
+  String get toolExtendTip => 'Extend (EX): pick the ends to lengthen';
+
+  @override
+  String get toolFilletTip => 'Fillet (F): round or join two objects';
+
+  @override
+  String get promptSelectObjects => 'Select objects, then press Enter:';
+
+  @override
+  String get promptBasePoint => 'Specify base point:';
+
+  @override
+  String get promptSecondPoint => 'Specify second point:';
+
+  @override
+  String get promptRotation => 'Specify rotation angle:';
+
+  @override
+  String get promptScaleFactor => 'Specify scale factor:';
+
+  @override
+  String get promptMirrorFirst => 'Specify first point of mirror line:';
+
+  @override
+  String get promptMirrorSecond => 'Specify second point of mirror line:';
+
+  @override
+  String get promptEraseSource => 'Erase source objects? [Yes/No] <No>:';
+
+  @override
+  String get promptOffsetDistance => 'Specify offset distance:';
+
+  @override
+  String get promptOffsetObject => 'Select object to offset, or press Enter to finish:';
+
+  @override
+  String get promptOffsetSide => 'Specify point on side to offset:';
+
+  @override
+  String get promptTrimObject => 'Select object to trim (all objects cut), or press Enter to finish:';
+
+  @override
+  String get promptExtendObject => 'Select object to extend (all objects are boundaries), or press Enter to finish:';
+
+  @override
+  String get promptFilletSecond => 'Select second object:';
+
+  @override
+  String get promptFilletRadius => 'Specify fillet radius:';
+
+  @override
+  String get optionYes => 'Yes';
+
+  @override
+  String get optionNo => 'No';
+
+  @override
+  String get optionRadius => 'Radius';
+
+  @override
+  String get draftScalePositive => 'The scale factor must be more than zero';
+
+  @override
+  String get draftDistancePositive => 'The distance must be more than zero';
+
+  @override
+  String get draftRadiusNotNegative => 'The radius can\'t be negative';
+
+  @override
+  String get draftNothingToExtendTo => 'Nothing in that direction to extend to';
+
+  @override
+  String get draftNoObject => 'No object there';
+
+  @override
+  String get toolHatch => 'Hatch';
+
+  @override
+  String get toolHatchTip => 'Hatch (H): pick inside closed areas, or select closed shapes first';
+
+  @override
+  String promptHatchPick(String pattern) {
+    return 'Pick inside an area to fill with $pattern [Pattern/Objects], or press Enter to finish:';
+  }
+
+  @override
+  String get promptHatchObjects => 'Select closed shapes to hatch, then press Enter:';
+
+  @override
+  String get optionPattern => 'Pattern';
+
+  @override
+  String get optionObjects => 'Objects';
+
+  @override
+  String get hatchSolid => 'solid fill';
+
+  @override
+  String get draftNoClosedArea => 'No closed area around that point';
+
+  @override
+  String get hatchDialogTitle => 'Hatch pattern';
+
+  @override
+  String get hatchPattern => 'Pattern';
+
+  @override
+  String get hatchSolidOption => 'Solid fill';
+
+  @override
+  String get hatchScale => 'Pattern scale';
+
+  @override
+  String get hatchAngle => 'Pattern angle';
+
+  @override
+  String get hatchScalePositive => 'The pattern scale must be more than zero';
+
+  @override
+  String propHatchLoops(int n) {
+    return '$n boundary loops';
+  }
+
+  @override
+  String get propHatchForeign => 'Pattern lines from the drawing file';
+
+  @override
+  String get opStretch => 'Stretch';
+
+  @override
+  String promptOffsetDistanceLast(String distance) {
+    return 'Specify offset distance <$distance>:';
+  }
+
+  @override
+  String promptFilletFirst(String radius) {
+    return 'Select first object or [Radius] (radius $radius):';
+  }
+
+  @override
+  String get draftNothingSelected => 'Select objects to edit their properties.';
+
+  @override
+  String objectsSelected(int n) {
+    return '$n objects selected';
+  }
+
+  @override
+  String get propStart => 'Start';
+
+  @override
+  String get propEnd => 'End';
+
+  @override
+  String get propCentre => 'Centre';
+
+  @override
+  String get propRadius => 'Radius';
+
+  @override
+  String get propStartAngle => 'Start angle';
+
+  @override
+  String get propEndAngle => 'End angle';
+
+  @override
+  String get propPosition => 'Position';
+
+  @override
+  String get propMajor => 'Major axis end';
+
+  @override
+  String get propRatio => 'Axis ratio';
+
+  @override
+  String get propClosed => 'Closed';
+
+  @override
+  String get propPolylineWidth => 'Width';
+
+  @override
+  String get propText => 'Text';
+
+  @override
+  String get propTextHeight => 'Height';
+
+  @override
+  String get propRotation => 'Rotation';
+
+  @override
+  String get propHAlign => 'Horizontal alignment';
+
+  @override
+  String get propVAlign => 'Vertical alignment';
+
+  @override
+  String get propScaleX => 'Scale X';
+
+  @override
+  String get propScaleY => 'Scale Y';
+
+  @override
+  String get propLength => 'Length';
+
+  @override
+  String get propAngle => 'Angle';
+
+  @override
+  String get propLineType => 'Line type';
+
+  @override
+  String get propLineWeight => 'Line weight';
+
+  @override
+  String get propConstruction => 'Construction geometry';
+
+  @override
+  String get byLayerOption => 'By layer';
+
+  @override
+  String get defaultWeight => 'Default';
+
+  @override
+  String get propDimText => 'Text override';
+
+  @override
+  String get variables => 'Variables';
+
+  @override
+  String get addVariable => 'Add variable';
+
+  @override
+  String get variableName => 'Name';
+
+  @override
+  String get variableExpression => 'Value';
+
+  @override
+  String get noVariables => 'No variables yet. Any field can use them, as in wall/2 or 3*gap.';
+
+  @override
+  String get opAddVariable => 'Add variable';
+
+  @override
+  String get layerProperties => 'Layer';
+
+  @override
+  String get lockLayer => 'Lock the layer';
+
+  @override
+  String get unlockLayer => 'Unlock the layer';
+
+  @override
+  String get opLockLayer => 'Lock layer';
+
+  @override
+  String get opUnlockLayer => 'Unlock layer';
+
+  @override
+  String get opLineType => 'Change line type';
+
+  @override
+  String get opLineWeight => 'Change line weight';
+
+  @override
+  String get opProperty => 'Change property';
+
+  @override
+  String get typeEllipse => 'Ellipse';
+
+  @override
+  String get typeSpline => 'Spline';
+
+  @override
+  String get typeDimension => 'Dimension';
+
+  @override
+  String get typeInsert => 'Block reference';
+
+  @override
+  String get selectAll => 'Select all';
+
+  @override
+  String get draftNoObjects => 'Nothing drawn yet.';
+
+  @override
+  String get close => 'Close';
+
+  @override
+  String propVertices(int n) {
+    return '$n vertices';
+  }
+
+  @override
+  String coordinateLabel(String name, String axis) {
+    return '$name $axis';
+  }
+
+  @override
+  String expressionValue(String value) {
+    return '= $value';
+  }
+
+  @override
+  String opChangeVariable(String name) {
+    return 'Change $name';
+  }
+
+  @override
+  String badExpression(String message) {
+    return 'Not a valid value: $message';
+  }
+
+  @override
+  String get groupAnnotate => 'Annotate';
+
+  @override
+  String get groupMeasure => 'Measure';
+
+  @override
+  String get toolDimLinear => 'Linear';
+
+  @override
+  String get toolDimAligned => 'Aligned';
+
+  @override
+  String get toolDimAngular => 'Angular';
+
+  @override
+  String get toolDimRadius => 'Radius';
+
+  @override
+  String get toolDimDiameter => 'Diameter';
+
+  @override
+  String get toolMeasure => 'Measure';
+
+  @override
+  String get toolDimLinearTip => 'Linear dimension (DLI): horizontal or vertical';
+
+  @override
+  String get toolDimAlignedTip => 'Aligned dimension (DAL): parallel to the points';
+
+  @override
+  String get toolDimAngularTip => 'Angular dimension (DAN): between two lines';
+
+  @override
+  String get toolDimRadiusTip => 'Radius dimension (DRA)';
+
+  @override
+  String get toolDimDiameterTip => 'Diameter dimension (DDI)';
+
+  @override
+  String get toolMeasureTip => 'Measure (MEA, DI): distance, angle, area';
+
+  @override
+  String get promptDimFirst => 'Specify first extension line origin or <select object>:';
+
+  @override
+  String get promptDimSecond => 'Specify second extension line origin:';
+
+  @override
+  String get promptDimObject => 'Select a line to dimension:';
+
+  @override
+  String get promptDimLocation => 'Specify dimension line location:';
+
+  @override
+  String get promptAngularFirst => 'Select first line or <specify vertex>:';
+
+  @override
+  String get promptAngularSecond => 'Select second line:';
+
+  @override
+  String get promptAngularVertex => 'Specify angle vertex:';
+
+  @override
+  String get promptAngularLeg1 => 'Specify first angle endpoint:';
+
+  @override
+  String get promptAngularLeg2 => 'Specify second angle endpoint:';
+
+  @override
+  String get promptAngularArc => 'Specify dimension arc location:';
+
+  @override
+  String get promptDimCircle => 'Select arc or circle:';
+
+  @override
+  String get promptMeasureArea => 'Specify next point, or press Enter to total:';
+
+  @override
+  String get promptMeasureObject => 'Select a circle, closed polyline or ellipse:';
+
+  @override
+  String get optionHorizontal => 'Horizontal';
+
+  @override
+  String get optionVertical => 'Vertical';
+
+  @override
+  String get optionDistance => 'Distance';
+
+  @override
+  String get optionAngle => 'Angle';
+
+  @override
+  String get optionArea => 'Area';
+
+  @override
+  String get optionObject => 'Object';
+
+  @override
+  String get draftPickLine => 'Pick a line';
+
+  @override
+  String get draftPickCircle => 'Pick a circle or arc';
+
+  @override
+  String get draftPickClosed => 'Pick a circle, closed polyline or full ellipse';
+
+  @override
+  String get draftParallel => 'The lines are parallel';
+
+  @override
+  String get draftPickAwayFromVertex => 'Pick the lines away from where they meet';
+
+  @override
+  String get draftSamePoint => 'That is the same point';
+
+  @override
+  String get propMeasured => 'Measured';
+
+  @override
+  String measureDistance(String distance, String dx, String dy, String angle) {
+    return 'Distance = $distance, ΔX = $dx, ΔY = $dy, angle $angle';
+  }
+
+  @override
+  String measureAngle(String angle) {
+    return 'Angle = $angle';
+  }
+
+  @override
+  String measureArea(String area, String perimeter) {
+    return 'Area = $area, perimeter = $perimeter';
+  }
+
+  @override
+  String get dimStyleMenu => 'Dimension style…';
+
+  @override
+  String get dimStyle => 'Dimension style';
+
+  @override
+  String get dimTextHeight => 'Text height';
+
+  @override
+  String get dimArrowSize => 'Arrow size';
+
+  @override
+  String get dimTextGap => 'Text gap';
+
+  @override
+  String get dimExtOffset => 'Extension line offset';
+
+  @override
+  String get dimExtBeyond => 'Extension beyond dimension line';
+
+  @override
+  String get dimPrecision => 'Decimal places';
+
+  @override
+  String get dimScaleAll => 'Scale all sizes ×';
+
+  @override
+  String get dimScaleHint => 'For a drawing at 1:100, multiply by 100';
+
+  @override
+  String get opDimStyle => 'Change dimension style';
+
+  @override
+  String get details => 'Details';
+
+  @override
+  String get dismiss => 'Dismiss';
+
+  @override
+  String get exportDxf => 'Export as DXF…';
+
+  @override
+  String get dxfExportVersion => 'DXF version';
+
+  @override
+  String dxfRecommended(String name) {
+    return '$name (recommended)';
+  }
+
+  @override
+  String get dxfExported => 'Exported as DXF';
+
+  @override
+  String dxfImportTitle(String format) {
+    return '$format import';
+  }
+
+  @override
+  String dxfExportTitle(String format) {
+    return '$format export';
+  }
+
+  @override
+  String dxfVersionLine(String name) {
+    return 'File version: $name';
+  }
+
+  @override
+  String dxfConvertedImport(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items imported',
+      one: '1 item imported',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String dxfConvertedExport(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items written',
+      one: '1 item written',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dxfKeptTitle => 'Kept but not shown';
+
+  @override
+  String get dxfKeptExplanation =>
+      'AIO-CAD can\'t show or edit these yet. They are kept and written back when you export as DXF.';
+
+  @override
+  String get dxfLeftOutImport => 'Not imported';
+
+  @override
+  String get dxfLeftOutExport => 'Not written';
+
+  @override
+  String get dxfLeftOutExplanation => 'AIO-CAD doesn\'t support these.';
+
+  @override
+  String dxfImportChanged(String format) {
+    return 'Some things in the $format file were changed on import.';
+  }
+
+  @override
+  String dxfImportSummary(int kept, int leftOut, String format) {
+    String _temp0 = intl.Intl.pluralLogic(
+      kept,
+      locale: localeName,
+      other: '$kept items from the $format file aren\'t shown. ',
+      one: '1 item from the $format file isn\'t shown. ',
+      zero: '',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      leftOut,
+      locale: localeName,
+      other: '$leftOut items weren\'t imported.',
+      one: '1 item wasn\'t imported.',
+      zero: '',
+    );
+    return '$_temp0$_temp1';
+  }
+
+  @override
+  String get exportDwg => 'Export as DWG (experimental)…';
+
+  @override
+  String get dwgExportVersion => 'DWG version (via libdxfrw)';
+
+  @override
+  String get dwgExportNote => 'DWG export is experimental. Check the file in the program it is for.';
+
+  @override
+  String get dwgExported => 'Exported as DWG';
+
+  @override
+  String get groupBuild => 'Build';
+
+  @override
+  String get toolWall => 'Wall';
+
+  @override
+  String get toolWallTip => 'Wall (WA): click points; thickness from wall_ext or wall_int, [Justify] to draw by a face';
+
+  @override
+  String get toolDoor => 'Door';
+
+  @override
+  String get toolDoorTip => 'Door (DO): move along a wall and click; it opens to the side you\'re on';
+
+  @override
+  String get toolWindow => 'Window';
+
+  @override
+  String get toolWindowTip => 'Window (WI): move along a wall and click';
+
+  @override
+  String get toolOpening => 'Opening';
+
+  @override
+  String get toolOpeningTip => 'Opening (OP): a gap in a wall without a door or window';
+
+  @override
+  String get toolColumn => 'Column';
+
+  @override
+  String get toolColumnTip => 'Column (COL): click to place; [Shape] for round, type a number for the size';
+
+  @override
+  String get promptWallStart => 'First point of the wall:';
+
+  @override
+  String get promptWallThickness => 'Wall thickness:';
+
+  @override
+  String wallInfo(String thickness, String source, String justification) {
+    return 'Wall $thickness ($source), $justification';
+  }
+
+  @override
+  String get wallTyped => 'typed';
+
+  @override
+  String get justifyCentre => 'on the centre line';
+
+  @override
+  String get justifyLeft => 'body to the left';
+
+  @override
+  String get justifyRight => 'body to the right';
+
+  @override
+  String get optionExterior => 'Exterior';
+
+  @override
+  String get optionInterior => 'Interior';
+
+  @override
+  String get optionThickness => 'Thickness';
+
+  @override
+  String get optionJustify => 'Justify';
+
+  @override
+  String get wallThicknessPositive => 'The thickness must be more than zero';
+
+  @override
+  String get promptOpeningWall => 'Click a wall to place, or type a width:';
+
+  @override
+  String openingInfo(String kind, String width) {
+    return '$kind, $width wide';
+  }
+
+  @override
+  String get optionType => 'Type';
+
+  @override
+  String get optionFlip => 'Flip';
+
+  @override
+  String get optionSwing => 'Swing';
+
+  @override
+  String get openingNeedsWall => 'Click on a wall long enough for the opening';
+
+  @override
+  String get openingWidthPositive => 'The width must be more than zero';
+
+  @override
+  String get kindDoor => 'Door';
+
+  @override
+  String get kindDoubleDoor => 'Double door';
+
+  @override
+  String get kindSlidingDoor => 'Sliding door';
+
+  @override
+  String get kindWindow => 'Window';
+
+  @override
+  String get kindSlidingWindow => 'Sliding window';
+
+  @override
+  String get kindFixedWindow => 'Fixed window';
+
+  @override
+  String get kindVentilator => 'Ventilator';
+
+  @override
+  String get kindOpening => 'Opening';
+
+  @override
+  String get promptColumn => 'Click to place a column, or type its size:';
+
+  @override
+  String columnInfo(String shape, String size) {
+    return '$shape column, $size';
+  }
+
+  @override
+  String get shapeRound => 'Round';
+
+  @override
+  String get shapeRectangle => 'Rectangular';
+
+  @override
+  String get optionShape => 'Shape';
+
+  @override
+  String get optionSize => 'Size';
+
+  @override
+  String get columnSizePositive => 'The size must be more than zero';
+
+  @override
+  String get typeWall => 'Wall';
+
+  @override
+  String get typeOpening => 'Opening';
+
+  @override
+  String get typeColumn => 'Column';
+
+  @override
+  String get typeRoom => 'Room';
+
+  @override
+  String get typePlot => 'Plot';
+
+  @override
+  String get typeNorthArrow => 'North arrow';
+
+  @override
+  String get propThickness => 'Thickness';
+
+  @override
+  String get propJustification => 'Drawn line';
+
+  @override
+  String get propWallFill => 'Fill';
+
+  @override
+  String get propKind => 'Kind';
+
+  @override
+  String get propOffset => 'Centre from the wall\'s start';
+
+  @override
+  String get propSill => 'Sill height';
+
+  @override
+  String get propHinge => 'Hinge at';
+
+  @override
+  String get propSide => 'Opens to';
+
+  @override
+  String get propFrame => 'Frame';
+
+  @override
+  String get propShape => 'Shape';
+
+  @override
+  String get propWall => 'In wall';
+
+  @override
+  String get valueStart => 'start';
+
+  @override
+  String get valueEnd => 'end';
+
+  @override
+  String get valueLeft => 'left';
+
+  @override
+  String get valueRight => 'right';
+
+  @override
+  String get valueCentre => 'centre';
+
+  @override
+  String get toolRoom => 'Room';
+
+  @override
+  String get toolRoomTip => 'Room (RM): click inside a space closed by walls to name it';
+
+  @override
+  String get promptRoom => 'Click inside a space to name it:';
+
+  @override
+  String get roomNeedsSpace => 'That isn\'t inside a space closed by walls';
+
+  @override
+  String get roomNameTitle => 'Room name';
+
+  @override
+  String roomDefaultName(int n) {
+    return 'Room $n';
+  }
+
+  @override
+  String get opRenameRoom => 'Rename room';
+
+  @override
+  String get rooms => 'Rooms';
+
+  @override
+  String get scheduleEmpty => 'No rooms yet. Close a space with walls and its areas show here.';
+
+  @override
+  String get unnamedSpace => 'Unnamed space';
+
+  @override
+  String get nameSpace => 'Name this space';
+
+  @override
+  String scheduleRowText(String carpet, String builtUp, String perimeter) {
+    return 'Carpet $carpet · built-up $builtUp · perimeter $perimeter';
+  }
+
+  @override
+  String get scheduleTotal => 'Total';
+
+  @override
+  String scheduleTotalText(String carpet, String builtUp, String floor) {
+    return 'Carpet $carpet · built-up $builtUp · floor built-up $floor';
+  }
+
+  @override
+  String get groupFurnish => 'Furnish';
+
+  @override
+  String get toolLibrary => 'Library';
+
+  @override
+  String get toolLibraryTip => 'Library (LIB): beds, sofas, tables, kitchen and bathroom fittings, and your own blocks';
+
+  @override
+  String get toolSymbols => 'Symbols';
+
+  @override
+  String get toolSymbolsTip => 'Symbols (SYM): plumbing and electrical symbols, on their own layers';
+
+  @override
+  String get toolMakeBlock => 'Make block';
+
+  @override
+  String get toolMakeBlockTip =>
+      'Make block (B): select objects, pick a base point and name the block; place it again from the Library';
+
+  @override
+  String get promptPickItem => 'Pick an item from the library:';
+
+  @override
+  String get promptPlace => 'Click to place, type an angle, or:';
+
+  @override
+  String get promptPlaceAgainstWall => 'Move against a wall and click to place, or:';
+
+  @override
+  String get optionRotate => 'Rotate';
+
+  @override
+  String placedCount(int n) {
+    String _temp0 = intl.Intl.pluralLogic(n, locale: localeName, other: '$n placed', one: '1 placed');
+    return '$_temp0';
+  }
+
+  @override
+  String get promptBlockBase => 'Specify the block\'s base point:';
+
+  @override
+  String get blockNoPlanObjects => 'Walls, openings, columns, rooms and other plan objects can\'t go in a block';
+
+  @override
+  String blockDefaultName(int n) {
+    return 'Block $n';
+  }
+
+  @override
+  String get blockNameTitle => 'Block name';
+
+  @override
+  String get blockNameStar => 'Block names can\'t start with *';
+
+  @override
+  String blockNameTaken(String name) {
+    return 'There is already a block called $name';
+  }
+
+  @override
+  String get searchLibrary => 'Search furniture and fittings';
+
+  @override
+  String get searchSymbols => 'Search symbols';
+
+  @override
+  String get yourBlocks => 'Your blocks';
+
+  @override
+  String get libraryNoMatch => 'Nothing matches.';
+
+  @override
+  String get groupSite => 'Site';
+
+  @override
+  String get toolPlot => 'Plot';
+
+  @override
+  String get toolPlotTip =>
+      'Plot (PLOT): the site boundary, a rectangle from two corners or a polygon; its first edge is the front';
+
+  @override
+  String get toolSetbacks => 'Setbacks';
+
+  @override
+  String get toolSetbacksTip => 'Setbacks (SB): type the setback of each plot edge in turn, from the front';
+
+  @override
+  String get toolNorth => 'North';
+
+  @override
+  String get toolNorthTip => 'North (NORTH): place a north arrow and point it north';
+
+  @override
+  String get promptPlotFirst => 'First corner of the plot (the front\'s left end):';
+
+  @override
+  String get promptPlotOpposite => 'Opposite corner (try @20\',30\' or @6000,9000):';
+
+  @override
+  String get promptPlotNext => 'Next corner, or Close:';
+
+  @override
+  String get optionPolygon => 'Polygon';
+
+  @override
+  String get optionRectangle => 'Rectangle';
+
+  @override
+  String get optionSkip => 'Skip';
+
+  @override
+  String get optionUp => 'Up';
+
+  @override
+  String get plotExists => 'The document has a plot: drag its corners, or delete it first';
+
+  @override
+  String get plotNeedsArea => 'A plot needs an area';
+
+  @override
+  String get setbacksNeedPlot => 'Draw the plot first';
+
+  @override
+  String get setbackNotNegative => 'A setback can\'t be negative';
+
+  @override
+  String promptSetback(String edge, String current) {
+    return '$edge setback ($current):';
+  }
+
+  @override
+  String get promptNorthPosition => 'Where the north arrow goes:';
+
+  @override
+  String get promptNorthDirection => 'Point north, or type its angle (90 is up):';
+
+  @override
+  String get edgeFront => 'Front';
+
+  @override
+  String get edgeRight => 'Right side';
+
+  @override
+  String get edgeRear => 'Rear';
+
+  @override
+  String get edgeLeft => 'Left side';
+
+  @override
+  String edgeNumber(int n) {
+    return 'Edge $n';
+  }
+
+  @override
+  String get compassNorth => 'North';
+
+  @override
+  String get compassNorthEast => 'North-east';
+
+  @override
+  String get compassEast => 'East';
+
+  @override
+  String get compassSouthEast => 'South-east';
+
+  @override
+  String get compassSouth => 'South';
+
+  @override
+  String get compassSouthWest => 'South-west';
+
+  @override
+  String get compassWest => 'West';
+
+  @override
+  String get compassNorthWest => 'North-west';
+
+  @override
+  String get propFacing => 'Facing';
+
+  @override
+  String propSetback(String edge) {
+    return '$edge setback';
+  }
+
+  @override
+  String get propNorthAngle => 'North (degrees from +X; the whole drawing)';
+
+  @override
+  String get propLabel => 'Label';
+
+  @override
+  String get propFinish => 'Floor finish';
+
+  @override
+  String get propSize => 'Size';
+
+  @override
+  String get toolAutoDimensions => 'Auto dimensions';
+
+  @override
+  String get toolAutoDimensionsTip =>
+      'Auto dimensions (AD): show or hide the wall dimension strings outside the building';
+
+  @override
+  String get opAutoDimensionsOn => 'Show auto dimensions';
+
+  @override
+  String get opAutoDimensionsOff => 'Hide auto dimensions';
+
+  @override
+  String get previewShow => 'Show the 3D preview';
+
+  @override
+  String get previewHide => 'Hide the 3D preview';
+
+  @override
+  String get previewOrbit => 'Orbit';
+
+  @override
+  String get previewOrbitTip => 'Orbit: drag to turn the model, pinch or scroll to zoom';
+
+  @override
+  String get previewWalk => 'Walk';
+
+  @override
+  String get previewWalkTip => 'Walk through at eye height';
+
+  @override
+  String get previewWalkHint => 'Stick or WASD to move · drag to look · Esc to stop';
+
+  @override
+  String get previewClose => 'Back to the plan';
+
+  @override
+  String get previewJoystick => 'Move: drag the stick';
+
+  @override
+  String get exportDrawing => 'Export as drawing';
+
+  @override
+  String drawingTitle(String title) {
+    return '$title (drawing)';
+  }
+
+  @override
+  String get exportPdf => 'Export as PDF…';
+
+  @override
+  String get pdfDialogTitle => 'Export as PDF';
+
+  @override
+  String get pdfPaper => 'Paper';
+
+  @override
+  String get pdfPortrait => 'Portrait';
+
+  @override
+  String get pdfLandscape => 'Landscape';
+
+  @override
+  String get pdfScale => 'Scale';
+
+  @override
+  String get pdfFit => 'Fit to page';
+
+  @override
+  String get pdfArea => 'Area';
+
+  @override
+  String get pdfExtents => 'The whole drawing';
+
+  @override
+  String get pdfCurrentView => 'The current view';
+
+  @override
+  String get pdfMonochrome => 'Black and grey (monochrome)';
+
+  @override
+  String get pdfSchedule => 'Room schedule beside the plan';
+
+  @override
+  String get pdfTitle => 'Title';
+
+  @override
+  String get pdfExport => 'Export';
+
+  @override
+  String get pdfPreview => 'Preview of the page';
+
+  @override
+  String get pdfNothing => 'Nothing visible to print';
+
+  @override
+  String pdfExported(String scale) {
+    return 'PDF exported at $scale';
+  }
 }

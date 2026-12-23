@@ -163,7 +163,7 @@ TEST(DocumentCApi, SaveLoadAndBytes) {
   EXPECT_EQ(ac_document_save(nullptr, path.c_str()), AC_ERR_INVALID_ARGUMENT);
   EXPECT_EQ(ac_document_save(d, (std::string(AIOCAD_TEST_OUTPUT_DIR) + "/no/such/dir/x.aiocad").c_str()),
             AC_ERR_IO);
-  EXPECT_EQ(ac_file_schema_version(), 1);
+  EXPECT_EQ(ac_file_schema_version(), 3);
 
   ac_document_destroy(fromBytes);
   ac_document_destroy(loaded);
@@ -171,7 +171,7 @@ TEST(DocumentCApi, SaveLoadAndBytes) {
 }
 
 // tests/fixtures/one_box.aiocad: the document CI opens at launch for the screenshot checks
-// (tools/ci/*_check.sh). It must keep loading: it doubles as a schema 1 compatibility file.
+// (tools/ci/*_check.sh). tests/fixtures/schema1_one_box.aiocad is the frozen schema 1 copy.
 // Regenerate with AIOCAD_WRITE_FIXTURES=1 build/core/tests/aiocad_core_tests --gtest_filter='*Fixture*'.
 TEST(DocumentCApi, OneBoxFixtureLoads) {
   const std::string path = std::string(AIOCAD_FIXTURES_DIR) + "/one_box.aiocad";
@@ -199,4 +199,108 @@ TEST(DocumentCApi, OneBoxFixtureLoads) {
   EXPECT_EQ(ac_document_get_number(d, boxes[0], "width", &w), AC_OK);
   EXPECT_GT(w, 0);
   ac_document_destroy(d);
+}
+
+TEST(DocumentCApi, Schema2ValuesAndExpressions) {
+  Doc doc;
+  uint64_t var = 0, pl = 0, c = 0;
+  ASSERT_EQ(ac_document_begin(doc.d, "draw"), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "variable", "wall_t", &var), AC_OK);
+  ASSERT_EQ(ac_document_set_string(doc.d, var, "expression", "230 mm"), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "polyline", nullptr, &pl), AC_OK);
+  const double xyw[] = {0, 0, 0, 10, 0, 1, 10, 10, 0};
+  ASSERT_EQ(ac_document_set_points(doc.d, pl, "vertices", xyw, 3), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "circle", nullptr, &c), AC_OK);
+  ASSERT_EQ(ac_document_set_point(doc.d, c, "centre", 5, -2), AC_OK);
+  ASSERT_EQ(ac_document_set_expression(doc.d, c, "radius", "wall_t / 2"), AC_OK);
+  EXPECT_EQ(ac_document_set_expression(doc.d, c, "radius", "1 +"), AC_ERR_INVALID_ARGUMENT);
+  ASSERT_EQ(ac_document_commit(doc.d), AC_OK) << ac_last_error();
+
+  int32_t kind = -1;
+  ASSERT_EQ(ac_document_get_kind(doc.d, pl, "vertices", &kind), AC_OK);
+  EXPECT_EQ(kind, AC_VALUE_POINTS);
+  size_t n = 0;
+  ASSERT_EQ(ac_document_get_points(doc.d, pl, "vertices", nullptr, 0, &n), AC_OK);
+  ASSERT_EQ(n, 3u);
+  std::vector<double> back(9);
+  ASSERT_EQ(ac_document_get_points(doc.d, pl, "vertices", back.data(), 3, &n), AC_OK);
+  EXPECT_EQ(back, std::vector<double>(xyw, xyw + 9));
+  double x = 0, y = 0, r = 0;
+  ASSERT_EQ(ac_document_get_point(doc.d, c, "centre", &x, &y), AC_OK);
+  EXPECT_EQ(x, 5);
+  EXPECT_EQ(y, -2);
+  ASSERT_EQ(ac_document_get_number(doc.d, c, "radius", &r), AC_OK);
+  EXPECT_EQ(r, 115);
+  char buf[64];
+  size_t len = 0;
+  ASSERT_EQ(ac_document_get_expression(doc.d, c, "radius", buf, sizeof buf, &len), AC_OK);
+  EXPECT_STREQ(buf, "wall_t / 2");
+
+  uint64_t sp = 0;
+  ASSERT_EQ(ac_document_begin(doc.d, "spline"), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "spline", nullptr, &sp), AC_OK);
+  const double knots[] = {0, 0, 0, 0, 2, 2, 2, 2};
+  ASSERT_EQ(ac_document_set_numbers(doc.d, sp, "knots", knots, 8), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc.d), AC_OK) << ac_last_error();
+  double k[8] = {};
+  ASSERT_EQ(ac_document_get_numbers(doc.d, sp, "knots", k, 8, &n), AC_OK);
+  EXPECT_EQ(k[7], 2);
+
+  // Evaluating field input, with the document's variables and units.
+  double v = 0;
+  int32_t ld = -1, ad = -1, pos = 0;
+  ASSERT_EQ(ac_expr_eval(doc.d, "2*wall_t + 15", AC_EXPECT_LENGTH, &v, &ld, &ad, &pos), AC_OK);
+  EXPECT_EQ(v, 475);
+  EXPECT_EQ(ld, 1);
+  EXPECT_EQ(pos, -1);
+  ASSERT_EQ(ac_expr_eval(nullptr, "4'6\"", AC_EXPECT_ANY, &v, &ld, &ad, nullptr), AC_OK);
+  EXPECT_DOUBLE_EQ(v, 1371.6);
+  EXPECT_EQ(ac_expr_eval(doc.d, "2 * walls", AC_EXPECT_LENGTH, &v, nullptr, nullptr, &pos), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(pos, 4);
+  EXPECT_NE(std::string(ac_last_error()).find("unknown variable"), std::string::npos);
+  EXPECT_EQ(ac_expr_eval(doc.d, "2 m", AC_EXPECT_ANGLE, &v, nullptr, nullptr, &pos), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_expr_valid_variable_name("wall_t"), 1);
+  EXPECT_EQ(ac_expr_valid_variable_name("mm"), 0);
+}
+
+TEST(DocumentCApi, Edits) {
+  Doc doc;
+  uint64_t h = 0, v = 0;
+  ASSERT_EQ(ac_document_begin(doc.d, "L"), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "line", nullptr, &h), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "line", nullptr, &v), AC_OK);
+  ASSERT_EQ(ac_document_set_point(doc.d, v, "end", 0, 100), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc.d), AC_OK);
+
+  uint64_t arc = 0;
+  ASSERT_EQ(ac_edit_fillet(doc.d, h, 50, 0, v, 0, 50, 10, &arc), AC_OK) << ac_last_error();
+  EXPECT_NE(arc, 0u);
+  double x = 0, y = 0;
+  ASSERT_EQ(ac_document_get_point(doc.d, h, "start", &x, &y), AC_OK);
+  EXPECT_NEAR(x, 10, 1e-9);
+
+  uint64_t ids[2] = {h, v}, out[2] = {};
+  size_t n = 0;
+  ASSERT_EQ(ac_edit_transform(doc.d, ids, 2, 1, 0, 0, 1, 5, 5, 1, nullptr, out, 2, &n), AC_OK);
+  EXPECT_EQ(n, 2u);
+  EXPECT_GT(out[0], arc);
+  size_t len = 0;
+  char label[32];
+  ASSERT_EQ(ac_document_undo_label(doc.d, label, sizeof label, &len), AC_OK);
+  EXPECT_STREQ(label, "Copy");
+  EXPECT_EQ(ac_edit_transform(doc.d, ids, 2, 2, 0, 0, 1, 0, 0, 0, "Stretch", out, 2, &n), AC_ERR_INVALID_ARGUMENT);
+
+  uint64_t o = 0;
+  ASSERT_EQ(ac_edit_offset(doc.d, h, 30, 50, 40, &o), AC_OK);  // y = 30, from x = 10 (the fillet)
+  ASSERT_EQ(ac_document_get_point(doc.d, o, "start", &x, &y), AC_OK);
+  EXPECT_NEAR(y, 30, 1e-9);
+  int32_t extended = -1;
+  ASSERT_EQ(ac_edit_extend(doc.d, o, &v, 1, 15, 30, &extended), AC_OK);
+  EXPECT_EQ(extended, 1);
+  ASSERT_EQ(ac_document_get_point(doc.d, o, "start", &x, &y), AC_OK);
+  EXPECT_NEAR(x, 0, 1e-9);
+  ASSERT_EQ(ac_edit_trim(doc.d, o, &out[1], 1, 2, 30, nullptr, 0, &n), AC_OK) << ac_last_error();
+  EXPECT_EQ(n, 1u);  // the copy at x = 5 cuts it
+  ASSERT_EQ(ac_document_get_point(doc.d, o, "start", &x, &y), AC_OK);
+  EXPECT_NEAR(x, 5, 1e-9);
 }

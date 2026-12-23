@@ -17,6 +17,7 @@
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -46,6 +47,11 @@ struct SaveSnapshot {
   uint64_t seq = 0;  // pass to markSavedAt() once the file is safely written
 };
 
+// Checks one entity against its type: properties, ranges, UTF-8, expressions and references,
+// which `find` resolves (nullptr: missing). Throws Error(InvalidArgument). Document runs it on
+// every entity a transaction touches; importers use it to keep what can't be represented raw.
+void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)>& find);
+
 class Document {
  public:
   // A new document: the settings entity and layer "0".
@@ -74,7 +80,12 @@ class Document {
   // --- editing (one thread at a time)
   void begin(std::string label);
   EntityId create(std::string_view type, std::string name = {});
+  // Sets a property; a typed value replaces any expression bound to it.
   void set(EntityId id, std::string_view prop, Value value);
+  // Binds a number property to an expression (ADR-018), or unbinds it ("" text). The value is
+  // computed on commit, and recomputed whenever a variable it uses changes. Throws
+  // expr::ExprError on a syntax error.
+  void setExpression(EntityId id, std::string_view prop, std::string text);
   void rename(EntityId id, std::string name);
   void remove(EntityId id);
   // Validates the result, then applies it. On failure nothing changes, the transaction is
@@ -107,11 +118,13 @@ class Document {
   struct Pending {
     std::string label;
     std::map<EntityId, std::optional<Entity>> touched;  // pending state of each touched entity
+    std::set<EntityId> edited;  // touched through the public API (not by expression updates)
   };
 
   const Entity* lookup(EntityId id) const;       // pending state if touched, else committed
   Entity& touch(EntityId id);                    // copy into the pending set; throws NotFound
   void validate(const Pending& p) const;         // throws InvalidArgument
+  void resolveExpressions(Pending& p) const;     // computes variables and bound properties
   void applyLocked(const std::vector<Change>& changes, bool forward);
   void notify(uint64_t revision, const std::vector<EntityId>& changed);
   uint64_t currentSeq() const;

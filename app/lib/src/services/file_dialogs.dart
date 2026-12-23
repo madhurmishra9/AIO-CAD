@@ -20,6 +20,7 @@ abstract class FileDialogs {
   /// and exported as copies (docs/KNOWN_GAPS.md G20). Desktops save anywhere.
   bool get savesInAppStorage;
 
+  /// Picks an AIO-CAD document, or a DXF or DWG file to open.
   Future<PickedDocument?> pickDocument();
 
   /// Desktop "Save as": asks where to save, writes [bytes] there and returns the path.
@@ -27,9 +28,33 @@ abstract class FileDialogs {
 
   /// Mobile "Export a copy": hands [bytes] to the system's save dialog. False if cancelled.
   Future<bool> exportCopy(String suggestedName, Uint8List bytes);
+
+  /// "Export as DXF" (and later formats): hands [bytes] to the system's save dialog with
+  /// [fileName] (extension included) suggested. False if cancelled.
+  Future<bool> exportFile(String fileName, Uint8List bytes);
 }
 
 const aiocadExtension = 'aiocad';
+
+const dxfExtension = 'dxf';
+
+const dwgExtension = 'dwg';
+
+bool isDxfName(String name) => p.extension(name).toLowerCase() == '.$dxfExtension';
+
+bool isDwgName(String name) => p.extension(name).toLowerCase() == '.$dwgExtension';
+
+/// A drawing from another program (DXF or DWG), which opens as a new, unsaved document.
+bool isDrawingName(String name) => isDxfName(name) || isDwgName(name);
+
+/// [name] with [extension] (no dot), replacing an .aiocad, .dxf or .dwg extension it already has.
+String withExtension(String name, String extension) {
+  final ext = p.extension(name).toLowerCase();
+  final base = ext == '.$aiocadExtension' || ext == '.$dxfExtension' || ext == '.$dwgExtension'
+      ? p.withoutExtension(name)
+      : name;
+  return '$base.$extension';
+}
 
 String withAiocadExtension(String name) =>
     p.extension(name).toLowerCase() == '.$aiocadExtension' ? name : '$name.$aiocadExtension';
@@ -47,7 +72,7 @@ class PlatformFileDialogs implements FileDialogs {
     // Android and iOS don't know the .aiocad type, so filter after picking there.
     final files = await FilePicker.pickFiles(
       type: _mobile ? FileType.any : FileType.custom,
-      allowedExtensions: _mobile ? null : const [aiocadExtension],
+      allowedExtensions: _mobile ? null : const [aiocadExtension, dxfExtension, dwgExtension],
     );
     if (files.isEmpty) return null;
     final file = files.single;
@@ -66,6 +91,12 @@ class PlatformFileDialogs implements FileDialogs {
   @override
   Future<bool> exportCopy(String suggestedName, Uint8List bytes) async {
     final uri = await FilePicker.saveFile(fileName: withAiocadExtension(suggestedName), bytes: bytes);
+    return uri != null;
+  }
+
+  @override
+  Future<bool> exportFile(String fileName, Uint8List bytes) async {
+    final uri = await FilePicker.saveFile(fileName: fileName, bytes: bytes);
     return uri != null;
   }
 }

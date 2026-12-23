@@ -60,3 +60,25 @@ double? parseLength(String text, String unit) {
 
 /// The unit's suffix in input fields (none for ft-in, whose text carries ' and ").
 String unitSuffix(String unit) => unit == 'ft-in' ? '' : unit;
+
+/// An area (mm²) in [unit] squared, with its suffix: `1200 mm²`, `2.5 m²`, `37.5 ft²` for ft-in.
+String formatArea(double mm2, String unit) {
+  switch (unit) {
+    case 'ft-in':
+      return '${_trim(mm2 / (304.8 * 304.8), 3)} ft²';
+    case 'in':
+      return '${_trim(mm2 / (25.4 * 25.4), 3)} in²';
+    default:
+      final per = _mmPer[unit] ?? 1.0;
+      return '${_trim(mm2 / (per * per), unit == 'mm' ? 2 : 4)} $unit²';
+  }
+}
+
+/// Degrees, up to 4 decimals: `45°`, `33.6901°`.
+String formatDegrees(double deg) => '${_trim(deg, 4)}°';
+
+/// A floor area (mm²) as plans give it (M3 Decision 5): ft² for inch and ft-in documents,
+/// m² otherwise. Matches the room labels the core draws.
+String formatFloorArea(double mm2, String unit) => unit == 'in' || unit == 'ft-in'
+    ? '${(mm2 / (304.8 * 304.8)).toStringAsFixed(1)} ft²'
+    : '${(mm2 / 1e6).toStringAsFixed(2)} m²';

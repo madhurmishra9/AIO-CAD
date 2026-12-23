@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// 2D edit algorithms (ADR-017): pieces of curves, trim, extend, offset and fillet. Pure functions
+// on kernel curves; the document layer (document/edit.h) turns them into transactions.
+//
+// Picks: a point the user tapped near a curve. It selects which piece to remove (trim), which end
+// to extend, which side to offset to and which parts to keep (fillet).
+#pragma once
+
+#include <optional>
+#include <vector>
+
+#include "geom2d/geom2d.h"
+
+namespace aiocad::geom2d {
+
+// ---------------------------------------------------------------- pieces
+// The part of `c` between parameters t0 < t1 (within its range; for closed curves t1 may pass the
+// seam, up to t0 + period). Circle → Arc; full ellipse → elliptical arc; spline → spline (knot
+// insertion; a closed spline's piece across its seam isn't one spline: throws).
+Curve subcurve(const Curve& c, double t0, double t1);
+// A spline split at u (strictly inside its range).
+std::pair<Spline, Spline> split(const Spline& s, double u);
+
+// Polyline parameter: segment index + fraction along it (0 .. segments().size()).
+Vec2 pointAt(const Polyline& pl, double s);
+double closestParam(const Polyline& pl, Vec2 p);
+// The part of a polyline between s0 < s1 (closed: s1 may pass the seam, up to s0 + segment count).
+Polyline subpolyline(const Polyline& pl, double s0, double s1);
+
+// ---------------------------------------------------------------- trim
+// What remains of `c` once the piece under `pick` is cut away. Cutting points are the
+// intersections with `cutters`; the piece runs between the cutting points (or ends) around the
+// pick. Empty: nothing remains (no cutter crosses the picked piece's whole curve).
+std::vector<Curve> trim(const Curve& c, const std::vector<Curve>& cutters, Vec2 pick);
+std::vector<Polyline> trim(const Polyline& pl, const std::vector<Curve>& cutters, Vec2 pick);
+
+// ---------------------------------------------------------------- extend
+// `c` with the end nearest `pick` lengthened to the first boundary it reaches (lines along their
+// direction, arcs and elliptical arcs around their carrier). nullopt: no boundary in reach.
+// Throws Error(InvalidArgument) for circles, full ellipses and splines.
+std::optional<Curve> extend(const Curve& c, const std::vector<Curve>& boundaries, Vec2 pick);
+// The same at one end of an open polyline (its first or last segment).
+std::optional<Polyline> extend(const Polyline& pl, const std::vector<Curve>& boundaries, Vec2 pick);
+
+// ---------------------------------------------------------------- offset
+// +1 if `pick` is left of `c`'s direction of travel at the closest point, else -1.
+int offsetSide(const Curve& c, Vec2 pick);
+int offsetSide(const Polyline& pl, Vec2 pick);
+// `c` offset by `distance` (> 0: to the left of its direction of travel; a circle's or arc's left
+// is its inside). Lines, circles and arcs are exact; ellipses and splines become cubic splines
+// within `tolerance`. Throws Error(InvalidArgument) if the offset collapses (radius <= 0).
+Curve offset(const Curve& c, double distance, double tolerance = 1e-3);
+// Each segment offset; corners join where the offset segments meet, or with a round join.
+// Loops formed by a large inward offset of a concave polyline are kept (KNOWN_GAPS G23).
+Polyline offset(const Polyline& pl, double distance);
+
+// Global cubic interpolation through points (chord-length parameters, averaged knots).
+Spline interpolate(const std::vector<Vec2>& points, int degree = 3);
+
+// ---------------------------------------------------------------- fillet
+struct Fillet {
+  std::optional<Curve> a, b;  // the trimmed or extended curves; nullopt: unchanged (circles)
+  std::optional<Arc> arc;     // nullopt for radius 0 (a sharp corner)
+};
+// A fillet of radius r >= 0 between two lines, arcs or circles. The picks choose the parts that
+// stay. Throws Error(InvalidArgument) for parallel lines, other curve types and radii that don't fit.
+Fillet fillet(const Curve& a, Vec2 pickA, const Curve& b, Vec2 pickB, double r);
+
+}  // namespace aiocad::geom2d

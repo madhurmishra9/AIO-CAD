@@ -1,0 +1,865 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "geom2d/edit.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include "error.h"
+
+namespace aiocad::geom2d {
+
+namespace {
+
+[[noreturn]] void bad(const std::string& what) { throw Error(ErrorKind::InvalidArgument, what); }
+
+template <class... Ts>
+struct Overloaded : Ts... {
+  using Ts::operator()...;
+};
+template <class... Ts>
+Overloaded(Ts...) -> Overloaded<Ts...>;
+
+double sizeOf(const Curve& c) {
+  const Box2 b = bounds(c);
+  return std::max({b.max.x - b.min.x, b.max.y - b.min.y, 1e-9});
+}
+
+// Parameter tolerance: hits closer than this (in parameter) to each other or to an end are one.
+double paramTol(const Curve& c) {
+  const Range r = range(c);
+  return std::max((r.t1 - r.t0) * 1e-9, 1e-12);
+}
+
+double period(const Curve& c) {
+  if (std::holds_alternative<Circle>(c) || std::holds_alternative<Ellipse>(c)) return kTwoPi;
+  const Range r = range(c);
+  return r.t1 - r.t0;  // closed splines
+}
+
+// Sorted, de-duplicated parameters on `c` where `cutters` cross it.
+std::vector<double> cutParams(const Curve& c, const std::vector<Curve>& cutters) {
+  std::vector<double> ts;
+  const double tol = sizeOf(c) * 1e-9;
+  for (const Curve& k : cutters) {
+    for (const Hit& h : intersect(c, k, tol)) ts.push_back(h.t1);
+  }
+  std::sort(ts.begin(), ts.end());
+  const double eps = paramTol(c);
+  std::vector<double> out;
+  for (double t : ts) {
+    if (out.empty() || t - out.back() > eps) out.push_back(t);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ splines
+
+struct H {
+  double x, y, w;
+};
+
+std::vector<H> homogeneous(const Spline& s) {
+  std::vector<H> h(s.poles.size());
+  for (size_t i = 0; i < h.size(); ++i) {
+    const double w = s.weights.empty() ? 1.0 : s.weights[i];
+    h[i] = {s.poles[i].x * w, s.poles[i].y * w, w};
+  }
+  return h;
+}
+
+Spline fromHomogeneous(int degree, const std::vector<H>& h, std::vector<double> knots, bool rational) {
+  Spline s;
+  s.degree = degree;
+  s.knots = std::move(knots);
+  s.poles.resize(h.size());
+  if (rational) s.weights.resize(h.size());
+  for (size_t i = 0; i < h.size(); ++i) {
+    s.poles[i] = {h[i].x / h[i].w, h[i].y / h[i].w};
+    if (rational) s.weights[i] = h[i].w;
+  }
+  return s;
+}
+
+// Boehm knot insertion of u, `times` times.
+void insertKnot(int degree, std::vector<H>& P, std::vector<double>& U, double u, int times) {
+  const size_t p = static_cast<size_t>(degree);
+  for (int r = 0; r < times; ++r) {
+    // span k: U[k] <= u < U[k + 1], p <= k < P.size()
+    size_t k = static_cast<size_t>(std::upper_bound(U.begin(), U.end(), u) - U.begin()) - 1;
+    k = std::clamp(k, p, P.size() - 1);
+    std::vector<H> Q(P.size() + 1);
+    for (size_t i = 0; i <= k - p; ++i) Q[i] = P[i];
+    for (size_t i = k - p + 1; i <= k; ++i) {
+      const double den = U[i + p] - U[i];
+      const double a = den > 0 ? (u - U[i]) / den : 0.0;
+      Q[i] = {(1 - a) * P[i - 1].x + a * P[i].x, (1 - a) * P[i - 1].y + a * P[i].y, (1 - a) * P[i - 1].w + a * P[i].w};
+    }
+    for (size_t i = k + 1; i < Q.size(); ++i) Q[i] = P[i - 1];
+    P = std::move(Q);
+    U.insert(U.begin() + static_cast<long>(k) + 1, u);
+  }
+}
+
+// ------------------------------------------------------------------ polylines
+
+struct PolySeg {
+  std::optional<Segment> seg;  // nullopt: zero length
+  size_t vertex = 0;           // from vertex `vertex` to the next
+};
+
+std::optional<Segment> segmentOf(const Polyline& pl, size_t i) {
+  const size_t n = pl.vertices.size();
+  Polyline two{{pl.vertices[i], {pl.vertices[(i + 1) % n].p, 0}}, false};
+  auto s = segments(two);
+  if (s.empty()) return std::nullopt;
+  return s[0];
+}
+
+size_t segmentCount(const Polyline& pl) {
+  const size_t n = pl.vertices.size();
+  if (n < 2) return 0;
+  return pl.closed ? n : n - 1;
+}
+
+// Curve parameter of a segment at fraction f along the polyline's direction.
+double segParam(const Segment& s, double f) {
+  const Range r = range(s.curve);
+  return s.reversed ? r.t1 - f * (r.t1 - r.t0) : r.t0 + f * (r.t1 - r.t0);
+}
+double segFraction(const Segment& s, double t) {
+  const Range r = range(s.curve);
+  const double f = (t - r.t0) / (r.t1 - r.t0);
+  return s.reversed ? 1 - f : f;
+}
+
+// A bulge for the part f0..f1 of a segment whose bulge is b.
+double partialBulge(double b, double f0, double f1) {
+  if (b == 0) return 0;
+  return std::tan((f1 - f0) * std::atan(b));
+}
+
+// ------------------------------------------------------------------ carriers for fillets
+
+struct Carrier {
+  bool line = true;
+  Vec2 p, d;     // line: point and unit direction
+  Vec2 c;        // circle: centre
+  double r = 0;  // circle: radius
+};
+
+Carrier carrierOf(const Curve& c) {
+  return std::visit(Overloaded{
+                        [](const Line& l) { return Carrier{true, l.a, unit(l.b - l.a), {}, 0}; },
+                        [](const Circle& k) { return Carrier{false, {}, {}, k.c, k.r}; },
+                        [](const Arc& a) { return Carrier{false, {}, {}, a.c, a.r}; },
+                        [](const auto&) -> Carrier { bad("fillet works on lines, arcs and circles"); },
+                    },
+                    c);
+}
+
+// Intersections of two infinite carriers.
+std::vector<Vec2> meet(const Carrier& a, const Carrier& b) {
+  std::vector<Vec2> out;
+  if (a.line && b.line) {
+    const double den = cross(a.d, b.d);
+    if (std::abs(den) < 1e-12) return out;
+    const double t = cross(b.p - a.p, b.d) / den;
+    out.push_back(a.p + a.d * t);
+    return out;
+  }
+  if (a.line != b.line) {
+    const Carrier& l = a.line ? a : b;
+    const Carrier& k = a.line ? b : a;
+    const Vec2 f = l.p + l.d * dot(k.c - l.p, l.d);  // foot of the centre
+    const double h = dist(f, k.c);
+    if (h > k.r * (1 + 1e-12)) return out;
+    const double s = std::sqrt(std::max(0.0, k.r * k.r - h * h));
+    out.push_back(f - l.d * s);
+    if (s > 0) out.push_back(f + l.d * s);
+    return out;
+  }
+  const double d = dist(a.c, b.c);
+  if (d <= 0 || d > a.r + b.r + 1e-12 * (a.r + b.r) || d < std::abs(a.r - b.r) * (1 - 1e-12)) return out;
+  const double x = (d * d + a.r * a.r - b.r * b.r) / (2 * d);
+  const double y = std::sqrt(std::max(0.0, a.r * a.r - x * x));
+  const Vec2 u = (b.c - a.c) / d;
+  out.push_back(a.c + u * x + perp(u) * y);
+  if (y > 0) out.push_back(a.c + u * x - perp(u) * y);
+  return out;
+}
+
+std::vector<Carrier> offsetsOf(const Carrier& k, double r) {
+  if (k.line) {
+    const Vec2 n = perp(k.d);
+    return {Carrier{true, k.p + n * r, k.d, {}, 0}, Carrier{true, k.p - n * r, k.d, {}, 0}};
+  }
+  std::vector<Carrier> out{Carrier{false, {}, {}, k.c, k.r + r}};
+  if (k.r - r > 0) out.push_back(Carrier{false, {}, {}, k.c, k.r - r});
+  return out;
+}
+
+Vec2 footOn(const Carrier& k, Vec2 p) {
+  if (k.line) return k.p + k.d * dot(p - k.p, k.d);
+  const Vec2 u = p == k.c ? Vec2{1, 0} : unit(p - k.c);
+  return k.c + u * k.r;
+}
+
+// Which side of a carrier p is on: lines by the cross product, circles inside (-1) / outside (+1).
+int sideOf(const Carrier& k, Vec2 p) {
+  const double s = k.line ? cross(k.d, p - k.p) : dist(p, k.c) - k.r;
+  return s > 0 ? 1 : (s < 0 ? -1 : 0);
+}
+
+// `c` (a line or an arc) cut or lengthened to end at `t`, keeping the part on the pick's side.
+// Circles stay as they are (nullopt).
+std::optional<Curve> trimTo(const Curve& c, Vec2 t, Vec2 pick) {
+  if (const auto* l = std::get_if<Line>(&c)) {
+    const Vec2 d = l->b - l->a;
+    const double u = dot(t - l->a, d) / dot(d, d);
+    const double up = dot(pick - l->a, d) / dot(d, d);
+    Line out = up >= u ? Line{t, l->b} : Line{l->a, t};
+    if (dist(out.a, out.b) <= norm(d) * 1e-9) bad("the radius is too large for these lines");
+    return out;
+  }
+  if (const auto* a = std::get_if<Arc>(&c)) {
+    const double at = normAngle(angleOf(t - a->c));
+    const double ap = normAngle(angleOf(pick - a->c));
+    const Arc keepEnd{a->c, a->r, at, a->end}, keepStart{a->c, a->r, a->start, at};
+    auto contains = [&](const Arc& x) { return sweep(x.start, ap) <= sweep(x.start, x.end) + 1e-12; };
+    const bool e = contains(keepEnd), s = contains(keepStart);
+    const Arc* pickArc;
+    if (e != s) {
+      pickArc = e ? &keepEnd : &keepStart;
+    } else {
+      pickArc = sweep(keepEnd.start, keepEnd.end) <= sweep(keepStart.start, keepStart.end) ? &keepEnd : &keepStart;
+    }
+    if (sweep(pickArc->start, pickArc->end) >= kTwoPi - 1e-12) bad("the radius is too large for this arc");
+    return *pickArc;
+  }
+  return std::nullopt;  // circles
+}
+
+// `c` (a line or an arc) cut or lengthened to start at the fillet's tangent point `t`, keeping the
+// part that runs away from the fillet arc (which leaves `t` towards `other`, the other tangent
+// point). Circles stay as they are (nullopt).
+std::optional<Curve> trimAway(const Curve& c, Vec2 t, Vec2 other) {
+  if (const auto* l = std::get_if<Line>(&c)) {
+    const Vec2 d = l->b - l->a;
+    const double len2 = dot(d, d);
+    const double u = dot(t - l->a, d) / len2;
+    const bool arcTowardsB = dot(other - t, d) > 0;  // the arc leaves towards b: keep the a side
+    const double eps = 1e-9;
+    if (arcTowardsB) {
+      if (u <= eps) bad("the radius is too large for these lines");
+      return Line{l->a, t};
+    }
+    if (u >= 1 - eps) bad("the radius is too large for these lines");
+    return Line{t, l->b};
+  }
+  if (const auto* a = std::get_if<Arc>(&c)) {
+    const double at = normAngle(angleOf(t - a->c));
+    const bool arcCcw = dot(other - t, perp(t - a->c)) > 0;  // the fillet leaves t counter-clockwise
+    const Arc out = arcCcw ? Arc{a->c, a->r, a->start, at} : Arc{a->c, a->r, at, a->end};
+    // The kept arc must still hold the far end's half of the original arc.
+    const double orig = sweep(a->start, a->end), now = sweep(out.start, out.end);
+    if (now >= kTwoPi - 1e-9 || now > orig + (kTwoPi - orig) / 2) bad("the radius is too large for this arc");
+    return out;
+  }
+  return std::nullopt;
+}
+
+// ------------------------------------------------------------------ extend helpers
+
+double boundsReach(const std::vector<Curve>& boundaries, Vec2 from) {
+  Box2 b;
+  for (const Curve& k : boundaries) b.add(bounds(k));
+  if (b.empty()) return 0;
+  double r = 0;
+  for (Vec2 q : {b.min, b.max, Vec2{b.min.x, b.max.y}, Vec2{b.max.x, b.min.y}}) r = std::max(r, dist(q, from));
+  return 2 * r + 1;
+}
+
+// The extended curve at its start (atStart) or end.
+std::optional<Curve> extendEnd(const Curve& c, bool atStart, const std::vector<Curve>& boundaries) {
+  if (const auto* l = std::get_if<Line>(&c)) {
+    const Vec2 from = atStart ? l->a : l->b;
+    const Vec2 dir = unit(atStart ? l->a - l->b : l->b - l->a);
+    const double reach = boundsReach(boundaries, from);
+    if (reach <= 0) return std::nullopt;
+    const Line ray{from, from + dir * reach};
+    const double eps = norm(l->b - l->a) * 1e-9;
+    double best = HUGE_VAL;
+    for (const Curve& k : boundaries) {
+      for (const Hit& h : intersect(ray, k, reach * 1e-12)) {
+        const double d = h.t1 * reach;
+        if (d > eps && d < best) best = d;
+      }
+    }
+    if (!std::isfinite(best)) return std::nullopt;
+    const Vec2 to = from + dir * best;
+    return atStart ? Line{to, l->b} : Line{l->a, to};
+  }
+  if (std::holds_alternative<Arc>(c) || std::holds_alternative<Ellipse>(c)) {
+    if (closed(c)) bad("a closed curve has no ends to extend");
+    const Range r = range(c);
+    const double sw = r.t1 - r.t0;
+    Curve carrier;
+    double endAngle;  // carrier parameter of the end being extended
+    if (const auto* a = std::get_if<Arc>(&c)) {
+      carrier = Circle{a->c, a->r};
+      endAngle = atStart ? a->start : a->end;
+    } else {
+      Ellipse e = std::get<Ellipse>(c);
+      endAngle = atStart ? r.t0 : r.t1;
+      e.t0 = 0;
+      e.t1 = kTwoPi;
+      carrier = e;
+    }
+    const double eps = 1e-9;
+    double best = HUGE_VAL;
+    for (const Curve& k : boundaries) {
+      for (const Hit& h : intersect(carrier, k, sizeOf(c) * 1e-9)) {
+        // Angular distance beyond the end, in the direction of extension.
+        const double d = atStart ? normAngle(endAngle - h.t1) : normAngle(h.t1 - endAngle);
+        if (d > eps && d < kTwoPi - sw - eps && d < best) best = d;
+      }
+    }
+    if (!std::isfinite(best)) return std::nullopt;
+    if (const auto* a = std::get_if<Arc>(&c)) {
+      Arc o = *a;
+      if (atStart) {
+        o.start = normAngle(a->start - best);
+      } else {
+        o.end = normAngle(a->end + best);
+      }
+      return o;
+    }
+    Ellipse o = std::get<Ellipse>(c);
+    o.t0 = atStart ? r.t0 - best : r.t0;
+    o.t1 = atStart ? r.t1 : r.t1 + best;
+    return o;
+  }
+  if (std::holds_alternative<Spline>(c)) bad("extending splines isn't supported yet (KNOWN_GAPS G23)");
+  bad("a circle has no ends to extend");
+}
+
+// ------------------------------------------------------------------ offset helpers
+
+// Solves a banded system A x = b in place (A has bandwidth `bw` below and above the diagonal,
+// stored as rows of 2·bw + 1). No pivoting: B-spline collocation matrices are totally positive.
+void solveBanded(std::vector<std::vector<double>>& A, size_t bw, std::vector<Vec2>& b) {
+  const size_t n = b.size();
+  auto at = [&](size_t i, size_t j) -> double& { return A[i][j + bw - i]; };
+  for (size_t k = 0; k < n; ++k) {
+    const double piv = at(k, k);
+    if (std::abs(piv) < 1e-300) bad("offset: the curve couldn't be approximated");
+    for (size_t i = k + 1; i < std::min(n, k + bw + 1); ++i) {
+      const double f = at(i, k) / piv;
+      if (f == 0) continue;
+      for (size_t j = k; j < std::min(n, k + bw + 1); ++j) at(i, j) -= f * at(k, j);
+      b[i] = b[i] - b[k] * f;
+    }
+  }
+  for (size_t k = n; k-- > 0;) {
+    Vec2 s = b[k];
+    for (size_t j = k + 1; j < std::min(n, k + bw + 1); ++j) s = s - b[j] * at(k, j);
+    b[k] = s / at(k, k);
+  }
+}
+
+// B-spline basis functions N_{k-p..k, p}(u) (The NURBS Book A2.2).
+void basis(const std::vector<double>& U, size_t k, double u, int p, std::vector<double>& N) {
+  N.assign(static_cast<size_t>(p) + 1, 0.0);
+  std::vector<double> left(N.size()), right(N.size());
+  N[0] = 1;
+  for (size_t j = 1; j <= static_cast<size_t>(p); ++j) {
+    left[j] = u - U[k + 1 - j];
+    right[j] = U[k + j] - u;
+    double saved = 0;
+    for (size_t r = 0; r < j; ++r) {
+      const double den = right[r + 1] + left[j - r];
+      const double tmp = den != 0 ? N[r] / den : 0;
+      N[r] = saved + right[r + 1] * tmp;
+      saved = left[j - r] * tmp;
+    }
+    N[j] = saved;
+  }
+}
+
+Vec2 offsetPoint(const Curve& c, double t, double d) {
+  const Vec2 der = derivativeAt(c, t);
+  return pointAt(c, t) + perp(unit(der)) * d;
+}
+
+}  // namespace
+
+// ------------------------------------------------------------------ pieces
+
+std::pair<Spline, Spline> split(const Spline& s, double u) {
+  const Range r = range(s);
+  if (!(u > r.t0 && u < r.t1)) bad("split: parameter outside the spline");
+  const int p = s.degree;
+  auto P = homogeneous(s);
+  auto U = s.knots;
+  const int mult = static_cast<int>(std::count(U.begin(), U.end(), u));
+  if (mult < p) insertKnot(p, P, U, u, p - mult);
+  // j: index of the last knot equal to u; the shared pole is j - p.
+  const size_t j = static_cast<size_t>(std::upper_bound(U.begin(), U.end(), u) - U.begin()) - 1;
+  const size_t shared = j - static_cast<size_t>(p);
+  std::vector<double> lk(U.begin(), U.begin() + static_cast<long>(j) + 1);
+  lk.push_back(u);
+  std::vector<double> rk{u};
+  rk.insert(rk.end(), U.begin() + static_cast<long>(j - static_cast<size_t>(p) + 1), U.end());
+  // With multiplicity > p already (a kink), keep only p + 1 copies on each side.
+  std::vector<H> lp(P.begin(), P.begin() + static_cast<long>(shared) + 1);
+  std::vector<H> rp(P.begin() + static_cast<long>(shared), P.end());
+  while (lk.size() > lp.size() + static_cast<size_t>(p) + 1) lk.pop_back();
+  while (rk.size() > rp.size() + static_cast<size_t>(p) + 1) rk.erase(rk.begin());
+  const bool rational = !s.weights.empty();
+  return {fromHomogeneous(p, lp, std::move(lk), rational), fromHomogeneous(p, rp, std::move(rk), rational)};
+}
+
+Curve subcurve(const Curve& c, double t0, double t1) {
+  if (!(t1 > t0)) bad("subcurve: empty range");
+  return std::visit(Overloaded{
+                        [&](const Line& l) -> Curve { return Line{l.a + (l.b - l.a) * t0, l.a + (l.b - l.a) * t1}; },
+                        [&](const Circle& k) -> Curve {
+                          return Arc{k.c, k.r, normAngle(t0), normAngle(t1)};
+                        },
+                        [&](const Arc& a) -> Curve {
+                          return Arc{a.c, a.r, normAngle(a.start + t0), normAngle(a.start + t1)};
+                        },
+                        [&](const Ellipse& e) -> Curve {
+                          Ellipse o = e;
+                          o.t0 = normAngle(t0);
+                          o.t1 = o.t0 + (t1 - t0);
+                          if (o.t1 - o.t0 >= kTwoPi) o.t1 = o.t0 + kTwoPi;
+                          return o;
+                        },
+                        [&](const Spline& s) -> Curve {
+                          const Range r = range(s);
+                          const double eps = paramTol(c);
+                          if (t1 > r.t1 + eps) bad("a closed spline can't be cut across its seam into one piece");
+                          Spline out = s;
+                          if (t0 > r.t0 + eps) out = split(out, t0).second;
+                          if (t1 < r.t1 - eps) out = split(out, t1).first;
+                          return out;
+                        },
+                    },
+                    c);
+}
+
+Vec2 pointAt(const Polyline& pl, double s) {
+  const size_t n = segmentCount(pl);
+  if (n == 0) return pl.vertices.empty() ? Vec2{} : pl.vertices[0].p;
+  s = std::clamp(s, 0.0, static_cast<double>(n));
+  size_t i = std::min(static_cast<size_t>(s), n - 1);
+  const double f = s - static_cast<double>(i);
+  auto seg = segmentOf(pl, i);
+  if (!seg) return pl.vertices[i].p;
+  return pointAt(seg->curve, segParam(*seg, f));
+}
+
+double closestParam(const Polyline& pl, Vec2 p) {
+  double best = HUGE_VAL, param = 0;
+  for (size_t i = 0; i < segmentCount(pl); ++i) {
+    auto seg = segmentOf(pl, i);
+    if (!seg) continue;
+    const Closest c = closest(seg->curve, p);
+    if (c.distance < best) {
+      best = c.distance;
+      param = static_cast<double>(i) + segFraction(*seg, c.t);
+    }
+  }
+  return param;
+}
+
+Polyline subpolyline(const Polyline& pl, double s0, double s1) {
+  const size_t n = segmentCount(pl);
+  if (n == 0 || !(s1 > s0)) bad("subpolyline: empty range");
+  Polyline out;
+  // Walk segment by segment from s0 to s1 (indices modulo n for closed polylines).
+  double s = s0;
+  while (s1 - s > 1e-12) {
+    const double base = std::floor(s + 1e-12);
+    const size_t i = static_cast<size_t>(base) % n;
+    const double f0 = std::max(0.0, s - base);
+    const double f1 = std::min(1.0, s1 - base);
+    const double b = pl.vertices[i].bulge;
+    out.vertices.push_back({pointAt(pl, static_cast<double>(i) + f0), partialBulge(b, f0, f1)});
+    s = base + f1;
+    if (f1 >= 1.0) s = base + 1;
+  }
+  const double endBase = std::floor(s1 - 1e-12);
+  const size_t ie = static_cast<size_t>(endBase) % n;
+  out.vertices.push_back({pointAt(pl, static_cast<double>(ie) + (s1 - endBase)), 0});
+  return out;
+}
+
+// ------------------------------------------------------------------ trim
+
+std::vector<Curve> trim(const Curve& c, const std::vector<Curve>& cutters, Vec2 pick) {
+  const Range r = range(c);
+  const double tp = closest(c, pick).t;
+  std::vector<double> ts = cutParams(c, cutters);
+  const double eps = paramTol(c);
+  if (!closed(c)) {
+    ts.erase(std::remove_if(ts.begin(), ts.end(), [&](double t) { return t <= r.t0 + eps || t >= r.t1 - eps; }),
+             ts.end());
+    double a = r.t0, b = r.t1;
+    for (double t : ts) {
+      if (t < tp) a = t;
+      if (t > tp) {
+        b = t;
+        break;
+      }
+    }
+    std::vector<Curve> out;
+    if (a > r.t0 + eps) out.push_back(subcurve(c, r.t0, a));
+    if (b < r.t1 - eps) out.push_back(subcurve(c, b, r.t1));
+    return out;
+  }
+  if (ts.size() < 2) return {};  // the whole loop is the picked piece
+  const double per = period(c);
+  // The cut points around tp: a (before) and b (after), going round.
+  double a = ts.back() - per, b = ts.front() + per;
+  for (double t : ts) {
+    if (t <= tp) a = t;
+  }
+  for (double t : ts) {
+    if (t > tp) {
+      b = t;
+      break;
+    }
+  }
+  // What remains runs from b round to a + period.
+  if (std::holds_alternative<Spline>(c)) {
+    double lo = b, hi = a + per;
+    if (lo >= r.t1 - eps) {
+      lo -= per;
+      hi -= per;
+    }
+    if (hi <= r.t1 + eps) return {subcurve(c, lo, std::min(hi, r.t1))};
+    // Across the seam: two pieces.
+    std::vector<Curve> out;
+    if (r.t1 - lo > eps) out.push_back(subcurve(c, lo, r.t1));
+    if (hi - per - r.t0 > eps) out.push_back(subcurve(c, r.t0, hi - per));
+    return out;
+  }
+  return {subcurve(c, b, a + per)};
+}
+
+std::vector<Polyline> trim(const Polyline& pl, const std::vector<Curve>& cutters, Vec2 pick) {
+  const size_t n = segmentCount(pl);
+  if (n == 0) bad("trim: the polyline has no segments");
+  std::vector<double> ss;
+  for (size_t i = 0; i < n; ++i) {
+    auto seg = segmentOf(pl, i);
+    if (!seg) continue;
+    for (double t : cutParams(seg->curve, cutters)) ss.push_back(static_cast<double>(i) + segFraction(*seg, t));
+  }
+  std::sort(ss.begin(), ss.end());
+  std::vector<double> u;
+  for (double s : ss) {
+    if (u.empty() || s - u.back() > 1e-9) u.push_back(s);
+  }
+  const double sp = closestParam(pl, pick);
+  const double total = static_cast<double>(n);
+  if (!pl.closed) {
+    u.erase(std::remove_if(u.begin(), u.end(), [&](double s) { return s <= 1e-9 || s >= total - 1e-9; }), u.end());
+    double a = 0, b = total;
+    for (double s : u) {
+      if (s < sp) a = s;
+      if (s > sp) {
+        b = s;
+        break;
+      }
+    }
+    std::vector<Polyline> out;
+    if (a > 1e-9) out.push_back(subpolyline(pl, 0, a));
+    if (b < total - 1e-9) out.push_back(subpolyline(pl, b, total));
+    return out;
+  }
+  if (u.size() < 2) return {};
+  double a = u.back() - total, b = u.front() + total;
+  for (double s : u) {
+    if (s <= sp) a = s;
+  }
+  for (double s : u) {
+    if (s > sp) {
+      b = s;
+      break;
+    }
+  }
+  return {subpolyline(pl, b, a + total)};
+}
+
+// ------------------------------------------------------------------ extend
+
+std::optional<Curve> extend(const Curve& c, const std::vector<Curve>& boundaries, Vec2 pick) {
+  if (closed(c)) bad("a closed curve has no ends to extend");
+  const Range r = range(c);
+  const double tp = closest(c, pick).t;
+  return extendEnd(c, tp < (r.t0 + r.t1) / 2, boundaries);
+}
+
+std::optional<Polyline> extend(const Polyline& pl, const std::vector<Curve>& boundaries, Vec2 pick) {
+  if (pl.closed) bad("a closed polyline has no ends to extend");
+  const size_t n = segmentCount(pl);
+  if (n == 0) bad("extend: the polyline has no segments");
+  const bool atStart = closestParam(pl, pick) < static_cast<double>(n) / 2;
+  const size_t i = atStart ? 0 : n - 1;
+  auto seg = segmentOf(pl, i);
+  if (!seg) bad("extend: the end segment has zero length");
+  // The segment's travel start is the curve's end if it's a reversed arc.
+  const bool curveStart = atStart != seg->reversed;
+  auto ext = extendEnd(seg->curve, curveStart, boundaries);
+  if (!ext) return std::nullopt;
+  Polyline out = pl;
+  const Vec2 p = curveStart ? start(*ext) : end(*ext);
+  if (atStart) {
+    out.vertices[0].p = p;
+  } else {
+    out.vertices[n].p = p;
+  }
+  if (const auto* a = std::get_if<Arc>(&*ext)) out.vertices[i].bulge = bulgeOf(*a, seg->reversed);
+  return out;
+}
+
+// ------------------------------------------------------------------ offset
+
+int offsetSide(const Curve& c, Vec2 pick) {
+  const Closest k = closest(c, pick);
+  if (const auto* ci = std::get_if<Circle>(&c)) return dist(pick, ci->c) < ci->r ? 1 : -1;
+  if (const auto* a = std::get_if<Arc>(&c)) return dist(pick, a->c) < a->r ? 1 : -1;
+  return cross(derivativeAt(c, k.t), pick - k.point) >= 0 ? 1 : -1;
+}
+
+int offsetSide(const Polyline& pl, Vec2 pick) {
+  const double s = closestParam(pl, pick);
+  const size_t n = segmentCount(pl);
+  const size_t i = std::min(static_cast<size_t>(s), n - 1);
+  auto seg = segmentOf(pl, i);
+  if (!seg) return 1;
+  const double t = segParam(*seg, s - static_cast<double>(i));
+  Vec2 d = derivativeAt(seg->curve, t);
+  if (seg->reversed) d = -d;
+  return cross(d, pick - pointAt(seg->curve, t)) >= 0 ? 1 : -1;
+}
+
+Spline interpolate(const std::vector<Vec2>& Q, int p) {
+  const size_t n = Q.size();
+  if (n < 2) bad("interpolate: needs two points");
+  p = std::min<int>(p, static_cast<int>(n) - 1);
+  std::vector<double> ub(n, 0.0);
+  double total = 0;
+  for (size_t k = 1; k < n; ++k) total += dist(Q[k], Q[k - 1]);
+  if (!(total > 0)) bad("interpolate: the points coincide");
+  for (size_t k = 1; k < n; ++k) ub[k] = ub[k - 1] + dist(Q[k], Q[k - 1]) / total;
+  ub[n - 1] = 1;
+  const size_t pp = static_cast<size_t>(p);
+  std::vector<double> U(n + pp + 1, 0.0);
+  for (size_t j = n; j < U.size(); ++j) U[j] = 1;
+  for (size_t j = 1; j + pp < n; ++j) {
+    double s = 0;
+    for (size_t i = j; i < j + pp; ++i) s += ub[i];
+    U[j + pp] = s / static_cast<double>(p);
+  }
+  Spline tmp;
+  tmp.degree = p;
+  tmp.knots = U;
+  tmp.poles.assign(n, {});
+  std::vector<std::vector<double>> A(n, std::vector<double>(2 * pp + 1, 0.0));
+  std::vector<double> N;
+  for (size_t k = 0; k < n; ++k) {
+    size_t span;
+    if (ub[k] >= 1) {
+      span = n - 1;
+    } else {
+      span = static_cast<size_t>(std::upper_bound(U.begin(), U.end(), ub[k]) - U.begin()) - 1;
+      span = std::clamp(span, pp, n - 1);
+    }
+    basis(U, span, ub[k], p, N);
+    for (size_t j = 0; j <= pp; ++j) {
+      const size_t col = span - pp + j;
+      if (col + pp < k || col > k + pp) bad("interpolate: the points are too unevenly spaced");
+      A[k][col + pp - k] = N[j];
+    }
+  }
+  std::vector<Vec2> b = Q;
+  solveBanded(A, pp, b);
+  tmp.poles = std::move(b);
+  return tmp;
+}
+
+Curve offset(const Curve& c, double d, double tol) {
+  if (!std::isfinite(d) || d == 0) bad("offset: the distance must be a non-zero number");
+  return std::visit(
+      Overloaded{
+          [&](const Line& l) -> Curve {
+            const Vec2 n = perp(unit(l.b - l.a)) * d;
+            return Line{l.a + n, l.b + n};
+          },
+          [&](const Circle& k) -> Curve {
+            if (k.r - d <= 0) bad("the offset distance is larger than the radius");
+            return Circle{k.c, k.r - d};
+          },
+          [&](const Arc& a) -> Curve {
+            if (a.r - d <= 0) bad("the offset distance is larger than the radius");
+            return Arc{a.c, a.r - d, a.start, a.end};
+          },
+          [&](const auto&) -> Curve {
+            // Ellipses and splines: interpolate the exact offset points until the fit is within tol.
+            const Range r = range(c);
+            tol = std::max(tol, sizeOf(c) * 1e-9);
+            for (size_t n = 16; n <= 4096; n *= 2) {
+              std::vector<Vec2> pts(n + 1);
+              std::vector<double> ts(n + 1);
+              for (size_t i = 0; i <= n; ++i) {
+                ts[i] = r.t0 + (r.t1 - r.t0) * static_cast<double>(i) / static_cast<double>(n);
+                pts[i] = offsetPoint(c, ts[i], d);
+              }
+              const Spline s = interpolate(pts);
+              double err = 0;
+              for (size_t i = 0; i < n && err <= tol; ++i) {
+                const Vec2 q = offsetPoint(c, (ts[i] + ts[i + 1]) / 2, d);
+                err = std::max(err, closest(s, q).distance);
+              }
+              if (err <= tol) return s;
+            }
+            bad("offset: the curve couldn't be approximated within tolerance");
+          },
+      },
+      c);
+}
+
+Polyline offset(const Polyline& pl, double d) {
+  if (!std::isfinite(d) || d == 0) bad("offset: the distance must be a non-zero number");
+  struct Piece {
+    Curve curve;  // offset Line or Arc, in the polyline's direction (start → end)
+    bool reversed;
+    size_t vertex;
+    Vec2 s, e;
+  };
+  std::vector<Piece> pieces;
+  for (size_t i = 0; i < segmentCount(pl); ++i) {
+    auto seg = segmentOf(pl, i);
+    if (!seg) continue;
+    // A reversed arc runs clockwise: its left is outside.
+    const double dd = seg->reversed ? -d : d;
+    const Curve o = offset(seg->curve, dd);
+    Vec2 s = start(o), e = end(o);
+    if (seg->reversed) std::swap(s, e);
+    pieces.push_back({o, seg->reversed, i, s, e});
+  }
+  if (pieces.empty()) bad("offset: the polyline has no segments");
+  auto carrier = [](const Piece& p) { return carrierOf(p.curve); };
+  Polyline out;
+  out.closed = pl.closed;
+  const size_t m = pieces.size();
+  // Joint between piece i and piece i + 1.
+  std::vector<Vec2> joint(m);
+  std::vector<bool> roundJoin(m, false);
+  const size_t joints = pl.closed ? m : m - 1;
+  for (size_t i = 0; i < joints; ++i) {
+    const Piece& A = pieces[i];
+    const Piece& B = pieces[(i + 1) % m];
+    if (dist(A.e, B.s) <= std::abs(d) * 1e-9) {
+      joint[i] = A.e;
+      continue;
+    }
+    const Vec2 v = pl.vertices[B.vertex].p;  // the original corner
+    std::optional<Vec2> best;
+    for (Vec2 q : meet(carrier(A), carrier(B))) {
+      if (dist(q, v) > 10 * std::abs(d) + dist(A.e, B.s)) continue;
+      if (!best || dist(q, A.e) + dist(q, B.s) < dist(*best, A.e) + dist(*best, B.s)) best = q;
+    }
+    if (best) {
+      joint[i] = *best;
+    } else {
+      roundJoin[i] = true;
+    }
+  }
+  auto bulgeFor = [](const Piece& p, Vec2 from, Vec2 to) {
+    const auto* a = std::get_if<Arc>(&p.curve);
+    if (!a) return 0.0;
+    const double a0 = angleOf(from - a->c), a1 = angleOf(to - a->c);
+    if (!p.reversed) return std::tan(sweep(a0, a1) / 4);
+    return -std::tan(sweep(a1, a0) / 4);
+  };
+  for (size_t i = 0; i < m; ++i) {
+    const Piece& P = pieces[i];
+    const bool hasPrev = pl.closed || i > 0;
+    const size_t prev = (i + m - 1) % m;
+    Vec2 from = P.s;
+    if (hasPrev && !roundJoin[prev]) from = joint[prev];
+    Vec2 to = P.e;
+    if ((pl.closed || i + 1 < m) && !roundJoin[i]) to = joint[i];
+    out.vertices.push_back({from, bulgeFor(P, from, to)});
+    if ((pl.closed || i + 1 < m) && roundJoin[i]) {
+      // Round join around the original corner, from this piece's end to the next one's start.
+      const Vec2 v = pl.vertices[pieces[(i + 1) % m].vertex].p;
+      const Vec2 nxt = pieces[(i + 1) % m].s;
+      const double a0 = angleOf(to - v), a1 = angleOf(nxt - v);
+      const double ccw = sweep(a0, a1);
+      const double b = ccw <= kPi ? std::tan(ccw / 4) : -std::tan((kTwoPi - ccw) / 4);
+      out.vertices.push_back({to, b});
+    } else if (!pl.closed && i + 1 == m) {
+      out.vertices.push_back({to, 0});
+    }
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ fillet
+
+Fillet fillet(const Curve& a, Vec2 pickA, const Curve& b, Vec2 pickB, double r) {
+  if (!std::isfinite(r) || r < 0) bad("fillet: the radius must be >= 0");
+  const Carrier ka = carrierOf(a), kb = carrierOf(b);
+  if (ka.line && kb.line && std::abs(cross(ka.d, kb.d)) < 1e-12) bad("the lines are parallel");
+  // Picks projected onto their curves.
+  const Vec2 pa = closest(a, pickA).point, pb = closest(b, pickB).point;
+  Fillet out;
+  if (r == 0) {
+    std::optional<Vec2> x;
+    for (Vec2 q : meet(ka, kb)) {
+      if (!x || dist(q, pa) + dist(q, pb) < dist(*x, pa) + dist(*x, pb)) x = q;
+    }
+    if (!x) bad("these curves don't meet");
+    out.a = trimTo(a, *x, pa);
+    out.b = trimTo(b, *x, pb);
+    return out;
+  }
+  struct Candidate {
+    Vec2 c, ta, tb;
+    double score;
+    bool sided;
+  };
+  std::optional<Candidate> best;
+  for (const Carrier& oa : offsetsOf(ka, r)) {
+    for (const Carrier& ob : offsetsOf(kb, r)) {
+      for (Vec2 c : meet(oa, ob)) {
+        const Vec2 ta = footOn(ka, c), tb = footOn(kb, c);
+        // The fillet sits on the side of each curve where the other picked part is.
+        const bool sided = sideOf(ka, c) == sideOf(ka, pb) && sideOf(kb, c) == sideOf(kb, pa);
+        const Candidate cand{c, ta, tb, dist(ta, pa) + dist(tb, pb), sided};
+        if (!best || (cand.sided && !best->sided) || (cand.sided == best->sided && cand.score < best->score)) {
+          best = cand;
+        }
+      }
+    }
+  }
+  if (!best) bad("the radius is too large for these curves");
+  out.a = trimAway(a, best->ta, best->tb);
+  out.b = trimAway(b, best->tb, best->ta);
+  const double a0 = angleOf(best->ta - best->c), a1 = angleOf(best->tb - best->c);
+  if (sweep(a0, a1) <= kPi) {
+    out.arc = Arc{best->c, r, normAngle(a0), normAngle(a1)};
+  } else {
+    out.arc = Arc{best->c, r, normAngle(a1), normAngle(a0)};
+  }
+  return out;
+}
+
+}  // namespace aiocad::geom2d

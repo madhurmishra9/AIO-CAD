@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "io/aiocad_file.h"
 
+#include <algorithm>
 #include <cinttypes>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
+#include <string_view>
 
 #include <miniz.h>
 #include <nlohmann/json.hpp>
 
 #include "error.h"
 #include "io/atomic_file.h"
+#include "io/thumbnail.h"
 
 namespace aiocad::io {
 
@@ -20,6 +24,7 @@ namespace {
 
 constexpr const char* kManifest = "manifest.json";
 constexpr const char* kDocument = "document.json";
+constexpr const char* kThumbnail = "thumb.png";
 constexpr const char* kFormatName = "aiocad";
 // Fixed member timestamps keep saved files byte-identical for identical documents.
 constexpr MZ_TIME_T kMemberTime = 1577836800;  // 2020-01-01
@@ -29,7 +34,48 @@ constexpr MZ_TIME_T kMemberTime = 1577836800;  // 2020-01-01
 // Schema upgrades: kUpgrades[i] turns a schema i+1 document.json into schema i+2.
 using Upgrade = void (*)(json& document);
 // Add one entry per new schema; documentFromJson runs them in order.
-constexpr Upgrade kUpgrades[] = {nullptr};  // none yet: schema 1 is the first
+json encodeValue(const doc::Value& v);
+
+// 1 → 2 (M2): the document and layers gained properties (drawing settings, dimension style,
+// layer line types and weights); give them their defaults. New entity types need nothing.
+void upgrade1to2(json& d) {
+  if (!d.is_object() || !d.contains("entities") || !d["entities"].is_array()) return;  // reported later
+  for (json& e : d["entities"]) {
+    if (!e.is_object() || !e.contains("type") || !e["type"].is_string() || !e.contains("props") ||
+        !e["props"].is_object()) {
+      continue;
+    }
+    const std::string type = e["type"].get<std::string>();
+    if (type != "document" && type != "layer") continue;
+    const doc::TypeSpec* t = doc::findType(type);
+    for (const auto& ps : t->props) {
+      if (!e["props"].contains(ps.name)) e["props"][ps.name] = encodeValue(ps.def);
+    }
+  }
+}
+
+// Gives entities of these types the properties they lack, with their defaults.
+void addDefaults(json& d, std::initializer_list<std::string_view> types) {
+  if (!d.is_object() || !d.contains("entities") || !d["entities"].is_array()) return;  // reported later
+  for (json& e : d["entities"]) {
+    if (!e.is_object() || !e.contains("type") || !e["type"].is_string() || !e.contains("props") ||
+        !e["props"].is_object()) {
+      continue;
+    }
+    const std::string type = e["type"].get<std::string>();
+    if (std::find(types.begin(), types.end(), type) == types.end()) continue;
+    for (const auto& ps : doc::findType(type)->props) {
+      if (!e["props"].contains(ps.name)) e["props"][ps.name] = encodeValue(ps.def);
+    }
+  }
+}
+
+// 2 → 3 (M3, ADR-019): plan settings on the document, the original handle on raw DXF records
+// (empty: M2 didn't keep it) and the library source on blocks. New entity types need nothing.
+void upgrade2to3(json& d) { addDefaults(d, {"document", "dxf_raw", "block"}); }
+
+constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3};
+static_assert(std::size(kUpgrades) == kSchemaVersion - 1);
 
 json encodeValue(const doc::Value& v) {
   switch (doc::kindOf(v)) {
@@ -43,6 +89,16 @@ json encodeValue(const doc::Value& v) {
       return {{"colour", hex}};
     }
     case doc::ValueKind::Ref: return {{"ref", std::get<doc::Ref>(v).id}};
+    case doc::ValueKind::Point: {
+      const auto& p = std::get<doc::Point>(v);
+      return {{"point", {p.x, p.y}}};
+    }
+    case doc::ValueKind::Points: {
+      json a = json::array();
+      for (const auto& p : std::get<doc::Points>(v)) a.push_back({p.x, p.y, p.w});
+      return {{"points", std::move(a)}};
+    }
+    case doc::ValueKind::Numbers: return {{"numbers", std::get<doc::Numbers>(v)}};
   }
   return nullptr;
 }
@@ -87,6 +143,35 @@ doc::Value decodeValue(const json& j, const std::string& where) {
   if (kind == "ref") {
     if (!v.is_number_unsigned()) bad(where + ": 'ref' must be an entity id");
     return doc::Ref{v.get<uint64_t>()};
+  }
+  auto numbersOf = [&](const json& a, size_t n, const char* what) {
+    if (!a.is_array() || (n && a.size() != n)) bad(where + ": '" + what + "' has the wrong shape");
+    std::vector<double> out;
+    out.reserve(a.size());
+    for (const json& x : a) {
+      if (!x.is_number()) bad(where + ": '" + what + "' must hold numbers");
+      out.push_back(x.get<double>());
+    }
+    return out;
+  };
+  if (kind == "point") {
+    const auto xy = numbersOf(v, 2, "point");
+    return doc::Point{xy[0], xy[1]};
+  }
+  if (kind == "points") {
+    if (!v.is_array()) bad(where + ": 'points' must be an array");
+    if (v.size() > doc::kMaxListItems) bad(where + ": too many points");
+    doc::Points pts;
+    pts.reserve(v.size());
+    for (const json& q : v) {
+      const auto xyw = numbersOf(q, 3, "points");
+      pts.push_back({xyw[0], xyw[1], xyw[2]});
+    }
+    return pts;
+  }
+  if (kind == "numbers") {
+    if (v.is_array() && v.size() > doc::kMaxListItems) bad(where + ": too many numbers");
+    return numbersOf(v, 0, "numbers");
   }
   bad(where + ": unknown value kind '" + kind + "'");
 }
@@ -170,7 +255,9 @@ std::string documentJson(const doc::SaveSnapshot& snap, Progress* progress) {
     }
     json props = json::object();
     for (const auto& [name, v] : e.props) props[name] = encodeValue(v);
-    entities.push_back({{"id", e.id}, {"type", e.type}, {"name", e.name}, {"props", std::move(props)}});
+    json je = {{"id", e.id}, {"type", e.type}, {"name", e.name}, {"props", std::move(props)}};
+    if (!e.exprs.empty()) je["exprs"] = e.exprs;  // schema 2
+    entities.push_back(std::move(je));
   }
   json d = {{"next_id", snap.nextId}, {"entities", std::move(entities)}};
   return d.dump(-1, ' ', false, json::error_handler_t::strict);
@@ -204,7 +291,9 @@ std::unique_ptr<doc::Document> documentFromJson(std::string_view text, int schem
     const std::string where = "entity " + std::to_string(i);
     if (!je.is_object()) bad(where + " must be an object");
     for (const auto& [key, v] : je.items()) {
-      if (key != "id" && key != "type" && key != "name" && key != "props") bad(where + ": unknown key '" + key + "'");
+      if (key != "id" && key != "type" && key != "name" && key != "props" && key != "exprs") {
+        bad(where + ": unknown key '" + key + "'");
+      }
     }
     if (!je.contains("id") || !je["id"].is_number_unsigned()) bad(where + ": 'id' is missing");
     if (!je.contains("type") || !je["type"].is_string()) bad(where + ": 'type' is missing");
@@ -216,6 +305,14 @@ std::unique_ptr<doc::Document> documentFromJson(std::string_view text, int schem
     e.name = je["name"].get<std::string>();
     for (const auto& [pname, pv] : je["props"].items()) {
       e.props.emplace(pname, decodeValue(pv, where + " property '" + pname + "'"));
+    }
+    if (je.contains("exprs")) {
+      const json& x = je["exprs"];
+      if (!x.is_object()) bad(where + ": 'exprs' must be an object");
+      for (const auto& [pname, text] : x.items()) {
+        if (!text.is_string()) bad(where + ": expressions must be strings");
+        e.exprs.emplace(pname, text.get<std::string>());
+      }
     }
     entities.push_back(std::move(e));
   }
@@ -238,6 +335,14 @@ std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress
   try {
     addMember(zip, kManifest, manifest);
     addMember(zip, kDocument, document);
+    checkCancel(progress);
+    // The thumbnail is a convenience: a drawing it can't render still saves.
+    std::vector<uint8_t> thumb;
+    try {
+      thumb = thumbnailPng(snap.entities);
+    } catch (const Error&) {
+    }
+    if (!thumb.empty()) addMember(zip, kThumbnail, std::string(thumb.begin(), thumb.end()));
     checkCancel(progress);
     if (!mz_zip_writer_finalize_heap_archive(&zip, &buf, &size)) throw Error(ErrorKind::Internal, "zip: finalize failed");
   } catch (...) {

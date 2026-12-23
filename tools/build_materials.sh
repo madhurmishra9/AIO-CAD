@@ -14,7 +14,9 @@ case "$(uname -s)" in
   *) echo "unsupported host" >&2; exit 1 ;;
 esac
 OUT="$DEPS/materials/$FILAMENT_VERSION"
-SRC_HASH="$(cat "$ROOT/core/tools/matgen/matgen.cpp" "$ROOT/core/tools/matgen/CMakeLists.txt" | (sha256sum 2>/dev/null || shasum -a 256) | cut -c1-16)"
+# Carriage returns are left out: a Windows checkout may have CRLF line endings (core/CMakeLists.txt
+# computes the same hash).
+SRC_HASH="$(cat "$ROOT/core/tools/matgen/matgen.cpp" "$ROOT/core/tools/matgen/CMakeLists.txt" | tr -d '\r' | (sha256sum 2>/dev/null || shasum -a 256) | cut -c1-16)"
 if [[ -f "$OUT/.stamp" && "$(cat "$OUT/.stamp")" == "$SRC_HASH" ]]; then
   echo "materials up to date: $OUT"; exit 0
 fi

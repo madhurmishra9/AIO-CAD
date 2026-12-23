@@ -5,9 +5,15 @@
 import 'dart:io';
 
 import 'package:aio_cad/main.dart';
+import 'package:aio_cad/src/model/session.dart';
 import 'package:aio_cad/src/model/units.dart';
+import 'package:aio_cad/src/plan/plan_tools.dart' show variableNamed;
+import 'package:aio_cad/src/plan/preview_3d.dart';
+import 'package:aio_cad/src/ui/pdf_ui.dart';
+import 'package:aio_cad/l10n/app_localizations.dart';
+import 'package:aio_cad/src/services/file_dialogs.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel, TextInputAction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -51,13 +57,13 @@ void main() {
     expect(button.onPressed, isNull);
   });
 
-  testWidgets('new document, add a box, edit, undo, redo; Draft and Plan are disabled', (tester) async {
+  testWidgets('new document, add a box, edit, undo, redo; all three modes', (tester) async {
     final app = await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));
     await settle(tester);
     expect(find.text('Untitled 1'), findsWidgets);
-    expect(find.text('Draft · M2'), findsOneWidget);
-    expect(find.text('Plan · M3'), findsOneWidget);
+    expect(find.text('Draft'), findsOneWidget);
+    expect(find.text('Plan'), findsOneWidget); // since M3
 
     await tester.tap(find.byKey(const Key('addBox')));
     await settle(tester);
@@ -210,23 +216,138 @@ void main() {
 
     dialogs.nextSavePath = p.join(root.path, 'part.aiocad');
     await tester.tap(find.byKey(const Key('save')));
-    await settle(tester);
-    expect(s.isDirty, isFalse);
+    await settleUntil(tester, () => !s.isDirty, 'the save');
     expect(s.title, 'part');
     expect(File(dialogs.nextSavePath!).existsSync(), isTrue);
 
     await tester.tap(find.byKey(const Key('menu')));
     await settle(tester);
+    await tester.pump(const Duration(milliseconds: 400)); // the menu's entrance animation
     await tester.tap(find.byKey(const Key('menu-close')));
     await settle(tester);
     expect(app.workspace.sessions, isEmpty);
     expect(find.text('Recent files'), findsOneWidget);
+    // The recent file shows the thumbnail saved in it.
+    await settleUntil(tester, () => find.byType(Image).evaluate().isNotEmpty, 'the thumbnail');
 
     await tester.tap(find.text('part'));
     await settle(tester);
     final reopened = app.workspace.active!;
     expect(reopened.document.getNumber(reopened.boxes.single, 'width'), 42);
     expect(reopened.isDirty, isFalse);
+  }, skip: engineSkip);
+
+  testWidgets('open a DXF: notice and details; export as DXF', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final app = await start(tester, dialogs: dialogs);
+    final fixture = File('../tests/fixtures/dxf/full_r2013.dxf');
+    dialogs.nextPick = PickedDocument(name: 'plan.dxf', bytes: fixture.readAsBytesSync());
+    await tester.tap(find.byKey(const Key('openDocument')));
+    await settleUntil(tester, () => app.workspace.active != null, 'the import');
+    final s = app.workspace.active!;
+    expect(s.title, 'plan');
+    expect(s.path, isNull); // saving asks for a new .aiocad file; the DXF is never overwritten
+    expect(s.isDirty, isFalse);
+    expect(s.document.list('circle'), hasLength(2));
+    expect(find.byKey(const Key('dxf-banner')), findsOneWidget);
+    expect(find.textContaining("aren't shown"), findsOneWidget);
+
+    await tester.tap(find.text('Details'));
+    await settle(tester);
+    expect(find.text('Kept but not shown'), findsOneWidget);
+    expect(find.text('HATCH: 2'), findsOneWidget);
+    expect(find.text('IMAGE: 1'), findsOneWidget); // kept with its image definition (M3)
+    expect(find.text('Not imported'), findsNothing); // nothing in this file is lost
+    expect(find.textContaining('supporting records'), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Dismiss'));
+    await settle(tester);
+    expect(find.byKey(const Key('dxf-banner')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('menu')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export-dxf')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('dxf-version-AC1009')));
+    await settleUntil(tester, () => find.text('DXF export').evaluate().isNotEmpty, 'the export report');
+    expect(dialogs.exported.keys, contains('plan.dxf'));
+    // R12 can't carry what was kept from the R2013 file: the report says so.
+    expect(find.text('DXF export'), findsOneWidget);
+    expect(find.text('Not written'), findsOneWidget);
+    expect(find.textContaining("can't be written in R12"), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await settle(tester);
+
+    final again = await tester.runAsync(
+      () => AiocadDocument.importDxfBytes(app.workspace.core, dialogs.exported['plan.dxf']!).result,
+    );
+    expect(again!.report.version, 'AC1009');
+    expect(again.document.list('circle'), hasLength(2));
+    again.document.dispose();
+  }, skip: engineSkip);
+
+  testWidgets('open a DWG; export as DWG (experimental)', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final app = await start(tester, dialogs: dialogs);
+    final fixture = File('../tests/fixtures/dwg/full_r2000.dwg');
+    dialogs.nextPick = PickedDocument(name: 'site.DWG', bytes: fixture.readAsBytesSync());
+    await tester.tap(find.byKey(const Key('openDocument')));
+    await settleUntil(tester, () => app.workspace.active != null, 'the import');
+    final s = app.workspace.active!;
+    expect(s.title, 'site');
+    expect(s.path, isNull); // the DWG is never overwritten
+    expect(s.importFormat, 'DWG');
+    expect(s.document.list('circle'), hasLength(2));
+    expect(s.document.list('dimension'), hasLength(7));
+
+    await tester.tap(find.byKey(const Key('menu')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export-dwg')));
+    await settle(tester);
+    expect(find.text('DWG export is experimental. Check the file in the program it is for.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('dwg-version-AC1018')));
+    await settleUntil(tester, () => dialogs.exported.containsKey('site.dwg'), 'the export');
+    await settle(tester);
+    expect(find.text('Exported as DWG'), findsOneWidget);
+    final bytes = dialogs.exported['site.dwg']!;
+    expect(String.fromCharCodes(bytes.take(6)), 'AC1018');
+    final again = await tester.runAsync(() => AiocadDocument.importDwgBytes(app.workspace.core, bytes).result);
+    expect(again!.report.version, 'AC1018');
+    expect(again.document.list('circle'), hasLength(2));
+    again.document.dispose();
+  }, skip: engineSkip);
+
+  testWidgets('files opened from other apps: a copy opens unsaved and is deleted', (tester) async {
+    const channel = MethodChannel('io.github.madhurmishra9.aiocad/opened_files');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    // As Android's OpenedFiles.kt hands them over: each copy alone in a folder of its own.
+    final copies = Directory(p.join(root.path, 'cache', 'opened'));
+    final dxfCopy = File(p.join(copies.path, 'a', 'site plan.dxf'))..createSync(recursive: true);
+    File('../tests/fixtures/dxf/full_r2013.dxf').copySync(dxfCopy.path);
+    final waiting = <Object?>[
+      {'path': dxfCopy.path, 'name': 'site plan.dxf', 'copy': true},
+      {'name': 'broken.aiocad', 'error': 'permission denied'},
+    ];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      final out = List.of(waiting);
+      waiting.clear();
+      return out;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final app = await start(tester);
+    await settleUntil(tester, () => app.workspace.active != null, 'the opened file');
+    final s = app.workspace.active!;
+    expect(s.title, 'site plan');
+    expect(s.path, isNull); // a copy: saving keeps it in the app, never in the other app's file
+    await settleUntil(
+      tester,
+      () => find.textContaining('broken.aiocad: permission denied').evaluate().isNotEmpty,
+      'the error',
+    );
+    expect(dxfCopy.existsSync(), isFalse);
+    expect(Directory(p.join(copies.path, 'a')).existsSync(), isFalse);
+    expect(copies.existsSync(), isTrue); // only the copy's own folder is removed
   }, skip: engineSkip);
 
   testWidgets('an autosaved document is offered for recovery after a crash', (tester) async {
@@ -264,11 +385,624 @@ void main() {
     expect(parseLength('abc', 'mm'), isNull);
     expect(parseLength('', 'mm'), isNull);
   });
+  testWidgets('Plan mode: walls with presets, a door, a window, a column; Delete takes openings', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    expect(s.mode, WorkMode.plan);
+    expect(find.text('Pick Wall to start a plan, or type WA. Walls join where they meet.'), findsOneWidget);
+    expect(find.byKey(const Key('tool-wall')), findsOneWidget);
+    expect(find.byKey(const Key('tool-line')), findsNothing); // Draft's Draw tools stay in Draft
+    final field = find.byKey(const Key('commandField'));
+    Future<void> type(String text) async {
+      await tester.enterText(field, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+
+    // Three exterior walls and Close: four walls bound to the document's wall_ext.
+    await tester.tap(find.byKey(const Key('tool-wall')));
+    await settle(tester);
+    expect(find.text('Wall: First point of the wall:'), findsOneWidget);
+    expect(find.textContaining('(wall_ext), on the centre line'), findsOneWidget);
+    for (final p in ['0,0', '4000,0', '4000,3000', '0,3000']) {
+      await type(p);
+    }
+    // The options scroll sideways: Close is past the presets.
+    await tester.ensureVisible(find.byKey(const Key('option-Close')));
+    await tester.tap(find.byKey(const Key('option-Close')));
+    await settle(tester);
+    expect(doc.list('wall'), hasLength(4));
+    final ext = variableNamed(doc, 'wall_ext');
+    expect(ext, isNot(0));
+    for (final w in doc.list('wall')) {
+      expect(doc.getExpression(w, 'thickness'), 'wall_ext');
+      expect(doc.getNumber(w, 'thickness'), 230);
+    }
+    final bottom = doc.list('wall').first;
+
+    // An interior wall with the other preset, body to the left of the drawn line.
+    await type('wa');
+    await type('i');
+    await type('j');
+    expect(find.textContaining('(wall_int), body to the left'), findsOneWidget);
+    await type('2000,0');
+    await type('2000,3000');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    final inner = doc.list('wall').last;
+    expect(doc.getNumber(inner, 'thickness'), 115);
+    expect(doc.getString(inner, 'justification'), 'left');
+
+    // A door on the bottom wall and a sliding window on the right one.
+    await type('door');
+    await type('1000,40');
+    expect(doc.list('opening'), hasLength(1));
+    final door = doc.list('opening').single;
+    expect(doc.getRef(door, 'wall').id, bottom);
+    expect(doc.getString(door, 'kind'), 'door');
+    expect(doc.getString(door, 'side'), 'left'); // the click was inside, left of the wall's line
+    await type('1000,-2000');
+    expect(find.text('Click on a wall long enough for the opening'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    await type('window');
+    await type('t');
+    expect(find.textContaining('Sliding window, '), findsOneWidget);
+    await type('4000,1500');
+    final window = doc.list('opening').last;
+    expect(doc.getString(window, 'kind'), 'sliding_window');
+    expect(doc.getNumber(window, 'sill'), 900);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+
+    // A round column of a typed size.
+    await type('col');
+    await type('s');
+    await type('400');
+    await type('1000,1500');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    final column = doc.list('column').single;
+    expect(doc.getString(column, 'shape'), 'round');
+    expect(doc.getNumber(column, 'width'), 400);
+
+    // Two spaces, unnamed; the Room tool names the left one where it's clicked.
+    await tester.tap(find.byKey(const Key('roomsTab')));
+    await settle(tester);
+    expect(find.text('Unnamed space'), findsNWidgets(2));
+    await type('rm');
+    await type('9000,9000');
+    expect(find.text("That isn't inside a space closed by walls"), findsOneWidget);
+    await type('500,2500');
+    expect(find.byKey(const Key('askText')), findsOneWidget);
+    expect(fieldWithText('Room 1'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('askText')), 'Bedroom');
+    await tester.tap(find.byKey(const Key('askTextOk')));
+    await settle(tester);
+    final room = doc.list('room').single;
+    expect(doc.entityName(room), 'Bedroom');
+    expect(doc.getPoint(room, 'label'), const Point2(500, 2500));
+    expect(find.text('Bedroom'), findsOneWidget);
+    expect(find.text('Unnamed space'), findsOneWidget);
+    // 4000 x 3000 outside on centre lines, 230 mm outer walls, the 115 mm wall left-justified
+    // at x = 2000: the bedroom is 1885 x 2770 inside.
+    expect(find.textContaining('Carpet 5.22 m²'), findsOneWidget);
+    // Clicking it again renames it.
+    await type('500,500');
+    expect(fieldWithText('Bedroom'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('askText')), 'Master bedroom');
+    await tester.tap(find.byKey(const Key('askTextOk')));
+    await settle(tester);
+    expect(doc.list('room'), hasLength(1));
+    expect(doc.entityName(room), 'Master bedroom');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    // The other space is named from the schedule.
+    await tester.tap(find.byKey(const Key('name-space-1')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('askText')), 'Kitchen');
+    await tester.tap(find.byKey(const Key('askTextOk')));
+    await settle(tester);
+    expect(doc.list('room'), hasLength(2));
+    expect(find.text('Unnamed space'), findsNothing);
+    expect(s.selected, doc.list('room').last);
+    expect(find.textContaining('floor built-up 13.66 m²'), findsOneWidget); // 4230 x 3230 outside
+    await tester.tap(find.byKey(const Key('propertiesTab')));
+    await settle(tester);
+
+    // A double bed from the Library sheet, against the top wall's inside face.
+    await tester.tap(find.byKey(const Key('tool-library')));
+    await settle(tester);
+    expect(find.byKey(const Key('library-sofa_3')), findsOneWidget);
+    expect(find.byKey(const Key('library-socket')), findsNothing); // symbols have their own sheet
+    await tester.enterText(find.byKey(const Key('librarySearch')), 'queen');
+    await settle(tester);
+    expect(find.byKey(const Key('library-sofa_3')), findsNothing);
+    await tester.tap(find.byKey(const Key('library-bed_double')));
+    await settle(tester);
+    expect(find.text('Double bed: Move against a wall and click to place, or:'), findsOneWidget);
+    await type('1000,2500');
+    final bed = doc.list('insert').single;
+    expect(doc.getPoint(bed, 'position'), const Point2(1000, 2885));
+    expect(doc.getNumber(bed, 'rotation'), closeTo(180, 1e-9));
+    expect(doc.entityName(doc.getRef(bed, 'layer').id), 'A-FURN');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+
+    // The site: a plot around the house, a front setback typed in Properties, facing west.
+    await type('plot');
+    await type('-2000,-3000');
+    await type('@8000,9000');
+    final plot = doc.list('plot').single;
+    s.selection = [plot];
+    await settle(tester);
+    final front = find.byKey(Key('prop-setback-0-$plot'));
+    await tester.enterText(find.descendant(of: front, matching: find.byType(EditableText)), '1500');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(doc.getNumbers(plot, 'setbacks'), [1500, 0, 0, 0]);
+    expect(find.text('South'), findsOneWidget); // the front faces down while north is up
+    await tester.tap(find.byKey(Key('prop-facing-$plot')));
+    await settle(tester);
+    await tester.tap(find.text('West').last);
+    await settle(tester);
+    expect(doc.getNumber(AC_ENTITY_DOCUMENT, 'north_angle'), closeTo(180, 1e-9));
+    await type('north');
+    await type('7000,-2000');
+    await type('180');
+    expect(doc.list('north_arrow'), hasLength(1));
+
+    // The door's properties.
+    s.selection = [door];
+    await settle(tester);
+    expect(find.byKey(Key('prop-offset-$door')), findsOneWidget);
+    expect(find.byKey(Key('prop-kind-$door')), findsOneWidget);
+
+    // Deleting the bottom wall takes its door; one undo brings both back.
+    s.selection = [bottom];
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await settle(tester);
+    expect(doc.exists(bottom), isFalse);
+    expect(doc.exists(door), isFalse);
+    expect(doc.exists(window), isTrue);
+    await tester.tap(find.byKey(const Key('undo')));
+    await settle(tester);
+    expect(doc.exists(bottom), isTrue);
+    expect(doc.exists(door), isTrue);
+
+    // Changing wall_ext changes every wall bound to it.
+    s.edit('wall_ext', () => doc.setString(ext, 'expression', '300mm'));
+    await settle(tester);
+    expect(doc.getNumber(bottom, 'thickness'), 300);
+  }, skip: engineSkip);
+
+  testWidgets('Draft mode: tools from the rail and the command line, keys, mode memory', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    expect(s.mode, WorkMode.draft);
+    // The command line has the keyboard on wide screens.
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'command');
+    expect(find.byKey(const Key('commandBar')), findsOneWidget);
+    expect(find.byKey(const Key('addBox')), findsNothing);
+    expect(find.text('Pick a Draw tool, or type L for a line.'), findsOneWidget);
+
+    // A line from the rail, points typed into the command line.
+    await tester.tap(find.byKey(const Key('tool-line')));
+    await settle(tester);
+    expect(find.text('Line: Specify first point:'), findsOneWidget);
+    final field = find.byKey(const Key('commandField'));
+    for (final p in ['0,0', '@100,0', '@0,50']) {
+      await tester.enterText(field, p);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+    expect(s.document.list('line'), hasLength(2));
+    expect(find.byKey(const Key('option-Close')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('option-Close')));
+    await settle(tester);
+    expect(s.document.list('line'), hasLength(3));
+    expect(find.text('Pick a Draw tool, or type L for a line.'), findsNothing);
+    expect(find.text('Type a command, or pick a tool'), findsOneWidget);
+
+    // A bad expression keeps the text and shows the error.
+    await tester.enterText(field, 'c');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(find.text('Circle: Specify centre point:'), findsOneWidget);
+    await tester.enterText(field, '@x,1');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(find.text('@x,1'), findsOneWidget);
+    expect(find.text('Circle: Specify centre point:'), findsNothing);
+
+    // Esc in the command field cancels the tool; F8 toggles ortho over the drawing.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.text('Type a command, or pick a tool'), findsOneWidget);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settle(tester);
+    final ortho = find.byKey(const Key('toggle-ortho'));
+    expect(tester.widget<IconButton>(ortho).isSelected, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f8);
+    await settle(tester);
+    expect(tester.widget<IconButton>(ortho).isSelected, isTrue);
+
+    // Typing over the drawing goes to the command line.
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+    await settle(tester);
+    expect(fieldWithText('l'), findsOneWidget);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(find.text('Line: Specify first point:'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+
+    // Undo still works (one transaction per segment) and Part mode comes back.
+    await tester.tap(find.byKey(const Key('undo')));
+    await settle(tester);
+    expect(s.document.list('line'), hasLength(2));
+    await tester.tap(find.text('Part'));
+    await settle(tester);
+    expect(find.byKey(const Key('addBox')), findsOneWidget);
+    expect(find.byKey(const Key('commandBar')), findsNothing);
+  }, skip: engineSkip);
+
+  testWidgets('Draft panels: properties with expressions, variables, layer lock, Delete', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    final field = find.byKey(const Key('commandField'));
+    Future<void> type(String t) async {
+      await tester.enterText(field, t);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+
+    await type('c');
+    await type('0,0');
+    await type('10');
+    final c = s.document.list('circle').single;
+    expect(find.byKey(const Key('nothingSelected')), findsOneWidget);
+    expect(find.byKey(const Key('variablesTab')), findsOneWidget);
+
+    // A variable, then the radius bound to it.
+    await tester.tap(find.byKey(const Key('variablesTab')));
+    await tabs(tester);
+    await tester.tap(find.byKey(const Key('addVariable')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('variableName')), 'r');
+    await tester.enterText(find.byKey(const Key('variableExpression')), '15');
+    await tester.tap(find.byKey(const Key('variableOk')));
+    await settle(tester);
+    final r = s.document.list('variable').single;
+    expect(s.document.getNumber(r, 'value'), 15);
+
+    await tester.tap(find.byKey(const Key('propertiesTab')));
+    await tabs(tester);
+    s.selection = [c];
+    await settle(tester);
+    expect(find.text('Circle'), findsWidgets);
+    final radius = find.byKey(Key('prop-radius-$c'));
+    await tester.enterText(find.descendant(of: radius, matching: find.byType(EditableText)), 'r*2');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.getNumber(c, 'radius'), 30);
+    expect(s.document.getExpression(c, 'radius'), 'r*2');
+    expect(find.text('= 30'), findsOneWidget);
+    // A bad one is shown, not applied.
+    await tester.enterText(find.descendant(of: radius, matching: find.byType(EditableText)), 'nope+1');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.getNumber(c, 'radius'), 30);
+    // Changing the variable moves the circle's radius.
+    s.edit('r', () => s.document.setString(r, 'expression', '5'));
+    await settle(tester);
+    expect(s.document.getNumber(c, 'radius'), 10);
+    // A typed centre in the current units.
+    final cx = find.byKey(Key('prop-centre-X-$c'));
+    await tester.enterText(find.descendant(of: cx, matching: find.byType(EditableText)), '2*r');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.getPoint(c, 'centre').x, 10);
+
+    expect(s.selection, [c]);
+
+    // A locked layer drops its objects from the selection; Delete erases the rest.
+    await type('l');
+    await type('0,0');
+    await type('@10,0');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    final line = s.document.list('line').single;
+    s.selection = [c, line];
+    await settle(tester);
+    expect(find.text('2 objects selected'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('layersTab')));
+    await tabs(tester);
+    final layer = s.layers.single;
+    await tester.tap(find.byKey(Key('layer-lock-$layer')));
+    await settle(tester);
+    expect(s.document.getBool(layer, 'locked'), isTrue);
+    expect(s.selection, isEmpty);
+    await tester.tap(find.byKey(Key('layer-lock-$layer')));
+    await settle(tester);
+    s.selection = [line];
+    await settle(tester);
+    expect(fieldWithText(''), findsWidgets);
+    await tester.tap(field);
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await settle(tester);
+    expect(s.document.exists(line), isFalse);
+    expect(s.document.exists(c), isTrue);
+
+    // Modify by command with the selection made first.
+    s.selection = [c];
+    await type('m');
+    await type('0,0');
+    await type('@5,0');
+    expect(s.document.getPoint(c, 'centre').x, 15);
+    // Esc with no tool clears the selection.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(s.selection, isEmpty);
+  }, skip: engineSkip);
+
+  testWidgets('Dimension style: sizes and the multiplier', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    expect(find.byKey(const Key('tool-dimLinear')), findsOneWidget);
+    expect(find.byKey(const Key('tool-measure')), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-dimstyle')));
+    await tabs(tester);
+    final scale = find.descendant(of: find.byKey(const Key('dimScaleAll')), matching: find.byType(EditableText));
+    await tester.enterText(scale, '100');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height'), 250);
+    expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_ext_beyond'), 125);
+    expect(tester.widget<EditableText>(scale).controller.text, ''); // applied once, not on blur
+    final height = find.byKey(const Key('prop-dim_text_height-$AC_ENTITY_DOCUMENT'));
+    await tester.enterText(find.descendant(of: height, matching: find.byType(EditableText)), '300');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height'), 300);
+    s.undo();
+    expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height'), 250);
+  }, skip: engineSkip);
+
+  testWidgets('Plan mode: Export as drawing opens the plan as lines, hatches and text', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    s.edit('walls', () {
+      const pts = [Point2(0, 0), Point2(4000, 0), Point2(4000, 3000), Point2(0, 3000)];
+      for (var i = 0; i < 4; i++) {
+        final w = doc.createEntity('wall');
+        doc.setPoint(w, 'start', pts[i]);
+        doc.setPoint(w, 'end', pts[(i + 1) % 4]);
+      }
+      final room = doc.createEntity('room', name: 'Study');
+      doc.setPoint(room, 'label', const Point2(2000, 1500));
+    });
+    await settle(tester);
+    expect(find.byKey(const Key('menu-export-drawing')), findsNothing);
+    await tester.tap(find.byKey(const Key('menu')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export-drawing')));
+    await settle(tester);
+    final g = app.workspace.active!;
+    expect(g, isNot(same(s)));
+    expect(g.title, '${s.title} (drawing)');
+    expect(g.mode, WorkMode.draft);
+    expect(g.document.isDirty, isFalse);
+    expect(g.document.list('wall'), isEmpty);
+    final layers = {for (final id in g.document.list('layer')) g.document.entityName(id): id};
+    expect(layers.keys, containsAll(['A-WALL', 'A-WALL-PATT', 'A-AREA-IDEN', 'A-ANNO-DIMS']));
+    final texts = g.document.list('text');
+    expect(texts, hasLength(1));
+    expect(g.document.getString(texts.single, 'text'), startsWith('Study\n'));
+    // The plan itself is untouched.
+    expect(doc.list('wall'), hasLength(4));
+  }, skip: engineSkip);
+
+  testWidgets('Export as PDF: a preview of the page, the scale, and the file', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final app = await start(tester, dialogs: dialogs);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    s.edit('walls', () {
+      const pts = [Point2(0, 0), Point2(5000, 0), Point2(5000, 3500), Point2(0, 3500)];
+      for (var i = 0; i < 4; i++) {
+        final w = doc.createEntity('wall');
+        doc.setPoint(w, 'start', pts[i]);
+        doc.setPoint(w, 'end', pts[(i + 1) % 4]);
+      }
+      doc.setPoint(doc.createEntity('room', name: 'Office'), 'label', const Point2(2500, 1750));
+    });
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export-pdf')));
+    await settleUntil(tester, () => find.byKey(const Key('pdf-preview')).evaluate().isNotEmpty, 'the preview');
+    final state = tester.state<PdfExportDialogState>(find.byType(PdfExportDialog));
+    // A plan: 1:100, monochrome, with its schedule, on A3.
+    expect(state.options.scale, 100);
+    expect(state.options.monochrome, isTrue);
+    expect(state.preview!.layout.table, isNotNull);
+    expect(find.text('A3 · 1:100'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pdf-scale')));
+    await settle(tester);
+    await tester.tap(find.text('1:50').last);
+    await settleUntil(tester, () => state.preview!.layout.scale == 50 && !state.loading, 'the 1:50 preview');
+    expect(find.text('A3 · 1:50'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pdf-export')));
+    await settleUntil(tester, () => dialogs.exported.isNotEmpty, 'the export');
+    final bytes = dialogs.exported['${s.title}.pdf']!;
+    expect(String.fromCharCodes(bytes.take(8)), '%PDF-1.4');
+    expect(find.text('PDF exported at 1:50'), findsOneWidget);
+  }, skip: engineSkip);
+
+  testWidgets('Plan mode: the 3D preview beside the drawing, or in its place on a phone', (tester) async {
+    await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    expect(find.byKey(const Key('toggle3d')), findsNothing); // Plan mode only
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('toggle3d')));
+    await settle(tester);
+    // Beside the drawing: both viewports and the command bar.
+    expect(find.byKey(const Key('planPreview')), findsOneWidget);
+    expect(find.byKey(const Key('commandBar')), findsOneWidget);
+    expect(find.byKey(const Key('preview-close')), findsNothing);
+    expect(find.byKey(const Key('preview-fit')), findsOneWidget);
+    expect(find.text('Orbit'), findsOneWidget);
+    expect(find.text('Walk'), findsOneWidget);
+    // Without a native viewport (widget tests) walking can't start: Orbit stays selected.
+    await tester.tap(find.text('Walk'));
+    await settle(tester);
+    expect(tester.state<PlanPreviewState>(find.byType(PlanPreview)).walking, isFalse);
+    // Draft mode has no preview; back in Plan it is still open.
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    expect(find.byKey(const Key('planPreview')), findsNothing);
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    expect(find.byKey(const Key('planPreview')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('toggle3d')));
+    await settle(tester);
+    expect(find.byKey(const Key('planPreview')), findsNothing);
+
+    // A small window (macOS CI's is about this size): beside the preview the drawing's column
+    // is under 200 px, and its command bar still fits, without the cursor readout.
+    tester.view.physicalSize = const Size(800, 600);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('toggle3d')));
+    await settle(tester);
+    expect(find.byKey(const Key('planPreview')), findsOneWidget);
+    expect(tester.getSize(find.byKey(const Key('commandBar'))).width, lessThan(250));
+    expect(find.byKey(const Key('commandField')), findsOneWidget);
+    expect(find.byKey(const Key('cursorReadout')), findsNothing);
+    await tester.tap(find.byKey(const Key('toggle3d')));
+    await settle(tester);
+
+    // A phone: the preview takes the drawing's place, and Close brings it back.
+    tester.view.physicalSize = const Size(390, 844);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('toggle3d')));
+    await settle(tester);
+    expect(find.byKey(const Key('planPreview')), findsOneWidget);
+    expect(find.byKey(const Key('commandBar')), findsNothing);
+    await tester.tap(find.byKey(const Key('preview-close')));
+    await settle(tester);
+    expect(find.byKey(const Key('planPreview')), findsNothing);
+    expect(find.byKey(const Key('commandBar')), findsOneWidget);
+  }, skip: engineSkip);
+
+  testWidgets('the walk joystick reports where its knob is, and zero when let go', (tester) async {
+    final seen = <Offset>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: Joystick(onChanged: seen.add),
+          ),
+        ),
+      ),
+    );
+    final gesture = await tester.startGesture(const Offset(56, 56));
+    await gesture.moveBy(const Offset(0, -30));
+    await gesture.moveBy(const Offset(0, -100)); // past the ring: held at its edge
+    await tester.pump();
+    expect(seen.last.dx, closeTo(0, 1e-9));
+    expect(seen.last.dy, closeTo(-1, 1e-9));
+    await gesture.up();
+    await tester.pump();
+    expect(seen.last, Offset.zero);
+  });
+
+  testWidgets('Draft mode on a phone: Draw sheet, keyboard toggle', (tester) async {
+    final app = await start(tester, size: const Size(390, 844));
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    expect(find.byKey(const Key('commandField')), findsNothing);
+    expect(find.byKey(const Key('cursorReadout')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('drawSheet')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('tool-rectangle')));
+    await settle(tester);
+    expect(find.text('Rectangle: Specify first corner:'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('keyboardToggle')));
+    await settle(tester);
+    final field = find.byKey(const Key('commandField'));
+    for (final p in ['0,0', '@30,20']) {
+      await tester.enterText(field, p);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+    final s = app.workspace.active!;
+    expect(s.document.list('polyline'), hasLength(1));
+    expect(s.document.getBool(s.document.list('polyline').single, 'closed'), isTrue);
+  }, skip: engineSkip);
 }
 
 Finder fieldWithText(String text) => find.byWidgetPredicate((w) => w is EditableText && w.controller.text == text);
 
 /// Lets engine jobs and native callbacks (real threads) finish, then rebuilds.
+/// A tab change animates for longer than [settle] pumps.
+Future<void> tabs(WidgetTester tester) async {
+  for (var i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+  await settle(tester);
+}
+
+/// Pumps until [done] holds (engine jobs and file I/O finish in real time), failing after [timeout].
+Future<void> settleUntil(
+  WidgetTester tester,
+  bool Function() done,
+  String what, {
+  Duration timeout = const Duration(seconds: 20),
+}) async {
+  final end = DateTime.now().add(timeout);
+  while (!done()) {
+    if (DateTime.now().isAfter(end)) fail('timed out waiting for $what');
+    await settle(tester);
+  }
+  await settle(tester);
+}
+
 Future<void> settle(WidgetTester tester) async {
   for (var i = 0; i < 5; i++) {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));

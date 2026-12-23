@@ -20,6 +20,10 @@ struct PropSpec {
   std::optional<double> minExclusive;  // Number only
   std::string refType;                 // Ref only: required type of the target
   std::vector<std::string> choices;    // String only: allowed values (empty = any)
+  std::optional<double> minInclusive;  // Number and Int
+  std::optional<double> maxInclusive;  // Number and Int
+  bool nullable = false;               // Ref only: kNoEntity allowed
+  size_t maxItems = 0;                 // String (bytes), Points, Numbers: 0 = the default limit
 };
 
 struct TypeSpec {
@@ -27,6 +31,11 @@ struct TypeSpec {
   std::string displayName;  // "Box", used for default entity names
   bool singleton = false;   // exactly one per document, created with it, never removed
   std::vector<PropSpec> props;
+  // Checks that need more than one property (a line's ends differ, a spline's knots fit its
+  // control points...). Throws Error(InvalidArgument) with a message without the entity's name.
+  void (*check)(const Entity&) = nullptr;
+  bool drawable2d = false;  // a 2D drawing entity: has layer, colour, linetype, lineweight, block
+  bool plan = false;        // a Plan mode object (ADR-019): has layer and colour; geometry is derived
 
   const PropSpec* prop(std::string_view n) const;
 };
@@ -37,6 +46,14 @@ constexpr EntityId kDefaultLayer = 2;    // type "layer", name "0" (DXF conventi
 
 // Largest magnitude accepted for any length (1000 km): keeps the kernel away from overflow.
 constexpr double kMaxLength = 1e9;
+// Default size limits for list values and strings (files are untrusted).
+constexpr size_t kMaxListItems = 1'000'000;
+constexpr size_t kMaxStringBytes = size_t(16) << 20;
+
+// The built-in line types (ADR-007); "" on an entity means "by layer".
+const std::vector<std::string>& lineTypes();
+// DXF line weights in 1/100 mm; -1 by layer, -2 by block, -3 default.
+bool validLineWeight(int64_t w);
 
 const TypeSpec* findType(std::string_view name);
 const std::vector<TypeSpec>& allTypes();

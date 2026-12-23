@@ -92,7 +92,10 @@ enum {
   AC_VALUE_BOOL = 2,
   AC_VALUE_STRING = 3,
   AC_VALUE_COLOUR = 4, /* uint32 0xRRGGBBAA; 0 = by layer */
-  AC_VALUE_REF = 5     /* entity id */
+  AC_VALUE_REF = 5,    /* entity id */
+  AC_VALUE_POINT = 6,  /* x, y in mm */
+  AC_VALUE_POINTS = 7, /* (x, y, w) triples: w is a polyline bulge or a spline weight */
+  AC_VALUE_NUMBERS = 8 /* doubles, e.g. spline knots */
 };
 
 /* Ids of the entities every document has. */
@@ -146,6 +149,30 @@ AC_API int32_t ac_document_get_string(const ac_document* doc, uint64_t id, const
 AC_API int32_t ac_document_get_colour(const ac_document* doc, uint64_t id, const char* prop, uint32_t* out);
 AC_API int32_t ac_document_get_ref(const ac_document* doc, uint64_t id, const char* prop, uint64_t* out);
 
+AC_API int32_t ac_document_set_point(ac_document* doc, uint64_t id, const char* prop, double x, double y);
+AC_API int32_t ac_document_get_point(const ac_document* doc, uint64_t id, const char* prop, double* out_x,
+                                     double* out_y);
+/** xyw holds count (x, y, w) triples. */
+AC_API int32_t ac_document_set_points(ac_document* doc, uint64_t id, const char* prop, const double* xyw,
+                                      size_t count);
+/** Writes min(count, capacity) triples to xyw (may be NULL); *out_count = the number of points. */
+AC_API int32_t ac_document_get_points(const ac_document* doc, uint64_t id, const char* prop, double* xyw,
+                                      size_t capacity, size_t* out_count);
+AC_API int32_t ac_document_set_numbers(ac_document* doc, uint64_t id, const char* prop, const double* values,
+                                       size_t count);
+AC_API int32_t ac_document_get_numbers(const ac_document* doc, uint64_t id, const char* prop, double* values,
+                                       size_t capacity, size_t* out_count);
+
+/**
+ * Bind a number property to an expression (ADR-018), or unbind it with "". The value is computed on
+ * commit and whenever a variable it uses changes. Setting the property's value unbinds it.
+ * AC_ERR_INVALID_ARGUMENT on a syntax error (see ac_expr_eval for the position).
+ */
+AC_API int32_t ac_document_set_expression(ac_document* doc, uint64_t id, const char* prop, const char* text);
+/** The expression bound to prop, "" if none. */
+AC_API int32_t ac_document_get_expression(const ac_document* doc, uint64_t id, const char* prop, char* buf,
+                                          size_t capacity, size_t* out_len);
+
 /** 1/0. [any thread] */
 AC_API int32_t ac_document_can_undo(const ac_document* doc);
 AC_API int32_t ac_document_can_redo(const ac_document* doc);
@@ -168,6 +195,114 @@ AC_API void ac_document_remove_listener(ac_document* doc, uint64_t token);
  */
 AC_API int32_t ac_document_changed_since(const ac_document* doc, uint64_t revision, uint64_t* ids,
                                          size_t capacity, size_t* out_count, int32_t* out_complete);
+
+/* ---------------------------------------------------------------- 2D edits (M2) */
+/*
+ * Each edit is one undo step, or part of the open transaction. Points are document mm. Entities
+ * on locked layers can't be edited (AC_ERR_INVALID_ARGUMENT). Id lists out: min(count, capacity)
+ * ids are written to out_ids (may be NULL) and *out_count is the count.
+ */
+
+/**
+ * Move, rotate, uniformly scale or mirror entities by x' = a·x + b·y + tx, y' = c·x + d·y + ty,
+ * which must be a similarity; or transformed copies when copy != 0. label (may be NULL) names the
+ * undo step. Writes the transformed (or new) entity ids, in order.
+ */
+AC_API int32_t ac_edit_transform(ac_document* doc, const uint64_t* ids, size_t count, double a, double b, double c,
+                                 double d, double tx, double ty, int32_t copy, const char* label, uint64_t* out_ids,
+                                 size_t capacity, size_t* out_count);
+/**
+ * Cut away the piece of target under the pick, between its crossings with the cutting edges
+ * (count 0: every drawing in model space on a visible layer). Writes what remains; 0 ids if the
+ * whole entity went. A circle that's cut becomes an arc with a new id.
+ */
+AC_API int32_t ac_edit_trim(ac_document* doc, uint64_t target, const uint64_t* cutters, size_t count, double pick_x,
+                            double pick_y, uint64_t* out_ids, size_t capacity, size_t* out_count);
+/** Lengthen the end of target nearest the pick to the first boundary; *out_extended = 0 if none. */
+AC_API int32_t ac_edit_extend(ac_document* doc, uint64_t target, const uint64_t* boundaries, size_t count,
+                              double pick_x, double pick_y, int32_t* out_extended);
+/** A new entity offset from source by distance (> 0) towards the side point. */
+AC_API int32_t ac_edit_offset(ac_document* doc, uint64_t source, double distance, double side_x, double side_y,
+                              uint64_t* out_id);
+/** Fillet two lines, arcs or circles (radius >= 0; 0 makes a sharp corner and *out_arc = 0). */
+AC_API int32_t ac_edit_fillet(ac_document* doc, uint64_t a, double pick_ax, double pick_ay, uint64_t b, double pick_bx,
+                              double pick_by, double radius, uint64_t* out_arc);
+
+/* ---------------------------------------------------------------- hatches (M3) */
+/*
+ * pattern: "SOLID" (or NULL) or a name from ac_hatch_patterns, case ignored; scale and angle
+ * (degrees) place the pattern. tolerance: how closely curves are followed (mm), e.g. half a pixel.
+ */
+
+/**
+ * A hatch on the current layer filling the closed region around (x, y), bounded by the given
+ * entities (count 0: every drawing in model space on a visible layer), with the shapes inside it as
+ * islands. *out_id = 0 if no closed region surrounds the point.
+ */
+AC_API int32_t ac_edit_hatch_at(ac_document* doc, const uint64_t* boundaries, size_t count, double x, double y,
+                                double tolerance, const char* pattern, double scale, double angle, uint64_t* out_id);
+/**
+ * A hatch inside the selected closed shapes (closed polylines, circles, whole ellipses and closed
+ * splines), one boundary loop each: shapes inside others are islands. Fails for other entities.
+ */
+AC_API int32_t ac_edit_hatch_objects(ac_document* doc, const uint64_t* ids, size_t count, double tolerance,
+                                     const char* pattern, double scale, double angle, uint64_t* out_id);
+/**
+ * The named hatch patterns, one per line, each followed by a tab and its suggested scale for a
+ * millimetre drawing ("ANSI31\t20\n..."). Writes at most capacity bytes, NUL-terminated if room.
+ */
+AC_API int32_t ac_hatch_patterns(char* buf, size_t capacity, size_t* out_len);
+
+/* ---------------------------------------------------------------- plan (M3) */
+/**
+ * The plan built from the committed state (not an open transaction), as JSON (areas in mm², lengths in mm):
+ *   {"rows":[{"room":id,"name":s,"carpet":a,"built_up":a,"perimeter":l}], "carpet":a,
+ *    "built_up":a, "floor_built_up":a, "rooms":[{"id":id,"space":i,"problem":s}],
+ *    "spaces":[{"enclosed":b,"room":id,"carpet":a,"ring":[x0,y0,x1,y1,...]}]}
+ * rows: the room schedule (rooms in document order with their names, then enclosed spaces
+ * without a room, with room 0). rooms: every room object; space -1 and a problem when its
+ * label isn't in a space of its own. spaces: enclosed spaces first, each ring anticlockwise.
+ * Per the string-out convention.
+ */
+AC_API int32_t ac_plan_info(ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+
+/**
+ * Plan to Draft: a new document with the committed state's plan objects as ordinary drawing
+ * entities (lines, arcs, hatches, text, dimensions) on the A-WALL, A-DOOR, A-GLAZ... layers,
+ * and everything else copied. It isn't dirty and has no history. *out_plan_objects (if not
+ * null) is the number of plan objects converted. [any thread]
+ */
+AC_API int32_t ac_plan_as_drawing(ac_document* doc, ac_document** out, uint64_t* out_plan_objects);
+
+/**
+ * A dimension's text as drawn (the measured value in the document's units and precision, or its
+ * override), and what it measures: mm, or degrees for an angular dimension (NaN if degenerate).
+ * out_value may be null.
+ */
+AC_API int32_t ac_dimension_text(const ac_document* doc, uint64_t id, char* buf, size_t capacity, size_t* out_len,
+                                 double* out_value);
+
+/* ---------------------------------------------------------------- expressions (ADR-018) */
+
+/* What a field holds (ac_expr_eval `expect`). */
+enum {
+  AC_EXPECT_ANY = 0,
+  AC_EXPECT_NUMBER = 1, /* a plain number */
+  AC_EXPECT_LENGTH = 2, /* mm; bare numbers are in the document's units */
+  AC_EXPECT_ANGLE = 3   /* degrees */
+};
+
+/**
+ * Evaluate text typed into a field: "1200/2 + 15", "4' 6-1/2\"", "2*wall_t". doc (may be NULL: mm
+ * and no variables) gives the units and the variables. Writes the value (mm, degrees or the
+ * number) and its dimension (length and angle exponents; NULL to skip). On an error returns
+ * AC_ERR_INVALID_ARGUMENT with a message and, if out_error_pos isn't NULL, the byte offset of
+ * the offending token. [any thread]
+ */
+AC_API int32_t ac_expr_eval(const ac_document* doc, const char* text, int32_t expect, double* out_value,
+                            int32_t* out_length_dim, int32_t* out_angle_dim, int32_t* out_error_pos);
+/** 1 if name can name a variable (an identifier that isn't a unit, constant or function). */
+AC_API int32_t ac_expr_valid_variable_name(const char* name);
 
 /* ---------------------------------------------------------------- .aiocad files
  * Synchronous and safe on any thread; the UI calls them through jobs (ac_job_*) so it never
@@ -219,6 +354,71 @@ AC_API int32_t ac_job_load_bytes(const uint8_t* data, size_t size, ac_job_callba
                                  ac_job** out);
 /** ac_document_serialize as a job; take the result with ac_job_take_bytes. */
 AC_API int32_t ac_job_serialize(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
+
+/**
+ * DXF import (ADR-016): what AIO-CAD models becomes entities; some other entities are kept
+ * unshown and written back on export; the rest is left out. Take the document with
+ * ac_job_take_document and the report with ac_job_report:
+ *   {"version":"AC1027","converted":n,"kept":{type:n},"left_out":{type:n},"notes":[...]}
+ * Fails with AC_ERR_FORMAT for a file that isn't DXF. The progress jumps from 0 to 1, and a
+ * cancel takes effect once reading has finished.
+ */
+AC_API int32_t ac_job_import_dxf(const char* path, ac_job_callback cb, void* user_data, ac_job** out);
+/** As ac_job_import_dxf, from bytes (copied). */
+AC_API int32_t ac_job_import_dxf_bytes(const uint8_t* data, size_t size, ac_job_callback cb, void* user_data,
+                                       ac_job** out);
+/**
+ * Writes the committed state as DXF, replacing `path` atomically. `version` is "AC1032"
+ * (R2018), "AC1027" (R2013; NULL or "" means this), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
+ * Doesn't change the dirty state. The report (ac_job_report) says what was written and left out.
+ */
+AC_API int32_t ac_job_export_dxf(ac_document* doc, const char* path, const char* version, ac_job_callback cb,
+                                 void* user_data, ac_job** out);
+/**
+ * DWG import through libdxfrw's DWG reader (ADR-005): R13-R2018 and the older formats it reads.
+ * As ac_job_import_dxf, with the same report, except that nothing is kept unshown: what
+ * AIO-CAD doesn't model is left out. Fails with AC_ERR_FORMAT for a file it can't read.
+ */
+AC_API int32_t ac_job_import_dwg(const char* path, ac_job_callback cb, void* user_data, ac_job** out);
+/** As ac_job_import_dwg, from bytes (copied). */
+AC_API int32_t ac_job_import_dwg_bytes(const uint8_t* data, size_t size, ac_job_callback cb, void* user_data,
+                                       ac_job** out);
+/**
+ * Experimental: writes the committed state as DWG through libdxfrw's DWG writer, replacing
+ * `path` atomically. `version` is "AC1032" (R2018), "AC1027" (R2013; NULL or "" means this),
+ * "AC1024", "AC1021", "AC1018" or "AC1015" (R2000). The report is as for ac_job_export_dxf.
+ */
+AC_API int32_t ac_job_export_dwg(ac_document* doc, const char* path, const char* version, ac_job_callback cb,
+                                 void* user_data, ac_job** out);
+/** A finished DXF, DWG or PDF job's report as JSON (see ac_job_import_dxf and ac_pdf_layout), per
+ * the string-out convention. AC_ERR_STATE while running or for other jobs; "" if the job failed. */
+AC_API int32_t ac_job_report(const ac_job* job, char* buf, size_t capacity, size_t* out_len);
+
+/* PDF export at scale (M3). `options` is JSON (NULL or "" for the defaults):
+ *   {"paper":"A3", "landscape":true, "margin":10, "scale":100 (1:100; 0 fits the page),
+ *    "window":[x0,y0,x1,y1] or null (the drawing's extents), "centre":true, "monochrome":true,
+ *    "title":"", "date":"", "schedule":true}
+ * Paper: A0-A4, Letter, Legal, ANSI-B-ANSI-E. A plan is plotted as its drawing (Plan to Draft),
+ * with its room schedule beside it. The layout is JSON, paper mm:
+ *   {"width","height","frame":[x0,y0,x1,y1],"strip":[..],"table":[..]|null,"area":[..],
+ *    "scale":s,"model":[..]|null (the model mm the area shows),"empty":b}
+ */
+/** The page layout for the committed state, per the string-out convention. [any thread] */
+AC_API int32_t ac_pdf_layout(ac_document* doc, const char* options, char* buf, size_t capacity, size_t* out_len);
+/** Writes a one-page PDF of the committed state, replacing `path` atomically. The report
+ * (ac_job_report) is the layout. */
+AC_API int32_t ac_job_export_pdf(ac_document* doc, const char* path, const char* options, ac_job_callback cb,
+                                 void* user_data, ac_job** out);
+/** The page as a PNG `width_px` wide (64-4096), for the export preview: take it with
+ * ac_job_take_bytes (save token 0); the report (ac_job_report) is the layout. */
+AC_API int32_t ac_job_pdf_preview(ac_document* doc, const char* options, int32_t width_px, ac_job_callback cb,
+                                  void* user_data, ac_job** out);
+
+/**
+ * The 256 px PNG thumbnail saved in a .aiocad file, reading only that member (for file lists).
+ * Take it with ac_job_take_bytes (the save token is 0); it is empty if the file has none.
+ */
+AC_API int32_t ac_job_thumbnail(const char* path, ac_job_callback cb, void* user_data, ac_job** out);
 
 /** Fraction done, 0..1. [any thread] */
 AC_API double ac_job_progress(const ac_job* job);
@@ -307,6 +507,96 @@ AC_API int32_t ac_viewport_set_box(ac_viewport* vp, double w, double h, double d
 AC_API int32_t ac_viewport_orbit(ac_viewport* vp, float yaw_deg, float pitch_deg);
 /** Multiply camera distance by factor (>1 zooms out). Schedules a frame. [any thread] */
 AC_API int32_t ac_viewport_zoom(ac_viewport* vp, float factor);
+
+/* ---- Walking through the plan's 3D preview (M3). The walker is a 200 mm circle that slides
+ * along walls and columns and passes through doorways, with the eye 1600 mm above the floor.
+ * Needs a document (AC_ERR_STATE otherwise). [any thread] */
+typedef struct ac_walk {
+  int32_t active;           /* 1 while walking */
+  double x, y, z;           /* the eye, mm */
+  double yaw_deg;           /* the way it faces, from +X anticlockwise */
+  double pitch_deg;         /* up from level, within ±80 */
+} ac_walk;
+/** Start walking: inside the largest room (else 3 m in front of the building), facing +Y. */
+AC_API int32_t ac_viewport_walk_begin(ac_viewport* vp);
+/** Move forward_mm ahead and right_mm to the right of the way the walker faces, then turn by
+ * turn_deg (anticlockwise) and look up by look_deg. AC_ERR_STATE if not walking. */
+AC_API int32_t ac_viewport_walk(ac_viewport* vp, double forward_mm, double right_mm, double turn_deg, double look_deg);
+/** Stop walking: back to the orbit camera. */
+AC_API int32_t ac_viewport_walk_end(ac_viewport* vp);
+AC_API int32_t ac_viewport_get_walk(const ac_viewport* vp, ac_walk* out);
+
+/* ---- 2D plan view (Draft mode, M2). World coordinates are mm; pixel coordinates are the frame's
+ * device pixels with y down from the top-left corner. [any thread] */
+
+/** on != 0: orthographic plan view with a grid; 0: the 3D orbit camera. Schedules a frame. */
+AC_API int32_t ac_viewport_set_mode_2d(ac_viewport* vp, int32_t on);
+/** 2D: move the drawing with the pointer by (dx, dy) pixels. */
+AC_API int32_t ac_viewport_pan(ac_viewport* vp, float dx_px, float dy_px);
+/** 2D: multiply mm per pixel by factor (>1 zooms out), keeping the point (px, py) still. */
+AC_API int32_t ac_viewport_zoom_at(ac_viewport* vp, float factor, float px, float py);
+/** 2D: show world point (cx, cy) at the frame's centre at mm_per_pixel. */
+AC_API int32_t ac_viewport_set_view_2d(ac_viewport* vp, double cx, double cy, double mm_per_pixel);
+
+typedef struct ac_view_2d {
+  double cx, cy;        /* world point at the frame's centre */
+  double mm_per_pixel;  /* world mm per device pixel */
+  double grid_minor;    /* the grid's minor spacing in mm (major lines every 10) */
+  uint32_t width, height;
+  int32_t active;       /* 1 in 2D mode */
+  uint32_t seq;         /* changes whenever the view does (wraps) */
+} ac_view_2d;
+
+/** The view as of the last camera change (it follows pan/zoom calls once their frame is drawn). */
+AC_API int32_t ac_viewport_get_view_2d(const ac_viewport* vp, ac_view_2d* out);
+AC_API int32_t ac_viewport_set_grid(ac_viewport* vp, int32_t on);
+/** Device pixels per logical pixel: line widths scale with it (default 1). */
+AC_API int32_t ac_viewport_set_pixel_ratio(ac_viewport* vp, float ratio);
+
+/**
+ * The document entity drawn nearest to (x, y) within tolerance (world mm); *out_id = 0 if none.
+ * Entities on hidden or locked layers are skipped. Needs a document (ac_viewport_set_document);
+ * reflects what is drawn (see ac_viewport_wait_idle).
+ */
+AC_API int32_t ac_viewport_pick(ac_viewport* vp, double x, double y, double tolerance, uint64_t* out_id);
+/** Window (crossing = 0: entirely inside) or crossing selection; ascending ids, min(count, capacity)
+ * written to out_ids (may be NULL), *out_count = the count. */
+AC_API int32_t ac_viewport_pick_box(ac_viewport* vp, double x0, double y0, double x1, double y1,
+                                    int32_t crossing, uint64_t* out_ids, size_t capacity, size_t* out_count);
+/* Object snap kinds (bit flags for ac_viewport_snap). */
+#define AC_SNAP_ENDPOINT      (1u << 0)
+#define AC_SNAP_MIDPOINT      (1u << 1)
+#define AC_SNAP_CENTRE        (1u << 2)
+#define AC_SNAP_QUADRANT      (1u << 3)
+#define AC_SNAP_INTERSECTION  (1u << 4)
+#define AC_SNAP_PERPENDICULAR (1u << 5)
+#define AC_SNAP_TANGENT       (1u << 6)
+#define AC_SNAP_INSERTION     (1u << 7)  /* text and insert positions */
+#define AC_SNAP_NODE          (1u << 8)  /* point entities */
+#define AC_SNAP_NEAREST       (1u << 9)
+#define AC_SNAP_GRID          (1u << 10)
+
+typedef struct ac_snap {
+  double x, y;     /* the snapped point; the cursor when kind is 0 */
+  uint32_t kind;   /* one AC_SNAP_* bit, 0: none */
+  uint32_t reserved;
+  uint64_t id;     /* the entity snapped to (0 for grid or none) */
+  uint64_t id2;    /* intersections: the other entity */
+} ac_snap;
+
+/**
+ * The object snap at cursor (x, y) within aperture (world mm) among the enabled kinds: the
+ * closest specific snap (a centre also while the cursor is on its circle or arc), else the
+ * nearest point on a curve, else the grid point (spacing `grid` mm). Perpendicular and tangent
+ * need the previous point: has_from != 0 and (from_x, from_y). Entities on hidden layers are
+ * skipped; locked ones still snap. Needs a document.
+ */
+AC_API int32_t ac_viewport_snap(ac_viewport* vp, double x, double y, double aperture, uint32_t kinds,
+                                int32_t has_from, double from_x, double from_y, double grid, ac_snap* out);
+/** Highlight entities as selected (replaces the previous selection; count 0 clears). */
+AC_API int32_t ac_viewport_set_selection(ac_viewport* vp, const uint64_t* ids, size_t count);
+/** Highlight one entity under the pointer (0: none). */
+AC_API int32_t ac_viewport_set_hover(ac_viewport* vp, uint64_t id);
 
 /** Schedule a frame (no-op if one is pending). [any thread] */
 AC_API int32_t ac_viewport_request_frame(ac_viewport* vp);
