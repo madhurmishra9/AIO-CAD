@@ -29,8 +29,10 @@ import 'package:path/path.dart' as p;
 import '../test/support.dart';
 import 'enclosure_corners.dart';
 
-/// --dart-define=AIOCAD_TEST_PHONE=true runs the phone variant on a desktop.
+/// --dart-define=AIOCAD_TEST_PHONE=true runs the phone variant on a desktop;
+/// AIOCAD_TEST_PHONE_SMALL=true as well, with a screen as small as that of CI's Android emulator.
 const testPhone = bool.fromEnvironment('AIOCAD_TEST_PHONE');
+const testPhoneSmall = bool.fromEnvironment('AIOCAD_TEST_PHONE_SMALL');
 
 /// --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true: the platform has no viewport (KNOWN_GAPS G13, G25).
 const expectNoViewport = bool.fromEnvironment('AIOCAD_EXPECT_NO_VIEWPORT');
@@ -43,8 +45,15 @@ class Flow {
     expect(AiocadCore.instance, isNotNull, reason: 'engine failed to load: ${AiocadCore.loadError}');
     final mobile = testPhone || Platform.isAndroid || Platform.isIOS;
     if (testPhone) {
-      tester.view.physicalSize = const Size(390, 844) * tester.view.devicePixelRatio;
-      addTearDown(tester.view.resetPhysicalSize);
+      tester.view.physicalSize = (testPhoneSmall ? const Size(320, 640) : const Size(390, 844)) * tester.view.devicePixelRatio;
+      if (testPhoneSmall) {
+        // Its status and navigation bars.
+        final bars = FakeViewPadding(top: 24 * tester.view.devicePixelRatio, bottom: 48 * tester.view.devicePixelRatio);
+        tester.view
+          ..padding = bars
+          ..viewPadding = bars;
+      }
+      addTearDown(tester.view.reset);
     }
     final root = Directory.systemTemp.createTempSync('aiocad_part_flow');
     addTearDown(() => root.deleteSync(recursive: true));
@@ -164,12 +173,13 @@ class Flow {
 
   /// Picks from one of the feature bar's lists.
   Future<void> choose(String name, String value) async {
-    await tester.tap(
-      find.byWidgetPredicate((w) => switch (w.key) {
-        ValueKey<(String, String, String)>(:final value) => value.$2 == name,
-        _ => false,
-      }),
-    );
+    final list = find.byWidgetPredicate((w) => switch (w.key) {
+      ValueKey<(String, String, String)>(:final value) => value.$2 == name,
+      _ => false,
+    });
+    await tester.ensureVisible(list); // the bar scrolls on small screens
+    await settle();
+    await tester.tap(list);
     await settle();
     await tester.tap(find.byKey(Key('feature-$name-$value')).last);
     await settle();
@@ -286,7 +296,8 @@ void main() {
       await waitFor(() => handle.evaluate().isNotEmpty, 'the handle');
       await settle();
       final camera = vp().camera!, h = editor.handle!;
-      final pull = camera.project(h.at(-15))! - camera.project(h.at(10))!;
+      // To a length that is a round one on small screens too, where a few pixels are 10 mm.
+      final pull = camera.project(h.at(-20))! - camera.project(h.at(10))!;
       // In steps, as a finger does.
       final g = await tester.startGesture(tester.getCenter(handle));
       for (var i = 0; i < 10; i++) {
@@ -296,12 +307,12 @@ void main() {
       expect(doc.getString(hole, 'result'), 'cut'); // it shows while it is dragged
       await g.up();
       await settle();
-      expect(doc.getNumber(hole, 'length'), closeTo(15, 3));
+      expect(doc.getNumber(hole, 'length'), closeTo(20, 3));
       expect(find.byKey(const Key('featureHandleValue')), findsOneWidget);
     } else {
       editor.change(() {
         doc
-          ..setNumber(hole, 'length', 15)
+          ..setNumber(hole, 'length', 20)
           ..setBool(hole, 'reverse', true)
           ..setString(hole, 'result', 'cut');
       });
