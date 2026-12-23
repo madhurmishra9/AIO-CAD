@@ -184,7 +184,7 @@ TEST_F(Render, ResizeKeepsACameraTheUserMoved) {
 }
 
 // Frames overlap: sizes change and viewports go while some are still on their way.
-TEST(Frames, ResizeAndCloseWhileFramesAreOnTheirWay) {
+TEST(RenderFrames, ResizeAndCloseWhileFramesAreOnTheirWay) {
   for (int round = 0; round < 6; ++round) {
     ac_document* doc = nullptr;
     ASSERT_EQ(ac_document_create(&doc), AC_OK);
