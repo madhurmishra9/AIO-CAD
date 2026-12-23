@@ -126,8 +126,11 @@ Solid unify(const Solid& s, const std::string& step) {
 template <class Op>
 Solid boolean(const Solid& a, const Solid& b, const std::string& step, Progress* progress) {
   TopTools_ListOfShape as, bs;
-  as.Append(a.shape());
-  bs.Append(b.shape());
+  // Each solid on its own: OCCT gets it wrong when one argument's solids touch each other.
+  for (const auto& [to, from] : {std::pair{&as, &a}, std::pair{&bs, &b}}) {
+    const auto solids = subShapes(from->shape(), TopAbs_SOLID);
+    for (int i = 1; i <= solids.Extent(); ++i) to->Append(solids(i));
+  }
   Op op;
   op.SetArguments(as);
   op.SetTools(bs);
@@ -145,6 +148,9 @@ bool soundAfter(const Solid& s, const std::vector<const Solid*>& from) {
   if (s.shape().IsNull()) return false;
   const auto solids = subShapes(s.shape(), TopAbs_SOLID), shells = subShapes(s.shape(), TopAbs_SHELL);
   if (solids.IsEmpty()) return false;
+  int sides = 0;
+  for (TopExp_Explorer ex(s.shape(), TopAbs_FACE); ex.More(); ex.Next()) ++sides;
+  if (sides != s.faces().Extent()) return false;  // two solids with a wall between them that is no wall
   TopoDS_Compound fresh;
   BRep_Builder b;
   b.MakeCompound(fresh);

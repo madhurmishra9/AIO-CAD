@@ -118,6 +118,33 @@ TEST(Combine, AddCutKeep) {
   EXPECT_EQ(subShapes(combine(a, apart, Result::Add, 3).shape(), TopAbs_SOLID).Extent(), 2);
 }
 
+// A circle and a rectangle that overlap leave two pieces that touch along two lines.
+TEST(Combine, SolidsThatTouch) {
+  auto c = rect(5, -20, 20, -10);
+  c.push_back(circle("5", 25, -30, 20));
+  const Solid two = raise(c, -9, 38, 1);
+  ASSERT_EQ(subShapes(two.shape(), TopAbs_SOLID).Extent(), 2);
+  const auto under = [](double x) { return (x * std::sqrt(400 - x * x) + 400 * std::asin(x / 20)) / 2; };
+  const double both = under(std::sqrt(300)) - under(5) - 10 * (std::sqrt(300) - 5);
+  EXPECT_NEAR(vol(two), (400 * kPi + 150 - 2 * both) * 38, 1e-3);
+  // A tool like that too, flush with a side: it takes 33 mm of the height up to x = 10, then 24 mm.
+  auto t = rect(-5, -20, 50, 15);
+  t.push_back(line("5", -40, 10, 10, 10));
+  t.push_back(line("6", 10, 10, 10, 30));
+  t.push_back(line("7", 10, 30, -40, 30));
+  t.push_back(line("8", -40, 30, -40, 10));
+  const Frame side{gp_Ax3(gp_Pnt(0, -20, 0), gp_Dir(0, -1, 0), gp_Dir(1, 0, 0))};
+  const Solid tool = extrude(outlineOf(t), side, {Extent::Length, 38, true}, nullptr, 2);
+  ASSERT_EQ(subShapes(tool.shape(), TopAbs_SOLID).Extent(), 2);
+  const auto cap = [&](double a, double b) { return under(b) - under(a) - 10 * (b - a); };  // of the circle, above y = -20
+  const double end = std::sqrt(300);
+  const double gone = 33 * (50 - cap(-end, -15)) + 24 * (100 - cap(-15, -5) + cap(-5, end));
+  const Solid left = combine(two, tool, Result::Cut, 3), kept = combine(two, tool, Result::Keep, 3);
+  EXPECT_NEAR(vol(left), vol(two) - gone, 1e-3);
+  EXPECT_NEAR(left.volume(), vol(two) - gone, 1e-3);
+  EXPECT_NEAR(vol(kept), gone, 1e-3);
+}
+
 TEST(Edges, RoundAndChamfer) {
   const Solid a = boxAt(0, 0, 0, 20, 20, 20, 1);
   const auto e = through(a, TopAbs_EDGE, {{0, 0, 10}});
