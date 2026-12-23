@@ -75,15 +75,38 @@ class DocumentSession extends ChangeNotifier {
       ? WorkMode.draft
       : WorkMode.part;
   set mode(WorkMode m) {
-    if (m == _mode) return;
+    if (m == _mode && _sketch == 0) return;
+    // Solids and their steps are on no drawing, and a drawing's objects on no solid.
+    if (_sketch != 0 || m.is2d != mode.is2d) _selection = const [];
     _mode = m;
+    _sketch = 0;
     _changed();
   }
+
+  int _sketch = 0;
+
+  /// The sketch being drawn on, or 0. While there is one, Part mode works as Draft does, on the
+  /// sketch's plane. Undoing what made the sketch leaves it.
+  int get sketch => _sketch;
+  set sketch(int id) {
+    if (id == _sketch) return;
+    _sketch = id;
+    _selection = const [];
+    _changed();
+  }
+
+  /// Something is drawn in 2D: Draft, Plan, or a sketch.
+  bool get draws2d => mode.is2d || _sketch != 0;
+
+  /// Entities of a type where the user is drawing: on the sketch, or in the drawing.
+  List<int> here(String type) => document.listIn(type, _sketch);
 
   bool _disposed = false;
 
   void _changed() {
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    if (_sketch != 0 && !document.exists(_sketch)) _sketch = 0;
+    notifyListeners();
   }
 
   /// Call after changing [title], [path] or the dirty state outside an edit.
@@ -151,6 +174,30 @@ class DocumentSession extends ChangeNotifier {
     final id = _edit(label, () => document.addBox(x: count * 150.0));
     selected = id;
     return id;
+  }
+
+  /// Starts a sketch on a base plane (`xy`, `xz` or `yz`), moved off it by `offset` (a length or a
+  /// formula), or on a flat face, and goes on to draw on it. Throws if the offset can't be read.
+  int addSketch(String label, {String plane = 'xy', String offset = '', ShapeRef? face}) {
+    // The id is known only once the sketch is there: this checks the text first.
+    if (offset.isNotEmpty) numberSetter(0, 'offset', offset, ExprExpect.length);
+    final id = _edit(label, () {
+      final id = document.createEntity('sketch');
+      document.setString(id, 'plane', face == null ? plane : 'face');
+      if (face != null) document.setShapes(id, 'face', [face]);
+      if (offset.isNotEmpty) numberSetter(id, 'offset', offset, ExprExpect.length)();
+      return id;
+    });
+    sketch = id;
+    return id;
+  }
+
+  /// Ends drawing on the sketch and selects it, for making something of it.
+  void finishSketch() {
+    final id = _sketch;
+    if (id == 0) return;
+    sketch = 0;
+    selected = id;
   }
 
   void setLength(String label, int id, String prop, double mm) => _edit(label, () => document.setNumber(id, prop, mm));

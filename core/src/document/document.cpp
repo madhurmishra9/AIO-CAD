@@ -164,6 +164,23 @@ std::vector<EntityId> Document::list(std::string_view type) const {
   return out;
 }
 
+std::vector<EntityId> Document::listIn(std::string_view type, EntityId space) const {
+  std::shared_lock lock(mutex_);
+  std::vector<EntityId> out;
+  for (const auto& [id, e] : entities_) {
+    if (e.type != type) continue;
+    const Entity* placed = &e;
+    if (const auto as = e.props.find("anchors"); as != e.props.end() && !e.props.count("owner")) {
+      const Anchors& a = std::get<Anchors>(as->second);
+      const auto on = a.empty() ? entities_.end() : entities_.find(a[0].id);
+      if (on == entities_.end()) continue;
+      placed = &on->second;
+    }
+    if (spaceOf(*placed) == space) out.push_back(id);
+  }
+  return out;
+}
+
 std::vector<Entity> Document::snapshot() const {
   std::shared_lock lock(mutex_);
   std::vector<Entity> out;

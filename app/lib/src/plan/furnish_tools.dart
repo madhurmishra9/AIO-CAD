@@ -28,8 +28,7 @@ List<int> userBlocks(AiocadDocument doc) => [
 List<List<Point2>> blockOutlines(AiocadDocument doc, int block) {
   final out = <List<Point2>>[];
   for (final t in const ['line', 'polyline', 'circle', 'arc']) {
-    for (final id in doc.list(t)) {
-      if (doc.getRef(id, 'owner').id != block) continue;
+    for (final id in doc.listIn(t, block)) {
       switch (t) {
         case 'line':
           out.add([doc.getPoint(id, 'start'), doc.getPoint(id, 'end')]);

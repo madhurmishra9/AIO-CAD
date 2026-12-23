@@ -605,6 +605,20 @@ class AiocadDocument implements Finalizable {
     });
   }
 
+  /// Entities of a type on a sketch or in a block, or with 0 in the drawing. A constraint is where
+  /// the objects it joins are.
+  List<int> listIn(String type, int space) {
+    return using((arena) {
+      final cType = type.toNativeUtf8(allocator: arena).cast<Char>();
+      final count = arena<Size>();
+      _core.check(_raw.ac_document_list_in(_p, cType, space, nullptr, 0, count));
+      final n = count.value;
+      final ids = arena<Uint64>(n == 0 ? 1 : n);
+      _core.check(_raw.ac_document_list_in(_p, cType, space, ids, n, count));
+      return List<int>.generate(count.value < n ? count.value : n, (i) => ids[i]);
+    });
+  }
+
   bool exists(int id) => _raw.ac_document_exists(_p, id) != 0;
   String entityType(int id) => _core.readString((b, c, l) => _raw.ac_document_entity_type(_p, id, b, c, l));
   String entityName(int id) => _core.readString((b, c, l) => _raw.ac_document_entity_name(_p, id, b, c, l));

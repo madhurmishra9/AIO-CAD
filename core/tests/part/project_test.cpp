@@ -14,6 +14,7 @@
 #include "document/edit.h"
 #include "document/geometry.h"
 #include "document/steps.h"
+#include "part/describe.h"
 #include "part/engine.h"
 #include "part/project.h"
 #include "part_test_util.h"
@@ -278,6 +279,37 @@ TEST(Project, KnowsWhatComesBeforeTheSketch) {
   EXPECT_EQ(q->meshes.at(t.body)->faces.size(), 7u);
   t.engine.setSketch(0);
   EXPECT_TRUE(t.now()->behind.empty());
+}
+
+TEST(Describe, FacesAndEdges) {
+  OnTop t;  // a box from the origin, 100 long and 20 high
+  t.add("fillet", {{"body", Ref{t.body}}, {"edges", doc::Shapes{t.at(TopAbs_EDGE, {0, 0, 10})}}, {"radius", 5.0}});
+  const auto p = t.now();
+  const Solid& s = *p->bodies.at(t.body);
+  const auto at = [&](TopAbs_ShapeEnum kind, gp_Pnt q) { return describe(*p, s.refer(through(s, kind, {q}).at(0), t.body)); };
+  const auto near = [](const gp_Pnt& a, double x, double y, double z) { return a.Distance(gp_Pnt(x, y, z)) < 1e-9; };
+  // Flat faces: their directions lead out of the solid.
+  const ShapeInfo top = at(TopAbs_FACE, {50, 30, 20}), bottom = at(TopAbs_FACE, {50, 30, 0}), right = at(TopAbs_FACE, {100, 30, 10});
+  EXPECT_EQ(top.type, "plane");
+  EXPECT_NEAR(top.direction.Z(), 1, 1e-12);
+  EXPECT_NEAR(top.point.Z(), 20, 1e-9);
+  EXPECT_NEAR(top.point.X(), 50, 1e-9);
+  EXPECT_NEAR(bottom.direction.Z(), -1, 1e-12);
+  EXPECT_NEAR(right.direction.X(), 1, 1e-12);
+  // The rounding, its arc, and a straight edge.
+  const double c = 5 - 5 * std::sqrt(0.5);
+  const ShapeInfo round = at(TopAbs_FACE, {c, c, 10}), arc = at(TopAbs_EDGE, {c, c, 20}), edge = at(TopAbs_EDGE, {100, 0, 5});
+  EXPECT_EQ(round.type, "cylinder");
+  EXPECT_NEAR(round.radius, 5, 1e-9);
+  EXPECT_NEAR(std::fabs(round.direction.Z()), 1, 1e-12);
+  EXPECT_EQ(arc.type, "circle");
+  EXPECT_NEAR(arc.radius, 5, 1e-9);
+  EXPECT_TRUE(near(arc.point, 5, 5, 20));
+  EXPECT_EQ(edge.type, "line");
+  EXPECT_TRUE(near(edge.point, 100, 0, 10));
+  EXPECT_NEAR(std::fabs(edge.direction.Z()), 1, 1e-12);
+  EXPECT_THROW(describe(*p, {"face", t.body, "nothing"}), Error);
+  EXPECT_THROW(describe(*p, {"area", t.sketch, ""}), Error);
 }
 
 TEST(Project, TrimmingInASketchCutsAtItsOwnCurvesOnly) {

@@ -405,7 +405,7 @@ abstract class AppLocalizations {
   /// No description provided for @emptyHint.
   ///
   /// In en, this message translates to:
-  /// **'Add a box with the Box tool.'**
+  /// **'Start a sketch and draw on it, or add a box.'**
   String get emptyHint;
 
   /// No description provided for @nothingSelected.
@@ -4049,6 +4049,144 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Corner'**
   String get viewCorner;
+
+  /// No description provided for @toolSketch.
+  ///
+  /// In en, this message translates to:
+  /// **'Sketch'**
+  String get toolSketch;
+
+  /// No description provided for @toolSketchTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw on a plane, or on the selected flat face'**
+  String get toolSketchTip;
+
+  /// No description provided for @sketchTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'New sketch'**
+  String get sketchTitle;
+
+  /// No description provided for @planeTop.
+  ///
+  /// In en, this message translates to:
+  /// **'Top (XY)'**
+  String get planeTop;
+
+  /// No description provided for @planeFront.
+  ///
+  /// In en, this message translates to:
+  /// **'Front (XZ)'**
+  String get planeFront;
+
+  /// No description provided for @planeRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Right (YZ)'**
+  String get planeRight;
+
+  /// No description provided for @sketchOnFaceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'To draw on the part, select a flat face first, then Sketch.'**
+  String get sketchOnFaceHint;
+
+  /// No description provided for @sketchStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get sketchStart;
+
+  /// No description provided for @opAddSketch.
+  ///
+  /// In en, this message translates to:
+  /// **'Add sketch'**
+  String get opAddSketch;
+
+  /// No description provided for @editSketch.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit sketch'**
+  String get editSketch;
+
+  /// No description provided for @finishSketch.
+  ///
+  /// In en, this message translates to:
+  /// **'Finish'**
+  String get finishSketch;
+
+  /// No description provided for @sketchEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a Draw tool, or type L for a line. Project takes edges of the part.'**
+  String get sketchEmptyHint;
+
+  /// No description provided for @toolProject.
+  ///
+  /// In en, this message translates to:
+  /// **'Project'**
+  String get toolProject;
+
+  /// No description provided for @toolProjectTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Take edges of the part into the sketch; they follow it (PROJECT, PRJ)'**
+  String get toolProjectTip;
+
+  /// No description provided for @promptProject.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick an edge or a face of the part:'**
+  String get promptProject;
+
+  /// No description provided for @projectNothingNew.
+  ///
+  /// In en, this message translates to:
+  /// **'The sketch has that already'**
+  String get projectNothingNew;
+
+  /// No description provided for @projectNothingThere.
+  ///
+  /// In en, this message translates to:
+  /// **'No edge or face of the part there'**
+  String get projectNothingThere;
+
+  /// No description provided for @notInSketch.
+  ///
+  /// In en, this message translates to:
+  /// **'A sketch can\'t hold that: it has lines, curves, points, dimensions and constraints'**
+  String get notInSketch;
+
+  /// No description provided for @onlyInSketch.
+  ///
+  /// In en, this message translates to:
+  /// **'Start a sketch in Part mode first'**
+  String get onlyInSketch;
+
+  /// No description provided for @ruleProjected.
+  ///
+  /// In en, this message translates to:
+  /// **'Projected'**
+  String get ruleProjected;
+
+  /// No description provided for @partOrigin.
+  ///
+  /// In en, this message translates to:
+  /// **'Origin'**
+  String get partOrigin;
+
+  /// No description provided for @partXAxis.
+  ///
+  /// In en, this message translates to:
+  /// **'X axis'**
+  String get partXAxis;
+
+  /// No description provided for @partYAxis.
+  ///
+  /// In en, this message translates to:
+  /// **'Y axis'**
+  String get partYAxis;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

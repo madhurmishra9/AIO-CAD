@@ -8,6 +8,7 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
+import '../part/project_tool.dart';
 import '../plan/furnish_tools.dart';
 import '../plan/plan_tools.dart';
 import '../plan/site.dart';
@@ -22,6 +23,7 @@ export 'dim_tools.dart';
 export 'hatch_tool.dart';
 export 'modify_tools.dart';
 export 'rule_tools.dart';
+export '../part/project_tool.dart';
 export '../plan/furnish_tools.dart';
 export '../plan/library.dart';
 export '../plan/plan_tools.dart';
@@ -183,7 +185,34 @@ enum DraftToolKind {
   setbacks,
   north,
   autoDimensions,
+  // Sketches (M5)
+  project,
 }
+
+/// Tools for what a sketch can't hold: it has curves, points, dimensions and constraints.
+const _notInSketches = {
+  DraftToolKind.text,
+  DraftToolKind.hatch,
+  DraftToolKind.printWindow,
+  DraftToolKind.wall,
+  DraftToolKind.door,
+  DraftToolKind.window,
+  DraftToolKind.opening,
+  DraftToolKind.column,
+  DraftToolKind.room,
+  DraftToolKind.library,
+  DraftToolKind.symbols,
+  DraftToolKind.place,
+  DraftToolKind.makeBlock,
+  DraftToolKind.plot,
+  DraftToolKind.setbacks,
+  DraftToolKind.north,
+  DraftToolKind.autoDimensions,
+};
+
+/// Whether a tool works where the user is drawing: on a sketch or not.
+bool worksOn(DraftToolKind kind, {required bool sketch}) =>
+    sketch ? !_notInSketches.contains(kind) : kind != DraftToolKind.project;
 
 abstract class DraftTool {
   DraftTool(this.host);
@@ -287,6 +316,14 @@ abstract class DraftTool {
   /// The entity under a click, and where it was picked.
   void pickEntity(int id, Point2 at) {}
 
+  /// A sketch's axes and origin can be picked too, where nothing is drawn: [pickEntity] then gets
+  /// the sketch.
+  bool get picksAxes => false;
+
+  /// The next click picks a face or an edge of the part behind the sketch ([pickShape]).
+  bool get picksShape => false;
+  void pickShape(ShapeRef shape) {}
+
   /// Enter or right-click: finish what's there.
   void enter() => finish();
 
@@ -295,9 +332,16 @@ abstract class DraftTool {
 
   List<Preview> preview(Point2 cursor);
 
+  /// In a transaction: a new entity where the user is drawing, on the sketch if there is one.
+  int newEntity(String type) {
+    final id = doc.createEntity(type);
+    if (host.session.sketch case final sketch when sketch != 0) doc.setRef(id, 'owner', EntityRef(sketch));
+    return id;
+  }
+
   /// Creates a drawing entity in one transaction (on the current layer).
   int create(String type, void Function(int id) set) => host.session.edit(name, () {
-    final id = doc.createEntity(type);
+    final id = newEntity(type);
     set(id);
     return id;
   });
@@ -363,6 +407,7 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.setbacks => SetbacksTool(host),
   DraftToolKind.north => NorthTool(host),
   DraftToolKind.autoDimensions => AutoDimensionsTool(host),
+  DraftToolKind.project => ProjectTool(host),
 };
 
 /// Consecutive lines, each its own entity and transaction (as AutoCAD's LINE).

@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What a face or edge of the solids is, for offering what can be done with it.
+#pragma once
+
+#include <string>
+
+#include <gp_Dir.hxx>
+#include <gp_Pnt.hxx>
+
+#include "part/build.h"
+
+namespace aiocad::part {
+
+struct ShapeInfo {
+  std::string type = "other";  // plane, cylinder, cone, sphere or torus; line or circle
+  // A plane: the middle of the face, and out of the solid. A line: its middle, and along it. Others:
+  // their centre or a point on their axis, and the axis. Not for "other" (spheres have no direction).
+  gp_Pnt point;
+  gp_Dir direction;
+  double radius = 0;  // of a cylinder, sphere or circle; of a torus, its tube's
+};
+
+// Throws Error(NotFound) if the solids don't have it.
+ShapeInfo describe(const PartState& state, const ShapeRef& ref);
+
+}  // namespace aiocad::part

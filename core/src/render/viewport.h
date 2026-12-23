@@ -120,6 +120,8 @@ class Viewport {
   void pan(float dxPx, float dyPx);  // moves the drawing with the pointer; in 3D, what is orbited about
   void zoomAt(float factor, float px, float py);  // mm per pixel × factor, keeping (px, py) still
   void setView2D(double cx, double cy, double mmPerPixel);
+  // On: remembers the 2D view and frames what is shown, or frames again. Off: back to that view.
+  void frameAside(bool on);
   View2D view2d() const;  // as of the last camera change
   void setGrid(bool on);
   void setPixelRatio(float ratio);  // device pixels per logical pixel (line widths)

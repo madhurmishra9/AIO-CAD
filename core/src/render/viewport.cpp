@@ -2,6 +2,9 @@
 #include "render/viewport.h"
 
 #include <algorithm>
+#include <optional>
+#include <array>
+#include <tuple>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -173,6 +176,10 @@ struct Viewport::Impl {
   std::optional<Plane> plane;
   bool grid = true;
   double cx = 0, cy = 0, mmPerPx = 1;
+  std::optional<std::array<double, 3>> aside;  // cx, cy and mmPerPx before frameAside()
+  // What frameAside() framed. A new size frames it again until the view is moved: a sketch's bar
+  // and command line take their room only once it is shown.
+  std::optional<geom2d::Box2> framed;
   double gridMinor = 10;
 
   struct Lines {
@@ -747,7 +754,7 @@ struct Viewport::Impl {
     if (deeper) updateCamera();  // it may reach further from the sheet
   }
 
-  void fitAll2d() {
+  geom2d::Box2 fitAll2d() {
     geom2d::Box2 b;
     for (const auto& [k, l] : lines) {
       if (l.inScene) b.add(l.bounds);
@@ -764,6 +771,11 @@ struct Viewport::Impl {
       b.add(geom2d::Vec2{hi.x, hi.y});
     }
     if (b.empty()) b = geom2d::Box2{{-100, -100}, {100, 100}};
+    frame2d(b);
+    return b;
+  }
+
+  void frame2d(const geom2d::Box2& b) {
     const double w = std::max(b.max.x - b.min.x, 1e-3), h = std::max(b.max.y - b.min.y, 1e-3);
     cx = (b.min.x + b.max.x) / 2;
     cy = (b.min.y + b.max.y) / 2;
@@ -775,6 +787,8 @@ struct Viewport::Impl {
   void sizeChanged() {
     if (autoFramed && !mode2d && !walk) {
       fitAll();
+    } else if (framed && mode2d) {
+      frame2d(*framed);
     } else {
       updateCamera();
     }
@@ -782,6 +796,7 @@ struct Viewport::Impl {
 
   void fitAll() {
     if (mode2d) {
+      framed.reset();
       fitAll2d();
       return;
     }
@@ -1047,6 +1062,7 @@ void Viewport::pan(float dxPx, float dyPx) {
       return;
     }
     // Screen y grows downwards, world y upwards.
+    i.framed.reset();
     i.cx -= double(dxPx) * i.mmPerPx;
     i.cy += double(dyPx) * i.mmPerPx;
     i.updateCamera();
@@ -1073,6 +1089,7 @@ void Viewport::zoomAt(float factor, float px, float py) {
     }
     // The world point under (px, py) stays there.
     const double ox = double(px) - i.width / 2.0, oy = i.height / 2.0 - double(py);
+    i.framed.reset();
     const double wx = i.cx + ox * i.mmPerPx, wy = i.cy + oy * i.mmPerPx;
     i.mmPerPx = std::clamp(i.mmPerPx * double(factor), 1e-6, 1e7);
     i.cx = wx - ox * i.mmPerPx;
@@ -1087,10 +1104,27 @@ void Viewport::setView2D(double cx, double cy, double mmPerPixel) {
     throw Error(ErrorKind::InvalidArgument, "bad 2D view");
   }
   post([cx, cy, mmPerPixel](Impl& i) {
+    i.framed.reset();
     i.cx = cx;
     i.cy = cy;
     i.mmPerPx = mmPerPixel;
     if (i.mode2d) i.updateCamera();
+  });
+  requestFrame();
+}
+
+void Viewport::frameAside(bool on) {
+  post([on](Impl& i) {
+    if (on) {
+      if (!i.aside) i.aside = {i.cx, i.cy, i.mmPerPx};
+      i.framed = i.fitAll2d();
+      return;
+    }
+    i.framed.reset();
+    if (!i.aside) return;
+    std::tie(i.cx, i.cy, i.mmPerPx) = std::tuple((*i.aside)[0], (*i.aside)[1], (*i.aside)[2]);
+    i.aside.reset();
+    i.updateCamera();
   });
   requestFrame();
 }

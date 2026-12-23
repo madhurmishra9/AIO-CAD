@@ -137,6 +137,14 @@ jobs:
           xvfb-run -a flutter test integration_test/constraint_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
           VK_ICD_FILENAMES=/nonexistent/icd.json VK_DRIVER_FILES=/nonexistent/icd.json \
             xvfb-run -a flutter test integration_test/constraint_flow_test.dart -d linux --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+      - name: Linux part flow (desktop, phone, and no Vulkan driver)
+        working-directory: app
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          xvfb-run -a flutter test integration_test/part_flow_test.dart -d linux
+          xvfb-run -a flutter test integration_test/part_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
+          VK_ICD_FILENAMES=/nonexistent/icd.json VK_DRIVER_FILES=/nonexistent/icd.json \
+            xvfb-run -a flutter test integration_test/part_flow_test.dart -d linux --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
       - name: Linux C++ runtime check (engine errors are reported, not fatal)
         run: tools/ci/linux_runtime_check.sh app/build/linux/x64/release/bundle linux-evidence
       - name: Linux app screenshot check (a box, orbit changes it; a drawing; its constraints; a plan in 2D and in 3D)
@@ -318,7 +326,7 @@ jobs:
         # on macOS as "no tests ran" (exit 79) too.
         run: |
           rc=0
-          for t in cube_test document_flow_test draft_flow_test plan_flow_test constraint_flow_test; do
+          for t in cube_test document_flow_test draft_flow_test plan_flow_test constraint_flow_test part_flow_test; do
             flutter drive --driver=test_driver/integration_test.dart --target=integration_test/$t.dart -d macos \
               || { rc=1; echo "::error::$t failed on macOS"; }
           done
@@ -356,7 +364,7 @@ jobs:
             kill "$watchdog" 2>/dev/null || true
             return "$r"
           }
-          for t in document_flow_test draft_flow_test plan_flow_test constraint_flow_test cube_test; do
+          for t in document_flow_test draft_flow_test plan_flow_test constraint_flow_test part_flow_test cube_test; do
             drive "$t" && continue
             if [ -f "$RUNNER_TEMP/drive_timeout" ]; then
               echo "::warning::$t timed out on the iOS simulator; trying once more"
@@ -422,3 +430,4 @@ jobs:
           flutter test integration_test/draft_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
           flutter test integration_test/plan_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
           flutter test integration_test/constraint_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+          flutter test integration_test/part_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true

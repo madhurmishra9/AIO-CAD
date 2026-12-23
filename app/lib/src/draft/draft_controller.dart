@@ -8,6 +8,7 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/foundation.dart';
 
 import '../model/session.dart' show WorkMode;
+import 'constraint_ui.dart' show isRule;
 import 'coords.dart';
 import 'grips.dart';
 import 'tools.dart';
@@ -134,6 +135,8 @@ const toolAliases = {
   'setbacks': DraftToolKind.setbacks,
   'north': DraftToolKind.north,
   'ad': DraftToolKind.autoDimensions,
+  'project': DraftToolKind.project,
+  'prj': DraftToolKind.project,
 };
 
 /// A selection box being dragged (world mm). Left to right selects what is inside (window);
@@ -166,9 +169,11 @@ class DraftController extends ChangeNotifier {
   bool osnap = true;
   bool ortho = false;
 
-  /// Keep what drawing implies as constraints. Off unless asked for: most drawings shouldn't
-  /// resist being edited.
-  bool auto = false;
+  /// Keep what drawing implies as constraints. In a drawing off unless asked for: most shouldn't
+  /// resist being edited. On in sketches, whose sizes are meant to be changed.
+  bool get auto => host.session.sketch != 0 ? _autoSketch : _autoDrawing;
+  set auto(bool on) => host.session.sketch != 0 ? _autoSketch = on : _autoDrawing = on;
+  bool _autoDrawing = false, _autoSketch = true;
   bool polar = false;
   bool gridSnap = false;
   Set<SnapKind> snapKinds = SnapKind.defaults;
@@ -219,11 +224,35 @@ class DraftController extends ChangeNotifier {
   /// Whether a click places a point (a drawing tool, or a modify tool's point step).
   bool get placesPoints {
     final t = _tool;
-    return t != null && !t.selecting && !t.picksEntity && t.takesPoints;
+    return t != null && !t.selecting && !t.picksEntity && !t.picksShape && t.takesPoints;
   }
 
   /// Picking and selecting take the entity under the cursor; [hover] keeps it highlighted.
-  bool get _picking => _tool == null || !placesPoints;
+  bool get _picking => _tool == null || (!placesPoints && !_tool!.picksShape);
+
+  /// The entity at a point of the screen where [cursor] is, or the sketch for one of its axes.
+  int _entityAt(Offset screen) {
+    final id = viewport.pickAt(screen, radius: aperture / 2);
+    final sketch = host.session.sketch;
+    if (id != 0 || sketch == 0 || !(_tool?.picksAxes ?? false)) return id;
+    final reach = aperture / 2 * viewport.view2d.value.mmPerLogicalPixel;
+    return cursor.x.abs() <= reach || cursor.y.abs() <= reach ? sketch : 0;
+  }
+
+  /// The face or edge of the part at a point of the screen.
+  ShapeRef? _shapeAt(Offset screen) {
+    for (final h in viewport.pick3d(screen, radius: aperture / 2)) {
+      if (h.ref.kind == 'edge' || h.ref.kind == 'face') return h.ref;
+    }
+    return null;
+  }
+
+  ShapeRef? _hoveredShape;
+  void _hoverShape(ShapeRef? ref) {
+    if (ref == _hoveredShape) return;
+    _hoveredShape = ref;
+    viewport.setShapes(hovered: [?ref]);
+  }
 
   // ------------------------------------------------------------------ tools
 
@@ -232,6 +261,13 @@ class DraftController extends ChangeNotifier {
     message = null;
     box = null;
     _dropDrag();
+    if (!worksOn(kind, sketch: host.session.sketch != 0)) {
+      _tool = null;
+      message = host.session.sketch != 0 ? host.strings.notInSketch : host.strings.onlyInSketch;
+      _hoverShape(null);
+      notifyListeners();
+      return;
+    }
     // A constraint that fits the selection is added to it at once, as the Constrain bar does.
     if (ruleOfTool[kind] case final rule?) {
       _tool = null;
@@ -285,6 +321,7 @@ class DraftController extends ChangeNotifier {
       _tool = t.next;
       _attach(_tool);
     }
+    if (!(_tool?.picksShape ?? false)) _hoverShape(null);
     notifyListeners();
   }
 
@@ -307,6 +344,7 @@ class DraftController extends ChangeNotifier {
     t.cancel();
     _tool = null;
     message = null;
+    _hoverShape(null);
     notifyListeners();
   }
 
@@ -315,7 +353,7 @@ class DraftController extends ChangeNotifier {
   /// The one selected constraint, if nothing else is selected.
   int? get selectedRule {
     final id = _tool == null ? host.session.selected : null;
-    return id != null && host.session.document.entityType(id) == 'constraint' ? id : null;
+    return id != null && isRule(host.session.document.entityType(id)) ? id : null;
   }
 
   /// The one selected dimension, if it is on objects and can drive them.
@@ -378,7 +416,11 @@ class DraftController extends ChangeNotifier {
   void selectRuleObjects() {
     final rule = selectedRule;
     if (rule == null) return;
-    select([for (final a in host.session.document.getAnchors(rule, 'anchors')) a.id]);
+    final doc = host.session.document;
+    select([
+      for (final a in doc.getAnchors(rule, 'anchors'))
+        if (doc.entityType(a.id) != 'sketch') a.id, // its origin or an axis
+    ]);
   }
 
   void deleteRule() {
@@ -396,7 +438,8 @@ class DraftController extends ChangeNotifier {
     cursor = viewport.view2d.value.screenToWorld(screen);
     final b = box;
     if (b != null) box = SelectionBox(b.from, cursor);
-    final pick = _picking && box == null && hotGrip == null ? viewport.pickAt(screen, radius: aperture / 2) : 0;
+    if (_tool?.picksShape ?? false) _hoverShape(_shapeAt(screen));
+    final pick = _picking && box == null && hotGrip == null ? _entityAt(screen) : 0;
     if (pick != hovered) {
       hovered = pick;
       _tool?.hovered = pick;
@@ -457,8 +500,14 @@ class DraftController extends ChangeNotifier {
         ..tracked = _tracked != null
         ..auto = auto;
       _guard(() => t.point(p));
+    } else if (t != null && t.picksShape) {
+      if (_shapeAt(screen) case final shape?) {
+        _guard(() => t.pickShape(shape));
+      } else {
+        message = host.strings.projectNothingThere;
+      }
     } else {
-      final id = viewport.pickAt(screen, radius: aperture / 2);
+      final id = _entityAt(screen);
       if (t != null && t.picksEntity) {
         if (id == 0) {
           message = host.strings.draftNoObject;
@@ -546,7 +595,7 @@ class DraftController extends ChangeNotifier {
       _update();
       return true;
     }
-    if (_tool != null && _tool!.picksEntity) return false;
+    if (_tool != null && (_tool!.picksEntity || _tool!.picksShape)) return false;
     if (forceBox || viewport.pickAt(screen, radius: aperture / 2) == 0) {
       box = SelectionBox(cursor, cursor);
       notifyListeners();

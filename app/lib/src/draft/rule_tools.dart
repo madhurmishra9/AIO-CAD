@@ -82,6 +82,8 @@ class RuleTool extends DraftTool {
   @override
   bool get picksEntity => true;
   @override
+  bool get picksAxes => true;
+  @override
   void point(Point2 p) {}
   @override
   void value(double v, Point2 cursor) => throw StateError(l.draftPickObject);
@@ -90,6 +92,10 @@ class RuleTool extends DraftTool {
   Anchor _part(int id, Point2 at) {
     switch (_now) {
       case _Pick.point:
+        // Beside an axis, but nowhere near the origin.
+        if (doc.entityType(id) == 'sketch' && at.x.abs() + at.y.abs() > 14 * host.pixelSize) {
+          throw StateError(l.promptRulePoint);
+        }
         return doc.nearestPart(id, at);
       case _Pick.line:
         return lineAnchorAt(doc, id, at)?.anchor ?? (throw StateError(l.draftPickLine));
@@ -151,6 +157,11 @@ class RuleTool extends DraftTool {
       final arc = p.w == 0 ? null : circleAnchorAt(doc, a.id, _onArc(p, q));
       if (arc == null) return [PreviewLine(Point2(p.x, p.y), Point2(q.x, q.y), strong: true)];
       return [PreviewMark(_onArc(p, q))];
+    }
+    if (a.part == 'xaxis' || a.part == 'yaxis') {
+      final far = 1e4 * host.pixelSize;
+      final to = a.part == 'xaxis' ? Point2(far, 0) : Point2(0, far);
+      return [PreviewLine(to * -1, to, strong: true)];
     }
     if (a.part.isEmpty && doc.entityType(a.id) != 'point') {
       final line = lineAnchorAt(doc, a.id, Point2.zero);

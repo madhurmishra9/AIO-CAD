@@ -314,10 +314,10 @@ TEST_F(RenderDocument, ShowsASketchWithTheSolidBehind) {
   // Seen in 3D, green all over; behind its sketch, faded, and the circle on top.
   const int solid = frame("sketch_3d").green;
   ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  ASSERT_EQ(ac_viewport_set_view_2d(vp, 50, 25, 0.75), AC_OK);
   EXPECT_EQ(frame("sketch_drawing").green, 0);  // the drawing: no solids there
   ASSERT_EQ(ac_viewport_set_sketch(vp, sketch), AC_OK) << ac_last_error();
-  ASSERT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
-  ASSERT_EQ(ac_viewport_fit_all(vp), AC_OK);
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);  // and frames it
   const Counts on = frame("sketch_on_face");
   EXPECT_GT(solid, 5000);
   EXPECT_LT(on.green, solid / 4);
@@ -326,6 +326,24 @@ TEST_F(RenderDocument, ShowsASketchWithTheSolidBehind) {
   ASSERT_EQ(ac_viewport_get_view_2d(vp, &v), AC_OK);
   EXPECT_NEAR(v.cx, 40, 1e-3);  // the face is 80 x 40
   EXPECT_NEAR(v.cy, 20, 1e-3);
+  // It stays framed in a view that gets another size, until it is moved.
+  const auto sized = [&](uint32_t h) {
+    EXPECT_EQ(ac_viewport_resize(vp, W, h), AC_OK);
+    EXPECT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
+    ac_view_2d now{};
+    EXPECT_EQ(ac_viewport_get_view_2d(vp, &now), AC_OK);
+    EXPECT_EQ(now.height, h);
+    return now;
+  };
+  const ac_view_2d low = sized(H / 4);
+  EXPECT_NEAR(low.cy, 20, 1e-3);
+  EXPECT_LE(40, low.mm_per_pixel * low.height);
+  EXPECT_NEAR(sized(H).mm_per_pixel, v.mm_per_pixel, 1e-9);
+  ASSERT_EQ(ac_viewport_pan(vp, 30, 0), AC_OK);
+  const double moved = sized(H / 4).cx;
+  EXPECT_LT(moved, 39);
+  EXPECT_NEAR(sized(H).cx, moved, 1e-9);
+  ASSERT_EQ(ac_viewport_set_view_2d(vp, v.cx, v.cy, v.mm_per_pixel), AC_OK);
   const auto pixel = [&](double x, double y) {
     return std::pair(W / 2.0 + (x - v.cx) / v.mm_per_pixel, H / 2.0 - (y - v.cy) / v.mm_per_pixel);
   };
@@ -336,6 +354,13 @@ TEST_F(RenderDocument, ShowsASketchWithTheSolidBehind) {
   ASSERT_EQ(ac_viewport_pick(vp, 45, 20, 1, &hit), AC_OK);
   EXPECT_EQ(hit, 0u);
 
+  // Its origin can be snapped to; in the drawing there is none.
+  ac_snap snap{};
+  ASSERT_EQ(ac_viewport_snap(vp, 0.5, -0.5, 2, AC_SNAP_ENDPOINT, 0, 0, 0, 10, &snap), AC_OK);
+  EXPECT_EQ(snap.kind, uint32_t(AC_SNAP_ENDPOINT));
+  EXPECT_EQ(snap.id, sketch);
+  EXPECT_EQ(snap.x, 0);
+
   // The camera is the view's, so faces and edges behind the sketch are where they show.
   ASSERT_EQ(ac_viewport_get_camera(vp, &c), AC_OK);
   EXPECT_EQ(c.parallel, 1u);
@@ -344,6 +369,17 @@ TEST_F(RenderDocument, ShowsASketchWithTheSolidBehind) {
   const auto top = pixel(20, 40);
   const std::string edge = refOf(pick(top.first, top.second - 2, 5));
   EXPECT_NE(edge.find("\"edge\""), std::string::npos) << edge;
+  // What it is.
+  const auto describe = [&](const std::string& list) {
+    char buf[400];
+    size_t len = 0;
+    const std::string one = list.substr(1, list.size() - 2);
+    EXPECT_EQ(ac_part_describe(doc, one.c_str(), buf, sizeof buf, &len), AC_OK) << ac_last_error();
+    return std::string(buf);
+  };
+  EXPECT_NE(describe(edge).find("\"type\":\"line\""), std::string::npos);
+  EXPECT_NE(describe(side).find("\"type\":\"plane\""), std::string::npos);
+  EXPECT_EQ(ac_part_describe(doc, "nonsense", nullptr, 0, nullptr), AC_ERR_INVALID_ARGUMENT);
   // Highlighted, it is a line of orange along the top, and the camera agrees with the picture.
   ASSERT_EQ(ac_viewport_set_shapes(vp, edge.c_str(), nullptr), AC_OK);
   frame("sketch_edge");
@@ -372,9 +408,13 @@ TEST_F(RenderDocument, ShowsASketchWithTheSolidBehind) {
   ASSERT_EQ(ac_document_project(doc, sketch, edge.c_str(), nullptr, 0, &n), AC_OK);
   EXPECT_EQ(n, 0u);
 
-  // Back to the drawing.
+  // Back to the drawing, where it was.
   ASSERT_EQ(ac_viewport_set_sketch(vp, 0), AC_OK);
   EXPECT_EQ(frame().red, 0);
+  ASSERT_EQ(ac_viewport_get_view_2d(vp, &v), AC_OK);
+  EXPECT_NEAR(v.cx, 50, 1e-9);
+  EXPECT_NEAR(v.cy, 25, 1e-9);
+  EXPECT_NEAR(v.mm_per_pixel, 0.75, 1e-9);
   ASSERT_EQ(ac_viewport_pick(vp, 45, 20, 1, &hit), AC_OK);
   EXPECT_EQ(hit, other);
   ASSERT_EQ(ac_viewport_set_mode_2d(vp, 0), AC_OK);

@@ -38,10 +38,13 @@ List<int> stepsOf(AiocadDocument doc, int body) {
 }
 
 class StepFields extends StatelessWidget {
-  const StepFields({super.key, required this.session, required this.step, this.state});
+  const StepFields({super.key, required this.session, required this.step, this.state, this.editable = true});
 
   final DocumentSession session;
   final int step;
+
+  /// Offer to draw on a sketch.
+  final bool editable;
 
   /// How its last build went, if it was built.
   final PartStep? state;
@@ -74,17 +77,28 @@ class StepFields extends StatelessWidget {
           padding: const EdgeInsets.only(top: 12, bottom: 8),
           child: Text(session.nameOf(step), style: theme.textTheme.titleSmall),
         ),
-        if (state?.status == StepStatus.failed)
+        // A sketch can be built although an edge it follows is gone, say.
+        if (state?.message case final message? when message.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
-              state!.message,
+              message,
               key: Key('step-error-$step'),
               style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
             ),
           ),
         ...switch (type) {
           'sketch' => [
+            if (editable && session.sketch != step)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: OutlinedButton.icon(
+                  key: Key('editSketch-$step'),
+                  icon: const Icon(Icons.edit_outlined),
+                  label: Text(l.editSketch),
+                  onPressed: () => session.sketch = step,
+                ),
+              ),
             for (final (id, label, expect) in _dimensions(l, doc))
               num(id, expect == ExprExpect.angle ? 'angle' : 'length', label, expect),
             num(step, 'offset', l.propPlaneOffset),
@@ -108,8 +122,8 @@ class StepFields extends StatelessWidget {
 
   /// A sketch's driving dimensions.
   List<(int, String, ExprExpect)> _dimensions(AppLocalizations l, AiocadDocument doc) => [
-    for (final id in doc.list('dimension'))
-      if (doc.getRef(id, 'owner').id == step && doc.getBool(id, 'driving'))
+    for (final id in doc.listIn('dimension', step))
+      if (doc.getBool(id, 'driving'))
         switch (doc.getString(id, 'kind')) {
           'angular' => (id, l.propAngle, ExprExpect.angle),
           'radius' => (id, l.propRadius, ExprExpect.length),

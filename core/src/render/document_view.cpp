@@ -148,6 +148,7 @@ struct DocumentView::State {
   bool syncQueued = false;
   bool syncAgain = false;
   bool fitted = false;  // framed since the scene last became non-empty
+  doc::EntityId framedSketch = 0;  // the sketch the 2D view was framed for
 
   // ---- 2D, under `mutex` unless noted
   draw2d::Scene scene2d;  // sync only (one sync at a time)
@@ -707,6 +708,12 @@ struct DocumentView::State {
       s.viewport->fitAll();
       s.fitted = !s.shown.empty() || !s.drawn.empty();
     }
+    // A sketch is framed once its solids are behind it; after it, the drawing is as it was left.
+    if (s.viewport && s.framedSketch != s.sketch && s.syncedSketch == s.sketch &&
+        (!s.sketch || (s.shownParts && s.shownParts->sketch == s.sketch))) {
+      s.viewport->frameAside(s.sketch != 0);
+      s.framedSketch = s.sketch;
+    }
     s.idle.notify_all();
   }
 };
@@ -747,6 +754,7 @@ DocumentView::~DocumentView() {
     vp = state_->viewport;
   }
   if (vp) vp->setView2DListener({});  // waits for the render thread: not under our lock
+  if (vp && state_->framedSketch) vp->frameAside(false);
   std::lock_guard lock(state_->mutex);
   state_->viewport = nullptr;
   state_->idle.notify_all();
@@ -899,6 +907,9 @@ draw2d::SnapResult DocumentView::snap(const draw2d::SnapQuery& q) const {
     if (s.layerVisible(d.layer)) near.push_back({id, &d.snap});
   });
   std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+  // A sketch's origin, after what is drawn there.
+  static const draw2d::SnapGeometry origin{{}, {{{0, 0}, draw2d::kSnapEndpoint}}};
+  if (s.sketch) near.push_back({s.sketch, &origin});
   return draw2d::snap(near, q);
 }
 

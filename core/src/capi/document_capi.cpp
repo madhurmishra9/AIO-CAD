@@ -206,6 +206,16 @@ int32_t ac_document_set_ref(ac_document* d, uint64_t id, const char* prop, uint6
   return setValue(d, id, prop, doc::Ref{target});
 }
 
+int32_t ac_document_list_in(const ac_document* d, const char* type, uint64_t space, uint64_t* ids, size_t capacity,
+                            size_t* out_count) {
+  if (!type || !out_count) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] {
+    const auto all = d->impl->listIn(type, space);
+    *out_count = all.size();
+    for (size_t i = 0; ids && i < all.size() && i < capacity; ++i) ids[i] = all[i];
+  });
+}
+
 int32_t ac_document_list(const ac_document* d, const char* type, uint64_t* ids, size_t capacity, size_t* out_count) {
   if (!out_count) return fail(AC_ERR_INVALID_ARGUMENT, "out_count is null");
   return withDoc(d, [&] {

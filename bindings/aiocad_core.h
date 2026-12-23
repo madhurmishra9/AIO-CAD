@@ -143,7 +143,8 @@ AC_API int32_t ac_document_suggest_rules(const ac_document* doc, const uint64_t*
  */
 AC_API int32_t ac_document_add_fitting_rules(ac_document* doc, const char* rules, size_t* out_added);
 /** The part of an entity nearest (x, y), as in anchors: a point of it or, with curve != 0, a
- * line, circle, arc or ellipse. AC_ERR_INVALID_ARGUMENT if it has none. */
+ * line, circle, arc or ellipse. Of a sketch: its origin or the nearer axis. AC_ERR_INVALID_ARGUMENT
+ * if it has none. */
 AC_API int32_t ac_document_nearest_part(const ac_document* doc, uint64_t id, double x, double y, int32_t curve,
                                         char* buf, size_t capacity, size_t* out_len);
 /** 1 if a constraint or driving dimension holds the entity, else 0. */
@@ -178,6 +179,10 @@ AC_API int32_t ac_document_set_ref(ac_document* doc, uint64_t id, const char* pr
 /** Ids of all entities (type NULL or "") or of one type, ascending. Writes min(count, capacity). */
 AC_API int32_t ac_document_list(const ac_document* doc, const char* type, uint64_t* ids, size_t capacity,
                                 size_t* out_count);
+/** As ac_document_list, of what is on a sketch or in a block, or with 0 in the drawing. A constraint
+ * is where the objects it joins are. */
+AC_API int32_t ac_document_list_in(const ac_document* doc, const char* type, uint64_t space, uint64_t* ids,
+                                   size_t capacity, size_t* out_count);
 /** 1 if the entity exists. [any thread] */
 AC_API int32_t ac_document_exists(const ac_document* doc, uint64_t id);
 AC_API int32_t ac_document_entity_type(const ac_document* doc, uint64_t id, char* buf, size_t capacity,
@@ -298,6 +303,14 @@ AC_API int32_t ac_document_project(ac_document* doc, uint64_t sketch, const char
  * "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid]}.
  */
 AC_API int32_t ac_part_state(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+/**
+ * What a face or edge (JSON as one item of ac_document_set_shapes) of the last build is, as JSON:
+ * {"type": "plane" | "cylinder" | "cone" | "sphere" | "torus" | "line" | "circle" | "other",
+ * "point": [x, y, z], "direction": [x, y, z], "radius"}. A plane's point is the middle of the face
+ * and its direction leads out of the solid; a line's are its middle and along it; the others' are
+ * their centre and axis. AC_ERR_NOT_FOUND if the solids don't have it.
+ */
+AC_API int32_t ac_part_describe(const ac_document* doc, const char* shape, char* buf, size_t capacity, size_t* out_len);
 /** 1 while newer solids are on their way; *out_progress (may be NULL): 0 to 1. [any thread] */
 AC_API int32_t ac_part_busy(const ac_document* doc, double* out_progress);
 /** Block until the solids are those of the document (timeout_ms < 0: no limit). AC_ERR_STATE on timeout. */
@@ -544,14 +557,14 @@ AC_API int32_t ac_job_commit(ac_document* doc, ac_job_callback cb, void* user_da
 AC_API int32_t ac_job_infer_rules(ac_document* doc, const uint64_t* ids, size_t count, double distance, double angle,
                                   const char* skip, ac_job_callback cb, void* user_data, ac_job** out);
 /**
- * The state of the constraints. The report (ac_job_report) is JSON: "revision", "dof" (degrees of
+ * The state of the constraints on a sketch, or of the drawing's (sketch 0). The report (ac_job_report) is JSON: "revision", "dof" (degrees of
  * freedom), "groups", "skipped" (groups too large to analyse), entity ids in "free", "full" (fully
  * constrained) and "conflict", constraint ids in "broken", "redundant" ([id, [ids that imply
  * it]]) and "glyphs" ([constraint, kind, x, y]; kind "driving" for a
  * driving dimension). Groups that haven't changed since the last call
  * aren't worked out again.
  */
-AC_API int32_t ac_job_rule_state(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
+AC_API int32_t ac_job_rule_state(ac_document* doc, uint64_t sketch, ac_job_callback cb, void* user_data, ac_job** out);
 /** ac_document_serialize as a job; take the result with ac_job_take_bytes. */
 AC_API int32_t ac_job_serialize(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
 
@@ -826,7 +839,8 @@ typedef struct ac_snap {
  * closest specific snap (a centre also while the cursor is on its circle or arc), else the
  * nearest point on a curve, else the grid point (spacing `grid` mm). Perpendicular and tangent
  * need the previous point: has_from != 0 and (from_x, from_y). Entities on hidden layers are
- * skipped; locked ones still snap. Needs a document.
+ * skipped; locked ones still snap. Showing a sketch, its origin is an endpoint of the sketch's.
+ * Needs a document.
  */
 AC_API int32_t ac_viewport_snap(ac_viewport* vp, double x, double y, double aperture, uint32_t kinds,
                                 int32_t has_from, double from_x, double from_y, double grid, ac_snap* out);

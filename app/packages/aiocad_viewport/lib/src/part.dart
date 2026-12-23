@@ -112,14 +112,21 @@ final class ShapeHit {
   final double pixels;
 }
 
+/// What a face or edge is. For a `plane` [point] is the middle of the face and [direction] leads out
+/// of the solid; for a `line` they are its middle and its direction; for a `cylinder`, `cone`,
+/// `torus` or `circle` the centre and the axis; a `sphere` has only a centre. `other` has neither.
+typedef ShapeInfo = ({String type, Point3 point, Point3 direction, double radius});
+
 /// The camera of the 3D view, to place overlays. Logical pixels.
 final class Camera3D {
-  const Camera3D(this.eye, this.forward, this.right, this.up, this.scale, this.centre, this.seq);
+  const Camera3D(this.eye, this.forward, this.right, this.up, this.scale, this.centre, this.seq,
+      {this.parallel = false});
 
   factory Camera3D.fromNative(ac_camera c, double pixelRatio) {
     Point3 v(Array<Double> a) => (x: a[0], y: a[1], z: a[2]);
     return Camera3D(v(c.eye), v(c.forward), v(c.right), v(c.up), c.pixels_per_unit / pixelRatio,
-        Offset(c.width / 2, c.height / 2) / pixelRatio, c.seq);
+        Offset(c.width / 2, c.height / 2) / pixelRatio, c.seq,
+        parallel: c.parallel != 0);
   }
 
   final Point3 eye, forward, right, up;
@@ -129,14 +136,17 @@ final class Camera3D {
   /// Changes whenever the camera does.
   final int seq;
 
+  /// Showing a sketch: nothing gets smaller with its distance.
+  final bool parallel;
+
   static double _dot(Point3 a, Point3 b) => a.x * b.x + a.y * b.y + a.z * b.z;
 
   /// Where a point shows, or null if it is behind the eye.
   Offset? project(Point3 p) {
     final d = (x: p.x - eye.x, y: p.y - eye.y, z: p.z - eye.z);
     final depth = _dot(d, forward);
-    if (depth <= 1e-6) return null;
-    return centre + Offset(_dot(d, right), -_dot(d, up)) * (scale / depth);
+    if (!parallel && depth <= 1e-6) return null;
+    return centre + Offset(_dot(d, right), -_dot(d, up)) * (parallel ? scale : scale / depth);
   }
 }
 
@@ -189,6 +199,30 @@ extension DocumentParts on AiocadDocument {
 
   /// Deletes a body with every step on it, and the sketches that only those used.
   void removeBody(int body) => core.check(core.raw.ac_document_remove_body(handle, body));
+
+  /// Adds curves to [sketch] that follow these edges, and the edges of these faces, of the solids;
+  /// those it has already are left out. One undo step, or part of the open edit.
+  List<int> project(int sketch, List<ShapeRef> shapes) => using((arena) {
+        final text = jsonEncode(shapes).toNativeUtf8(allocator: arena).cast<Char>();
+        const room = 1024;
+        final ids = arena<Uint64>(room);
+        final count = arena<Size>();
+        core.check(core.raw.ac_document_project(handle, sketch, text, ids, room, count));
+        return List<int>.generate(count.value < room ? count.value : room, (i) => ids[i]);
+      });
+
+  /// What a face or edge of the solids is. Throws if they don't have it.
+  ShapeInfo describeShape(ShapeRef ref) => using((arena) {
+        final text = jsonEncode(ref).toNativeUtf8(allocator: arena).cast<Char>();
+        final j = jsonDecode(core.readString((b, c, l) => core.raw.ac_part_describe(handle, text, b, c, l)))
+            as Map<String, dynamic>;
+        return (
+          type: j['type'] as String,
+          point: _point3(j['point']),
+          direction: _point3(j['direction']),
+          radius: (j['radius'] as num).toDouble(),
+        );
+      });
 
   /// The solids as last built. They follow an edit a little later: see [partBusy] and [builds].
   PartState get partState =>

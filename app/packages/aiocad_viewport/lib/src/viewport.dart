@@ -140,6 +140,24 @@ class AiocadViewportController extends ChangeNotifier {
     notifyListeners();
   }
 
+  int _sketch = 0;
+
+  /// 2D: the sketch to show instead of the drawing, square to its plane, with the solids as it finds
+  /// them faded behind (0: the drawing). [pick3d], [setShapes] and [camera] then go by the 2D view.
+  int get sketch => _sketch;
+  set sketch(int id) {
+    if (id == _sketch) return;
+    _sketch = id;
+    _applySketch();
+    notifyListeners();
+  }
+
+  void _applySketch() {
+    if (_vp == nullptr || _document == null) return;
+    AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_sketch(_vp, _sketch));
+    if (_mode2d) _followView();
+  }
+
   bool get grid => _grid;
   set grid(bool on) {
     if (on == _grid) return;
@@ -440,6 +458,7 @@ class AiocadViewportController extends ChangeNotifier {
     final core = AiocadCore.instance!;
     final doc = _document;
     core.check(core.raw.ac_viewport_set_document(_vp, doc == null || doc.isDisposed ? nullptr : doc.handle));
+    if (_sketch != 0) _applySketch();
     if (_tints.isNotEmpty) setTints(_tints);
     if (_selectedShapes.isNotEmpty || _hoveredShapes.isNotEmpty) _applyShapes();
     if (_mode2d) _followView(); // framed once drawn

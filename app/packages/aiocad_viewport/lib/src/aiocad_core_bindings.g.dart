@@ -1094,6 +1094,44 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// As ac_document_list, of what is on a sketch or in a block, or with 0 in the drawing. A constraint
+  /// is where the objects it joins are.
+  int ac_document_list_in(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> type,
+    int space,
+    ffi.Pointer<ffi.Uint64> ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_list_in(doc, type, space, ids, capacity, out_count);
+  }
+
+  late final _ac_document_list_inPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_list_in');
+  late final _ac_document_list_in = _ac_document_list_inPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   int ac_document_load(
     ffi.Pointer<ffi.Char> path,
     ffi.Pointer<ffi.Pointer<ac_document>> out,
@@ -1198,7 +1236,8 @@ class AiocadCoreBindings {
       .asFunction<int Function(ffi.Pointer<ac_document>, int, int)>();
 
   /// The part of an entity nearest (x, y), as in anchors: a point of it or, with curve != 0, a
-  /// line, circle, arc or ellipse. AC_ERR_INVALID_ARGUMENT if it has none.
+  /// line, circle, arc or ellipse. Of a sketch: its origin or the nearer axis. AC_ERR_INVALID_ARGUMENT
+  /// if it has none.
   int ac_document_nearest_part(
     ffi.Pointer<ac_document> doc,
     int id,
@@ -1245,6 +1284,48 @@ class AiocadCoreBindings {
           double,
           int,
           ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// Add curves to a sketch that follow edges of the solids, as seen square to its plane: JSON as in
+  /// ac_document_set_shapes, of edges, and faces for all of their edges. What the sketch has already
+  /// is left out. min(count, capacity) of the new curves (may be NULL). When a rebuild moves an edge,
+  /// its curve and what is constrained to it follow, as part of the edit that moved it.
+  /// AC_ERR_NOT_FOUND if a shape comes after the sketch, AC_ERR_INVALID_ARGUMENT if only a point of it
+  /// would show, AC_ERR_STATE if the sketch isn't built.
+  int ac_document_project(
+    ffi.Pointer<ac_document> doc,
+    int sketch,
+    ffi.Pointer<ffi.Char> shapes,
+    ffi.Pointer<ffi.Uint64> ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_project(doc, sketch, shapes, ids, capacity, out_count);
+  }
+
+  late final _ac_document_projectPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_project');
+  late final _ac_document_project = _ac_document_projectPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
           int,
           ffi.Pointer<ffi.Size>,
         )
@@ -3297,7 +3378,7 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// The state of the constraints. The report (ac_job_report) is JSON: "revision", "dof" (degrees of
+  /// The state of the constraints on a sketch, or of the drawing's (sketch 0). The report (ac_job_report) is JSON: "revision", "dof" (degrees of
   /// freedom), "groups", "skipped" (groups too large to analyse), entity ids in "free", "full" (fully
   /// constrained) and "conflict", constraint ids in "broken", "redundant" ([id, [ids that imply
   /// it]]) and "glyphs" ([constraint, kind, x, y]; kind "driving" for a
@@ -3305,11 +3386,12 @@ class AiocadCoreBindings {
   /// aren't worked out again.
   int ac_job_rule_state(
     ffi.Pointer<ac_document> doc,
+    int sketch,
     ac_job_callback cb,
     ffi.Pointer<ffi.Void> user_data,
     ffi.Pointer<ffi.Pointer<ac_job>> out,
   ) {
-    return _ac_job_rule_state(doc, cb, user_data, out);
+    return _ac_job_rule_state(doc, sketch, cb, user_data, out);
   }
 
   late final _ac_job_rule_statePtr =
@@ -3317,6 +3399,7 @@ class AiocadCoreBindings {
         ffi.NativeFunction<
           ffi.Int32 Function(
             ffi.Pointer<ac_document>,
+            ffi.Uint64,
             ac_job_callback,
             ffi.Pointer<ffi.Void>,
             ffi.Pointer<ffi.Pointer<ac_job>>,
@@ -3327,6 +3410,7 @@ class AiocadCoreBindings {
       .asFunction<
         int Function(
           ffi.Pointer<ac_document>,
+          int,
           ac_job_callback,
           ffi.Pointer<ffi.Void>,
           ffi.Pointer<ffi.Pointer<ac_job>>,
@@ -3582,6 +3666,44 @@ class AiocadCoreBindings {
   late final _ac_part_busy = _ac_part_busyPtr
       .asFunction<
         int Function(ffi.Pointer<ac_document>, ffi.Pointer<ffi.Double>)
+      >();
+
+  /// What a face or edge (JSON as one item of ac_document_set_shapes) of the last build is, as JSON:
+  /// {"type": "plane" | "cylinder" | "cone" | "sphere" | "torus" | "line" | "circle" | "other",
+  /// "point": [x, y, z], "direction": [x, y, z], "radius"}. A plane's point is the middle of the face
+  /// and its direction leads out of the solid; a line's are its middle and along it; the others' are
+  /// their centre and axis. AC_ERR_NOT_FOUND if the solids don't have it.
+  int ac_part_describe(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> shape,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_part_describe(doc, shape, buf, capacity, out_len);
+  }
+
+  late final _ac_part_describePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_part_describe');
+  late final _ac_part_describe = _ac_part_describePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
       >();
 
   /// Once this returns the listener isn't running and won't be called again. [not from a listener]
@@ -4443,6 +4565,22 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Show what is drawn on a sketch in the 2D view instead of the drawing, with the solids as the
+  /// sketch finds them (without what comes after it) faded behind. ac_viewport_get_camera and
+  /// ac_viewport_pick_3d then go by the 2D view. 0: the drawing.
+  int ac_viewport_set_sketch(ffi.Pointer<ac_viewport> vp, int sketch) {
+    return _ac_viewport_set_sketch(vp, sketch);
+  }
+
+  late final _ac_viewport_set_sketchPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Uint64)
+        >
+      >('ac_viewport_set_sketch');
+  late final _ac_viewport_set_sketch = _ac_viewport_set_sketchPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>, int)>();
+
   /// Draw entities in other colours (0xRRGGBBAA; replaces the previous ones; count 0 clears).
   int ac_viewport_set_tints(
     ffi.Pointer<ac_viewport> vp,
@@ -4504,7 +4642,8 @@ class AiocadCoreBindings {
   /// closest specific snap (a centre also while the cursor is on its circle or arc), else the
   /// nearest point on a curve, else the grid point (spacing `grid` mm). Perpendicular and tangent
   /// need the previous point: has_from != 0 and (from_x, from_y). Entities on hidden layers are
-  /// skipped; locked ones still snap. Needs a document.
+  /// skipped; locked ones still snap. Showing a sketch, its origin is an endpoint of the sketch's.
+  /// Needs a document.
   int ac_viewport_snap(
     ffi.Pointer<ac_viewport> vp,
     double x,
@@ -4747,6 +4886,7 @@ final class ac_bytes extends ffi.Opaque {}
 
 /// The 3D camera: a point p shows at width/2 + (p-eye).right / (p-eye).forward * pixels_per_unit,
 /// height/2 - (p-eye).up / (p-eye).forward * pixels_per_unit. Device pixels from the top left.
+/// `parallel` (a sketch's view): without the division.
 final class ac_camera extends ffi.Struct {
   @ffi.Array.multi([3])
   external ffi.Array<ffi.Double> eye;
@@ -4773,7 +4913,7 @@ final class ac_camera extends ffi.Struct {
   external int seq;
 
   @ffi.Uint32()
-  external int reserved;
+  external int parallel;
 }
 
 final class ac_document extends ffi.Opaque {}

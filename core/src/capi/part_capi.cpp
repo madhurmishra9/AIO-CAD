@@ -10,6 +10,7 @@
 #include "document/box.h"
 #include "document/shapes.h"
 #include "document/steps.h"
+#include "part/describe.h"
 #include "part/engine.h"
 #include "part/project.h"
 
@@ -103,6 +104,19 @@ int32_t ac_part_state(const ac_document* d, char* buf, size_t capacity, size_t* 
     for (const auto& [id, _] : p->bodies) bodies.push_back(id);
     const json j = {{"revision", p->revision}, {"steps", std::move(steps)}, {"bodies", std::move(bodies)}};
     copyOut(j.dump(-1, ' ', false, json::error_handler_t::replace), buf, capacity, out_len);
+  });
+}
+
+int32_t ac_part_describe(const ac_document* d, const char* shape, char* buf, size_t capacity, size_t* out_len) {
+  if (!shape) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] {
+    const doc::Shapes refs = doc::parseShapes("[" + std::string(shape) + "]");
+    if (refs.size() != 1) throw aiocad::Error(aiocad::ErrorKind::InvalidArgument, "one shape is needed");
+    const part::ShapeInfo i = part::describe(*d->parts()->state(), refs[0]);
+    const auto xyz = [](const auto& v) { return nlohmann::json{v.X(), v.Y(), v.Z()}; };
+    const nlohmann::json j = {
+        {"type", i.type}, {"point", xyz(i.point)}, {"direction", xyz(i.direction)}, {"radius", i.radius}};
+    copyOut(j.dump(), buf, capacity, out_len);
   });
 }
 

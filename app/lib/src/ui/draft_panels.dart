@@ -10,6 +10,8 @@ import '../../l10n/app_localizations.dart';
 import '../draft/constraint_ui.dart';
 import '../draft/dim_tools.dart';
 import '../model/session.dart';
+import '../part/part_controller.dart';
+import '../part/step_fields.dart';
 import '../plan/plan_panels.dart';
 import '../plan/site.dart';
 import '../plan/plan_tools.dart' show openingKindLabel;
@@ -171,9 +173,10 @@ class PointPropField extends StatelessWidget {
 
 /// The selected drawing entities: geometry of one, and the style of all.
 class DraftPropertiesPanel extends StatelessWidget {
-  const DraftPropertiesPanel({super.key, required this.session});
+  const DraftPropertiesPanel({super.key, required this.session, this.part});
 
   final DocumentSession session;
+  final PartController? part;
 
   @override
   Widget build(BuildContext context) {
@@ -183,13 +186,22 @@ class DraftPropertiesPanel extends StatelessWidget {
     if (sel.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(16),
-        children: [Text(l.draftNothingSelected, key: const Key('nothingSelected'))],
+        children: [
+          Text(l.draftNothingSelected, key: const Key('nothingSelected')),
+          if (s.sketch case final sketch when sketch != 0)
+            ListenableBuilder(
+              listenable: part ?? s,
+              builder: (context, _) => s.sketch != sketch
+                  ? const SizedBox()
+                  : StepFields(session: s, step: sketch, state: part?.state.step(sketch)),
+            ),
+        ],
       );
     }
     final doc = s.document;
     final theme = Theme.of(context);
     final children = <Widget>[];
-    if (sel.any((id) => doc.entityType(id) == 'constraint')) {
+    if (sel.any((id) => isRule(doc.entityType(id)))) {
       // They have no geometry or style of their own.
       return ListView(
         key: const Key('propertiesPanel'),
@@ -197,7 +209,7 @@ class DraftPropertiesPanel extends StatelessWidget {
         children: [
           for (final id in sel)
             Text(
-              doc.entityType(id) == 'constraint'
+              isRule(doc.entityType(id))
                   ? describeRule(l, doc, id, (t) => typeLabel(l, t))
                   : l.ruleObject(typeLabel(l, doc.entityType(id)), id),
             ),
@@ -661,12 +673,13 @@ class _DraftObjectsPanelState extends State<DraftObjectsPanel> {
     final doc = s.document;
     final counts = [
       for (final t in draftTypes)
-        if (doc.list(t).isNotEmpty) (type: t, ids: doc.list(t)),
+        if (s.here(t) case final ids when ids.isNotEmpty) (type: t, ids: ids),
     ];
     if (counts.isEmpty) return ListView(padding: const EdgeInsets.all(16), children: [Text(l.draftNoObjects)]);
     final rules = [
-      ...doc.list('constraint'),
-      for (final id in doc.list('dimension'))
+      ...s.here('constraint'),
+      ...s.here('projection'),
+      for (final id in s.here('dimension'))
         if (doc.getBool(id, 'driving')) id,
     ];
     final selected = s.selection.toSet();

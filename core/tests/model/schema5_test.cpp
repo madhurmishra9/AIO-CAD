@@ -10,6 +10,7 @@
 #include "document/anchors.h"
 #include "document/document.h"
 #include "document/rule_state.h"
+#include "document/suggest.h"
 #include "document/shapes.h"
 #include "error.h"
 #include "io/aiocad_file.h"
@@ -167,6 +168,25 @@ TEST(Schema5, ConstraintsInASketch) {
   EXPECT_THROW(p.rule("parallel", {{p.sides[0], ""}, {other, ""}}), Error);
   EXPECT_THROW(p.rule("parallel", {{other, ""}, {p.sketch, "xaxis"}}), Error);
   EXPECT_THROW(p.rule("fixed", {{p.sketch, "origin"}}), Error);
+  // The drawing has a state of its own: another line's horizontal is none of the sketch's.
+  p.rule("horizontal", {{other, ""}});
+  const RuleState all = states.analyse(p.d), sketch = states.analyse(p.d, {}, p.sketch),
+                  drawing = states.analyse(p.d, {}, kNoEntity);
+  EXPECT_EQ(sketch.dof, 2);
+  EXPECT_EQ(drawing.dof, 3);
+  EXPECT_EQ(all.dof, 5);
+  EXPECT_EQ(sketch.glyphs.size() + 1, all.glyphs.size());
+  EXPECT_EQ(drawing.glyphs.size(), 1u);
+  EXPECT_EQ(drawing.free, std::set<EntityId>{other});
+  EXPECT_FALSE(sketch.free.count(other));
+  EXPECT_EQ(p.d.listIn("line", kNoEntity), std::vector<EntityId>{other});
+  EXPECT_EQ(p.d.listIn("line", p.sketch).size() + 1, p.d.list("line").size());
+  EXPECT_EQ(p.d.listIn("constraint", kNoEntity).size(), 1u);
+  EXPECT_EQ(p.d.listIn("constraint", p.sketch).size() + 1, p.d.list("constraint").size());
+  // Its origin and axes can be picked.
+  EXPECT_EQ(nearestPart(p.d, p.sketch, {40, 3}, false), "origin");
+  EXPECT_EQ(nearestPart(p.d, p.sketch, {40, 3}, true), "xaxis");
+  EXPECT_EQ(nearestPart(p.d, p.sketch, {1, -3}, true), "yaxis");
 }
 
 TEST(Schema5, ASketchsAxes) {

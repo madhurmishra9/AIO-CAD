@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -45,7 +46,9 @@ std::string toJson(const RuleState& s);
 // thread; calls take turns.
 class RuleStates {
  public:
-  RuleState analyse(const Document& d, const std::function<bool()>& cancelled = {});
+  // `space`: only what is on this sketch, or with kNoEntity in the drawing. None: everywhere.
+  RuleState analyse(const Document& d, const std::function<bool()>& cancelled = {},
+                    std::optional<EntityId> space = {});
 
  private:
   struct Group {

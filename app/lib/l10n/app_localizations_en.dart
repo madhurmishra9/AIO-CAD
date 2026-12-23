@@ -198,7 +198,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get layers => 'Layers';
 
   @override
-  String get emptyHint => 'Add a box with the Box tool.';
+  String get emptyHint => 'Start a sketch and draw on it, or add a box.';
 
   @override
   String get nothingSelected => 'Select an object to edit its properties.';
@@ -2197,4 +2197,73 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get viewCorner => 'Corner';
+
+  @override
+  String get toolSketch => 'Sketch';
+
+  @override
+  String get toolSketchTip => 'Draw on a plane, or on the selected flat face';
+
+  @override
+  String get sketchTitle => 'New sketch';
+
+  @override
+  String get planeTop => 'Top (XY)';
+
+  @override
+  String get planeFront => 'Front (XZ)';
+
+  @override
+  String get planeRight => 'Right (YZ)';
+
+  @override
+  String get sketchOnFaceHint => 'To draw on the part, select a flat face first, then Sketch.';
+
+  @override
+  String get sketchStart => 'Start';
+
+  @override
+  String get opAddSketch => 'Add sketch';
+
+  @override
+  String get editSketch => 'Edit sketch';
+
+  @override
+  String get finishSketch => 'Finish';
+
+  @override
+  String get sketchEmptyHint => 'Pick a Draw tool, or type L for a line. Project takes edges of the part.';
+
+  @override
+  String get toolProject => 'Project';
+
+  @override
+  String get toolProjectTip => 'Take edges of the part into the sketch; they follow it (PROJECT, PRJ)';
+
+  @override
+  String get promptProject => 'Pick an edge or a face of the part:';
+
+  @override
+  String get projectNothingNew => 'The sketch has that already';
+
+  @override
+  String get projectNothingThere => 'No edge or face of the part there';
+
+  @override
+  String get notInSketch => 'A sketch can\'t hold that: it has lines, curves, points, dimensions and constraints';
+
+  @override
+  String get onlyInSketch => 'Start a sketch in Part mode first';
+
+  @override
+  String get ruleProjected => 'Projected';
+
+  @override
+  String get partOrigin => 'Origin';
+
+  @override
+  String get partXAxis => 'X axis';
+
+  @override
+  String get partYAxis => 'Y axis';
 }

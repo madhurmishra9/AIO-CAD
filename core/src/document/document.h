@@ -69,7 +69,10 @@ class Document {
 
   // --- reading (any thread)
   std::optional<Entity> get(EntityId id) const;
-  std::vector<EntityId> list(std::string_view type = {}) const;  // ascending ids
+  std::vector<EntityId> list(std::string_view type = {}) const;
+  // What is on a sketch, in a block, or with kNoEntity in the drawing. A constraint is where the
+  // objects it joins are.
+  std::vector<EntityId> listIn(std::string_view type, EntityId space) const;  // ascending ids
   // Does a constraint or driving dimension hold this entity?
   bool constrained(EntityId id) const;
   // Does a hatch follow its boundary? Free for anything else.

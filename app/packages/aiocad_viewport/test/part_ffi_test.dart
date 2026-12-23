@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Solids and sketches on them through dart:ffi. Needs a built core:
+//   AIOCAD_CORE_LIB=$PWD/../../../build/core/libaiocad_core.so flutter test test/part_ffi_test.dart
+import 'dart:io';
+
+import 'package:aiocad_viewport/aiocad_viewport.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  final libPath = Platform.environment['AIOCAD_CORE_LIB'];
+  final skip = libPath == null ? 'AIOCAD_CORE_LIB not set' : false;
+
+  group('parts via FFI', () {
+    late AiocadCore core;
+    setUpAll(() => core = AiocadCore.openAt(libPath!));
+
+    Future<void> built(AiocadDocument doc) async {
+      final end = DateTime.now().add(const Duration(seconds: 20));
+      while (doc.partBusy) {
+        expect(DateTime.now().isBefore(end), isTrue, reason: 'the solids took too long');
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    test('what a face or an edge is, and edges taken into a sketch', () async {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      final box = doc.edit('Box', () => doc.addBox(width: 50, depth: 30, height: 20));
+      final [base, extrude] = doc.steps;
+      final outline = doc.listIn('polyline', base).single;
+      await built(doc);
+
+      ShapeRef face(String name) => ShapeRef(kind: 'face', of: box, name: '$extrude/$name');
+      final top = doc.describeShape(face('end'));
+      expect(top.type, 'plane');
+      expect(top.point.z, closeTo(20, 1e-9));
+      expect(top.direction.z, closeTo(1, 1e-12));
+      expect(() => doc.describeShape(face('nothing')), throwsA(isA<AiocadCoreException>()));
+
+      final names = ['$extrude/$outline:s0', '$extrude/end']..sort();
+      final edge = ShapeRef(kind: 'edge', of: box, name: names.join('&'));
+      expect(doc.describeShape(edge).type, 'line');
+
+      final sketch = doc.edit('Sketch', () {
+        final id = doc.createEntity('sketch');
+        doc
+          ..setString(id, 'plane', 'face')
+          ..setShapes(id, 'face', [face('end')]);
+        return id;
+      });
+      await built(doc);
+      final made = doc.edit('Project', () => doc.project(sketch, [face('end')]));
+      expect(made, hasLength(4)); // the edges around it
+      expect(doc.edit('Project', () => doc.project(sketch, [edge])), isEmpty); // it has that
+      expect(doc.listIn('line', sketch), hasLength(4));
+      expect(doc.listIn('projection', sketch), hasLength(4));
+      expect(doc.listIn('line', 0), isEmpty);
+
+      // The state is of one sketch or of the drawing.
+      final state = await doc.ruleState(sketch: sketch).result;
+      expect(state.glyphs.where((g) => g.kind == 'projected'), hasLength(4));
+      expect((await doc.ruleState().result).glyphs, isEmpty);
+      expect(state.dof, 0);
+    });
+  }, skip: skip);
+}

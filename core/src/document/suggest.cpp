@@ -2,6 +2,7 @@
 #include "document/suggest.h"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <set>
 
@@ -131,7 +132,13 @@ std::string nearestPart(const Document& d, EntityId id, Vec2 at, bool curve) {
   const auto consider = [&](const Part& p, double dist) {
     if (!best || dist < distance) best = p, distance = dist;
   };
-  if (anchorable(*e)) {
+  if (e->type == "sketch") {
+    if (!curve) {
+      best = Part{PartKind::Origin};
+    } else {
+      best = Part{std::fabs(at.y) <= std::fabs(at.x) ? PartKind::XAxis : PartKind::YAxis};
+    }
+  } else if (anchorable(*e)) {
     if (!curve) {
       for (const Part& p : pointParts(*e, true)) consider(p, geom2d::norm(*anchorPoint(*e, p) - at));
     } else if (e->type == "polyline") {

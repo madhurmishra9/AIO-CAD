@@ -17,6 +17,7 @@ import '../model/session.dart';
 import '../model/units.dart';
 import '../model/workspace.dart';
 import '../part/part_controller.dart';
+import '../part/sketch_ui.dart';
 import '../plan/preview_3d.dart';
 import '../plan/library_sheet.dart';
 import 'about_screen.dart';
@@ -63,12 +64,16 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   Workspace get ws => widget.workspace;
   DocumentSession get s => widget.session;
 
-  /// Draft or Plan: the 2D view, the command line and the drawing tools.
-  bool get _drafting => s.mode.is2d;
+  /// Draft, Plan or a sketch: the 2D view, the command line and the drawing tools.
+  bool get _drafting => s.draws2d;
 
   /// The tool groups of the current mode.
   List<(String, List<ToolEntry>)> _groups(AppLocalizations l) =>
-      s.mode == WorkMode.plan ? planToolGroups(l) : toolGroups(l);
+      s.mode == WorkMode.plan
+      ? planToolGroups(l)
+      : s.sketch != 0
+      ? sketchToolGroups(l)
+      : toolGroups(l);
 
   @override
   DocumentSession get session => s;
@@ -112,6 +117,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   void initState() {
     super.initState();
     _viewport.document = s.document;
+    _viewport.sketch = _shownSketch = s.sketch;
     _viewport.mode2d = _drafting;
     _rules = RuleMonitor(s, viewport: _viewport);
     _part = PartController(s, viewport: _viewport);
@@ -125,7 +131,9 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       old.session.removeListener(_rebuild);
       _draft.escape();
       s.addListener(_rebuild);
+      _viewport.sketch = 0; // the other document's
       _viewport.document = s.document;
+      _viewport.sketch = _shownSketch = s.sketch;
       _viewport.mode2d = _drafting;
       _rules.session = s;
       _part.session = s;
@@ -145,16 +153,25 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   }
 
   List<int> _shownSelection = const [];
+  int _shownSketch = 0;
 
   void _rebuild() {
     if (!mounted) return;
+    if (s.sketch != _shownSketch) {
+      // Started, finished, or undone: what a tool had begun belongs to where it was.
+      _viewport.sketch = _shownSketch = s.sketch;
+      final selection = s.selection;
+      _draft.escape();
+      s.selection = selection;
+      _focusCommandLine();
+    }
     _viewport.mode2d = _drafting;
     // A selected constraint shows as the objects it is on.
     final sel = !_drafting
         ? const <int>[]
         : [
             for (final id in s.selection)
-              if (s.document.entityType(id) == 'constraint') ...[
+              if (isRule(s.document.entityType(id))) ...[
                 for (final a in s.document.getAnchors(id, 'anchors')) a.id,
               ] else
                 id,
@@ -286,6 +303,8 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     }
   }
 
+  void _startSketch() => unawaited(startSketch(context, s, _part));
+
   void _deleteSelected() {
     if (_drafting) {
       final sel = s.selection;
@@ -410,6 +429,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   Widget _draftColumn(bool phone) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      if (s.sketch != 0) SketchBar(key: const Key('sketchBar'), session: s, part: _part),
       Expanded(
         child: _DraftPane(
           draft: _draft,
@@ -461,7 +481,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                   if (!phone)
                     _drafting
                         ? _DraftRail(draft: _draft, groups: _groups(l), onTool: _startTool)
-                        : _ToolRail(onBox: _addBox),
+                        : _ToolRail(onSketch: _startSketch, onBox: _addBox),
                   Expanded(
                     child: !_drafting
                         ? _PartPane(controller: _viewport, session: s, part: _part)
@@ -609,7 +629,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             value: 'exportDwg',
                             child: Text(l.exportDwg),
                           ),
-                          if (_drafting)
+                          if (s.mode.is2d) // a sketch isn't a drawing
                             PopupMenuItem(
                               key: const Key('menu-export-pdf'),
                               value: 'exportPdf',
@@ -648,13 +668,14 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           onDraw: () => unawaited(_drawSheet()),
                           offsetCursor: _offsetCursor,
                           onOffsetCursor: () => setState(() => _offsetCursor = !_offsetCursor),
+                          onSketch: _startSketch,
                           onBox: _addBox,
                           onObjects: () =>
                               _showSheet((context) => _drafting
                                   ? DraftObjectsPanel(session: s, onPicked: () => Navigator.of(context).pop())
                                   : ObjectsPanel(session: s)),
                           onProperties: () => _showSheet(
-                            (_) => _drafting ? DraftPropertiesPanel(session: s) : PropertiesPanel(session: s, part: _part),
+                            (_) => _drafting ? DraftPropertiesPanel(session: s, part: _part) : PropertiesPanel(session: s, part: _part),
                           ),
                           onLayers: () => _showSheet(
                             (_) => _drafting
@@ -790,8 +811,9 @@ class _DocumentTabs extends StatelessWidget {
 }
 
 class _ToolRail extends StatelessWidget {
-  const _ToolRail({required this.onBox});
+  const _ToolRail({required this.onSketch, required this.onBox});
 
+  final VoidCallback onSketch;
   final VoidCallback onBox;
 
   @override
@@ -804,6 +826,13 @@ class _ToolRail extends StatelessWidget {
         child: Column(
           children: [
             const SizedBox(height: 8),
+            _ToolButton(
+              key: const Key('newSketch'),
+              icon: const Icon(Icons.draw_outlined),
+              label: l.toolSketch,
+              tooltip: l.toolSketchTip,
+              onPressed: onSketch,
+            ),
             _ToolButton(
               key: const Key('addBox'),
               icon: const Icon(Icons.check_box_outline_blank),
@@ -860,6 +889,7 @@ class _PhoneBar extends StatelessWidget {
     required this.onDraw,
     required this.offsetCursor,
     required this.onOffsetCursor,
+    required this.onSketch,
     required this.onBox,
     required this.onObjects,
     required this.onProperties,
@@ -870,6 +900,7 @@ class _PhoneBar extends StatelessWidget {
   final VoidCallback onDraw;
   final bool offsetCursor;
   final VoidCallback onOffsetCursor;
+  final VoidCallback onSketch;
   final VoidCallback onBox;
   final VoidCallback onObjects;
   final VoidCallback onProperties;
@@ -900,7 +931,14 @@ class _PhoneBar extends StatelessWidget {
                 tooltip: l.offsetCursor,
                 onPressed: onOffsetCursor,
               ),
-            ] else
+            ] else ...[
+              _ToolButton(
+                key: const Key('newSketch'),
+                icon: const Icon(Icons.draw_outlined),
+                label: l.toolSketch,
+                tooltip: l.toolSketchTip,
+                onPressed: onSketch,
+              ),
               _ToolButton(
                 key: const Key('addBox'),
                 icon: const Icon(Icons.check_box_outline_blank),
@@ -908,6 +946,7 @@ class _PhoneBar extends StatelessWidget {
                 tooltip: l.toolBoxTip,
                 onPressed: onBox,
               ),
+            ],
             _ToolButton(
               key: const Key('objectsSheet'),
               icon: const Icon(Icons.list),
@@ -1146,7 +1185,7 @@ class _DraftPane extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final plan = session.mode == WorkMode.plan;
-    final empty = [...draftTypes, ...planTypes].every((t) => session.document.list(t).isEmpty);
+    final empty = [...draftTypes, ...planTypes].every((t) => session.here(t).isEmpty);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -1184,7 +1223,13 @@ class _DraftPane extends StatelessWidget {
                       child: Card(
                         child: Padding(
                           padding: const EdgeInsets.all(16),
-                          child: Text(plan ? l.planEmptyHint : l.draftEmptyHint, textAlign: TextAlign.center),
+                          child: Text(
+                            plan
+                                ? l.planEmptyHint
+                                : session.sketch != 0
+                                ? l.sketchEmptyHint
+                                : l.draftEmptyHint,
+                            textAlign: TextAlign.center),
                         ),
                       ),
                     ),

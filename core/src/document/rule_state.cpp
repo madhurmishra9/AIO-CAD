@@ -154,7 +154,8 @@ RuleState analyseGroup(const std::vector<EntityId>& rules, const std::set<Entity
 
 }  // namespace
 
-RuleState RuleStates::analyse(const Document& d, const std::function<bool()>& cancelled) {
+RuleState RuleStates::analyse(const Document& d, const std::function<bool()>& cancelled,
+                              std::optional<EntityId> space) {
   std::lock_guard lock(mutex_);
   if (const uint64_t revision = d.revision(); !d.anythingAttached() && d.revision() == revision) {
     groups_.clear();
@@ -170,9 +171,12 @@ RuleState RuleStates::analyse(const Document& d, const std::function<bool()>& ca
   for (const Entity& e : now.entities()) {
     if (!e.props.count("anchors")) continue;
     if (e.type == "hatch") {
+      if (space && spaceOf(e) != *space) continue;
       const Points& v = std::get<Points>(e.props.at("vertices"));
       if (hatchState(e, view.find) == HatchState::Open) out.glyphs.push_back({e.id, "open", {v[0].x, v[0].y}});
     } else if (isRule(e)) {
+      // What a rule joins is in one place.
+      if (space && spaceOf(*view.find(anchorsOf(e).at(0).id)) != *space) continue;
       rules.push_back(e.id);
     }
   }
