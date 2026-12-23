@@ -61,7 +61,7 @@ jobs:
           cmake --build build/part-fuzz --target aiocad_part_fuzz
           mkdir -p part-fuzz-work linux-part-fuzz
           build/part-fuzz/fuzz/aiocad_part_fuzz -runs=0 core/fuzz/corpus/part
-          build/part-fuzz/fuzz/aiocad_part_fuzz -seed=1 -len_control=0 -max_len=400 -timeout=60 -max_total_time=90 \
+          build/part-fuzz/fuzz/aiocad_part_fuzz -seed=1 -len_control=0 -max_len=400 -timeout=60 -runs=120 \
             -artifact_prefix=linux-part-fuzz/ part-fuzz-work core/fuzz/corpus/part
       - uses: actions/upload-artifact@v4
         if: failure()
