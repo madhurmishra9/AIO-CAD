@@ -5,9 +5,10 @@
 import 'dart:io';
 
 import 'package:aio_cad/main.dart';
+import 'package:aio_cad/src/draft/draft_view.dart';
+import 'package:aio_cad/src/draft/tools.dart';
 import 'package:aio_cad/src/model/session.dart';
 import 'package:aio_cad/src/model/units.dart';
-import 'package:aio_cad/src/plan/plan_tools.dart' show variableNamed;
 import 'package:aio_cad/src/plan/preview_3d.dart';
 import 'package:aio_cad/src/ui/pdf_ui.dart';
 import 'package:aio_cad/l10n/app_localizations.dart';
@@ -862,6 +863,18 @@ void main() {
     await settle(tester);
     expect(s.document.list('constraint'), [rule]);
     expect(find.textContaining('parallel (on #$a and #$b)'), findsOneWidget);
+
+    // While a tool runs, a click on the chip is one on the drawing under it.
+    final selected = s.selection;
+    final draft = tester.widget<DraftViewport>(find.byType(DraftViewport)).draft;
+    draft.start(DraftToolKind.line);
+    await settle(tester);
+    expect(find.byKey(const Key('rulesChip')), findsOneWidget);
+    expect(find.byKey(const Key('rulesChip')).hitTestable(), findsNothing);
+    draft.escape();
+    s.selection = selected;
+    await settle(tester);
+    expect(find.byKey(const Key('rulesChip')).hitTestable(), findsOneWidget);
 
     // The chip selects what can move; hiding takes the glyphs away.
     s.selection = const [];

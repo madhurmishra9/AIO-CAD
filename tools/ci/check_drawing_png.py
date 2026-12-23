@@ -3,7 +3,7 @@
 """Checks that a screenshot shows a drawing: line work in the central region of the screen.
 
 Usage: check_drawing_png.py SCREEN.png [--min-fraction 0.003] [--min-columns 0.3]
-                            [--region X0,Y0,X1,Y1] [--shaded]
+                            [--region X0,Y0,X1,Y1] [--shaded | --colour RRGGBB]
 Exit 0 if a drawing is visible, 1 if not, 2 on a bad file. Standard library only (CI has no
 Pillow); the PNG reader is check_cube_png.py's.
 
@@ -16,7 +16,8 @@ so a blank view, a frame drawn wrongly as one flat colour, or a stray label does
 for a 3D view instead: surfaces, every pixel that differs from the background by more than 60 (in
 a light or a dark theme), which a 3D view covers much more of than line work does. With
 --min-fraction 0.15 a plan's 2D drawing (about 0.1: thin lines, a little poché) fails, its 3D
-preview (about 0.28) passes.
+preview (about 0.28) passes. --colour counts only pixels near one colour: how fully constrained
+geometry is drawn, say.
 """
 import collections
 import importlib.util
@@ -38,7 +39,7 @@ def main(argv):
         print(__doc__)
         return 2
     min_fraction, min_columns = 0.003, 0.3
-    region_box, shaded = (0.25, 0.3, 0.75, 0.8), False
+    region_box, shaded, colour = (0.25, 0.3, 0.75, 0.8), False, None
     path = args.pop(0)
     while args:
         flag = args.pop(0)
@@ -50,6 +51,9 @@ def main(argv):
             region_box = tuple(float(v) for v in args.pop(0).split(","))
         elif flag == "--shaded":
             shaded = True
+        elif flag == "--colour":
+            rgb = int(args.pop(0), 16)
+            colour = (rgb >> 16, rgb >> 8 & 0xFF, rgb & 0xFF)
         else:
             print(f"unknown option {flag}")
             return 2
@@ -69,8 +73,11 @@ def main(argv):
     ink, columns = 0, set()
     for row in region:
         for x, p in enumerate(row):
-            diff = abs(p[0] - bg[0]) + abs(p[1] - bg[1]) + abs(p[2] - bg[2])
-            if diff > (60 if shaded else 250):
+            if colour:
+                hit = sum(abs(a - b) for a, b in zip(p, colour)) < 60
+            else:
+                hit = sum(abs(a - b) for a, b in zip(p, bg)) > (60 if shaded else 250)
+            if hit:
                 ink += 1
                 columns.add(x)
     total = (x1 - x0) * (y1 - y0)

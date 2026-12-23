@@ -1006,7 +1006,10 @@ void main() {
       // Two points instead of a line; what the drawing keeps already is refused.
       d.submit('gch');
       d.submit('Points');
+      d.tool!.hovered = ln;
+      expect(d.tool!.preview(const Point2(0, 0)).single, isA<PreviewMark>()); // where it would pick
       pick(ln, 0, 0);
+      expect(d.tool!.preview(const Point2(0, 0)).single, isA<PreviewMark>());
       pick(circle, 200, 0);
       expect(last(), [Anchor(ln, 'start'), Anchor(circle, 'centre')]);
       final n = all('constraint').length;

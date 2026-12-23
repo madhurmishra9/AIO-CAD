@@ -139,10 +139,12 @@ class RuleTool extends DraftTool {
     ];
   }
 
+  static final _side = RegExp(r'^s\d'); // not "start"
+
   /// A mark on a point; a polyline's segment is drawn over (whole objects light up themselves).
   List<Preview> _show(Anchor a) {
     if (!doc.exists(a.id)) return const [];
-    if (a.part.startsWith('s')) {
+    if (_side.hasMatch(a.part)) {
       final v = doc.getPoints(a.id, 'vertices');
       final i = int.parse(a.part.substring(1));
       final p = v[i], q = v[(i + 1) % v.length];

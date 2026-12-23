@@ -363,7 +363,7 @@ class ConstraintStateChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: monitor,
+      listenable: Listenable.merge([monitor, draft]),
       builder: (context, _) {
         final s = monitor.state;
         if (!monitor.active) return const SizedBox.shrink();
@@ -376,7 +376,9 @@ class ConstraintStateChip extends StatelessWidget {
             : s.dof == 0 && s.free.isEmpty
             ? (fullColour, Icons.check_circle_outline, l.rulesFull, l.rulesFullTip, const <int>{})
             : (freeColour, Icons.open_with, l.rulesDof(s.dof), l.rulesDofTip(s.dof), s.free);
-        return Material(
+        // Fit view can put a corner of the drawing under it: a tool's clicks go through.
+        final through = draft.tool != null || draft.hotGrip != null || draft.box != null;
+        final chip = Material(
           color: theme.colorScheme.surfaceContainerHigh,
           elevation: 1,
           borderRadius: BorderRadius.circular(16),
@@ -411,6 +413,10 @@ class ConstraintStateChip extends StatelessWidget {
               ),
             ],
           ),
+        );
+        return IgnorePointer(
+          ignoring: through,
+          child: Opacity(opacity: through ? 0.6 : 1, child: chip),
         );
       },
     );

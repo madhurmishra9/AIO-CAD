@@ -57,28 +57,29 @@ for attempt in 1 2; do
   adb -s "$DEV" shell am force-stop "$APP_ID" || true
 done
 
-# The plan flow holds the screen at its 2D plan and its 3D preview, with the view's name in a file
+# The plan flow holds the screen at its 2D plan and its 3D preview (the constraint flow at its
+# constrained box), with the view's name in a file
 # `aiocad_shot` in its test folder, until that file is gone. The watcher takes the screenshot, then
 # deletes the file. (`flutter test` relays the device's printed output only when the test ends.) The
 # test's folder is under the app's own storage, readable with run-as since this build is debuggable,
 # or under /data/local/tmp.
-: > "$OUT/emulator-plan-test.log"
-shot_watch() {
+shot_watch() {  # shot_watch PREFIX LOG
   local name
   while :; do
     name="$(adb -s "$DEV" shell "find /data/local/tmp -name aiocad_shot -exec cat {} + 2>/dev/null; \
       run-as $APP_ID find . -name aiocad_shot -exec cat {} + 2>/dev/null" < /dev/null 2>/dev/null | tr -cd 'a-z0-9')"
     if [[ -n "$name" ]]; then
-      adb -s "$DEV" exec-out screencap -p > "$OUT/plan-$name.png" || true
-      echo "== screenshot plan-$name.png" | tee -a "$OUT/emulator-plan-test.log"
+      adb -s "$DEV" exec-out screencap -p > "$OUT/$1$name.png" || true
+      echo "== screenshot $1$name.png" | tee -a "$2"
       adb -s "$DEV" shell "find /data/local/tmp -name aiocad_shot -delete 2>/dev/null; \
         run-as $APP_ID find . -name aiocad_shot -delete 2>/dev/null" < /dev/null > /dev/null 2>&1 || true
     fi
     sleep 0.5
   done
 }
-rm -f "$OUT"/plan-*.png
-shot_watch &
+rm -f "$OUT"/plan-*.png "$OUT/constraints.png"
+: > "$OUT/emulator-plan-test.log"
+shot_watch plan- "$OUT/emulator-plan-test.log" &
 shot_watcher=$!
 plan_rc=1
 for attempt in 1 2; do
@@ -87,6 +88,20 @@ for attempt in 1 2; do
     --dart-define=AIOCAD_SCREENSHOTS=true 2>&1 | tee -a "$OUT/emulator-plan-test.log"
   plan_rc=${PIPESTATUS[0]}
   [[ "$plan_rc" == 0 ]] && break
+  adb -s "$DEV" shell am force-stop "$APP_ID" || true
+done
+kill "$shot_watcher" 2>/dev/null || true
+
+: > "$OUT/emulator-constraint-test.log"
+shot_watch "" "$OUT/emulator-constraint-test.log" &
+shot_watcher=$!
+rules_rc=1
+for attempt in 1 2; do
+  echo "== constraint flow test, attempt $attempt" | tee -a "$OUT/emulator-constraint-test.log"
+  timeout -k 30 900 flutter test integration_test/constraint_flow_test.dart -d "$DEV" --timeout 10m \
+    --dart-define=AIOCAD_SCREENSHOTS=true 2>&1 | tee -a "$OUT/emulator-constraint-test.log"
+  rules_rc=${PIPESTATUS[0]}
+  [[ "$rules_rc" == 0 ]] && break
   adb -s "$DEV" shell am force-stop "$APP_ID" || true
 done
 kill "$shot_watcher" 2>/dev/null || true
@@ -188,6 +203,11 @@ kill_rc=$?
     echo "plan-2d.png and plan-3d.png are the same image"; rc3=1
   fi
   echo "plan-3d: exit $rc3"
+  echo "constraint flow test exit code: $rules_rc"
+  # The constrained box, in the colour of what can't move.
+  python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/constraints.png" \
+    --region 0.05,0.15,0.95,0.8 --colour 1F9D55 --min-fraction 0.001 --min-columns 0.3
+  echo "constraints: exit $?"
   echo "kill test exit code: $kill_rc"
   for name in "${VARIANTS[@]}"; do
     python3 -I "$ROOT/tools/ci/check_cube_png.py" "$OUT/screen-$name.png"
@@ -198,6 +218,7 @@ kill_rc=$?
 default_rc=$(sed -n 's/^default: exit //p' "$OUT/summary.txt")
 plan2d_rc=$(sed -n 's/^plan-2d: exit //p' "$OUT/summary.txt")
 plan3d_rc=$(sed -n 's/^plan-3d: exit //p' "$OUT/summary.txt")
+constraints_rc=$(sed -n 's/^constraints: exit //p' "$OUT/summary.txt")
 
 [[ "$test_rc" == 0 && "$flow_rc" == 0 && "$draft_rc" == 0 && "$plan_rc" == 0 && "$kill_rc" == 0 && "$default_rc" == 0 \
-   && "$plan2d_rc" == 0 && "$plan3d_rc" == 0 ]]
+   && "$plan2d_rc" == 0 && "$plan3d_rc" == 0 && "$rules_rc" == 0 && "$constraints_rc" == 0 ]]

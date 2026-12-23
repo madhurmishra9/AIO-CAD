@@ -129,9 +129,17 @@ jobs:
           xvfb-run -a flutter test integration_test/plan_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
           VK_ICD_FILENAMES=/nonexistent/icd.json VK_DRIVER_FILES=/nonexistent/icd.json \
             xvfb-run -a flutter test integration_test/plan_flow_test.dart -d linux --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+      - name: Linux constraint flow (desktop, phone, and no Vulkan driver)
+        working-directory: app
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          xvfb-run -a flutter test integration_test/constraint_flow_test.dart -d linux
+          xvfb-run -a flutter test integration_test/constraint_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
+          VK_ICD_FILENAMES=/nonexistent/icd.json VK_DRIVER_FILES=/nonexistent/icd.json \
+            xvfb-run -a flutter test integration_test/constraint_flow_test.dart -d linux --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
       - name: Linux C++ runtime check (engine errors are reported, not fatal)
         run: tools/ci/linux_runtime_check.sh app/build/linux/x64/release/bundle linux-evidence
-      - name: Linux app screenshot check (a box, orbit changes it; a drawing; a plan in 2D and in 3D)
+      - name: Linux app screenshot check (a box, orbit changes it; a drawing; its constraints; a plan in 2D and in 3D)
         run: tools/ci/linux_screenshot_check.sh app/build/linux/x64/release/bundle linux-evidence
       - name: Linux kill test (kill -9 after the autosave, restart, recover)
         run: tools/ci/linux_kill_test.sh app/build/linux/x64/release/bundle linux-evidence
@@ -186,14 +194,14 @@ jobs:
             -DAIOCAD_SANITIZE=thread
           cmake --build build/tsan
           ctest --test-dir build/tsan --output-on-failure
-      - name: Fuzz the .aiocad loader, JSON, expressions, DXF import and its references, DWG import, the plan engine and hatch regions (1 min each)
+      - name: Fuzz the .aiocad loader, JSON, expressions, DXF import and its references, DWG import, the plan engine, hatch regions and constraints (1 min each)
         env: { CC: clang, CXX: clang++ }
         run: |
           cmake -S core -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DAIOCAD_MODEL_ONLY=ON \
             -DAIOCAD_BUILD_TESTS=OFF -DAIOCAD_FUZZ=ON -DAIOCAD_SANITIZE=address,undefined
           cmake --build build/fuzz
           mkdir -p fuzz-out
-          for t in load json expr dxf dxf_refs dwg plan region; do
+          for t in load json expr dxf dxf_refs dwg plan region rules; do
             mkdir -p "fuzz-work/$t"
             seeds="core/fuzz/corpus/$t"; len=65536
             case "$t" in dxf*) seeds=tests/fixtures/dxf; len=262144 ;; dwg) seeds=tests/fixtures/dwg; len=262144 ;; esac
@@ -310,7 +318,7 @@ jobs:
         # on macOS as "no tests ran" (exit 79) too.
         run: |
           rc=0
-          for t in cube_test document_flow_test draft_flow_test plan_flow_test; do
+          for t in cube_test document_flow_test draft_flow_test plan_flow_test constraint_flow_test; do
             flutter drive --driver=test_driver/integration_test.dart --target=integration_test/$t.dart -d macos \
               || { rc=1; echo "::error::$t failed on macOS"; }
           done
@@ -348,7 +356,7 @@ jobs:
             kill "$watchdog" 2>/dev/null || true
             return "$r"
           }
-          for t in document_flow_test draft_flow_test plan_flow_test cube_test; do
+          for t in document_flow_test draft_flow_test plan_flow_test constraint_flow_test cube_test; do
             drive "$t" && continue
             if [ -f "$RUNNER_TEMP/drive_timeout" ]; then
               echo "::warning::$t timed out on the iOS simulator; trying once more"
@@ -413,3 +421,4 @@ jobs:
           flutter test integration_test/document_flow_test.dart -d windows
           flutter test integration_test/draft_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
           flutter test integration_test/plan_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+          flutter test integration_test/constraint_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
