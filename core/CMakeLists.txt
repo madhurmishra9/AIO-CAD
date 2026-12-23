@@ -114,6 +114,13 @@ configure_file("${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp.tmp"
   "${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp" COPYONLY)
 
 include(PlaneGCS)
+# The constraint solver (ADR-008): the only code that sees PlaneGCS.
+add_library(aiocad_solver STATIC src/solver/sketch.cpp src/solver/rules.cpp)
+target_link_libraries(aiocad_solver PUBLIC aiocad_geom2d PRIVATE aiocad_planegcs)
+target_include_directories(aiocad_solver PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+if(MSVC)
+  target_compile_options(aiocad_solver PRIVATE /bigobj)
+endif()
 
 # 2D drawing: entities as styled strokes and wide-line meshes (no Filament; render/ draws them).
 add_library(aiocad_draw2d STATIC

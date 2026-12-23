@@ -51,11 +51,13 @@ jobs:
           cmake --build build/core
           ctest --test-dir build/core --output-on-failure
           build/core/tests/model/aiocad_model_tests --gtest_filter=Dwg.Corpus | grep '\[ corpus \]' | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Benchmarks, 50k-entity draft (lavapipe, a CPU rasteriser) and a 200-wall plan (recorded in the job summary)
+      - name: Benchmarks, 50k-entity draft (lavapipe, a CPU rasteriser), a 200-wall plan and the constraint solver (recorded in the job summary)
         run: |
           build/core/tests/aiocad_core_tests --gtest_filter=RenderDraft.FiftyThousandEntities \
             | grep '\[ benchmark \]' | tee -a "$GITHUB_STEP_SUMMARY"
           build/core/tests/model/aiocad_model_tests --gtest_filter=PlanAreas.TwoHundredWallsBuildQuickly \
+            | grep '\[ benchmark \]' | tee -a "$GITHUB_STEP_SUMMARY"
+          build/core/tests/model/aiocad_model_tests --gtest_filter='SolverBenchmark.*' \
             | grep '\[ benchmark \]' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: DXF exports read back by an independent reader (ezdxf audit)
         run: |
