@@ -142,6 +142,8 @@ const char* filamentVersion() { return AIOCAD_FILAMENT_VERSION; }
 
 // ----------------------------------------------------------------------------- Impl
 
+constexpr double kFov = 35.0;  // of the orbit camera, vertical, degrees
+
 struct Viewport::Impl {
   Engine* engine = nullptr;
   Renderer* renderer = nullptr;
@@ -151,7 +153,6 @@ struct Viewport::Impl {
   SwapChain* swapChain = nullptr;
   Material* litMat = nullptr;
   Material* edgeMat = nullptr;
-  MaterialInstance* edgeMi = nullptr;
   MaterialInstance* unlitMi = nullptr;  // diagnostics: items drawn unlit (debug.aiocad.lit=0)
   IndirectLight* ibl = nullptr;
   ColorGrading* grading = nullptr;
@@ -160,6 +161,9 @@ struct Viewport::Impl {
   Material* lineMat = nullptr;
   Material* fillMat = nullptr;
   Material* glassMat = nullptr;  // null on GLES: glass drawn opaque
+  Material* edge3Mat = nullptr;
+  Material* tintMat = nullptr;
+  bool dimmed = false;
   float pixelRatio = 1;
 
   // 2D plan view (Draft mode).
@@ -197,6 +201,8 @@ struct Viewport::Impl {
     VertexBuffer* edgeVb = nullptr;
     IndexBuffer* edgeIb = nullptr;
     MaterialInstance* mi = nullptr;
+    MaterialInstance* edgeMi = nullptr;
+    ItemStyle style;
     bool glass = false;  // mi is a glass instance
     bool inScene = false;  // visible and in 3D mode: 3D items aren't drawn in the 2D view
     Box bounds;
@@ -211,6 +217,7 @@ struct Viewport::Impl {
 
   // Orbit camera (Z up).
   float3 target{0, 0, 0};
+  float3 centre{0, 0, 0};  // of what was framed
   float radius = 1.f;
   double yaw = -55.0, pitch = 28.0, distance = 3.0;
   // The 3D camera is where fitAll() put it: a new size frames the scene again (the first fit can
@@ -260,6 +267,12 @@ struct Viewport::Impl {
     }
   }
 
+  // Up for a camera that looks this way (radians). Exact: given just "Z is up", Filament picks
+  // another direction when looking almost straight up or down.
+  static double3 upAt(double yaw, double pitch) {
+    return {-std::sin(pitch) * std::cos(yaw), -std::sin(pitch) * std::sin(yaw), std::cos(pitch)};
+  }
+
   void updateCamera() {
     if (mode2d) {
       mmPerPx = std::clamp(mmPerPx, 1e-6, 1e7);
@@ -274,18 +287,21 @@ struct Viewport::Impl {
     if (walk) {
       const double wy = walkYaw * kPi / 180.0, wp = walkPitch * kPi / 180.0;
       const double3 look{std::cos(wp) * std::cos(wy), std::cos(wp) * std::sin(wy), std::sin(wp)};
-      camera->lookAt(walkEye, walkEye + look, double3{0, 0, 1});
+      camera->lookAt(walkEye, walkEye + look, upAt(wy, wp));
       camera->setProjection(55.0, aspectW, 20.0, 5e5, Camera::Fov::VERTICAL);  // mm: 2 cm to 500 m
+      if (owner) owner->publishCamera(*this, {walkEye.x, walkEye.y, walkEye.z}, wy, wp, 55.0);
       return;
     }
     const double y = yaw * kPi / 180.0, p = pitch * kPi / 180.0;
     const double3 dir{std::cos(p) * std::cos(y), std::cos(p) * std::sin(y), std::sin(p)};
     const double3 t{target.x, target.y, target.z};
     const double3 eye = t + dir * distance;
-    camera->lookAt(eye, t, double3{0, 0, 1});
-    const double aspect = double(width) / double(std::max(1u, height));
-    const double nearP = std::max(0.01, distance - radius * 4.0);
-    camera->setProjection(35.0, aspect, nearP, distance + radius * 4.0, Camera::Fov::VERTICAL);
+    camera->lookAt(eye, t, upAt(y + kPi, -p));
+    const double toCentre = length(eye - double3{centre.x, centre.y, centre.z});
+    const double farP = toCentre + radius * 4.0;
+    const double nearP = std::max({0.01, farP * 1e-4, toCentre - radius * 4.0});
+    camera->setProjection(kFov, aspectW, nearP, farP, Camera::Fov::VERTICAL);
+    if (owner) owner->publishCamera(*this, {eye.x, eye.y, eye.z}, y + kPi, -p, kFov);
   }
   static float srgbToLinear(float c) {
     c = std::clamp(c, 0.0f, 1.0f);
@@ -293,8 +309,13 @@ struct Viewport::Impl {
   }
 
   void applyStyle(Item& it, const ItemStyle& st) {
+    it.style = st;
     float3 lin{srgbToLinear(st.rgb[0]), srgbToLinear(st.rgb[1]), srgbToLinear(st.rgb[2])};
-    if (it.glass) {
+    const auto fade = [&](float3 c, float by) { return dimmed && !st.overlay ? c * (1 - by) + float3{0.70f} * by : c; };
+    lin = fade(lin, 0.55f);
+    if (st.overlay) {
+      it.mi->setParameter("color", float4{lin, std::clamp(st.alpha, 0.0f, 1.0f)});
+    } else if (it.glass) {
       const float a = std::clamp(st.alpha, 0.0f, 1.0f);
       it.mi->setParameter("baseColor", float4{lin * a, a});  // premultiplied
     } else {
@@ -302,6 +323,9 @@ struct Viewport::Impl {
       if (st.alpha < 1.0f) lin = lin * 0.5f + float3{0.5f};
       it.mi->setParameter(unlitMi ? "color" : "baseColor", lin);
     }
+    const float3 e{srgbToLinear(st.edgeRgb[0]), srgbToLinear(st.edgeRgb[1]), srgbToLinear(st.edgeRgb[2])};
+    it.edgeMi->setParameter("color", float4{fade(e, 0.5f), 1.0f});
+    it.edgeMi->setParameter("halfWidth", st.edgeWidthPx * pixelRatio / 2);
     it.visible = st.visible;
     placeItem(it);
   }
@@ -333,6 +357,7 @@ struct Viewport::Impl {
     if (it.edgeVb) engine->destroy(it.edgeVb), it.edgeVb = nullptr;
     if (it.edgeIb) engine->destroy(it.edgeIb), it.edgeIb = nullptr;
     if (it.mi) engine->destroy(it.mi), it.mi = nullptr;
+    if (it.edgeMi) engine->destroy(it.edgeMi), it.edgeMi = nullptr;
   }
 
   // ------------------------------------------------------------- 2D lines
@@ -572,16 +597,17 @@ struct Viewport::Impl {
   void setItem(uint64_t key, geom::Mesh&& m, const ItemStyle& style) {
     removeItem(key);
     Item it;  // applyStyle puts its entities in the scene
-    it.glass = style.alpha < 1.0f && glassMat && !unlitMi;
-    it.mi = it.glass ? glassMat->createInstance() : unlitMi ? edgeMat->createInstance() : litMat->createInstance();
-    it.mi->setPolygonOffset(1.0f, 1.0f);  // keep faces behind their edges
+    it.glass = !style.overlay && style.alpha < 1.0f && glassMat && !unlitMi;
+    it.mi = (style.overlay ? tintMat : it.glass ? glassMat : unlitMi ? edgeMat : litMat)->createInstance();
+    if (!style.overlay) it.mi->setPolygonOffset(1.0f, 1.0f);  // keep faces behind what lies on them
+    it.edgeMi = edge3Mat->createInstance();
     const size_t nv = m.positions.size() / 3;
     auto& em = utils::EntityManager::get();
     const float3 bmin{m.boundsMin[0], m.boundsMin[1], m.boundsMin[2]};
     const float3 bmax{m.boundsMax[0], m.boundsMax[1], m.boundsMax[2]};
     const Box aabb = Box().set(bmin, bmax);
     it.bounds = aabb;
-    it.hasBounds = nv > 0;
+    it.hasBounds = !style.overlay && (nv > 0 || !m.edgePositions.empty());
 
     if (nv > 0) {
       // Tangent frames from normals (required by lit materials).
@@ -625,31 +651,46 @@ struct Viewport::Impl {
           .build(*engine, it.part);
     }
 
-    const size_t ne = m.edgePositions.size() / 3;
-    if (ne >= 2) {
-      auto* epos = new std::vector<float>(std::move(m.edgePositions));
-      auto* eidx = new std::vector<uint32_t>(ne);
-      for (uint32_t k = 0; k < ne; ++k) (*eidx)[k] = k;
+    const size_t segments = style.edgeWidthPx > 0 ? m.edgePositions.size() / 6 : 0;
+    if (segments > 0) {
+      struct V {
+        float at[3], other[3], side;
+      };
+      auto* verts = new std::vector<V>;
+      auto* eidx = new std::vector<uint32_t>;
+      verts->reserve(4 * segments);
+      eidx->reserve(6 * segments);
+      for (size_t k = 0; k < segments; ++k) {
+        const float *a = &m.edgePositions[6 * k], *b = a + 3;
+        const uint32_t v = uint32_t(verts->size());
+        verts->push_back({{a[0], a[1], a[2]}, {b[0], b[1], b[2]}, 1});
+        verts->push_back({{a[0], a[1], a[2]}, {b[0], b[1], b[2]}, -1});
+        verts->push_back({{b[0], b[1], b[2]}, {a[0], a[1], a[2]}, 1});
+        verts->push_back({{b[0], b[1], b[2]}, {a[0], a[1], a[2]}, -1});
+        // Seen from each end the sides are swapped: the quad is 0, 1, 2, 3 around.
+        eidx->insert(eidx->end(), {v, v + 1, v + 2, v, v + 2, v + 3});
+      }
+      const size_t nev = verts->size(), nei = eidx->size();
       it.edgeVb = VertexBuffer::Builder()
-                      .vertexCount(uint32_t(ne))
+                      .vertexCount(uint32_t(nev))
                       .bufferCount(1)
-                      .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
+                      .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3, 0, sizeof(V))
+                      .attribute(VertexAttribute::CUSTOM0, 0, VertexBuffer::AttributeType::FLOAT4, 12, sizeof(V))
                       .build(*engine);
-      it.edgeVb->setBufferAt(*engine, 0,
-                             VertexBuffer::BufferDescriptor(epos->data(), epos->size() * sizeof(float),
-                                                            freeVector<float>, epos));
+      it.edgeVb->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(verts->data(), nev * sizeof(V), freeVector<V>, verts));
       it.edgeIb =
-          IndexBuffer::Builder().indexCount(uint32_t(ne)).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
-      it.edgeIb->setBuffer(*engine, IndexBuffer::BufferDescriptor(eidx->data(), ne * sizeof(uint32_t),
+          IndexBuffer::Builder().indexCount(uint32_t(nei)).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
+      it.edgeIb->setBuffer(*engine, IndexBuffer::BufferDescriptor(eidx->data(), nei * sizeof(uint32_t),
                                                                   freeVector<uint32_t>, eidx));
       it.edges = em.create();
       RenderableManager::Builder(1)
           .boundingBox(aabb)
-          .material(0, edgeMi)
-          .geometry(0, RenderableManager::PrimitiveType::LINES, it.edgeVb, it.edgeIb, 0, ne)
+          .material(0, it.edgeMi)
+          .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, it.edgeVb, it.edgeIb, 0, nei)
           .culling(false)
           .castShadows(false)
           .receiveShadows(false)
+          .priority(style.overlay ? 6 : 5)
           .build(*engine, it.edges);
     }
     applyStyle(it, style);
@@ -712,11 +753,11 @@ struct Viewport::Impl {
       lo = float3{-50, -50, -50};
       hi = float3{50, 50, 50};
     }
-    target = (lo + hi) * 0.5f;
+    centre = target = (lo + hi) * 0.5f;
     radius = std::max(1e-3f, length(hi - lo) * 0.5f);
     // The narrower of the two fields of view (35° vertical) decides: tall, narrow panes too.
     const double aspect = double(width) / double(std::max(1u, height));
-    const double half = std::min(35.0 * kPi / 360.0, std::atan(std::tan(35.0 * kPi / 360.0) * aspect));
+    const double half = std::min(kFov * kPi / 360.0, std::atan(std::tan(kFov * kPi / 360.0) * aspect));
     distance = radius / std::sin(half) * 1.15;
     autoFramed = true;
     updateCamera();
@@ -933,7 +974,15 @@ void Viewport::setMode2D(bool on) {
 void Viewport::pan(float dxPx, float dyPx) {
   if (!std::isfinite(dxPx) || !std::isfinite(dyPx)) throw Error(ErrorKind::InvalidArgument, "pan must be finite");
   post([dxPx, dyPx](Impl& i) {
-    if (!i.mode2d) return;
+    if (!i.mode2d) {
+      if (i.walk) return;
+      const part::Camera c = i.owner->camera();
+      const double mm = i.distance / c.pixelsPerUnit;  // per pixel, where the target is
+      for (int k = 0; k < 3; ++k) i.target[size_t(k)] += float((-dxPx * c.right[k] + dyPx * c.up[k]) * mm);
+      i.autoFramed = false;
+      i.updateCamera();
+      return;
+    }
     // Screen y grows downwards, world y upwards.
     i.cx -= double(dxPx) * i.mmPerPx;
     i.cy += double(dyPx) * i.mmPerPx;
@@ -947,7 +996,18 @@ void Viewport::zoomAt(float factor, float px, float py) {
     throw Error(ErrorKind::InvalidArgument, "zoom factor must be > 0 and the point finite");
   }
   post([factor, px, py](Impl& i) {
-    if (!i.mode2d) return;
+    if (!i.mode2d) {
+      // As in 2D, for what is as far away as the target.
+      if (i.walk) return;
+      const part::Camera c = i.owner->camera();
+      const double before = i.distance;
+      i.distance = std::clamp(before * double(factor), double(i.radius) * 0.02, double(i.radius) * 200.0);
+      const double mm = (before - i.distance) / c.pixelsPerUnit, ox = double(px) - i.width / 2.0, oy = i.height / 2.0 - double(py);
+      for (int k = 0; k < 3; ++k) i.target[size_t(k)] += float((ox * c.right[k] + oy * c.up[k]) * mm);
+      i.autoFramed = false;
+      i.updateCamera();
+      return;
+    }
     // The world point under (px, py) stays there.
     const double ox = double(px) - i.width / 2.0, oy = i.height / 2.0 - double(py);
     const double wx = i.cx + ox * i.mmPerPx, wy = i.cy + oy * i.mmPerPx;
@@ -994,6 +1054,48 @@ void Viewport::publishView(Impl& i) {
   if (v.active && viewListener_) viewListener_(v);
 }
 
+void Viewport::publishCamera(Impl& i, const double (&eye)[3], double yaw, double pitch, double fov) {
+  part::Camera c;
+  const double cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pitch), sp = std::sin(pitch);
+  const double fwd[3] = {cp * cy, cp * sy, sp}, right[3] = {sy, -cy, 0}, up[3] = {-sp * cy, -sp * sy, cp};
+  for (int k = 0; k < 3; ++k) {
+    c.eye[k] = eye[k];
+    c.forward[k] = fwd[k];
+    c.right[k] = right[k];
+    c.up[k] = up[k];
+  }
+  c.width = i.width;
+  c.height = i.height;
+  c.pixelsPerUnit = i.height / 2.0 / std::tan(fov * kPi / 360.0);
+  std::lock_guard lock(viewMutex_);
+  c.seq = camera_.seq + 1;
+  camera_ = c;
+}
+
+part::Camera Viewport::camera() const {
+  std::lock_guard lock(viewMutex_);
+  return camera_;
+}
+
+void Viewport::setDimmed(bool on) {
+  post([on](Impl& i) {
+    if (i.dimmed == on) return;
+    i.dimmed = on;
+    for (auto& [k, it] : i.items) i.applyStyle(it, ItemStyle(it.style));
+  });
+  requestFrame();
+}
+
+void Viewport::lookFrom(double yawDeg, double pitchDeg) {
+  if (!std::isfinite(yawDeg) || !std::isfinite(pitchDeg)) throw Error(ErrorKind::InvalidArgument, "angles must be finite");
+  post([=](Impl& i) {
+    i.yaw = std::fmod(yawDeg, 360.0);
+    i.pitch = std::clamp(pitchDeg, -90.0, 90.0);
+    if (!i.mode2d && !i.walk) i.fitAll();
+  });
+  requestFrame();
+}
+
 void Viewport::setGrid(bool on) {
   post([on](Impl& i) {
     i.grid = on;
@@ -1007,6 +1109,7 @@ void Viewport::setPixelRatio(float ratio) {
   post([ratio](Impl& i) {
     i.pixelRatio = ratio;
     for (auto& [k, l] : i.lines) i.applyLineStyle(l, l.style);
+    for (auto& [k, it] : i.items) i.applyStyle(it, ItemStyle(it.style));
     if (i.mode2d) i.updateCamera();
   });
   requestFrame();
@@ -1053,7 +1156,7 @@ void Viewport::endWalk() {
 void Viewport::orbit(float yawDeg, float pitchDeg) {
   post([yawDeg, pitchDeg](Impl& i) {
     i.yaw = std::fmod(i.yaw + yawDeg, 360.0);
-    i.pitch = std::clamp(i.pitch + pitchDeg, -89.0, 89.0);
+    i.pitch = std::clamp(i.pitch + pitchDeg, -90.0, 90.0);
     i.autoFramed = false;
     i.updateCamera();
   });
@@ -1215,14 +1318,14 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
     i.edgeMat = Material::Builder().package(AIOCAD_MAT_CAD_EDGE, AIOCAD_MAT_CAD_EDGE_SIZE).build(*i.engine);
     i.lineMat = Material::Builder().package(AIOCAD_MAT_CAD_LINE, AIOCAD_MAT_CAD_LINE_SIZE).build(*i.engine);
     i.fillMat = Material::Builder().package(AIOCAD_MAT_CAD_FILL, AIOCAD_MAT_CAD_FILL_SIZE).build(*i.engine);
+    i.edge3Mat = Material::Builder().package(AIOCAD_MAT_CAD_EDGE3, AIOCAD_MAT_CAD_EDGE3_SIZE).build(*i.engine);
+    i.tintMat = Material::Builder().package(AIOCAD_MAT_CAD_TINT, AIOCAD_MAT_CAD_TINT_SIZE).build(*i.engine);
     if (i.engine->getBackend() != Engine::Backend::OPENGL) {
       i.glassMat = Material::Builder().package(AIOCAD_MAT_CAD_GLASS, AIOCAD_MAT_CAD_GLASS_SIZE).build(*i.engine);
     }
     // Drawings far from the origin (site coordinates): batch origins in double precision.
     i.engine->getTransformManager().setAccurateTranslationsEnabled(true);
-    if (!i.litMat || !i.edgeMat || !i.lineMat || !i.fillMat) throw Error(ErrorKind::Render, "material package rejected (version mismatch?)");
-    i.edgeMi = i.edgeMat->createInstance();
-    i.edgeMi->setParameter("color", float3{0.05f, 0.07f, 0.10f});
+    if (!i.litMat || !i.edgeMat || !i.lineMat || !i.fillMat || !i.edge3Mat || !i.tintMat) throw Error(ErrorKind::Render, "material package rejected (version mismatch?)");
 #if defined(__ANDROID__)
     if (!debugSwitch("debug.aiocad.lit")) {
       i.unlitMi = i.edgeMat->createInstance();  // marker: items use the unlit material
@@ -1290,11 +1393,12 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
   for (auto& g : i.gridLines) i.destroyLines(g);
   Engine* e = i.engine;
   if (i.swapChain) e->destroy(i.swapChain);
-  e->destroy(i.edgeMi);
   if (i.unlitMi) e->destroy(i.unlitMi);
   e->destroy(i.litMat);
   e->destroy(i.edgeMat);
   e->destroy(i.lineMat);
+  e->destroy(i.edge3Mat);
+  e->destroy(i.tintMat);
   e->destroy(i.fillMat);
   if (i.glassMat) e->destroy(i.glassMat);
   e->destroy(i.ibl);

@@ -4,9 +4,57 @@
 #include <algorithm>
 #include <tuple>
 
+#include <BRep_Builder.hxx>
+#include <TopoDS_Compound.hxx>
+
 #include "geom/mesh.h"
 
 namespace aiocad::part {
+
+namespace {
+
+BodyMesh ofSolid(const Solid& solid, EntityId body) {
+  BodyMesh m;
+  m.mesh = geom::meshShape(solid.shape());
+  std::tie(m.faces, m.edges) = solid.referAll(body);
+  return m;
+}
+
+BodyMesh ofSketch(const SketchState& s, EntityId id) {
+  BodyMesh m;
+  if (!s.areas.areas.empty()) {
+    TopoDS_Compound all;
+    BRep_Builder b;
+    b.MakeCompound(all);
+    for (const auto& a : s.areas.areas) b.Add(all, a.face);
+    m.mesh = geom::meshShape(all);
+    for (size_t i = 0; i < s.areas.areas.size(); ++i) m.faces.push_back(referTo(s.areas, i, id));
+    m.mesh.edgePositions.clear();
+    m.mesh.edgeEnds.clear();
+  }
+  bool any = !m.mesh.positions.empty();
+  const auto put = [&](geom2d::Vec2 p) {
+    const gp_Pnt q = s.frame.at(p);
+    for (int i = 0; i < 3; ++i) {
+      const float x = float(q.Coord(i + 1));
+      m.mesh.edgePositions.push_back(x);
+      m.mesh.boundsMin[i] = any ? std::min(m.mesh.boundsMin[i], x) : x;
+      m.mesh.boundsMax[i] = any ? std::max(m.mesh.boundsMax[i], x) : x;
+    }
+    any = true;
+  };
+  for (const SketchCurve& c : s.curves) {
+    const auto pts = geom2d::tessellate(c.curve, 0.1);
+    for (size_t i = 0; i + 1 < pts.size(); ++i) put(pts[i]), put(pts[i + 1]);
+    m.mesh.edgeEnds.push_back(uint32_t(m.mesh.edgeSegmentCount()));
+    const size_t colon = c.name.find(':');
+    doc::ShapeRef r{"curve", EntityId(std::stoull(c.name.substr(0, colon))), colon == std::string::npos ? "" : c.name.substr(colon + 1), "", {}};
+    m.edges.push_back(std::move(r));
+  }
+  return m;
+}
+
+}  // namespace
 
 Engine::Engine(std::shared_ptr<doc::Document> document) : document_(std::move(document)) {
   token_ = document_->addListener([this](uint64_t, const std::vector<EntityId>& ids) { changed(ids); });
@@ -70,8 +118,14 @@ void Engine::run() {
       const PartPtr p = builder_.build(entities, progress.get());
       auto copy = std::make_shared<PartState>(*p);
       copy->revision = revision;
-      for (const auto& [body, solid] : copy->bodies) copy->meshes[body] = meshOf(body, solid, progress.get());
-      while (meshed_.size() > 2 * copy->bodies.size() + 8) meshed_.pop_back();
+      for (const auto& [body, solid] : copy->bodies) {
+        copy->meshes[body] = meshOf(body, solid, progress.get(), [&, body = body, solid = solid] { return ofSolid(*solid, body); });
+      }
+      for (const StepState& st : copy->steps) {
+        if (!st.sketch) continue;
+        copy->sketches[st.id] = meshOf(st.id, st.sketch, progress.get(), [&] { return ofSketch(*st.sketch, st.id); });
+      }
+      while (meshed_.size() > 2 * (copy->bodies.size() + copy->sketches.size()) + 8) meshed_.pop_back();
       built = std::move(copy);
     } catch (const Error&) {  // cancelled
     } catch (const std::exception&) {  // out of memory: the old solids stay
@@ -91,17 +145,16 @@ void Engine::run() {
   }
 }
 
-BodyMeshPtr Engine::meshOf(EntityId body, const SolidPtr& solid, Progress* progress) {
-  const auto it = std::find_if(meshed_.begin(), meshed_.end(), [&](const Meshed& m) { return m.solid == solid && m.body == body; });
+template <class F>
+BodyMeshPtr Engine::meshOf(EntityId id, std::shared_ptr<const void> source, Progress* progress, F make) {
+  const auto it = std::find_if(meshed_.begin(), meshed_.end(), [&](const Meshed& m) { return m.source == source && m.id == id; });
   if (it != meshed_.end()) {
     std::rotate(meshed_.begin(), it, it + 1);
     return meshed_.front().mesh;
   }
   checkCancel(progress);
-  auto m = std::make_shared<BodyMesh>();
-  m->mesh = geom::meshShape(solid->shape(), {}, nullptr);
-  std::tie(m->faces, m->edges) = solid->referAll(body);
-  meshed_.push_front({solid, body, m});
+  auto m = std::make_shared<BodyMesh>(make());
+  meshed_.push_front({std::move(source), id, m});
   return m;
 }
 

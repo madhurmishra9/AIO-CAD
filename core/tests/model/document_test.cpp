@@ -17,7 +17,7 @@ namespace {
 
 EntityId addBox(Document& d, double w = 10) {
   d.begin("Add box");
-  const EntityId id = d.create("box");
+  const EntityId id = d.create("column");
   d.set(id, "width", w);
   d.commit();
   return id;
@@ -51,12 +51,16 @@ TEST(Document, CreateUsesDefaultsAutoNameAndCurrentLayer) {
   const EntityId a = addBox(d);
   const EntityId b = addBox(d);
   const Entity box = *d.get(a);
-  EXPECT_EQ(box.name, "Box 1");
-  EXPECT_EQ(d.get(b)->name, "Box 2");
+  EXPECT_EQ(box.name, "");  // plan objects have none of their own; bodies and layers do
+  d.begin("bodies");
+  const EntityId one = d.create("body"), two = d.create("body");
+  EXPECT_EQ(d.getPending(one)->name, "Body 1");
+  EXPECT_EQ(d.getPending(two)->name, "Body 2");
+  d.abort();
   EXPECT_DOUBLE_EQ(std::get<double>(box.props.at("width")), 10);
-  EXPECT_DOUBLE_EQ(std::get<double>(box.props.at("depth")), 80);
+  EXPECT_DOUBLE_EQ(std::get<double>(box.props.at("depth")), 300);
   EXPECT_EQ(std::get<Ref>(box.props.at("layer")).id, kDefaultLayer);
-  EXPECT_EQ(d.list("box"), (std::vector<EntityId>{a, b}));
+  EXPECT_EQ(d.list("column"), (std::vector<EntityId>{a, b}));
   EXPECT_EQ(d.revision(), 2u);
   EXPECT_TRUE(d.dirty());
   EXPECT_EQ(d.undoLabel(), "Add box");
@@ -69,7 +73,7 @@ TEST(Document, IdsAreNeverReused) {
   const EntityId b = addBox(d);
   EXPECT_GT(b, a);
   d.begin("aborted");
-  const EntityId c = d.create("box");
+  const EntityId c = d.create("column");
   d.abort();
   EXPECT_GT(addBox(d), c);
 }
@@ -191,7 +195,7 @@ TEST(Document, TransactionRules) {
 TEST(Document, PendingStateIsPrivateUntilCommit) {
   Document d;
   d.begin("add");
-  const EntityId id = d.create("box", "Pending");
+  const EntityId id = d.create("column", "Pending");
   EXPECT_FALSE(d.get(id));
   ASSERT_TRUE(d.getPending(id));
   EXPECT_EQ(d.getPending(id)->name, "Pending");

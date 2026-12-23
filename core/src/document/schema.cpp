@@ -322,21 +322,6 @@ std::vector<TypeSpec> makeTypes() {
                    string("linetype", "continuous", {}, 64),  // schema 2
                    integer("lineweight", -3),                // schema 2; -3: the default weight
                }});
-  // M1 test primitive: an axis-aligned box. Width along X, depth along Y, height along Z (up);
-  // (x, y, z) is its minimum corner. Part mode replaces it in M5.
-  t.push_back({"box",
-               "Box",
-               false,
-               {
-                   length("width", 120.0, true),
-                   length("depth", 80.0, true),
-                   length("height", 40.0, true),
-                   length("x", 0.0),
-                   length("y", 0.0),
-                   length("z", 0.0),
-                   ref("layer", "layer", false),  // Ref{0}: the current layer, filled in on create
-                   colour("colour", 0),
-               }});
 
   // ---- schema 2: 2D drawing entities (ADR-017)
   t.push_back(drawable("point", "Point", {point("position", {0, 0})}, nullptr));

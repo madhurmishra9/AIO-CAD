@@ -4,8 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
-import '../model/units.dart';
 import '../model/workspace.dart';
+import '../part/part_controller.dart';
+import '../part/step_fields.dart';
 import '../plan/plan_panels.dart';
 import 'dialogs.dart';
 import 'draft_panels.dart';
@@ -19,12 +20,14 @@ class SidePanels extends StatelessWidget {
     required this.workspace,
     this.drafting = false,
     this.planning = false,
+    this.part,
   });
 
   final DocumentSession session;
   final Workspace workspace;
   final bool drafting;
   final bool planning;
+  final PartController? part;
 
   @override
   Widget build(BuildContext context) {
@@ -54,7 +57,7 @@ class SidePanels extends StatelessWidget {
           Expanded(
             child: TabBarView(
               children: [
-                if (drafting) DraftPropertiesPanel(session: session) else PropertiesPanel(session: session),
+                if (drafting) DraftPropertiesPanel(session: session) else PropertiesPanel(session: session, part: part),
                 if (drafting) DraftObjectsPanel(session: session) else ObjectsPanel(session: session),
                 LayersPanel(session: session),
                 if (drafting) VariablesPanel(session: session),
@@ -68,21 +71,13 @@ class SidePanels extends StatelessWidget {
   }
 }
 
-String _propLabel(AppLocalizations l, String prop) => switch (prop) {
-  'width' => l.propWidth,
-  'depth' => l.propDepth,
-  'height' => l.propHeight,
-  'x' => l.propX,
-  'y' => l.propY,
-  'z' => l.propZ,
-  _ => prop,
-};
-
-/// The selected object's properties. Each committed field is one undoable edit.
+/// The selected body's properties and the numbers of the steps that made it, or a sketch's. Each
+/// committed field is one undoable edit.
 class PropertiesPanel extends StatelessWidget {
-  const PropertiesPanel({super.key, required this.session});
+  const PropertiesPanel({super.key, required this.session, this.part});
 
   final DocumentSession session;
+  final PartController? part;
 
   @override
   Widget build(BuildContext context) {
@@ -96,14 +91,30 @@ class PropertiesPanel extends StatelessWidget {
       );
     }
     final doc = s.document;
-    final units = s.units;
+    Widget fields(int step) => ListenableBuilder(
+      key: Key('step-$step'),
+      listenable: part ?? s,
+      builder: (context, _) =>
+          doc.exists(step) ? StepFields(session: s, step: step, state: part?.state.step(step)) : const SizedBox(),
+    );
+    final type = doc.entityType(id);
+    if (type != 'body') {
+      return ListView(
+        key: const Key('propertiesPanel'),
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(stepLabel(l, type), style: Theme.of(context).textTheme.labelMedium),
+          if (stepTypes.contains(type)) fields(id),
+        ],
+      );
+    }
     final layer = doc.getRef(id, 'layer').id;
     final own = doc.getColour(id, 'colour');
     return ListView(
       key: const Key('propertiesPanel'),
       padding: const EdgeInsets.all(16),
       children: [
-        Text(l.boxPrimitive, style: Theme.of(context).textTheme.labelMedium),
+        Text(l.typeBody, style: Theme.of(context).textTheme.labelMedium),
         const SizedBox(height: 8),
         ValueField(
           key: Key('prop-name-$id'),
@@ -111,14 +122,6 @@ class PropertiesPanel extends StatelessWidget {
           value: s.nameOf(id),
           onCommit: (v) => s.rename(l.opRename, id, v),
         ),
-        for (final prop in boxLengthProps)
-          LengthField(
-            key: Key('prop-$prop-$id'),
-            label: _propLabel(l, prop),
-            mm: doc.getNumber(id, prop),
-            unit: units,
-            onCommit: (mm) => s.setLength(l.opChange(_propLabel(l, prop)), id, prop, mm),
-          ),
         const SizedBox(height: 8),
         DropdownButtonFormField<int>(
           key: Key('prop-layer-$id'),
@@ -126,7 +129,7 @@ class PropertiesPanel extends StatelessWidget {
           decoration: InputDecoration(labelText: l.propLayer),
           items: [for (final ly in s.layers) DropdownMenuItem(value: ly, child: Text(s.nameOf(ly)))],
           onChanged: (ly) {
-            if (ly != null && ly != layer) _guard(context, () => s.setBoxLayer(l.opLayer, id, ly));
+            if (ly != null && ly != layer) _guard(context, () => s.setLayer(l.opLayer, id, ly));
           },
         ),
         const SizedBox(height: 8),
@@ -141,6 +144,7 @@ class PropertiesPanel extends StatelessWidget {
             if (c != null && c != own && context.mounted) _guard(context, () => s.setColour(l.opColour, id, c));
           },
         ),
+        for (final step in stepsOf(doc, id)) fields(step),
       ],
     );
   }
@@ -151,33 +155,6 @@ void _guard(BuildContext context, void Function() edit) {
     edit();
   } on Object catch (e) {
     showError(context, e);
-  }
-}
-
-/// A length typed in the document's units. Commits on Enter or when focus leaves; shows the
-/// engine's message if it rejects the value (e.g. a width of 0).
-class LengthField extends StatelessWidget {
-  const LengthField({super.key, required this.label, required this.mm, required this.unit, required this.onCommit});
-
-  final String label;
-  final double mm;
-  final String unit;
-  final void Function(double mm) onCommit;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    return ValueField(
-      label: label,
-      value: formatLength(mm, unit),
-      suffix: unitSuffix(unit),
-      numeric: true,
-      onCommit: (text) {
-        final v = parseLength(text, unit);
-        if (v == null) throw FormatException(l.notALength(text));
-        if (formatLength(v, unit) != formatLength(mm, unit)) onCommit(v);
-      },
-    );
   }
 }
 
@@ -290,7 +267,7 @@ class ValueFieldState extends State<ValueField> {
   }
 }
 
-/// The document's objects (boxes in M1). Tap to select.
+/// The document's bodies. Tap to select.
 class ObjectsPanel extends StatelessWidget {
   const ObjectsPanel({super.key, required this.session});
 
@@ -300,14 +277,14 @@ class ObjectsPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final s = session;
-    final boxes = s.boxes;
-    if (boxes.isEmpty) {
+    final bodies = s.bodies;
+    if (bodies.isEmpty) {
       return ListView(padding: const EdgeInsets.all(16), children: [Text(l.noObjects)]);
     }
     return ListView(
       key: const Key('objectsPanel'),
       children: [
-        for (final id in boxes)
+        for (final id in bodies)
           ListTile(
             key: Key('object-$id'),
             selected: id == s.selected,
@@ -325,8 +302,8 @@ class ObjectsPanel extends StatelessWidget {
     );
   }
 
-  static String _layerName(DocumentSession s, int box) {
-    final layer = s.document.getRef(box, 'layer').id;
+  static String _layerName(DocumentSession s, int body) {
+    final layer = s.document.getRef(body, 'layer').id;
     return s.document.exists(layer) ? s.nameOf(layer) : '';
   }
 }

@@ -17,7 +17,8 @@
 #include "draw2d/index.h"
 #include "draw2d/linetypes.h"
 #include "error.h"
-#include "geom/mesh.h"
+#include "geom/mesh_data.h"
+#include "part/pick.h"
 #include "plan/drawing.h"
 #include "plan/mesh.h"
 #include "plan/walk.h"
@@ -26,16 +27,10 @@ namespace aiocad::render {
 
 namespace {
 
-struct BoxShape {
-  double x = 0, y = 0, z = 0, width = 0, depth = 0, height = 0;
-  bool operator==(const BoxShape&) const = default;
-};
-
+// A body or sketch in the viewport.
 struct Shown {
-  BoxShape shape;
+  part::BodyMeshPtr mesh;
   ItemStyle style;
-  uint64_t generation = 0;  // the mesh job whose result is wanted
-  bool meshed = false;      // a mesh for `shape` is in the viewport
 };
 
 double number(const doc::Entity& e, const char* prop) {
@@ -103,6 +98,8 @@ constexpr int kMinLevel = -14, kMaxLevel = 10;  // tolerance 2^level mm
 constexpr uint64_t kSelectionKey = UINT64_MAX - 1, kHoverKey = UINT64_MAX - 2;
 // The plan's 3D preview: one viewport item per surface (walls, glass, ...), after the entities' ids.
 constexpr uint64_t kPlanItemKey = UINT64_MAX - 100;
+// Highlights in 3D.
+constexpr uint64_t kSelectedShapesKey = UINT64_MAX - 201, kHoveredShapesKey = UINT64_MAX - 202;
 
 LineStyle lineStyleOf(const draw2d::BatchKey& key, bool visible, double ltscale) {
   LineStyle st;
@@ -143,13 +140,13 @@ struct DocumentView::State {
   jobs::Pool* pool = nullptr;
 
   std::map<doc::EntityId, Shown> shown;
-  std::map<doc::EntityId, std::shared_ptr<jobs::Job>> meshing;
-  uint64_t nextGeneration = 1;
+  std::shared_ptr<part::Engine> parts;
+  part::PartPtr shownParts;  // the state that was synced last
+  doc::Shapes selectedShapes, hoveredShapes;
   uint64_t syncedRevision = UINT64_MAX;  // revision the last sync read
   bool syncQueued = false;
   bool syncAgain = false;
   bool fitted = false;  // framed since the scene last became non-empty
-  uint64_t failures = 0;
 
   // ---- 2D, under `mutex` unless noted
   draw2d::Scene scene2d;  // sync only (one sync at a time)
@@ -173,7 +170,7 @@ struct DocumentView::State {
   geom2d::Vec2 walkStart;
   DocumentView::Walk walk;
 
-  bool busy() const { return syncQueued || !meshing.empty(); }
+  bool busy() const { return syncQueued; }
 
   bool layerVisible(doc::EntityId layer) const {
     auto it = layerStates.find(layer);
@@ -509,9 +506,12 @@ struct DocumentView::State {
       for (doc::EntityId id : s->doc->list("layer")) {
         if (auto e = s->doc->get(id)) layers.emplace(id, std::move(*e));
       }
-      std::vector<doc::Entity> boxes;
-      for (doc::EntityId id : s->doc->list("box")) {
-        if (auto e = s->doc->get(id)) boxes.push_back(std::move(*e));
+      const part::PartPtr parts = s->parts->state();
+      std::vector<std::pair<doc::Entity, part::BodyMeshPtr>> solids;  // and sketches
+      for (const auto* all : {&parts->meshes, &parts->sketches}) {
+        for (const auto& [id, mesh] : *all) {
+          if (auto e = s->doc->get(id)) solids.emplace_back(std::move(*e), mesh);
+        }
       }
       Update2D update = prepare2d(*s, revision);
 
@@ -524,47 +524,49 @@ struct DocumentView::State {
       }
       apply2d(*s, std::move(update));  // also layer visibility, which needs no redraw
       if (model) show3d(*s, std::move(*model));
-      std::map<doc::EntityId, bool> present;
-      for (const doc::Entity& b : boxes) {
-        present[b.id] = true;
-        const BoxShape shape{number(b, "x"), number(b, "y"), number(b, "z"),
-                             number(b, "width"), number(b, "depth"), number(b, "height")};
+      std::set<doc::EntityId> present;
+      bool changed = parts != s->shownParts;
+      for (const auto& [b, mesh] : solids) {
+        present.insert(b.id);
         ItemStyle style;
-        uint32_t rgba = colourOf(b);
-        auto layer = layers.find(refOf(b, "layer"));
-        if (layer != layers.end()) {
-          if (rgba == 0) rgba = colourOf(layer->second);
-          style.visible = boolOf(layer->second, "visible", true);
+        style.visible = boolOf(b, "visible", true);
+        if (b.type == "sketch") {
+          style.overlay = true;
+          style.alpha = 0.12f;
+          style.rgb[0] = style.edgeRgb[0] = 0.10f;
+          style.rgb[1] = style.edgeRgb[1] = 0.45f;
+          style.rgb[2] = style.edgeRgb[2] = 0.85f;
+          style.edgeWidthPx = 1.6f;
+        } else {
+          uint32_t rgba = colourOf(b);
+          auto layer = layers.find(refOf(b, "layer"));
+          if (layer != layers.end()) {
+            if (rgba == 0) rgba = colourOf(layer->second);
+            style.visible = style.visible && boolOf(layer->second, "visible", true);
+          }
+          if (rgba != 0) {
+            for (int c = 0; c < 3; ++c) style.rgb[c] = float((rgba >> (24 - 8 * c)) & 0xFF) / 255.0f;
+          }
         }
-        if (rgba != 0) {
-          style.rgb[0] = float((rgba >> 24) & 0xFF) / 255.0f;
-          style.rgb[1] = float((rgba >> 16) & 0xFF) / 255.0f;
-          style.rgb[2] = float((rgba >> 8) & 0xFF) / 255.0f;
-        }
-        auto [it, inserted] = s->shown.try_emplace(b.id);
-        Shown& sh = it->second;
-        const bool reshape = inserted || !(sh.shape == shape);
-        sh.style = style;
-        if (reshape) {
-          sh.shape = shape;
-          sh.meshed = false;
-          startMesh(s, b.id, sh);
-        } else if (sh.meshed) {
+        Shown& sh = s->shown[b.id];
+        changed = changed || sh.style.visible != style.visible;
+        if (sh.mesh != mesh) {
+          s->viewport->setItem(b.id, mesh->mesh, style);
+        } else if (!(sh.style == style)) {
           s->viewport->setItemStyle(b.id, style);
         }
+        sh = {mesh, style};
       }
       for (auto it = s->shown.begin(); it != s->shown.end();) {
-        if (present.count(it->first)) {
+        if (present.contains(it->first)) {
           ++it;
           continue;
         }
         s->viewport->removeItem(it->first);
-        if (auto job = s->meshing.find(it->first); job != s->meshing.end()) {
-          job->second->cancel();
-          s->meshing.erase(job);
-        }
         it = s->shown.erase(it);
       }
+      s->shownParts = parts;
+      if (changed) highlightShapes(*s);
       if (s->shown.empty() && s->drawn.empty()) s->fitted = false;
       s->syncedRevision = revision;
       if (s->syncAgain) {
@@ -596,45 +598,71 @@ struct DocumentView::State {
   }
 
   // Under the lock.
-  static void startMesh(const std::shared_ptr<State>& s, doc::EntityId id, Shown& sh) {
-    if (auto old = s->meshing.find(id); old != s->meshing.end()) old->second->cancel();
-    const uint64_t gen = sh.generation = s->nextGeneration++;
-    const BoxShape shape = sh.shape;
-    auto result = std::make_shared<geom::Mesh>();
-    std::weak_ptr<State> weak = s;
-    s->meshing[id] = jobs::Job::start(
-        [shape, result](Progress& p) {
-          *result = geom::meshShape(geom::makeBoxAt(shape.x, shape.y, shape.z, shape.width, shape.depth, shape.height),
-                                    {}, &p);
-        },
-        [weak, id, gen, result](jobs::Job& job) {
-          auto st = weak.lock();
-          if (!st) return;
-          std::lock_guard lock(st->mutex);
-          auto running = st->meshing.find(id);
-          auto sh = st->shown.find(id);
-          const bool current = sh != st->shown.end() && sh->second.generation == gen;
-          if (current && running != st->meshing.end()) st->meshing.erase(running);
-          if (!st->viewport || !current) {
-            maybeSettle(*st);
-            return;
+  static void highlightShapes(State& s) {
+    const auto build = [&](uint64_t key, const doc::Shapes& refs, float alpha, float width) {
+      geom::Mesh m;
+      const auto grow = [&](const float* p) {
+        for (int k = 0; k < 3; ++k) {
+          const bool first = m.positions.empty() && m.edgePositions.empty();
+          m.boundsMin[k] = first ? p[k] : std::min(m.boundsMin[k], p[k]);
+          m.boundsMax[k] = first ? p[k] : std::max(m.boundsMax[k], p[k]);
+        }
+      };
+      const auto face = [&](const geom::Mesh& from, size_t f) {
+        for (uint32_t t = f ? from.faceEnds[f - 1] : 0; t < from.faceEnds[f]; ++t) {
+          for (uint32_t c = 0; c < 3; ++c) {
+            const size_t v = 3 * size_t(from.indices[3 * t + c]);
+            grow(&from.positions[v]);
+            m.indices.push_back(uint32_t(m.positions.size() / 3));
+            m.positions.insert(m.positions.end(), &from.positions[v], &from.positions[v] + 3);
+            m.normals.insert(m.normals.end(), &from.normals[v], &from.normals[v] + 3);
           }
-          if (job.error()) {
-            try {
-              std::rethrow_exception(job.error());
-            } catch (const Error& e) {
-              if (e.kind() != ErrorKind::Cancelled) ++st->failures;
-            } catch (...) {
-              ++st->failures;
+        }
+      };
+      const auto edge = [&](const geom::Mesh& from, size_t e) {
+        const size_t a = 6 * size_t(e ? from.edgeEnds[e - 1] : 0), b = 6 * size_t(from.edgeEnds[e]);
+        for (size_t i = a; i < b; i += 3) grow(&from.edgePositions[i]);
+        m.edgePositions.insert(m.edgePositions.end(), from.edgePositions.begin() + ptrdiff_t(a), from.edgePositions.begin() + ptrdiff_t(b));
+      };
+      // A face is outlined by the edges named after it.
+      const auto outline = [&](const part::BodyMesh& mesh, const std::string& name) {
+        for (size_t e = 0; e < mesh.edges.size(); ++e) {
+          const std::string& n = mesh.edges[e].name;
+          if (n == name || n.starts_with(name + "&") || n.ends_with("&" + name)) edge(mesh.mesh, e);
+        }
+      };
+      for (const auto& ref : refs) {
+        for (const auto& [id, sh] : s.shown) {
+          if (!sh.style.visible) continue;
+          if (ref.kind == "body" || ref.kind == "sketch") {
+            if (ref.of != id) continue;
+            for (size_t f = 0; f < sh.mesh->mesh.faceEnds.size(); ++f) face(sh.mesh->mesh, f);
+            for (size_t e = 0; e < sh.mesh->mesh.edgeEnds.size(); ++e) edge(sh.mesh->mesh, e);
+          } else if (const int i = part::indexOf(*sh.mesh, ref); i >= 0) {
+            if (ref.kind == "edge" || ref.kind == "curve") {
+              edge(sh.mesh->mesh, size_t(i));
+            } else {
+              face(sh.mesh->mesh, size_t(i));
+              if (ref.kind == "face") outline(*sh.mesh, ref.name);
             }
-            st->viewport->removeItem(id);
-          } else {
-            st->viewport->setItem(id, std::move(*result), sh->second.style);
-            sh->second.meshed = true;
           }
-          maybeSettle(*st);
-        },
-        *s->pool);
+        }
+      }
+      if (m.positions.empty() && m.edgePositions.empty()) {
+        s.viewport->removeItem(key);
+        return;
+      }
+      ItemStyle st;
+      st.overlay = true;
+      st.alpha = alpha;
+      st.rgb[0] = st.edgeRgb[0] = 1.0f;  // orange: no layer's default, and clear of the sketches' blue
+      st.rgb[1] = st.edgeRgb[1] = 0.55f;
+      st.rgb[2] = st.edgeRgb[2] = 0.05f;
+      st.edgeWidthPx = width;
+      s.viewport->setItem(key, std::move(m), st);
+    };
+    build(kSelectedShapesKey, s.selectedShapes, 0.45f, 3.5f);
+    build(kHoveredShapesKey, s.hoveredShapes, 0.22f, 3.0f);
   }
 
   // Under the lock: frame the scene once the first complete picture is in, and wake waiters.
@@ -650,15 +678,20 @@ struct DocumentView::State {
   }
 };
 
-DocumentView::DocumentView(Viewport& viewport, std::shared_ptr<doc::Document> doc, jobs::Pool& pool)
+DocumentView::DocumentView(Viewport& viewport, std::shared_ptr<doc::Document> doc, std::shared_ptr<part::Engine> parts,
+                           jobs::Pool& pool)
     : state_(std::make_shared<State>()) {
-  if (!doc) throw Error(ErrorKind::InvalidArgument, "null document");
+  if (!doc || !parts) throw Error(ErrorKind::InvalidArgument, "null document");
   state_->viewport = &viewport;
   state_->doc = std::move(doc);
+  state_->parts = std::move(parts);
   state_->pool = &pool;
   viewport.clearItems();
   std::weak_ptr<State> weak = state_;
   listener_ = state_->doc->addListener([weak](uint64_t, const std::vector<doc::EntityId>&) {
+    if (auto s = weak.lock()) State::requestSync(s);
+  });
+  partListener_ = state_->parts->addListener([weak](const part::PartPtr&) {
     if (auto s = weak.lock()) State::requestSync(s);
   });
   // Zooming in past the drawn curves' tolerance (or far out) regenerates them.
@@ -673,7 +706,8 @@ DocumentView::DocumentView(Viewport& viewport, std::shared_ptr<doc::Document> do
 }
 
 DocumentView::~DocumentView() {
-  state_->doc->removeListener(listener_);  // no new syncs after this
+  state_->doc->removeListener(listener_);  // no new syncs after these
+  state_->parts->removeListener(partListener_);
   Viewport* vp = nullptr;
   {
     std::lock_guard lock(state_->mutex);
@@ -682,15 +716,16 @@ DocumentView::~DocumentView() {
   if (vp) vp->setView2DListener({});  // waits for the render thread: not under our lock
   std::lock_guard lock(state_->mutex);
   state_->viewport = nullptr;
-  for (auto& [id, job] : state_->meshing) job->cancel();
-  state_->meshing.clear();
   state_->idle.notify_all();
 }
 
 bool DocumentView::waitIdle(std::chrono::milliseconds timeout) {
+  const auto until = std::chrono::steady_clock::now() + timeout;
+  if (!state_->parts->waitIdle(timeout)) return false;
   std::unique_lock lock(state_->mutex);
-  return state_->idle.wait_for(lock, timeout, [this] {
-    return !state_->viewport || (!state_->busy() && state_->syncedRevision == state_->doc->revision());
+  return state_->idle.wait_until(lock, until, [this] {
+    return !state_->viewport || (!state_->busy() && state_->syncedRevision == state_->doc->revision() &&
+                                 state_->shownParts == state_->parts->state());
   });
 }
 
@@ -828,9 +863,35 @@ size_t DocumentView::drawnCount() const {
   return state_->drawn.size();
 }
 
-uint64_t DocumentView::failures() const {
+std::vector<DocumentView::Hit> DocumentView::pick3d(double x, double y, double tolerance) const {
+  if (!std::isfinite(x) || !std::isfinite(y) || !(tolerance >= 0) || !std::isfinite(tolerance)) {
+    throw Error(ErrorKind::InvalidArgument, "bad pick point or tolerance");
+  }
+  std::map<doc::EntityId, part::BodyMeshPtr> meshes;
+  part::Camera camera;
+  {
+    std::lock_guard lock(state_->mutex);
+    if (!state_->viewport) return {};
+    camera = state_->viewport->camera();
+    for (const auto& [id, sh] : state_->shown) {
+      if (sh.style.visible) meshes[id] = sh.mesh;
+    }
+  }
+  std::vector<Hit> out;
+  for (const part::Pick& p : part::pick(meshes, camera, x, y, tolerance)) {
+    const part::BodyMesh& m = *meshes.at(p.body);
+    Hit h{p.edge ? m.edges[p.index] : m.faces[p.index], p.body, {p.point[0], p.point[1], p.point[2]}, p.pixels};
+    out.push_back(std::move(h));
+  }
+  return out;
+}
+
+void DocumentView::setShapes(doc::Shapes selected, doc::Shapes hovered) {
   std::lock_guard lock(state_->mutex);
-  return state_->failures;
+  if (state_->selectedShapes == selected && state_->hoveredShapes == hovered) return;
+  state_->selectedShapes = std::move(selected);
+  state_->hoveredShapes = std::move(hovered);
+  if (state_->viewport) State::highlightShapes(*state_);
 }
 
 }  // namespace aiocad::render

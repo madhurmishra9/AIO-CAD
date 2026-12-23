@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,6 +16,7 @@ import '../draft/tools.dart';
 import '../model/session.dart';
 import '../model/units.dart';
 import '../model/workspace.dart';
+import '../part/part_controller.dart';
 import '../plan/preview_3d.dart';
 import '../plan/library_sheet.dart';
 import 'about_screen.dart';
@@ -55,6 +57,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     evaluate: (text, expect) => AiocadCore.instance!.evaluate(text, document: s.document, expect: expect).value,
   );
   late final RuleMonitor _rules;
+  late final PartController _part;
   bool _offsetCursor = false;
 
   Workspace get ws => widget.workspace;
@@ -111,6 +114,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     _viewport.document = s.document;
     _viewport.mode2d = _drafting;
     _rules = RuleMonitor(s, viewport: _viewport);
+    _part = PartController(s, viewport: _viewport);
     s.addListener(_rebuild);
   }
 
@@ -124,6 +128,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       _viewport.document = s.document;
       _viewport.mode2d = _drafting;
       _rules.session = s;
+      _part.session = s;
     }
   }
 
@@ -131,6 +136,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   void dispose() {
     s.removeListener(_rebuild);
     _rules.dispose();
+    _part.dispose();
     _draft.dispose();
     _commandFocus.dispose();
     _commandText.dispose();
@@ -274,7 +280,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   void _addBox() {
     final l = AppLocalizations.of(context);
     try {
-      s.addBox(l.opAddBox, l.boxName(s.boxes.length + 1));
+      s.addBox(l.opAddBox);
     } on Object catch (e) {
       showError(context, e);
     }
@@ -393,6 +399,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       key(LogicalKeyboardKey.keyW): _Command(() => unawaited(_close())),
       const SingleActivator(LogicalKeyboardKey.delete): _Command(_deleteSelected, yieldsToText: true),
       const SingleActivator(LogicalKeyboardKey.backspace): _Command(_deleteSelected, yieldsToText: true),
+      if (!_drafting) const SingleActivator(LogicalKeyboardKey.escape): _Command(_part.clear, yieldsToText: true),
     };
   }
 
@@ -457,7 +464,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                         : _ToolRail(onBox: _addBox),
                   Expanded(
                     child: !_drafting
-                        ? _ViewportPane(controller: _viewport, session: s)
+                        ? _PartPane(controller: _viewport, session: s, part: _part)
                         : _preview && phone
                         ? PlanPreview(
                             key: const Key('planPreview'),
@@ -487,6 +494,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           workspace: ws,
                           drafting: _drafting,
                           planning: s.mode == WorkMode.plan,
+                          part: _part,
                         ),
                       ),
                     ),
@@ -646,7 +654,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                                   ? DraftObjectsPanel(session: s, onPicked: () => Navigator.of(context).pop())
                                   : ObjectsPanel(session: s)),
                           onProperties: () => _showSheet(
-                            (_) => _drafting ? DraftPropertiesPanel(session: s) : PropertiesPanel(session: s),
+                            (_) => _drafting ? DraftPropertiesPanel(session: s) : PropertiesPanel(session: s, part: _part),
                           ),
                           onLayers: () => _showSheet(
                             (_) => _drafting
@@ -929,23 +937,61 @@ class _PhoneBar extends StatelessWidget {
   }
 }
 
-class _ViewportPane extends StatelessWidget {
-  const _ViewportPane({required this.controller, required this.session});
+/// The 3D view of Part mode: tap to select, and a bar while the part is being rebuilt.
+class _PartPane extends StatelessWidget {
+  const _PartPane({required this.controller, required this.session, required this.part});
 
   final AiocadViewportController controller;
   final DocumentSession session;
+  final PartController part;
+
+  /// The directions of the view menu: yaw and pitch.
+  static const _views = {
+    'top': (-90.0, 90.0),
+    'front': (-90.0, 0.0),
+    'right': (0.0, 0.0),
+    'left': (180.0, 0.0),
+    'back': (90.0, 0.0),
+    'bottom': (-90.0, -90.0),
+    'corner': (-60.0, 30.0),
+  };
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final empty = session.boxes.isEmpty;
+    String name(String view) => switch (view) {
+      'top' => l.viewTop,
+      'front' => l.viewFront,
+      'right' => l.viewRight,
+      'left' => l.viewLeft,
+      'back' => l.viewBack,
+      'bottom' => l.viewBottom,
+      _ => l.viewCorner,
+    };
     return Stack(
       fit: StackFit.expand,
       children: [
         ClipRect(
-          child: AiocadViewport(key: const Key('viewport'), controller: controller),
+          child: MouseRegion(
+            onHover: (e) {
+              if (e.kind == PointerDeviceKind.mouse) part.hoverAt(e.localPosition);
+            },
+            onExit: (_) => part.hoverAt(null),
+            child: GestureDetector(
+              onTapUp: (d) {
+                final keys = HardwareKeyboard.instance;
+                part.pickAt(
+                  d.localPosition,
+                  add: keys.isControlPressed || keys.isMetaPressed || keys.isShiftPressed,
+                  // Fingers are less exact than a mouse.
+                  radius: d.kind == PointerDeviceKind.mouse ? 6 : 14,
+                );
+              },
+              child: AiocadViewport(key: const Key('viewport'), controller: controller),
+            ),
+          ),
         ),
-        if (empty)
+        if (!session.hasPart)
           IgnorePointer(
             child: Center(
               child: Card(
@@ -956,14 +1002,43 @@ class _ViewportPane extends StatelessWidget {
               ),
             ),
           ),
+        ListenableBuilder(
+          listenable: part,
+          builder: (context, _) => !part.busy
+              ? const SizedBox()
+              : Align(
+                  alignment: Alignment.topCenter,
+                  child: LinearProgressIndicator(
+                    key: const Key('partProgress'),
+                    semanticsLabel: l.partRebuilding,
+                    value: part.progress > 0 ? part.progress : null,
+                  ),
+                ),
+        ),
         Positioned(
           right: 12,
           bottom: 12,
-          child: FloatingActionButton.small(
-            heroTag: null,
-            tooltip: l.fitView,
-            onPressed: controller.fitAll,
-            child: const Icon(Icons.fit_screen),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PopupMenuButton<String>(
+                key: const Key('viewFrom'),
+                tooltip: l.viewFrom,
+                icon: const Icon(Icons.threed_rotation),
+                onSelected: (v) => controller.lookFrom(_views[v]!.$1, _views[v]!.$2),
+                itemBuilder: (context) => [
+                  for (final v in _views.keys)
+                    PopupMenuItem(key: Key('view-$v'), value: v, child: Text(name(v))),
+                ],
+              ),
+              const SizedBox(height: 8),
+              FloatingActionButton.small(
+                heroTag: null,
+                tooltip: l.fitView,
+                onPressed: controller.fitAll,
+                child: const Icon(Icons.fit_screen),
+              ),
+            ],
           ),
         ),
       ],

@@ -140,4 +140,18 @@ std::vector<Pick> pick(const std::map<EntityId, BodyMeshPtr>& bodies, const Came
   return out;
 }
 
+int indexOf(const BodyMesh& mesh, const ShapeRef& ref) {
+  const auto& all = ref.kind == "edge" || ref.kind == "curve" ? mesh.edges : mesh.faces;
+  int best = -1;
+  double bestOff = HUGE_VAL;
+  for (size_t i = 0; i < all.size(); ++i) {
+    const ShapeRef& r = all[i];
+    if (r.kind != ref.kind || r.of != ref.of || r.name != ref.name) continue;
+    double off = r.around == ref.around ? 0 : 1e9;
+    for (size_t k = 0; k < std::min(r.hint.size(), ref.hint.size()); ++k) off += std::abs(r.hint[k] - ref.hint[k]);
+    if (off < bestOff) best = int(i), bestOff = off;
+  }
+  return best;
+}
+
 }  // namespace aiocad::part

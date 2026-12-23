@@ -31,7 +31,7 @@ TEST(DocumentCApi, EditUndoRedo) {
   Doc doc;
   ASSERT_EQ(ac_document_begin(doc.d, "Add box"), AC_OK);
   uint64_t id = 0;
-  ASSERT_EQ(ac_document_create_entity(doc.d, "box", nullptr, &id), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "column", nullptr, &id), AC_OK);
   EXPECT_EQ(ac_document_set_number(doc.d, id, "width", 55.5), AC_OK);
   double w = 0;
   EXPECT_EQ(ac_document_get_number(doc.d, id, "width", &w), AC_OK);  // pending view
@@ -39,7 +39,6 @@ TEST(DocumentCApi, EditUndoRedo) {
   ASSERT_EQ(ac_document_commit(doc.d), AC_OK);
   EXPECT_EQ(ac_document_revision(doc.d), 1u);
   EXPECT_EQ(ac_document_is_dirty(doc.d), 1);
-  EXPECT_EQ(name(doc.d, id), "Box 1");
 
   uint64_t layer = 0;
   EXPECT_EQ(ac_document_get_ref(doc.d, id, "layer", &layer), AC_OK);
@@ -63,7 +62,7 @@ TEST(DocumentCApi, ErrorsAndStrings) {
   ASSERT_EQ(ac_document_begin(doc.d, "bad"), AC_OK);
   uint64_t id = 0;
   EXPECT_EQ(ac_document_create_entity(doc.d, "teapot", nullptr, &id), AC_ERR_INVALID_ARGUMENT);
-  ASSERT_EQ(ac_document_create_entity(doc.d, "box", "A very long box name", &id), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "column", "A very long name", &id), AC_OK);
   EXPECT_EQ(ac_document_set_string(doc.d, id, "width", "wide"), AC_ERR_INVALID_ARGUMENT);
   EXPECT_EQ(ac_document_set_number(doc.d, id, "no_such", 1), AC_ERR_NOT_FOUND);
   EXPECT_EQ(ac_document_set_number(doc.d, id, "height", -3), AC_OK);
@@ -120,7 +119,7 @@ TEST(DocumentCApi, SaveLoadAndBytes) {
   ASSERT_EQ(ac_document_create(&d), AC_OK);
   ASSERT_EQ(ac_document_begin(d, "Add box"), AC_OK);
   uint64_t box = 0;
-  ASSERT_EQ(ac_document_create_entity(d, "box", "Crate", &box), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(d, "column", "Crate", &box), AC_OK);
   ASSERT_EQ(ac_document_set_number(d, box, "width", 12.5), AC_OK);
   ASSERT_EQ(ac_document_commit(d), AC_OK);
   EXPECT_EQ(ac_document_is_dirty(d), 1);
@@ -183,7 +182,7 @@ TEST(DocumentCApi, OneBoxFixtureLoads) {
     ASSERT_EQ(n, 1u);
     uint64_t box = 0;
     ASSERT_EQ(ac_document_begin(doc.d, "Add box"), AC_OK);
-    ASSERT_EQ(ac_document_create_entity(doc.d, "box", "Box 1", &box), AC_OK);
+    ASSERT_EQ(ac_document_add_box(doc.d, 0, 0, 0, 120, 80, 40, "Box 1", &box), AC_OK);
     ASSERT_EQ(ac_document_set_ref(doc.d, box, "layer", layers[0]), AC_OK);
     ASSERT_EQ(ac_document_commit(doc.d), AC_OK);
     ASSERT_EQ(ac_document_save(doc.d, path.c_str()), AC_OK) << ac_last_error();
@@ -192,12 +191,15 @@ TEST(DocumentCApi, OneBoxFixtureLoads) {
   ASSERT_EQ(ac_document_load(path.c_str(), &d), AC_OK) << ac_last_error();
   uint64_t boxes[4] = {};
   size_t n = 0;
-  ASSERT_EQ(ac_document_list(d, "box", boxes, 4, &n), AC_OK);
+  ASSERT_EQ(ac_document_list(d, "body", boxes, 4, &n), AC_OK);
   ASSERT_EQ(n, 1u);
   EXPECT_EQ(name(d, boxes[0]), "Box 1");
-  double w = 0;
-  EXPECT_EQ(ac_document_get_number(d, boxes[0], "width", &w), AC_OK);
-  EXPECT_GT(w, 0);
+  size_t len = 0;
+  ASSERT_EQ(ac_part_wait_idle(d, 20000), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_part_state(d, nullptr, 0, &len), AC_OK);
+  std::string state(len + 1, '\0');
+  ASSERT_EQ(ac_part_state(d, state.data(), state.size(), &len), AC_OK);
+  EXPECT_NE(state.find("\"bodies\":[" + std::to_string(boxes[0]) + "]"), std::string::npos) << state;
   ac_document_destroy(d);
 }
 

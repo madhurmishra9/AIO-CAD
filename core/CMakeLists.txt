@@ -76,7 +76,7 @@ add_library(aiocad_document STATIC
   src/document/document.cpp
   src/document/geometry.cpp src/document/anchors.cpp src/document/edit.cpp
   src/document/measure.cpp src/document/constraints.cpp src/document/attachments.cpp
-  src/document/rule_state.cpp src/document/suggest.cpp src/document/shapes.cpp src/document/steps.cpp src/document/drag.cpp src/document/infer.cpp src/document/hatching.cpp
+  src/document/rule_state.cpp src/document/suggest.cpp src/document/shapes.cpp src/document/steps.cpp src/document/box.cpp src/document/drag.cpp src/document/infer.cpp src/document/hatching.cpp
 )
 target_link_libraries(aiocad_document PUBLIC aiocad_geom2d aiocad_expr PRIVATE aiocad_solver)
 target_include_directories(aiocad_document PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
@@ -225,12 +225,13 @@ add_library(aiocad_core SHARED
   src/capi/drag_capi.cpp
   src/capi/edit_capi.cpp
   src/capi/plan_capi.cpp
+  src/capi/part_capi.cpp
   src/capi/job_capi.cpp
 )
 target_include_directories(aiocad_core
   PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../bindings"
   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src")
-target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_io aiocad_draw2d aiocad_plan aiocad_dxf aiocad_pdf aiocad_jobs ${CMAKE_DL_LIBS})
+target_link_libraries(aiocad_core PRIVATE aiocad_part aiocad_geom aiocad_io aiocad_draw2d aiocad_plan aiocad_dxf aiocad_pdf aiocad_jobs ${CMAKE_DL_LIBS})
 target_include_directories(aiocad_core SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 target_compile_definitions(aiocad_core PRIVATE AIOCAD_CORE_BUILD AIOCAD_VERSION="${PROJECT_VERSION}")
 set_target_properties(aiocad_core PROPERTIES
@@ -274,7 +275,7 @@ endif()
 if(AIOCAD_WITH_RENDER)
   include(Filament)
   set(AIOCAD_MATERIALS_DIR "${AIOCAD_DEPS_DIR}/materials/${FILAMENT_VERSION}" CACHE PATH "Compiled .filamat")
-  set(_mats "${AIOCAD_MATERIALS_DIR}/cad_lit.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge.filamat;${AIOCAD_MATERIALS_DIR}/cad_line.filamat;${AIOCAD_MATERIALS_DIR}/cad_fill.filamat;${AIOCAD_MATERIALS_DIR}/cad_glass.filamat")
+  set(_mats "${AIOCAD_MATERIALS_DIR}/cad_lit.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge.filamat;${AIOCAD_MATERIALS_DIR}/cad_line.filamat;${AIOCAD_MATERIALS_DIR}/cad_fill.filamat;${AIOCAD_MATERIALS_DIR}/cad_glass.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge3.filamat;${AIOCAD_MATERIALS_DIR}/cad_tint.filamat")
   foreach(_m IN LISTS _mats)
     if(NOT EXISTS "${_m}")
       message(FATAL_ERROR "Material ${_m} missing. Run: tools/build_materials.sh")
@@ -305,7 +306,7 @@ if(AIOCAD_WITH_RENDER)
   add_custom_command(
     OUTPUT "${_gen}/aiocad_materials.c" "${_gen}/aiocad_materials.h"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_gen}"
-    COMMAND ${CMAKE_COMMAND} "-DINPUTS=${_mats}" "-DNAMES=AIOCAD_MAT_CAD_LIT;AIOCAD_MAT_CAD_EDGE;AIOCAD_MAT_CAD_LINE;AIOCAD_MAT_CAD_FILL;AIOCAD_MAT_CAD_GLASS"
+    COMMAND ${CMAKE_COMMAND} "-DINPUTS=${_mats}" "-DNAMES=AIOCAD_MAT_CAD_LIT;AIOCAD_MAT_CAD_EDGE;AIOCAD_MAT_CAD_LINE;AIOCAD_MAT_CAD_FILL;AIOCAD_MAT_CAD_GLASS;AIOCAD_MAT_CAD_EDGE3;AIOCAD_MAT_CAD_TINT"
             "-DOUT_C=${_gen}/aiocad_materials.c" "-DOUT_H=${_gen}/aiocad_materials.h"
             "-DEXTRA_H=#define AIOCAD_FILAMENT_VERSION \"${FILAMENT_VERSION}\""
             -P "${CMAKE_CURRENT_LIST_DIR}/cmake/bin2c.cmake"

@@ -47,7 +47,8 @@ class Engine {
  private:
   void changed(const std::vector<EntityId>& ids);
   void run();
-  BodyMeshPtr meshOf(EntityId body, const SolidPtr& solid, Progress* progress);
+  template <class F>
+  BodyMeshPtr meshOf(EntityId id, std::shared_ptr<const void> source, Progress* progress, F make);
 
   const std::shared_ptr<doc::Document> document_;
   uint64_t token_ = 0;
@@ -62,8 +63,8 @@ class Engine {
   mutable std::mutex work_;
   Builder builder_;  // on the thread
   struct Meshed {
-    SolidPtr solid;
-    EntityId body;
+    std::shared_ptr<const void> source;  // what it was made from: never changed
+    EntityId id;
     BodyMeshPtr mesh;
   };
   std::deque<Meshed> meshed_;  // on the thread: the latest, newest first

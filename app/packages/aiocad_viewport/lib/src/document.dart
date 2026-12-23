@@ -275,9 +275,16 @@ class AiocadDocument implements Finalizable {
 
   final AiocadCore _core;
   Pointer<ac_document> _ptr;
-  NativeCallable<ac_document_callbackFunction>? _listener;
-  int _listenerToken = 0;
-  StreamController<int>? _changes;
+  late final _changes = _Events(
+    this,
+    (cb, token) => _raw.ac_document_add_listener(_p, cb, nullptr, token),
+    (token) => _raw.ac_document_remove_listener(_ptr, token),
+  );
+  late final _builds = _Events(
+    this,
+    (cb, token) => _raw.ac_part_add_listener(_p, cb, nullptr, token),
+    (token) => _raw.ac_part_remove_listener(_ptr, token),
+  );
 
   AiocadCoreBindings get _raw => _core.raw;
 
@@ -293,8 +300,8 @@ class AiocadDocument implements Finalizable {
   /// their own reference.
   void dispose() {
     if (_ptr == nullptr) return;
-    _stopListening();
-    _changes?.close();
+    _changes.close();
+    _builds.close();
     _finalizerFor(_core).detach(this);
     _raw.ac_document_destroy(_ptr);
     _ptr = nullptr;
@@ -398,36 +405,10 @@ class AiocadDocument implements Finalizable {
   set isDirty(bool dirty) => _raw.ac_document_set_dirty(_p, dirty ? 1 : 0);
 
   /// Revisions after each commit, undo and redo. Events arrive asynchronously.
-  Stream<int> get changes {
-    _changes ??= StreamController<int>.broadcast(onListen: _startListening, onCancel: _stopListening);
-    return _changes!.stream;
-  }
+  Stream<int> get changes => _changes.stream;
 
-  void _startListening() {
-    if (_listener != null) return;
-    final listener = NativeCallable<ac_document_callbackFunction>.listener((Pointer<Void> _, int revision) {
-      _changes?.add(revision);
-    });
-    using((arena) {
-      final token = arena<Uint64>();
-      final status = _raw.ac_document_add_listener(_p, listener.nativeFunction, nullptr, token);
-      if (status != AC_OK) {
-        listener.close();
-        throw AiocadCoreException(status, _core.lastError);
-      }
-      _listenerToken = token.value;
-    });
-    _listener = listener;
-  }
-
-  void _stopListening() {
-    final listener = _listener;
-    if (listener == null) return;
-    // After remove_listener returns the engine never calls it again, so closing is safe.
-    if (_ptr != nullptr) _raw.ac_document_remove_listener(_ptr, _listenerToken);
-    listener.close();
-    _listener = null;
-  }
+  /// The document's revision after each time its solids were rebuilt (see `DocumentParts`).
+  Stream<int> get builds => _builds.stream;
 
   /// Entities changed after [revision], or null if the engine's change log no longer reaches
   /// back that far (treat everything as changed).
@@ -737,4 +718,50 @@ class AiocadDocument implements Finalizable {
   void _withString(String s, void Function(Pointer<Char>) f) => using((arena) {
         f(s.toNativeUtf8(allocator: arena).cast());
       });
+}
+
+/// An engine callback as a stream, registered while someone listens.
+final class _Events {
+  _Events(this._doc, this._add, this._remove);
+  final AiocadDocument _doc;
+  final int Function(Pointer<NativeFunction<ac_document_callbackFunction>> cb, Pointer<Uint64> token) _add;
+  final void Function(int token) _remove;
+
+  late final _out = StreamController<int>.broadcast(onListen: _start, onCancel: _stop);
+  NativeCallable<ac_document_callbackFunction>? _listener;
+  int _token = 0;
+
+  Stream<int> get stream => _out.stream;
+
+  void _start() {
+    if (_listener != null) return;
+    final listener = NativeCallable<ac_document_callbackFunction>.listener((Pointer<Void> _, int revision) {
+      if (!_out.isClosed) _out.add(revision);
+    });
+    using((arena) {
+      final token = arena<Uint64>();
+      final status = _add(listener.nativeFunction, token);
+      if (status != AC_OK) {
+        listener.close();
+        throw AiocadCoreException(status, _doc.core.lastError);
+      }
+      _token = token.value;
+    });
+    _listener = listener;
+  }
+
+  void _stop() {
+    final listener = _listener;
+    if (listener == null) return;
+    // Once removed the engine never calls it again, so closing is safe.
+    if (!_doc.isDisposed) _remove(_token);
+    listener.close();
+    _listener = null;
+  }
+
+  /// Before the document goes.
+  void close() {
+    _stop();
+    _out.close();
+  }
 }

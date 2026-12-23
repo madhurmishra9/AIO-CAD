@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// C ABI: parts (bindings/aiocad_core.h, "parts").
+#include <string>
+
+#include <nlohmann/json.hpp>
+
+#include "aiocad_core.h"
+#include "capi/guard.h"
+#include "capi/handles.h"
+#include "document/box.h"
+#include "document/steps.h"
+#include "part/engine.h"
+
+using aiocad::capi::copyOut;
+using aiocad::capi::fail;
+using aiocad::capi::guarded;
+namespace doc = aiocad::doc;
+namespace part = aiocad::part;
+
+const std::shared_ptr<part::Engine>& ac_document::parts() const {
+  std::call_once(once, [this] { engine = std::make_shared<part::Engine>(impl); });
+  return engine;
+}
+
+namespace {
+
+template <typename F>
+int32_t withDoc(const ac_document* d, F&& f) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  return guarded(std::forward<F>(f));
+}
+
+void idsOut(const std::vector<doc::EntityId>& all, uint64_t* ids, size_t capacity, size_t* out_count) {
+  *out_count = all.size();
+  for (size_t i = 0; ids && i < all.size() && i < capacity; ++i) ids[i] = all[i];
+}
+
+const char* statusName(part::StepState::Status s) {
+  switch (s) {
+    case part::StepState::Built: return "built";
+    case part::StepState::Failed: return "failed";
+    case part::StepState::Suppressed: return "suppressed";
+    case part::StepState::NotReached: break;
+  }
+  return "waiting";
+}
+
+}  // namespace
+
+extern "C" {
+
+int32_t ac_document_add_box(ac_document* d, double x, double y, double z, double width, double depth, double height,
+                            const char* name, uint64_t* out_body) {
+  if (!out_body) return fail(AC_ERR_INVALID_ARGUMENT, "out_body is null");
+  return withDoc(d, [&] { *out_body = doc::addBox(*d->impl, {x, y, z, width, depth, height}, name ? name : ""); });
+}
+
+int32_t ac_document_steps(const ac_document* d, uint64_t* ids, size_t capacity, size_t* out_count) {
+  if (!out_count) return fail(AC_ERR_INVALID_ARGUMENT, "out_count is null");
+  return withDoc(d, [&] { idsOut(doc::steps::inOrder(*d->impl), ids, capacity, out_count); });
+}
+
+int32_t ac_document_move_step(ac_document* d, uint64_t step, uint64_t before) {
+  return withDoc(d, [&] { doc::steps::move(*d->impl, step, before); });
+}
+
+int32_t ac_document_roll_to(ac_document* d, uint64_t step) {
+  return withDoc(d, [&] { doc::steps::rollTo(*d->impl, step); });
+}
+
+int32_t ac_document_steps_with(const ac_document* d, uint64_t step, uint64_t* ids, size_t capacity, size_t* out_count) {
+  if (!out_count) return fail(AC_ERR_INVALID_ARGUMENT, "out_count is null");
+  return withDoc(d, [&] { idsOut(doc::steps::goWith(*d->impl, {step}), ids, capacity, out_count); });
+}
+
+int32_t ac_document_remove_step(ac_document* d, uint64_t step) {
+  return withDoc(d, [&] { doc::steps::remove(*d->impl, {step}); });
+}
+
+int32_t ac_document_remove_body(ac_document* d, uint64_t body) {
+  return withDoc(d, [&] { doc::steps::removeBody(*d->impl, body); });
+}
+
+int32_t ac_part_state(const ac_document* d, char* buf, size_t capacity, size_t* out_len) {
+  return withDoc(d, [&] {
+    using nlohmann::json;
+    const part::PartPtr p = d->parts()->state();
+    json steps = json::array(), bodies = json::array();
+    for (const auto& s : p->steps) {
+      steps.push_back({{"id", s.id}, {"type", s.type}, {"body", s.body}, {"status", statusName(s.status)},
+                       {"message", s.message}, {"property", s.property}, {"bad", s.bad}});
+    }
+    for (const auto& [id, _] : p->bodies) bodies.push_back(id);
+    const json j = {{"revision", p->revision}, {"steps", std::move(steps)}, {"bodies", std::move(bodies)}};
+    copyOut(j.dump(-1, ' ', false, json::error_handler_t::replace), buf, capacity, out_len);
+  });
+}
+
+int32_t ac_part_busy(const ac_document* d, double* out_progress) {
+  if (!d) return 0;
+  const auto& parts = d->parts();
+  if (out_progress) *out_progress = parts->progress();
+  return parts->busy() ? 1 : 0;
+}
+
+int32_t ac_part_wait_idle(const ac_document* d, int32_t timeout_ms) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  const auto timeout = timeout_ms < 0 ? std::chrono::hours(24 * 365) : std::chrono::milliseconds(timeout_ms);
+  bool done = false;
+  const int32_t rc = guarded([&] { done = d->parts()->waitIdle(std::chrono::duration_cast<std::chrono::milliseconds>(timeout)); });
+  return rc != AC_OK ? rc : done ? AC_OK : fail(AC_ERR_STATE, "the solids are still being built");
+}
+
+int32_t ac_part_add_listener(ac_document* d, ac_document_callback cb, void* user_data, uint64_t* out_token) {
+  if (!cb || !out_token) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] {
+    *out_token = d->parts()->addListener([cb, user_data](const part::PartPtr& p) { cb(user_data, p->revision); });
+  });
+}
+
+void ac_part_remove_listener(ac_document* d, uint64_t token) {
+  if (d) d->parts()->removeListener(token);
+}
+
+}  // extern "C"

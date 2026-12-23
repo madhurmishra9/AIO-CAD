@@ -51,6 +51,21 @@ class FakeFileDialogs implements FileDialogs {
   }
 }
 
+/// The entity whose property is a size of a body made by the Box tool: a dimension of its sketch
+/// for `width` and `depth`, its extrude for `height`. The property is `length`.
+int boxPart(AiocadDocument doc, int body, String size) {
+  final extrude = doc.steps.firstWhere((id) => doc.entityType(id) == 'extrude' && doc.getRef(id, 'body').id == body);
+  if (size == 'height') return extrude;
+  final sketch = doc.getRef(extrude, 'sketch').id;
+  return doc
+      .list('dimension')
+      .firstWhere(
+        (id) => doc.getRef(id, 'owner').id == sketch && doc.getNumber(id, 'rotation') == (size == 'depth' ? 90 : 0),
+      );
+}
+
+double boxSize(AiocadDocument doc, int body, String size) => doc.getNumber(boxPart(doc, body, size), 'length');
+
 /// A temporary root with `recovery/` and `documents/`. Reuse [root] to "restart" the app.
 Future<AppServices> testServices({
   required Directory root,

@@ -186,7 +186,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get toolBox => 'Box';
 
   @override
-  String get toolBoxTip => 'Add a box (M1 test primitive)';
+  String get toolBoxTip => 'Add a box, made of a sketch and an extrude';
 
   @override
   String get objects => 'Objects';
@@ -207,14 +207,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noObjects => 'No objects yet.';
 
   @override
-  String get boxPrimitive => 'Box (M1 test primitive)';
-
-  @override
-  String boxName(int n) {
-    return 'Box $n';
-  }
-
-  @override
   String get propName => 'Name';
 
   @override
@@ -225,15 +217,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get propHeight => 'Height';
-
-  @override
-  String get propX => 'X';
-
-  @override
-  String get propY => 'Y';
-
-  @override
-  String get propZ => 'Z';
 
   @override
   String get propLayer => 'Layer';
@@ -2136,4 +2119,82 @@ class AppLocalizationsEn extends AppLocalizations {
   String ruleDriving(String text) {
     return 'Dimension $text';
   }
+
+  @override
+  String get typeBody => 'Body';
+
+  @override
+  String get typeSketch => 'Sketch';
+
+  @override
+  String get typeExtrude => 'Extrude';
+
+  @override
+  String get typeRevolve => 'Revolve';
+
+  @override
+  String get typeFillet3d => 'Fillet';
+
+  @override
+  String get typeChamfer => 'Chamfer';
+
+  @override
+  String get typeShell => 'Shell';
+
+  @override
+  String get typeCombine => 'Combine';
+
+  @override
+  String get propPlaneOffset => 'Distance from its plane';
+
+  @override
+  String get propOriginX => 'Origin X';
+
+  @override
+  String get propOriginY => 'Origin Y';
+
+  @override
+  String get propExtrudeLength => 'Length';
+
+  @override
+  String get propReverse => 'Other direction';
+
+  @override
+  String get propDistance => 'Distance';
+
+  @override
+  String get propDiameter => 'Diameter';
+
+  @override
+  String get propHorizontal => 'Horizontal size';
+
+  @override
+  String get propVertical => 'Vertical size';
+
+  @override
+  String get partRebuilding => 'Updating the part';
+
+  @override
+  String get viewFrom => 'Look from';
+
+  @override
+  String get viewTop => 'Top';
+
+  @override
+  String get viewFront => 'Front';
+
+  @override
+  String get viewRight => 'Right';
+
+  @override
+  String get viewLeft => 'Left';
+
+  @override
+  String get viewBack => 'Back';
+
+  @override
+  String get viewBottom => 'Bottom';
+
+  @override
+  String get viewCorner => 'Corner';
 }

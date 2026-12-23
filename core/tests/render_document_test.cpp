@@ -59,10 +59,9 @@ class RenderDocument : public ::testing::Test {
     return classify(img);
   }
 
-  uint64_t box(double x, uint32_t rgba, uint64_t layer = 0) {
+  uint64_t box(double x, uint32_t rgba, uint64_t layer = 0, double y = 0) {
     uint64_t id = 0;
-    EXPECT_EQ(ac_document_create_entity(doc, "box", nullptr, &id), AC_OK);
-    EXPECT_EQ(ac_document_set_number(doc, id, "x", x), AC_OK);
+    EXPECT_EQ(ac_document_add_box(doc, x, y, 0, 120, 80, 40, nullptr, &id), AC_OK) << ac_last_error();
     EXPECT_EQ(ac_document_set_colour(doc, id, "colour", rgba), AC_OK);
     if (layer) EXPECT_EQ(ac_document_set_ref(doc, id, "layer", layer), AC_OK);
     return id;
@@ -109,7 +108,11 @@ TEST_F(RenderDocument, FollowsEditsLayersAndUndo) {
 
   // Reshape (remesh) and recolour by layer.
   ASSERT_EQ(ac_document_begin(doc, "resize"), AC_OK);
-  ASSERT_EQ(ac_document_set_number(doc, green, "height", 120), AC_OK);
+  uint64_t steps[4] = {};
+  size_t n = 0;
+  ASSERT_EQ(ac_document_steps(doc, steps, 4, &n), AC_OK);
+  ASSERT_EQ(n, 4u);  // sketch, extrude, sketch, extrude
+  ASSERT_EQ(ac_document_set_number(doc, steps[3], "length", 120), AC_OK);
   ASSERT_EQ(ac_document_set_colour(doc, red, "colour", 0), AC_OK);  // by layer: the default blue
   ASSERT_EQ(ac_document_commit(doc), AC_OK);
   c = frame("document_edited");
@@ -117,7 +120,8 @@ TEST_F(RenderDocument, FollowsEditsLayersAndUndo) {
   EXPECT_GT(c.green, 500);
 
   ASSERT_EQ(ac_document_begin(doc, "remove"), AC_OK);
-  ASSERT_EQ(ac_document_remove_entity(doc, green), AC_OK);
+  ASSERT_EQ(ac_document_remove_step(doc, steps[2]), AC_OK) << ac_last_error();
+  EXPECT_EQ(ac_document_exists(doc, green), 0);
   ASSERT_EQ(ac_document_commit(doc), AC_OK);
   c = frame();
   EXPECT_EQ(c.green, 0);
@@ -133,8 +137,7 @@ TEST_F(RenderDocument, FollowsEditsLayersAndUndo) {
 TEST_F(RenderDocument, LoadedDocumentIsFramedAndDocumentMayGoFirst) {
   ASSERT_EQ(ac_document_begin(doc, "many"), AC_OK);
   for (int i = 0; i < 16; ++i) {
-    const uint64_t id = box(200.0 * (i % 4), 0x20A040FF);
-    EXPECT_EQ(ac_document_set_number(doc, id, "y", 150.0 * (i / 4)), AC_OK);
+    box(200.0 * (i % 4), 0x20A040FF, 0, 150.0 * (i / 4));
   }
   ASSERT_EQ(ac_document_commit(doc), AC_OK);
   ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK);
@@ -142,6 +145,121 @@ TEST_F(RenderDocument, LoadedDocumentIsFramedAndDocumentMayGoFirst) {
   doc = nullptr;
   const Counts c = frame("document_many");
   EXPECT_GT(c.green, 4000);  // framed: the whole grid fills the view
+}
+
+TEST_F(RenderDocument, PicksAndHighlightsIn3D) {
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK);
+  ASSERT_EQ(ac_document_begin(doc, "box"), AC_OK);
+  const uint64_t body = box(0, 0x20A040FF);
+  uint64_t steps[2] = {};
+  size_t n = 0;
+  ASSERT_EQ(ac_document_steps(doc, steps, 2, &n), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  frame();
+  ASSERT_EQ(ac_viewport_look_from(vp, -90, 90), AC_OK);  // from above, +Y up
+  const Counts plain = frame("part_top");
+  ac_camera c{};
+  ASSERT_EQ(ac_viewport_get_camera(vp, &c), AC_OK);
+  EXPECT_NEAR(c.forward[2], -1, 1e-9);
+  EXPECT_NEAR(c.right[0], 1, 1e-9);
+  const auto pixel = [&](double x, double y, double z) {
+    const double d[3] = {x - c.eye[0], y - c.eye[1], z - c.eye[2]};
+    const auto dot = [&](const double* a) { return d[0] * a[0] + d[1] * a[1] + d[2] * a[2]; };
+    const double w = c.pixels_per_unit / dot(c.forward);
+    return std::pair(c.width / 2 + dot(c.right) * w, c.height / 2 - dot(c.up) * w);
+  };
+  const auto pick = [&](std::pair<double, double> at, double tolerance) {
+    size_t len = 0;
+    EXPECT_EQ(ac_viewport_pick_3d(vp, at.first, at.second, tolerance, nullptr, 0, &len), AC_OK) << ac_last_error();
+    std::string s(len + 1, '\0');
+    EXPECT_EQ(ac_viewport_pick_3d(vp, at.first, at.second, tolerance, s.data(), s.size(), &len), AC_OK);
+    s.resize(len);
+    return s;
+  };
+  const auto refOf = [](const std::string& hits) {  // the first hit's, as a list
+    const size_t a = hits.find("{\"ref\":") + 7, b = hits.find(",\"owner\"");
+    return "[" + hits.substr(a, b - a) + "]";
+  };
+  // Its top, and then its bottom behind that.
+  const std::string top = pick(pixel(60, 40, 40), 4);
+  const std::string extrude = std::to_string(steps[1]);
+  EXPECT_LT(top.find("\"" + extrude + "/end\""), top.find("\"" + extrude + "/start\"")) << top;
+  EXPECT_NE(top.find("\"owner\":" + std::to_string(body)), std::string::npos) << top;
+  // An edge of it, two pixels beside.
+  auto beside = pixel(120, 40, 40);
+  beside.first += 2;
+  const std::string edge = pick(beside, 5);
+  EXPECT_NE(refOf(edge).find("\"kind\":\"edge\""), std::string::npos) << edge;
+  EXPECT_EQ(pick({3, 3}, 4), "[]");
+
+  // Highlights are orange: the whole top, or the edge alone.
+  std::pair<double, double> middle;
+  const auto orange = [&](const char* name) {
+    frame(name);
+    std::vector<uint8_t> img(size_t(W) * H * 4);
+    uint32_t w = 0, h = 0;
+    EXPECT_EQ(ac_viewport_copy_rgba(vp, img.data(), img.size(), &w, &h), AC_OK);
+    int count = 0;
+    middle = {0, 0};
+    for (size_t i = 0; i < size_t(W) * H; ++i) {
+      if (!(img[i * 4] > img[i * 4 + 2] + 60 && img[i * 4] > 110)) continue;
+      ++count;
+      middle.first += double(i % W) + 0.5;
+      middle.second += double(i / W) + 0.5;
+    }
+    if (count) middle.first /= count, middle.second /= count;
+    return count;
+  };
+  EXPECT_GT(plain.green, 10000);
+  EXPECT_EQ(orange(nullptr), 0);
+  ASSERT_EQ(ac_viewport_set_shapes(vp, refOf(top).c_str(), nullptr), AC_OK) << ac_last_error();
+  const int face = orange("part_face_selected");
+  EXPECT_GT(face, 10000);
+  const std::string whole = R"([{"kind":"body","of":)" + std::to_string(body) + R"(,"name":"","around":"","hint":[]}])";
+  ASSERT_EQ(ac_viewport_set_shapes(vp, whole.c_str(), nullptr), AC_OK) << ac_last_error();
+  EXPECT_GE(orange("part_body_selected"), face);
+  ASSERT_EQ(ac_viewport_set_shapes(vp, refOf(edge).c_str(), nullptr), AC_OK);
+  const int line = orange("part_edge_selected");
+  EXPECT_GT(line, 200);
+  EXPECT_LT(line, 1500);
+  // What is drawn is where the camera says.
+  EXPECT_NEAR(middle.first, pixel(120, 40, 40).first, 1);
+  EXPECT_NEAR(middle.second, pixel(120, 40, 40).second, 1);
+  // It stays on the edge when a rebuild moves that.
+  ASSERT_EQ(ac_document_begin(doc, "higher"), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, steps[1], "length", 80), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK);
+  EXPECT_GT(orange("part_edge_followed"), 200);
+  ASSERT_EQ(ac_viewport_set_shapes(vp, nullptr, nullptr), AC_OK);
+  EXPECT_EQ(orange(nullptr), 0);
+
+  // Out of date solids fade.
+  const int before = frame().green;
+  ASSERT_EQ(ac_viewport_set_dimmed(vp, 1), AC_OK);
+  EXPECT_LT(frame("part_dimmed").green, before / 2);
+  ASSERT_EQ(ac_viewport_set_dimmed(vp, 0), AC_OK);
+  EXPECT_NEAR(frame().green, before, 10);  // dithering moves the odd pixel over the threshold
+
+  // Also from the side.
+  ASSERT_EQ(ac_viewport_set_shapes(vp, refOf(edge).c_str(), nullptr), AC_OK);
+  ASSERT_EQ(ac_viewport_look_from(vp, 20, 35), AC_OK);
+  EXPECT_GT(orange("part_edge_side"), 200);
+  ASSERT_EQ(ac_viewport_get_camera(vp, &c), AC_OK);
+  EXPECT_NEAR(middle.first, (pixel(120, 0, 80).first + pixel(120, 80, 80).first) / 2, 1);
+  EXPECT_NEAR(middle.second, (pixel(120, 0, 80).second + pixel(120, 80, 80).second) / 2, 1);
+  ASSERT_EQ(ac_viewport_set_shapes(vp, nullptr, nullptr), AC_OK);
+
+  // The sketch shows when it is visible, and its outline and area can be picked.
+  ASSERT_EQ(ac_document_begin(doc, "sketch only"), AC_OK);
+  ASSERT_EQ(ac_document_set_bool(doc, steps[0], "visible", 1), AC_OK);
+  ASSERT_EQ(ac_document_set_bool(doc, body, "visible", 0), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK);
+  ASSERT_EQ(ac_viewport_orbit(vp, 30, -50), AC_OK);
+  EXPECT_EQ(frame("part_sketch").green, 0);
+  ASSERT_EQ(ac_viewport_get_camera(vp, &c), AC_OK);
+  const std::string area = pick(pixel(60, 40, 0), 4);
+  EXPECT_NE(refOf(area).find("\"kind\":\"area\""), std::string::npos) << area;
+  EXPECT_NE(refOf(pick(pixel(60, 0, 0), 4)).find("\"curve\""), std::string::npos);
 }
 
 // Run by ctest with VK_ICD_FILENAMES/VK_DRIVER_FILES pointing nowhere (Linux): the viewport must

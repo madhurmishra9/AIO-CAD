@@ -237,7 +237,10 @@ TEST(Drawing, Schema1FilesUpgrade) {
   ASSERT_TRUE(f) << "fixture missing";
   const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   auto d = io::deserialize(bytes.data(), bytes.size());
-  ASSERT_EQ(d->list("box").size(), 1u);
+  // Its box is a part.
+  ASSERT_EQ(d->list("body").size(), 1u);
+  EXPECT_EQ(d->get(d->list("body")[0])->name, "Box 1");
+  EXPECT_EQ(num(*d, d->list("extrude")[0], "length"), 40);
   EXPECT_EQ(num(*d, kDocumentEntity, "grid"), 10);
   EXPECT_EQ(std::get<int64_t>(d->get(kDocumentEntity)->props.at("dim_precision")), 2);
   EXPECT_EQ(std::get<std::string>(d->get(kDefaultLayer)->props.at("linetype")), "continuous");

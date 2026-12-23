@@ -381,7 +381,7 @@ abstract class AppLocalizations {
   /// No description provided for @toolBoxTip.
   ///
   /// In en, this message translates to:
-  /// **'Add a box (M1 test primitive)'**
+  /// **'Add a box, made of a sketch and an extrude'**
   String get toolBoxTip;
 
   /// No description provided for @objects.
@@ -420,18 +420,6 @@ abstract class AppLocalizations {
   /// **'No objects yet.'**
   String get noObjects;
 
-  /// No description provided for @boxPrimitive.
-  ///
-  /// In en, this message translates to:
-  /// **'Box (M1 test primitive)'**
-  String get boxPrimitive;
-
-  /// No description provided for @boxName.
-  ///
-  /// In en, this message translates to:
-  /// **'Box {n}'**
-  String boxName(int n);
-
   /// No description provided for @propName.
   ///
   /// In en, this message translates to:
@@ -455,24 +443,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Height'**
   String get propHeight;
-
-  /// No description provided for @propX.
-  ///
-  /// In en, this message translates to:
-  /// **'X'**
-  String get propX;
-
-  /// No description provided for @propY.
-  ///
-  /// In en, this message translates to:
-  /// **'Y'**
-  String get propY;
-
-  /// No description provided for @propZ.
-  ///
-  /// In en, this message translates to:
-  /// **'Z'**
-  String get propZ;
 
   /// No description provided for @propLayer.
   ///
@@ -3923,6 +3893,162 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Dimension {text}'**
   String ruleDriving(String text);
+
+  /// No description provided for @typeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Body'**
+  String get typeBody;
+
+  /// No description provided for @typeSketch.
+  ///
+  /// In en, this message translates to:
+  /// **'Sketch'**
+  String get typeSketch;
+
+  /// No description provided for @typeExtrude.
+  ///
+  /// In en, this message translates to:
+  /// **'Extrude'**
+  String get typeExtrude;
+
+  /// No description provided for @typeRevolve.
+  ///
+  /// In en, this message translates to:
+  /// **'Revolve'**
+  String get typeRevolve;
+
+  /// No description provided for @typeFillet3d.
+  ///
+  /// In en, this message translates to:
+  /// **'Fillet'**
+  String get typeFillet3d;
+
+  /// No description provided for @typeChamfer.
+  ///
+  /// In en, this message translates to:
+  /// **'Chamfer'**
+  String get typeChamfer;
+
+  /// No description provided for @typeShell.
+  ///
+  /// In en, this message translates to:
+  /// **'Shell'**
+  String get typeShell;
+
+  /// No description provided for @typeCombine.
+  ///
+  /// In en, this message translates to:
+  /// **'Combine'**
+  String get typeCombine;
+
+  /// No description provided for @propPlaneOffset.
+  ///
+  /// In en, this message translates to:
+  /// **'Distance from its plane'**
+  String get propPlaneOffset;
+
+  /// No description provided for @propOriginX.
+  ///
+  /// In en, this message translates to:
+  /// **'Origin X'**
+  String get propOriginX;
+
+  /// No description provided for @propOriginY.
+  ///
+  /// In en, this message translates to:
+  /// **'Origin Y'**
+  String get propOriginY;
+
+  /// No description provided for @propExtrudeLength.
+  ///
+  /// In en, this message translates to:
+  /// **'Length'**
+  String get propExtrudeLength;
+
+  /// No description provided for @propReverse.
+  ///
+  /// In en, this message translates to:
+  /// **'Other direction'**
+  String get propReverse;
+
+  /// No description provided for @propDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Distance'**
+  String get propDistance;
+
+  /// No description provided for @propDiameter.
+  ///
+  /// In en, this message translates to:
+  /// **'Diameter'**
+  String get propDiameter;
+
+  /// No description provided for @propHorizontal.
+  ///
+  /// In en, this message translates to:
+  /// **'Horizontal size'**
+  String get propHorizontal;
+
+  /// No description provided for @propVertical.
+  ///
+  /// In en, this message translates to:
+  /// **'Vertical size'**
+  String get propVertical;
+
+  /// No description provided for @partRebuilding.
+  ///
+  /// In en, this message translates to:
+  /// **'Updating the part'**
+  String get partRebuilding;
+
+  /// No description provided for @viewFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'Look from'**
+  String get viewFrom;
+
+  /// No description provided for @viewTop.
+  ///
+  /// In en, this message translates to:
+  /// **'Top'**
+  String get viewTop;
+
+  /// No description provided for @viewFront.
+  ///
+  /// In en, this message translates to:
+  /// **'Front'**
+  String get viewFront;
+
+  /// No description provided for @viewRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Right'**
+  String get viewRight;
+
+  /// No description provided for @viewLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Left'**
+  String get viewLeft;
+
+  /// No description provided for @viewBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get viewBack;
+
+  /// No description provided for @viewBottom.
+  ///
+  /// In en, this message translates to:
+  /// **'Bottom'**
+  String get viewBottom;
+
+  /// No description provided for @viewCorner.
+  ///
+  /// In en, this message translates to:
+  /// **'Corner'**
+  String get viewCorner;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

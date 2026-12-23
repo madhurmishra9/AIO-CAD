@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "io/aiocad_file.h"
 
+#include "document/box.h"
+
 #include <algorithm>
 #include <cinttypes>
 #include <cstdio>
@@ -37,6 +39,7 @@ constexpr MZ_TIME_T kMemberTime = 1577836800;  // 2020-01-01
 using Upgrade = void (*)(json& document);
 // Add one entry per new schema; documentFromJson runs them in order.
 json encodeValue(const doc::Value& v);
+doc::Value decodeValue(const json& j, const std::string& where);
 
 // 1 → 2 (M2): the document and layers gained properties (drawing settings, dimension style,
 // layer line types and weights); give them their defaults. New entity types need nothing.
@@ -79,8 +82,64 @@ void upgrade2to3(json& d) { addDefaults(d, {"document", "dxf_raw", "block"}); }
 // 3 → 4 (M4, ADR-020): dimensions and hatches can be attached to geometry; old ones aren't.
 void upgrade3to4(json& d) { addDefaults(d, {"dimension", "hatch"}); }
 
-// 4 → 5 (M5, ADR-021): the document gained the rollback bar. New entity types need nothing.
-void upgrade4to5(json& d) { addDefaults(d, {"document"}); }
+// 4 → 5 (M5, ADR-021): the document gained the rollback bar, and boxes became parts: the body
+// keeps the box's id, name, layer and colour. A box that isn't right stays and is refused later.
+void upgrade4to5(json& d) {
+  addDefaults(d, {"document"});
+  if (!d.is_object() || !d.contains("entities") || !d["entities"].is_array()) return;
+  if (!d.contains("next_id") || !d["next_id"].is_number_unsigned()) return;
+  uint64_t next = d["next_id"].get<uint64_t>();
+  json added = json::array();
+  int boxes = 0;
+  double order = 0;
+  for (json& e : d["entities"]) {
+    if (!e.is_object() || !e.contains("type") || e["type"] != "box" || !e.contains("props") || !e["props"].is_object()) continue;
+    if (!e.contains("id") || !e["id"].is_number_unsigned() || next > (uint64_t(1) << 62)) continue;
+    doc::BoxShape b;
+    std::map<std::string, double*> numbers{{"x", &b.x},         {"y", &b.y},         {"z", &b.z},
+                                           {"width", &b.width}, {"depth", &b.depth}, {"height", &b.height}};
+    const json& props = e["props"];
+    bool good = props.size() == numbers.size() + 2 && props.contains("layer") && props.contains("colour");
+    for (const auto& [name, to] : numbers) {
+      if (!props.contains(name)) good = false;
+      if (!good) break;
+      const doc::Value v = decodeValue(props[name], "box property '" + name + "'");
+      good = std::holds_alternative<double>(v);
+      if (good) *to = std::get<double>(v);
+    }
+    std::map<std::string, std::string, std::less<>> exprs;
+    if (good && e.contains("exprs")) {
+      good = e["exprs"].is_object();
+      for (const auto& [prop, text] : e["exprs"].items()) {
+        good = good && numbers.contains(prop) && text.is_string();
+        if (good) exprs[prop] = text.get<std::string>();
+      }
+    }
+    if (!good || !(b.width > 0 && b.depth > 0 && b.height > 0)) continue;
+    ++boxes;
+    const json layer = props["layer"], colour = props["colour"];
+    for (const doc::Entity& part : doc::boxParts(e["id"].get<uint64_t>(), next, b, exprs)) {
+      const doc::TypeSpec* t = doc::findType(part.type);
+      json own = json::object();
+      for (const auto& ps : t->props) {
+        const auto it = part.props.find(ps.name);
+        own[ps.name] = encodeValue(it == part.props.end() ? ps.def : it->second);
+      }
+      if (own.contains("layer")) own["layer"] = layer;
+      if (t->step) own["order"] = encodeValue(++order);
+      json je = {{"id", part.id}, {"type", part.type}, {"props", std::move(own)}};
+      je["name"] = t->step ? t->displayName + " " + std::to_string(boxes) : "";
+      if (!part.exprs.empty()) je["exprs"] = part.exprs;
+      added.push_back(std::move(je));
+      ++next;
+    }
+    e["type"] = "body";
+    e["props"] = {{"layer", layer}, {"colour", colour}, {"visible", encodeValue(true)}};
+    e.erase("exprs");
+  }
+  for (json& e : added) d["entities"].push_back(std::move(e));
+  d["next_id"] = next;
+}
 
 constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5};
 static_assert(std::size(kUpgrades) == kSchemaVersion - 1);

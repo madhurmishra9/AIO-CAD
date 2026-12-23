@@ -96,17 +96,6 @@ TEST(Thumbnail, HiddenLayersAndBlockContentsAreLeftOut) {
   EXPECT_GT(darkPixels(io::thumbnailRgb(d.snapshotForSave().entities, kN)), 20);
 }
 
-TEST(Thumbnail, BoxesWithoutADrawingAreIsometric) {
-  Document d;
-  d.begin("box");
-  d.create("box");
-  d.commit();
-  const auto rgb = io::thumbnailRgb(d.snapshotForSave().entities, kN);
-  ASSERT_FALSE(rgb.empty());
-  EXPECT_GT(darkPixels(rgb), 100);
-  EXPECT_FALSE(dark(rgb, kN / 2, 1));  // the top margin stays white
-}
-
 TEST(Thumbnail, SavedAndReadBack) {
   Document d;
   d.begin("line");

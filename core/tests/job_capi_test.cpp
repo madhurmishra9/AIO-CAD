@@ -36,8 +36,8 @@ ac_document* sampleDoc() {
   EXPECT_EQ(ac_document_begin(d, "boxes"), AC_OK);
   for (int i = 0; i < 50; ++i) {
     uint64_t id = 0;
-    EXPECT_EQ(ac_document_create_entity(d, "box", nullptr, &id), AC_OK);
-    EXPECT_EQ(ac_document_set_number(d, id, "x", 10.0 * i), AC_OK);
+    EXPECT_EQ(ac_document_create_entity(d, "column", nullptr, &id), AC_OK);
+    EXPECT_EQ(ac_document_set_point(d, id, "centre", 500.0 * i, 0), AC_OK);
   }
   EXPECT_EQ(ac_document_commit(d), AC_OK);
   return d;
@@ -73,7 +73,7 @@ TEST(JobCApi, SaveThenLoad) {
   ASSERT_EQ(ac_job_take_document(job, &back), AC_OK);
   EXPECT_EQ(ac_job_take_document(job, &none), AC_ERR_STATE);  // once only
   size_t count = 0;
-  EXPECT_EQ(ac_document_list(back, "box", nullptr, 0, &count), AC_OK);
+  EXPECT_EQ(ac_document_list(back, "column", nullptr, 0, &count), AC_OK);
   EXPECT_EQ(count, 50u);
   EXPECT_EQ(ac_document_is_dirty(back), 0);
   ac_document_destroy(back);

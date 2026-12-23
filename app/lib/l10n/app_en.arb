@@ -135,29 +135,17 @@
     }
   },
   "toolBox": "Box",
-  "toolBoxTip": "Add a box (M1 test primitive)",
+  "toolBoxTip": "Add a box, made of a sketch and an extrude",
   "objects": "Objects",
   "properties": "Properties",
   "layers": "Layers",
   "emptyHint": "Add a box with the Box tool.",
   "nothingSelected": "Select an object to edit its properties.",
   "noObjects": "No objects yet.",
-  "boxPrimitive": "Box (M1 test primitive)",
-  "boxName": "Box {n}",
-  "@boxName": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
   "propName": "Name",
   "propWidth": "Width",
   "propDepth": "Depth",
   "propHeight": "Height",
-  "propX": "X",
-  "propY": "Y",
-  "propZ": "Z",
   "propLayer": "Layer",
   "propColour": "Colour",
   "byLayer": "By layer",
@@ -946,5 +934,31 @@
   "propDrivingHint": "The drawing follows this dimension",
   "propDimSize": "Size",
   "ruleDriving": "Dimension {text}",
-  "@ruleDriving": {"placeholders": {"text": {"type": "String"}}}
+  "@ruleDriving": {"placeholders": {"text": {"type": "String"}}},
+  "typeBody": "Body",
+  "typeSketch": "Sketch",
+  "typeExtrude": "Extrude",
+  "typeRevolve": "Revolve",
+  "typeFillet3d": "Fillet",
+  "typeChamfer": "Chamfer",
+  "typeShell": "Shell",
+  "typeCombine": "Combine",
+  "propPlaneOffset": "Distance from its plane",
+  "propOriginX": "Origin X",
+  "propOriginY": "Origin Y",
+  "propExtrudeLength": "Length",
+  "propReverse": "Other direction",
+  "propDistance": "Distance",
+  "propDiameter": "Diameter",
+  "propHorizontal": "Horizontal size",
+  "propVertical": "Vertical size",
+  "partRebuilding": "Updating the part",
+  "viewFrom": "Look from",
+  "viewTop": "Top",
+  "viewFront": "Front",
+  "viewRight": "Right",
+  "viewLeft": "Left",
+  "viewBack": "Back",
+  "viewBottom": "Bottom",
+  "viewCorner": "Corner"
 }

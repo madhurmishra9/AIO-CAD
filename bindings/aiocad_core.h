@@ -163,7 +163,7 @@ AC_API int32_t ac_document_lost_rules(const ac_document* doc, size_t* out_count)
 AC_API int32_t ac_document_conflicts(const ac_document* doc, uint64_t* ids, size_t capacity, size_t* out_count);
 AC_API void ac_document_abort(ac_document* doc);
 
-/** Create an entity with default properties. name may be NULL or "" for an automatic name ("Box 3"). */
+/** Create an entity with default properties. name may be NULL or "" for an automatic name ("Layer 3"). */
 AC_API int32_t ac_document_create_entity(ac_document* doc, const char* type, const char* name, uint64_t* out_id);
 AC_API int32_t ac_document_remove_entity(ac_document* doc, uint64_t id);
 AC_API int32_t ac_document_rename_entity(ac_document* doc, uint64_t id, const char* name);
@@ -254,6 +254,48 @@ AC_API void ac_document_remove_listener(ac_document* doc, uint64_t token);
  */
 AC_API int32_t ac_document_changed_since(const ac_document* doc, uint64_t revision, uint64_t* ids,
                                          size_t capacity, size_t* out_count, int32_t* out_complete);
+
+/* ---------------------------------------------------------------- parts (M5, ADR-021) */
+/*
+ * A part is made by steps (sketch, extrude, revolve, fillet, chamfer, shell, combine), entities of
+ * the document with an order. Its solids are derived: the engine rebuilds them on a thread of its
+ * own after every commit, undo and redo. Edits here are one undo step, or part of the open
+ * transaction.
+ */
+
+/** Add a box as a body, a sketch with two dimensions and an extrude. (x, y, z): its corner with
+ * the smallest coordinates. name may be NULL. *out_body: the body. */
+AC_API int32_t ac_document_add_box(ac_document* doc, double x, double y, double z, double width, double depth,
+                                   double height, const char* name, uint64_t* out_body);
+/** Every step in the order it is built, pending ones too. min(count, capacity) ids (may be NULL). */
+AC_API int32_t ac_document_steps(const ac_document* doc, uint64_t* ids, size_t capacity, size_t* out_count);
+/** Move a step to just before another one, or to the end (0). AC_ERR_INVALID_ARGUMENT if it would
+ * come before something it uses, or after something that uses it. */
+AC_API int32_t ac_document_move_step(ac_document* doc, uint64_t step, uint64_t before);
+/** Build up to (not including) this step; 0: everything. */
+AC_API int32_t ac_document_roll_to(ac_document* doc, uint64_t step);
+/** The steps that can't exist without this one, itself included, in order. */
+AC_API int32_t ac_document_steps_with(const ac_document* doc, uint64_t step, uint64_t* ids, size_t capacity,
+                                      size_t* out_count);
+/** Delete ac_document_steps_with(), with what is drawn on its sketches and bodies left empty. */
+AC_API int32_t ac_document_remove_step(ac_document* doc, uint64_t step);
+/** Delete a body with every step on it, and the sketches that only those used. */
+AC_API int32_t ac_document_remove_body(ac_document* doc, uint64_t body);
+
+/**
+ * The last finished build, as JSON: {"revision": of the document, "steps": [{"id", "type", "body",
+ * "status": "built" | "failed" | "suppressed" | "waiting" (after the rollback bar), "message",
+ * "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid]}.
+ */
+AC_API int32_t ac_part_state(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+/** 1 while newer solids are on their way; *out_progress (may be NULL): 0 to 1. [any thread] */
+AC_API int32_t ac_part_busy(const ac_document* doc, double* out_progress);
+/** Block until the solids are those of the document (timeout_ms < 0: no limit). AC_ERR_STATE on timeout. */
+AC_API int32_t ac_part_wait_idle(const ac_document* doc, int32_t timeout_ms);
+/** Called after every finished build, on the engine's thread, with the document's revision then. */
+AC_API int32_t ac_part_add_listener(ac_document* doc, ac_document_callback cb, void* user_data, uint64_t* out_token);
+/** Once this returns the listener isn't running and won't be called again. [not from a listener] */
+AC_API void ac_part_remove_listener(ac_document* doc, uint64_t token);
 
 /* ---------------------------------------------------------------- 2D edits (M2) */
 /*
@@ -638,9 +680,9 @@ AC_API int32_t ac_viewport_set_native_window(ac_viewport* vp, void* native_windo
 AC_API int32_t ac_viewport_resize(ac_viewport* vp, uint32_t width, uint32_t height);
 
 /**
- * Show a document: every box, coloured by its own or its layer's colour, hidden when its layer
- * is hidden. Follows later edits, undo and redo by itself (meshing runs on the worker pool) and
- * frames the scene once the first meshes are in. The viewport keeps its own reference to the
+ * Show a document: its drawing, plan, bodies and sketches. Bodies have their own or their layer's
+ * colour and hide with their layer. Follows later edits, undo and redo by itself and frames the
+ * scene once the first solids are in. The viewport keeps its own reference to the
  * document. doc = NULL clears the scene.
  */
 AC_API int32_t ac_viewport_set_document(ac_viewport* vp, ac_document* doc);
@@ -656,6 +698,36 @@ AC_API int32_t ac_viewport_set_box(ac_viewport* vp, double w, double h, double d
 AC_API int32_t ac_viewport_orbit(ac_viewport* vp, float yaw_deg, float pitch_deg);
 /** Multiply camera distance by factor (>1 zooms out). Schedules a frame. [any thread] */
 AC_API int32_t ac_viewport_zoom(ac_viewport* vp, float factor);
+
+/** Look from this direction and frame the scene. Degrees: yaw from +X anticlockwise, pitch up from
+ * level (90: from above, with +Y up when yaw is -90). */
+AC_API int32_t ac_viewport_look_from(ac_viewport* vp, double yaw_deg, double pitch_deg);
+/** on != 0: solids fade, as they are out of date (see ac_part_busy). */
+AC_API int32_t ac_viewport_set_dimmed(ac_viewport* vp, int32_t on);
+
+/** The 3D camera: a point p shows at width/2 + (p-eye).right / (p-eye).forward * pixels_per_unit,
+ * height/2 - (p-eye).up / (p-eye).forward * pixels_per_unit. Device pixels from the top left. */
+typedef struct ac_camera {
+  double eye[3], forward[3], right[3], up[3];
+  double pixels_per_unit;
+  double width, height;
+  uint32_t seq; /* changes whenever the camera does (wraps) */
+  uint32_t reserved;
+} ac_camera;
+AC_API int32_t ac_viewport_get_camera(const ac_viewport* vp, ac_camera* out);
+
+/**
+ * What is at pixel (x, y) in 3D, as JSON: [{"ref": as in ac_document_set_shapes, "owner": body or
+ * sketch, "point": [x, y, z], "pixels": beside it}], nearest first. Edges in sight within
+ * `tolerance` pixels come first. Areas and curves of visible sketches are found too: a curve has
+ * the kind "curve", of its entity, and the name "" or "s2" (a polyline's segment).
+ */
+AC_API int32_t ac_viewport_pick_3d(ac_viewport* vp, double x, double y, double tolerance, char* buf, size_t capacity,
+                                   size_t* out_len);
+/** Highlight faces, edges, areas, curves and whole bodies or sketches (kind "body" or "sketch") as
+ * selected and under the pointer: JSON as in ac_document_set_shapes. NULL: none. They stay
+ * highlighted when a rebuild changes them. */
+AC_API int32_t ac_viewport_set_shapes(ac_viewport* vp, const char* selected, const char* hovered);
 
 /* ---- Walking through the plan's 3D preview (M3). The walker is a 200 mm circle that slides
  * along walls and columns and passes through doorways, with the eye 1600 mm above the floor.
@@ -680,9 +752,10 @@ AC_API int32_t ac_viewport_get_walk(const ac_viewport* vp, ac_walk* out);
 
 /** on != 0: orthographic plan view with a grid; 0: the 3D orbit camera. Schedules a frame. */
 AC_API int32_t ac_viewport_set_mode_2d(ac_viewport* vp, int32_t on);
-/** 2D: move the drawing with the pointer by (dx, dy) pixels. */
+/** Move the drawing with the pointer by (dx, dy) pixels; in 3D, the point the camera orbits. */
 AC_API int32_t ac_viewport_pan(ac_viewport* vp, float dx_px, float dy_px);
-/** 2D: multiply mm per pixel by factor (>1 zooms out), keeping the point (px, py) still. */
+/** Multiply mm per pixel by factor (>1 zooms out), keeping the point (px, py) still; in 3D, what is
+ * there as far away as the point the camera orbits. */
 AC_API int32_t ac_viewport_zoom_at(ac_viewport* vp, float factor, float px, float py);
 /** 2D: show world point (cx, cy) at the frame's centre at mm_per_pixel. */
 AC_API int32_t ac_viewport_set_view_2d(ac_viewport* vp, double cx, double cy, double mm_per_pixel);

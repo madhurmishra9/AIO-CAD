@@ -7,11 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../services/recovery_store.dart';
 import 'units.dart';
 
-/// Box properties edited as lengths (millimetres in the engine), in panel order.
-const boxLengthProps = ['width', 'depth', 'height', 'x', 'y', 'z'];
-
-/// Part mode (3D, the M1 box primitive) or Draft mode (2D drawing). Plan mode arrives in M3.
-/// Part (3D boxes), Draft (2D drawing) and Plan (walls, openings and rooms, drawn in 2D).
+/// Part (3D bodies), Draft (2D drawing) and Plan (walls, openings and rooms, drawn in 2D).
 enum WorkMode { part, draft, plan }
 
 /// Draft and Plan both work in the 2D view, with the same tools for drawing and editing.
@@ -69,9 +65,9 @@ class DocumentSession extends ChangeNotifier {
   List<int> _selection = const [];
   WorkMode? _mode;
 
-  /// Until changed: Plan for documents with plan objects and no boxes, Draft for documents with
-  /// drawing entities and no boxes, Part otherwise.
-  WorkMode get mode => _mode ??= boxes.isNotEmpty
+  /// Until changed: Part for documents with steps or bodies, else Plan with plan objects, else
+  /// Draft with drawing entities, else Part.
+  WorkMode get mode => _mode ??= hasPart
       ? WorkMode.part
       : planTypes.any((t) => document.list(t).isNotEmpty)
       ? WorkMode.plan
@@ -117,18 +113,21 @@ class DocumentSession extends ChangeNotifier {
 
   set selected(int? id) => selection = id == null ? const [] : [id];
 
-  List<int> get boxes => document.list('box');
+  List<int> get bodies => document.list('body');
+
+  /// Whether anything of a part was made.
+  bool get hasPart => bodies.isNotEmpty || document.list('sketch').isNotEmpty;
   List<int> get layers => document.list('layer');
   int get currentLayer => document.getRef(AC_ENTITY_DOCUMENT, 'current_layer').id;
   String get units => document.getString(AC_ENTITY_DOCUMENT, 'units');
 
   String nameOf(int id) => document.entityName(id);
 
-  /// The colour a box is drawn in: its own, or its layer's when it is "by layer".
-  RgbaColour displayColour(int box) {
-    final own = document.getColour(box, 'colour');
+  /// The colour a body is drawn in: its own, or its layer's when it is "by layer".
+  RgbaColour displayColour(int body) {
+    final own = document.getColour(body, 'colour');
     if (!own.isByLayer) return own;
-    final layer = document.getRef(box, 'layer').id;
+    final layer = document.getRef(body, 'layer').id;
     return document.exists(layer) ? document.getColour(layer, 'colour') : const RgbaColour(0x808080FF);
   }
 
@@ -145,14 +144,11 @@ class DocumentSession extends ChangeNotifier {
     return () => document.setExpression(id, prop, text);
   }
 
-  /// Adds a box on the current layer, beside the existing ones, and selects it.
-  int addBox(String label, String name) {
-    final count = boxes.length;
-    final id = _edit(label, () {
-      final id = document.createEntity('box', name: name);
-      document.setNumber(id, 'x', count * 150.0);
-      return id;
-    });
+  /// Adds a box (a body, a sketch and an extrude) on the current layer, beside the other bodies,
+  /// and selects it.
+  int addBox(String label) {
+    final count = bodies.length;
+    final id = _edit(label, () => document.addBox(x: count * 150.0));
     selected = id;
     return id;
   }
@@ -164,11 +160,12 @@ class DocumentSession extends ChangeNotifier {
   void setColour(String label, int id, RgbaColour colour) =>
       _edit(label, () => document.setColour(id, 'colour', colour));
 
-  void setBoxLayer(String label, int box, int layer) =>
-      _edit(label, () => document.setRef(box, 'layer', EntityRef(layer)));
+  void setLayer(String label, int id, int layer) =>
+      _edit(label, () => document.setRef(id, 'layer', EntityRef(layer)));
 
+  /// Deletes a body with everything that made it, or a step with those that need it.
   void remove(String label, int id) {
-    _edit(label, () => document.removeEntity(id));
+    _edit(label, () => document.entityType(id) == 'body' ? document.removeBody(id) : document.removeStep(id));
     if (_selection.contains(id)) {
       selection = [
         for (final s in _selection)

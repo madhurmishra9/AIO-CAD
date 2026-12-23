@@ -40,11 +40,11 @@ std::unique_ptr<Document> sample() {
   const EntityId walls = d->create("layer", "Wände · 墙");
   d->set(walls, "colour", Colour{0xA1B2C3D4});
   d->set(walls, "locked", true);
-  const EntityId a = d->create("box");
+  const EntityId a = d->create("column");
   d->set(a, "width", 0.1);
-  d->set(a, "x", -1234.5678901234567);
+  d->set(a, "rotation", -1234.5678901234567);
   d->set(a, "layer", Ref{walls});
-  const EntityId b = d->create("box", "Ünïcode \"quoted\" \\ name");
+  const EntityId b = d->create("column", "Ünïcode \"quoted\" \\ name");
   d->set(b, "height", kMaxLength);
   d->set(b, "colour", Colour{0xFF000080});
   d->set(kDocumentEntity, "units", std::string("ft-in"));
@@ -218,7 +218,13 @@ TEST(AiocadFile, DocumentJsonChecks) {
   const std::string box =
       R"(,{"id":5,"type":"box","name":"b","props":{"width":{"number":1},"depth":{"number":2},"height":{"number":3},)"
       R"("x":{"number":0},"y":{"number":0},"z":{"number":0},"layer":{"ref":2},"colour":{"colour":"#00000000"}}})";
-  EXPECT_EQ(loads(docWith(box))->size(), 3u);
+  {
+    // An old file's box is a part now: a body with its id, a sketch, its outline, five rules, two
+    // dimensions and an extrude.
+    const auto d = loads(R"({"next_id":10,"entities":[)" + docWith(box).substr(docWith(box).find("[") + 1));
+    EXPECT_EQ(d->size(), 2u + 11u);
+    EXPECT_EQ(d->get(5)->type, "body");
+  }
 
   rejects("not json", "not valid JSON");
   rejects("[]", "must be an object");
@@ -228,7 +234,7 @@ TEST(AiocadFile, DocumentJsonChecks) {
   rejects(docWith("", "2"), "next id");  // every id must be below next_id
   rejects(docWith(R"(,{"id":2,"type":"layer","name":"dup","props":{}})"), "duplicate");
   rejects(docWith(R"(,{"id":7,"type":"teapot","name":"t","props":{}})"), "teapot");
-  rejects(docWith(R"(,{"id":7,"type":"box","name":"b","props":{}})"), "missing");
+  rejects(docWith(R"(,{"id":7,"type":"box","name":"b","props":{}})"), "box");
   rejects(docWith(R"(,{"id":-7,"type":"box","name":"b","props":{}})"), "'id'");
   rejects(docWith(R"(,{"id":7,"type":"box","name":"b","props":{},"colour":1})"), "unknown key");
   std::string badKind = box;
@@ -239,7 +245,7 @@ TEST(AiocadFile, DocumentJsonChecks) {
   rejects(docWith(badColour), "colour");
   std::string negative = box;
   negative.replace(negative.find(R"({"number":1})"), 12, R"({"number":-1})");
-  rejects(docWith(negative), "width");
+  rejects(docWith(negative), "box");  // left as it is, and there are none any more
   std::string badRef = box;
   badRef.replace(badRef.find(R"({"ref":2})"), 9, R"({"ref":99})");
   rejects(docWith(badRef), "missing entity");

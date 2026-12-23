@@ -36,5 +36,7 @@ void rollTo(Document& d, EntityId first, const std::string& label = "Move rollba
 std::vector<EntityId> goWith(const Document& d, const std::vector<EntityId>& steps);
 // Deletes goWith(), what is drawn on the sketches among them, and bodies left without a first step.
 void remove(Document& d, const std::vector<EntityId>& steps, const std::string& label = "Delete");
+// Deletes a body with every step on it, and the sketches that only those used.
+void removeBody(Document& d, EntityId body, const std::string& label = "Delete body");
 
 }  // namespace aiocad::doc::steps

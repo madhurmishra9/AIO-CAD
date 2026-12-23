@@ -4,6 +4,7 @@
 #include <fstream>
 #include <string>
 
+#include "document/box.h"
 #include "document/document.h"
 #include "io/aiocad_file.h"
 
@@ -29,9 +30,7 @@ int main(int argc, char** argv) {
   const EntityId l = full.create("layer", "Walls");
   full.set(l, "colour", Colour{0x112233FF});
   for (int i = 0; i < 3; ++i) {
-    const EntityId b = full.create("box");
-    full.set(b, "width", 10.0 + i);
-    full.set(b, "x", -5.5 * i);
+    const EntityId b = addBox(full, {-5.5 * i, 0, 0, 10.0 + i});
     full.set(b, "layer", Ref{l});
   }
   full.set(kDocumentEntity, "units", std::string("ft-in"));

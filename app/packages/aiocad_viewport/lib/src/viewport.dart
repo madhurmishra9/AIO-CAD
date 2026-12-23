@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
+import 'dart:convert' show jsonEncode;
 import 'dart:ffi' as ffi show Size;
 import 'dart:ffi' show AbiSpecificIntegerPointer, AllocatorAlloc, Pointer, StructPointer, Uint32, Uint32Pointer, Uint64, Uint64Pointer, nullptr;
 
-import 'package:ffi/ffi.dart' show calloc, using;
+import 'package:ffi/ffi.dart' show StringUtf8Pointer, calloc, using;
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 
 import 'core.dart';
 import 'document.dart';
+import 'part.dart';
 import 'snap.dart';
 import 'view2d.dart';
 import 'aiocad_core_bindings.g.dart';
@@ -79,6 +82,7 @@ class AiocadViewportController extends ChangeNotifier {
       _pixelSize = pixelSize;
       core.check(core.raw.ac_viewport_set_pixel_ratio(_vp, _pixelRatio));
       if (!_grid) core.check(core.raw.ac_viewport_set_grid(_vp, 0));
+      if (_dimmed) core.check(core.raw.ac_viewport_set_dimmed(_vp, 1));
       if (_mode2d) core.check(core.raw.ac_viewport_set_mode_2d(_vp, 1));
       if (_document != null) _applyDocument();
       if (_mode2d) _followView();
@@ -152,20 +156,20 @@ class AiocadViewportController extends ChangeNotifier {
     if (_vp != nullptr) AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_pixel_ratio(_vp, ratio));
   }
 
-  /// 2D: the drawing follows a drag of `logicalDelta`.
+  /// What is shown follows a drag of `logicalDelta`; in 3D, at the depth the camera orbits.
   void pan(Offset logicalDelta) {
-    if (_vp == nullptr || !_mode2d || !logicalDelta.isFinite) return;
+    if (_vp == nullptr || _walking || !logicalDelta.isFinite) return;
     AiocadCore.instance!.check(
         AiocadCore.instance!.raw.ac_viewport_pan(_vp, logicalDelta.dx * _pixelRatio, logicalDelta.dy * _pixelRatio));
-    view2d.value = view2d.value.panned(logicalDelta);
+    if (_mode2d) view2d.value = view2d.value.panned(logicalDelta);
   }
 
-  /// 2D: mm per pixel × factor (> 1 zooms out), keeping the point under `logicalFocal` still.
+  /// Zooms (> 1: out), keeping what is under `logicalFocal` still.
   void zoomAt(double factor, Offset logicalFocal) {
-    if (_vp == nullptr || !_mode2d || !factor.isFinite || factor <= 0 || !logicalFocal.isFinite) return;
+    if (_vp == nullptr || _walking || !factor.isFinite || factor <= 0 || !logicalFocal.isFinite) return;
     AiocadCore.instance!.check(AiocadCore.instance!.raw
         .ac_viewport_zoom_at(_vp, factor, logicalFocal.dx * _pixelRatio, logicalFocal.dy * _pixelRatio));
-    view2d.value = view2d.value.zoomedAt(factor, logicalFocal);
+    if (_mode2d) view2d.value = view2d.value.zoomedAt(factor, logicalFocal);
   }
 
   /// 2D: shows world point `centre` at the middle at `mmPerPixel` (device pixels).
@@ -306,6 +310,65 @@ class AiocadViewportController extends ChangeNotifier {
     AiocadCore.instance!.raw.ac_viewport_orbit(_vp, -delta.dx * 0.4, delta.dy * 0.4);
   }
 
+  /// 3D: looks from this direction (degrees: yaw from +X anticlockwise, pitch up from level) and
+  /// frames everything.
+  void lookFrom(double yaw, double pitch) {
+    if (_vp == nullptr) return;
+    AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_look_from(_vp, yaw, pitch));
+  }
+
+  /// The 3D camera, or null before there is a viewport.
+  Camera3D? get camera {
+    if (_vp == nullptr) return null;
+    final core = AiocadCore.instance!;
+    return using((arena) {
+      final c = arena<ac_camera>();
+      core.check(core.raw.ac_viewport_get_camera(_vp, c));
+      return Camera3D.fromNative(c.ref, _pixelRatio);
+    });
+  }
+
+  /// 3D: what is at a logical point. Visible edges and curves within `radius` logical pixels come
+  /// first, then faces and areas from front to back.
+  List<ShapeHit> pick3d(Offset logical, {double radius = 8}) {
+    if (_vp == nullptr || _document == null || !logical.isFinite) return const [];
+    final core = AiocadCore.instance!;
+    return ShapeHit.parse(core.readString((buf, cap, len) => core.raw.ac_viewport_pick_3d(
+        _vp, logical.dx * _pixelRatio, logical.dy * _pixelRatio, radius * _pixelRatio, buf, cap, len)));
+  }
+
+  List<ShapeRef> _selectedShapes = const [], _hoveredShapes = const [];
+
+  /// 3D: highlights faces, edges, areas and curves, or whole bodies and sketches (kinds `body`
+  /// and `sketch`), until the next call.
+  void setShapes({List<ShapeRef> selected = const [], List<ShapeRef> hovered = const []}) {
+    if (listEquals(selected, _selectedShapes) && listEquals(hovered, _hoveredShapes)) return;
+    _selectedShapes = selected;
+    _hoveredShapes = hovered;
+    _applyShapes();
+  }
+
+  void _applyShapes() {
+    if (_vp == nullptr || _document == null) return;
+    final core = AiocadCore.instance!;
+    using((arena) {
+      core.check(core.raw.ac_viewport_set_shapes(
+          _vp,
+          jsonEncode(_selectedShapes).toNativeUtf8(allocator: arena).cast(),
+          jsonEncode(_hoveredShapes).toNativeUtf8(allocator: arena).cast()));
+    });
+  }
+
+  bool _dimmed = false;
+
+  /// 3D: solids fade, as they are out of date.
+  bool get dimmed => _dimmed;
+  set dimmed(bool on) {
+    if (on == _dimmed) return;
+    _dimmed = on;
+    if (_vp != nullptr) AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_dimmed(_vp, on ? 1 : 0));
+  }
+
   bool _walking = false;
 
   /// Walking through the plan's 3D preview: the eye at 1.6 m, sliding along
@@ -378,6 +441,7 @@ class AiocadViewportController extends ChangeNotifier {
     final doc = _document;
     core.check(core.raw.ac_viewport_set_document(_vp, doc == null || doc.isDisposed ? nullptr : doc.handle));
     if (_tints.isNotEmpty) setTints(_tints);
+    if (_selectedShapes.isNotEmpty || _hoveredShapes.isNotEmpty) _applyShapes();
     if (_mode2d) _followView(); // framed once drawn
   }
 
@@ -417,9 +481,9 @@ class WalkState {
   final double eyeHeight, yaw, pitch;
 }
 
-/// Shows the engine's viewport. 3D: one-finger drag orbits, pinch or mouse wheel zooms.
-/// 2D (Draft mode): drag, two fingers, or the middle or right mouse button pans; pinch or the
-/// wheel zooms about the pointer.
+/// Shows the engine's viewport. Two fingers, or the middle or right mouse button, pan; pinch or
+/// the wheel zooms about the pointer. One finger or the left button orbits in 3D, and pans in 2D
+/// (Draft mode).
 class AiocadViewport extends StatefulWidget {
   const AiocadViewport({super.key, this.controller, this.oneFingerPans = true});
 
@@ -494,23 +558,21 @@ class _AiocadViewportState extends State<AiocadViewport> {
       final id = _controller.textureId;
       final flat = _controller.mode2d;
       return Semantics(
-        label: flat ? 'Drawing. Drag to pan, pinch to zoom.' : '3D viewport. Drag to orbit, pinch to zoom.',
+        label: flat ? 'Drawing. Drag to pan, pinch to zoom.' : '3D viewport. Drag to orbit, pinch to zoom, tap to select.',
         child: Listener(
           onPointerSignal: (event) {
             if (event is PointerScrollEvent) {
               final f = math.exp(event.scrollDelta.dy * 0.0015);
-              if (flat) {
-                _controller.zoomAt(f, event.localPosition);
-              } else if (_controller.walking) {
+              if (_controller.walking) {
                 _controller.walk(-event.scrollDelta.dy * 2, 0); // wheel steps
               } else {
-                _controller.zoomBy(f);
+                _controller.zoomAt(f, event.localPosition);
               }
             }
           },
           onPointerMove: (event) {
-            // Middle- or right-button drags pan the drawing (desktop habit).
-            if (flat && (event.buttons & (kMiddleMouseButton | kSecondaryMouseButton)) != 0) {
+            // Middle- or right-button drags pan (desktop habit).
+            if ((event.buttons & (kMiddleMouseButton | kSecondaryMouseButton)) != 0) {
               _controller.pan(event.delta);
             }
           },
@@ -529,8 +591,11 @@ class _AiocadViewportState extends State<AiocadViewport> {
                     turn: -d.focalPointDelta.dx * 0.25,
                     look: -d.focalPointDelta.dy * 0.25);
               } else if (d.pointerCount >= 2) {
-                if (d.scale > 0) _controller.zoomBy(_lastScale / d.scale);
-                _lastScale = d.scale;
+                if (d.scale > 0) {
+                  _controller.zoomAt(_lastScale / d.scale, d.localFocalPoint);
+                  _lastScale = d.scale;
+                }
+                _controller.pan(d.focalPointDelta);
               } else {
                 _controller.orbitBy(d.focalPointDelta);
               }

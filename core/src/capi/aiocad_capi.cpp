@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <exception>
 #include <memory>
 #include <new>
@@ -16,6 +17,7 @@
 
 #include "capi/guard.h"
 #include "capi/handles.h"
+#include "document/shapes.h"
 #include "error.h"
 #include "geom/mesh.h"
 
@@ -148,7 +150,7 @@ int32_t ac_viewport_set_document(ac_viewport* vp, ac_document* doc) {
   return guarded([&] {
     vp->view.reset();
     if (doc) {
-      vp->view = std::make_unique<aiocad::render::DocumentView>(*vp->impl, doc->impl);
+      vp->view = std::make_unique<aiocad::render::DocumentView>(*vp->impl, doc->impl, doc->parts());
     } else {
       vp->impl->clearItems();
     }
@@ -180,6 +182,60 @@ int32_t ac_viewport_orbit(ac_viewport* vp, float yaw_deg, float pitch_deg) {
 int32_t ac_viewport_zoom(ac_viewport* vp, float factor) {
   if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
   return guarded([&] { vp->impl->zoom(factor); });
+}
+
+int32_t ac_viewport_look_from(ac_viewport* vp, double yaw_deg, double pitch_deg) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  return guarded([&] { vp->impl->lookFrom(yaw_deg, pitch_deg); });
+}
+
+int32_t ac_viewport_set_dimmed(ac_viewport* vp, int32_t on) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  return guarded([&] { vp->impl->setDimmed(on != 0); });
+}
+
+int32_t ac_viewport_get_camera(const ac_viewport* vp, ac_camera* out) {
+  if (!vp || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return guarded([&] {
+    const aiocad::part::Camera c = vp->impl->camera();
+    *out = ac_camera{};
+    for (int i = 0; i < 3; ++i) {
+      out->eye[i] = c.eye[i];
+      out->forward[i] = c.forward[i];
+      out->right[i] = c.right[i];
+      out->up[i] = c.up[i];
+    }
+    out->pixels_per_unit = c.pixelsPerUnit;
+    out->width = c.width;
+    out->height = c.height;
+    out->seq = c.seq;
+  });
+}
+
+int32_t ac_viewport_pick_3d(ac_viewport* vp, double x, double y, double tolerance, char* buf, size_t capacity,
+                            size_t* out_len) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] {
+    std::string text = "[";
+    for (const auto& h : vp->view->pick3d(x, y, tolerance)) {
+      const std::string ref = aiocad::doc::shapesText({h.ref});  // "[{...}]"
+      char at[160];
+      std::snprintf(at, sizeof at, ",\"owner\":%llu,\"point\":[%.9g,%.9g,%.9g],\"pixels\":%.3f}",
+                    static_cast<unsigned long long>(h.owner), h.point[0], h.point[1], h.point[2], h.pixels);
+      text += (text.size() > 1 ? ",{\"ref\":" : "{\"ref\":") + ref.substr(1, ref.size() - 2) + at;
+    }
+    aiocad::capi::copyOut(text + "]", buf, capacity, out_len);
+  });
+}
+
+int32_t ac_viewport_set_shapes(ac_viewport* vp, const char* selected, const char* hovered) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] {
+    const auto of = [](const char* s) { return s && *s ? aiocad::doc::parseShapes(s) : aiocad::doc::Shapes{}; };
+    vp->view->setShapes(of(selected), of(hovered));
+  });
 }
 
 int32_t ac_viewport_set_mode_2d(ac_viewport* vp, int32_t on) {
@@ -374,6 +430,13 @@ int32_t ac_viewport_fit_all(ac_viewport*) { return fail(AC_ERR_RENDER, "built wi
 int32_t ac_viewport_wait_idle(ac_viewport*, int32_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_orbit(ac_viewport*, float, float) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_zoom(ac_viewport*, float) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_look_from(ac_viewport*, double, double) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_set_dimmed(ac_viewport*, int32_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_get_camera(const ac_viewport*, ac_camera*) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_pick_3d(ac_viewport*, double, double, double, char*, size_t, size_t*) {
+  return fail(AC_ERR_RENDER, "built without rendering");
+}
+int32_t ac_viewport_set_shapes(ac_viewport*, const char*, const char*) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_set_mode_2d(ac_viewport*, int32_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_pan(ac_viewport*, float, float) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_zoom_at(ac_viewport*, float, float, float) { return fail(AC_ERR_RENDER, "built without rendering"); }

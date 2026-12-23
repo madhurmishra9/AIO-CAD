@@ -48,7 +48,7 @@ else
   boxes="$(python3 -I -c '
 import json, sys, zipfile
 doc = json.loads(zipfile.ZipFile(sys.argv[1]).read("document.json"))
-print(sum(1 for e in doc["entities"] if e["type"] == "box"))' "$copy")"
+print(sum(1 for e in doc["entities"] if e["type"] == "body"))' "$copy")"
   echo "recovery copy $(basename "$copy"): $boxes boxes"
   [[ "$boxes" == 2 ]] || { echo "FAIL: expected 2 boxes (the fixture's and the unsaved one)"; rc=1; }
 fi

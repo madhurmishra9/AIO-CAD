@@ -194,4 +194,25 @@ void remove(Document& d, const std::vector<EntityId>& ids, const std::string& la
   });
 }
 
+void removeBody(Document& d, EntityId body, const std::string& label) {
+  const auto b = d.getPending(body);
+  if (!b || b->type != "body") bad("#" + std::to_string(body) + " isn't a body");
+  const Part p(d);
+  std::vector<EntityId> on;
+  for (const auto& [id, e] : p.steps) {
+    if (p.bodies(e).contains(body)) on.push_back(id);
+  }
+  std::vector<EntityId> gone = goWith(d, on);
+  const std::set<EntityId> all(gone.begin(), gone.end());
+  std::set<EntityId> sketches, kept;
+  for (const auto& [id, e] : p.steps) (all.contains(id) ? sketches : kept).insert(refOf(e, "sketch"));
+  for (EntityId s : sketches) {
+    if (p.steps.contains(s) && !kept.contains(s) && !all.contains(s)) gone.push_back(s);
+  }
+  inTransaction(d, label, [&] {
+    remove(d, gone, label);
+    if (d.getPending(body)) d.remove(body);
+  });
+}
+
 }  // namespace aiocad::doc::steps

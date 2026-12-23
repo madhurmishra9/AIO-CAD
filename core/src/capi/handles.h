@@ -4,15 +4,26 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include "document/document.h"
 #include "document/rule_state.h"
 
+namespace aiocad::part {
+class Engine;
+}
+
 struct ac_document {
   std::shared_ptr<aiocad::doc::Document> impl;
   std::shared_ptr<aiocad::doc::RuleStates> rules = std::make_shared<aiocad::doc::RuleStates>();
+  // The solids; made when first asked for. [any thread]
+  const std::shared_ptr<aiocad::part::Engine>& parts() const;
+
+ private:
+  mutable std::once_flag once;
+  mutable std::shared_ptr<aiocad::part::Engine> engine;
 };
 
 struct ac_bytes {

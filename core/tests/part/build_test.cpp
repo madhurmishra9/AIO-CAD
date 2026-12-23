@@ -5,8 +5,13 @@
 
 #include <atomic>
 
+#include <BRepBndLib.hxx>
+#include <Bnd_Box.hxx>
+
+#include "document/box.h"
 #include "document/document.h"
 #include "document/steps.h"
+#include "io/aiocad_file.h"
 #include "part/engine.h"
 #include "part_test_util.h"
 
@@ -298,4 +303,47 @@ TEST(Engine, StopsInTheMiddle) {
   Engine none(std::make_shared<doc::Document>());
   EXPECT_FALSE(none.busy());
   EXPECT_TRUE(none.state()->steps.empty());
+}
+
+TEST(Build, BoxesOfOldFiles) {
+  // As M1 to M4 wrote them, one with formulas.
+  const auto box = [](int id, const char* name, const char* more) {
+    return R"({"id":)" + std::to_string(id) + R"(,"type":"box","name":")" + name +
+           R"(","props":{"width":{"number":30},"depth":{"number":20},"height":{"number":10},"x":{"number":5},)"
+           R"("y":{"number":-7},"z":{"number":3},"layer":{"ref":2},"colour":{"colour":"#D03020FF"}})" + more + "}";
+  };
+  doc::Document empty;
+  std::string text = io::documentJson(empty.snapshotForSave());
+  const std::string variable =
+      R"({"id":3,"type":"variable","name":"w","props":{"expression":{"string":"30 mm"},"value":{"number":30},"length":{"int":1},"angle":{"int":0}}})";
+  text.insert(text.find("]"), "," + variable + "," + box(4, "Plain", "") + "," + box(5, "Tied", R"(,"exprs":{"width":"w","z":"w / 10"})"));
+  text.replace(text.find("\"next_id\":3"), 11, "\"next_id\":9");
+  auto d = io::documentFromJson(text, 4);
+  EXPECT_EQ(d->get(4)->type, "body");
+  EXPECT_EQ(d->get(4)->name, "Plain");
+  EXPECT_EQ(std::get<doc::Colour>(d->get(5)->props.at("colour")).rgba, 0xD03020FFu);
+  Builder builder;
+  const auto cornersOf = [&](EntityId body) {
+    const PartPtr p = builder.build(d->snapshot());
+    Enclosure::allBuilt(p);
+    Bnd_Box b;
+    BRepBndLib::AddOptimal(p->bodies.at(body)->shape(), b, false, false);
+    return std::pair(b.CornerMin(), b.CornerMax());
+  };
+  for (EntityId body : {4, 5}) {
+    EXPECT_LT(cornersOf(body).first.Distance({5, -7, 3}), 1e-6);
+    EXPECT_LT(cornersOf(body).second.Distance({35, 13, 13}), 1e-6);
+  }
+  // Its numbers can still be changed, and formulas still count.
+  d->begin("wider");
+  d->set(3, "expression", std::string("50 mm"));
+  d->commit();
+  EXPECT_LT(cornersOf(5).first.Distance({5, -7, 5}), 1e-6);
+  EXPECT_LT(cornersOf(5).second.Distance({55, 13, 15}), 1e-6);
+  // The Box tool makes the same.
+  d->begin("another");
+  const EntityId more = doc::addBox(*d, {5, -7, 3, 30, 20, 10}, "New");
+  d->commit();
+  EXPECT_LT(cornersOf(more).second.Distance({35, 13, 13}), 1e-6);
+  EXPECT_THROW(doc::addBox(*d, {0, 0, 0, 0, 1, 1}), Error);
 }

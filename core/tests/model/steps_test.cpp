@@ -123,6 +123,39 @@ TEST(Steps, DeletingTakesWhatCantStayAlong) {
   EXPECT_EQ(t.bar(), kNoEntity);
 }
 
+TEST(Steps, DeletingABodyTakesWhatMadeIt) {
+  Tree t;
+  Document& d = t.d;
+  // The pin's sketch is also used on the plate, so it stays.
+  d.begin("share");
+  const EntityId hole = d.create("extrude");
+  d.set(hole, "sketch", Ref{t.pinSketch});
+  d.set(hole, "body", Ref{t.a});
+  d.set(hole, "result", std::string("cut"));
+  d.commit();
+  steps::removeBody(d, t.b);
+  EXPECT_FALSE(d.get(t.b));
+  EXPECT_FALSE(d.get(t.pin));
+  EXPECT_TRUE(d.get(t.pinSketch));
+  EXPECT_TRUE(d.get(hole));
+  // The plate goes with its sketches and their curves, the shared one now too. One undo step.
+  steps::removeBody(d, t.a);
+  EXPECT_TRUE(steps::inOrder(d).empty());
+  EXPECT_FALSE(d.get(t.a));
+  EXPECT_FALSE(d.get(t.curve));
+  d.undo();
+  EXPECT_TRUE(d.get(t.a));
+  EXPECT_TRUE(d.get(t.curve));
+  EXPECT_EQ(steps::inOrder(d).size(), 7u);
+  // One that nothing makes, and what isn't a body.
+  d.begin("empty");
+  const EntityId empty = d.create("body");
+  d.commit();
+  steps::removeBody(d, empty);
+  EXPECT_FALSE(d.get(empty));
+  EXPECT_THROW(steps::removeBody(d, t.plate), Error);
+}
+
 TEST(Steps, NamesTellTheirSteps) {
   EXPECT_EQ(stepsNamedIn("7/12"), Ids{7});
   EXPECT_EQ(stepsNamedIn("7/12:s2&15/end"), (Ids{7, 15}));

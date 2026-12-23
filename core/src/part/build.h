@@ -38,7 +38,8 @@ struct StepState {
   SketchPtr sketch;        // of a sketch
 };
 
-// A body to show and to pick from, without OCCT.
+// A body to show and to pick from, without OCCT. Or a sketch: its areas are the faces (kind "area"),
+// its curves the edges (kind "curve", of the curve's entity, named "" or "s2" for a segment).
 struct BodyMesh {
   geom::Mesh mesh;                       // faces and edges in the order of these:
   std::vector<ShapeRef> faces, edges;    // references to them
@@ -49,7 +50,8 @@ struct PartState {
   uint64_t revision = 0;         // of the document
   std::vector<StepState> steps;  // in their order
   std::map<EntityId, SolidPtr> bodies;
-  std::map<EntityId, BodyMeshPtr> meshes;  // of the bodies, from Engine
+  std::map<EntityId, BodyMeshPtr> meshes;    // of the bodies, from Engine
+  std::map<EntityId, BodyMeshPtr> sketches;  // of the sketches that are built
   const StepState* step(EntityId id) const;
 };
 using PartPtr = std::shared_ptr<const PartState>;
