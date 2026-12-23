@@ -179,6 +179,19 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     _focusCommandLine();
   }
 
+  /// Lets the user pick the part of the drawing to print. A null window: they pressed Esc; null:
+  /// they went on to something else.
+  Future<({PdfBox? window})?> _pickPrintWindow() async {
+    final mode = s.mode;
+    if (_phone && _show3d) setState(() => _show3d = false); // the drawing, not the preview over it
+    final tool = PrintWindowTool(this);
+    _draft.run(tool);
+    _focusCommandLine();
+    final window = await tool.picked;
+    if (!mounted || s.mode != mode || (_draft.tool != null && _draft.tool != tool)) return null;
+    return (window: window);
+  }
+
   Future<void> _drawSheet() async {
     final l = AppLocalizations.of(context);
     final picked = await showModalBottomSheet<DraftToolKind>(
@@ -552,7 +565,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             case 'exportDwg':
                               unawaited(exportDwg(context, ws, s));
                             case 'exportPdf':
-                              unawaited(exportPdf(context, ws, s, _viewport));
+                              unawaited(exportPdf(context, ws, s, _viewport, pickWindow: _pickPrintWindow));
                             case 'exportDrawing':
                               ws.exportAsDrawing(s, l.drawingTitle(s.title));
                             case 'documents':

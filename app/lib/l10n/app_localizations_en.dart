@@ -1723,6 +1723,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pdfCurrentView => 'The current view';
 
   @override
+  String get pdfWindow => 'The picked window';
+
+  @override
+  String get pdfPickWindow => 'Pick a window…';
+
+  @override
+  String get toolPrintWindow => 'Window to print';
+
+  @override
   String get pdfMonochrome => 'Black and grey (monochrome)';
 
   @override

@@ -535,7 +535,8 @@ AC_API int32_t ac_job_report(const ac_job* job, char* buf, size_t capacity, size
 
 /* PDF export at scale (M3). `options` is JSON (NULL or "" for the defaults):
  *   {"paper":"A3", "landscape":true, "margin":10, "scale":100 (1:100; 0 fits the page),
- *    "window":[x0,y0,x1,y1] or null (the drawing's extents), "centre":true, "monochrome":true,
+ *    "window":[x0,y0,x1,y1] or null (the drawing's extents), "clip":false (true: print nothing
+ *    outside the window), "centre":true, "monochrome":true,
  *    "title":"", "date":"", "schedule":true}
  * Paper: A0-A4, Letter, Legal, ANSI-B-ANSI-E. A plan is plotted as its drawing (Plan to Draft),
  * with its room schedule beside it. The layout is JSON, paper mm:

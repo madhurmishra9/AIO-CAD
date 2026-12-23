@@ -218,6 +218,12 @@ PdfLayout layoutFor(const PdfOptions& o, const Box2& extents, bool table) {
     lo = m.min;
   }
   l.model = {lo, lo + size};
+  l.clip = l.area;
+  if (o.clip && o.window) {
+    const Vec2 a = l.area.min + (m.min - lo) / l.scale, b = l.area.min + (m.max - lo) / l.scale;
+    l.clip = {{std::max(a.x, l.area.min.x), std::max(a.y, l.area.min.y)},
+              {std::min(b.x, l.area.max.x), std::min(b.y, l.area.max.y)}};
+  }
   return l;
 }
 
@@ -498,7 +504,7 @@ std::string contents(const Page& pg) {
     }
     s += p.fill ? "f*\n" : "S\n";
   };
-  const Box2& a = pg.layout.area;
+  const Box2& a = pg.layout.empty ? pg.layout.area : pg.layout.clip;
   s += "q " + num(a.min.x) + " " + num(a.min.y) + " " + num(a.max.x - a.min.x) + " " + num(a.max.y - a.min.y) +
        " re W n\n";
   for (const auto& p : pg.paths) {
@@ -666,7 +672,7 @@ std::vector<uint8_t> rasterize(const Page& pg, int widthPx) {
   const double k = widthPx / pg.layout.width;
   const int h = std::max(1, int(std::lround(pg.layout.height * k)));
   Raster r(widthPx, h, k, pg.layout.height);
-  const Box2& a = pg.layout.area;
+  const Box2& a = pg.layout.empty ? pg.layout.area : pg.layout.clip;
   const Box2 clip{r.at({a.min.x, a.max.y}), r.at({a.max.x, a.min.y})};
   for (const auto& p : pg.paths) {
     const float c[3] = {((p.rgb >> 16) & 0xFF) / 255.0f, ((p.rgb >> 8) & 0xFF) / 255.0f, (p.rgb & 0xFF) / 255.0f};
@@ -765,6 +771,7 @@ PdfOptions pdfOptionsFromJson(const std::string& text) {
       }
       o.window = b;
     }
+    if (j.contains("clip")) o.clip = j.at("clip").get<bool>();
     if (j.contains("centre")) o.centre = j.at("centre").get<bool>();
     if (j.contains("monochrome")) o.monochrome = j.at("monochrome").get<bool>();
     if (j.contains("title")) o.title = j.at("title").get<std::string>();

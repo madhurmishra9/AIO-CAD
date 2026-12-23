@@ -3204,6 +3204,24 @@ abstract class AppLocalizations {
   /// **'The current view'**
   String get pdfCurrentView;
 
+  /// No description provided for @pdfWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'The picked window'**
+  String get pdfWindow;
+
+  /// No description provided for @pdfPickWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a window…'**
+  String get pdfPickWindow;
+
+  /// No description provided for @toolPrintWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Window to print'**
+  String get toolPrintWindow;
+
   /// No description provided for @pdfMonochrome.
   ///
   /// In en, this message translates to:

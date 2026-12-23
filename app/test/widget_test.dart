@@ -1227,6 +1227,67 @@ void main() {
     expect(find.text('PDF exported at 1:50'), findsOneWidget);
   }, skip: engineSkip);
 
+  testWidgets('Export as PDF: pick a window in the drawing', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    s.edit('line', () => doc.setPoint(doc.createEntity('line'), 'end', const Point2(300, 200)));
+    s.mode = WorkMode.draft;
+    await settle(tester);
+    Future<PdfExportDialogState> dialog() async {
+      await settleUntil(tester, () => find.byKey(const Key('pdf-preview')).evaluate().isNotEmpty, 'the preview');
+      return tester.state<PdfExportDialogState>(find.byType(PdfExportDialog));
+    }
+
+    Future<void> open() async {
+      await tester.tap(find.byKey(const Key('menu')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('menu-export-pdf')));
+      await dialog();
+    }
+
+    Future<void> pick() async {
+      await tester.ensureVisible(find.byKey(const Key('pdf-pick-window')));
+      await tester.tap(find.byKey(const Key('pdf-pick-window')));
+      await settle(tester);
+      expect(find.byType(PdfExportDialog), findsNothing);
+      expect(find.text('Window to print: Specify first corner:'), findsOneWidget);
+    }
+
+    final field = find.byKey(const Key('commandField'));
+    Future<void> type(String text) async {
+      await tester.enterText(field, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+
+    await open();
+    await tester.tap(find.byKey(const Key('pdf-monochrome')));
+    await pick();
+    await type('100,80');
+    await type('20,10');
+    var state = await dialog();
+    expect(state.options.window!.toJson(), [20, 10, 100, 80]);
+    expect(state.options.clip, isTrue);
+    expect(state.options.monochrome, isTrue); // as it was set before
+    expect(find.text('The picked window'), findsOneWidget);
+    expect(doc.list('polyline'), isEmpty);
+    // Esc while picking goes back, with the window from before.
+    await pick();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    state = await dialog();
+    expect(state.options.window!.toJson(), [20, 10, 100, 80]);
+    // Going on to something else ends it.
+    await pick();
+    s.mode = WorkMode.plan;
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('tool-wall')));
+    await settle(tester);
+    expect(find.byType(PdfExportDialog), findsNothing);
+  }, skip: engineSkip);
+
   testWidgets('Plan mode: the 3D preview beside the drawing, or in its place on a phone', (tester) async {
     await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));

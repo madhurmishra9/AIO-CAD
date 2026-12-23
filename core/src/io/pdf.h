@@ -25,6 +25,7 @@ struct PdfOptions {
   double margin = 10;   // mm, each side, to the frame
   double scale = 100;   // the plot scale 1:scale; 0 fits the drawing to its area
   std::optional<geom2d::Box2> window;  // the model area to plot (mm); default: the drawing's extents
+  bool clip = false;    // print nothing outside the window, even where the page has room
   bool centre = true;   // centre it in the area; else its lower-left corner at the area's
   bool monochrome = true;  // black lines, grey fills; else colours, light ones printed dark
   std::string title;    // the title strip's (the document name)
@@ -37,6 +38,7 @@ struct PdfLayout {
   geom2d::Box2 frame, strip, table, area;  // paper mm; table is empty without a schedule
   double scale = 1;              // the 1:scale used (computed when fitting)
   geom2d::Box2 model;            // the model area (mm) the drawing area shows
+  geom2d::Box2 clip;             // where the drawing shows: the area, or the window's part of it
   bool empty = true;             // nothing visible to plot
 };
 
@@ -54,7 +56,7 @@ PdfLayout exportPdf(const doc::Document& d, const std::string& path, const PdfOp
 std::vector<uint8_t> pdfPreviewPng(const doc::Document& d, const PdfOptions& o, int widthPx, PdfLayout* layout = nullptr);
 
 // Options from JSON: {"paper","landscape","margin","scale","window":[x0,y0,x1,y1]|null,
-// "centre","monochrome","title","date","schedule"}; missing keys keep their defaults.
+// "clip","centre","monochrome","title","date","schedule"}; missing keys keep their defaults.
 // Throws Error(InvalidArgument) on malformed JSON or values of the wrong type.
 PdfOptions pdfOptionsFromJson(const std::string& json);
 // {"width","height","frame":[..],"strip":[..],"table":[..]|null,"area":[..],"scale","model":[..]|null,"empty"}

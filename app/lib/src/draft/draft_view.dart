@@ -59,6 +59,7 @@ class _DraftViewportState extends State<DraftViewport> {
   int? _touch;
   Offset? _touchDownAt;
   bool _touchDragging = false;
+  Offset? _dragFrom; // where a mouse press placed the first point of a tool that takes drags
   bool _touchMoved = false;
   Timer? _longPress;
 
@@ -75,6 +76,7 @@ class _DraftViewportState extends State<DraftViewport> {
       if (e.buttons != kPrimaryButton) return;
       if (d.placesPoints) {
         d.click(e.localPosition);
+        _dragFrom = d.tool?.drags ?? false ? e.localPosition : null;
       } else {
         _mouseDownAt = e.localPosition;
         _mouseDragging = d.beginDrag(e.localPosition);
@@ -133,6 +135,10 @@ class _DraftViewportState extends State<DraftViewport> {
 
   void _up(PointerUpEvent e) {
     if (e.kind == PointerDeviceKind.mouse) {
+      if (_dragFrom case final from?) {
+        _dragFrom = null;
+        if ((d.tool?.drags ?? false) && (e.localPosition - from).distance > 10) d.click(e.localPosition);
+      }
       if (_mouseDragging) {
         _mouseDragging = false;
         // A press on nothing that didn't move: a click there (clears the selection).

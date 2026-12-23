@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Draft tools: state machines that turn points, typed values and options into document edits,
 // one transaction each (M2 plan, "Tools").
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
@@ -149,6 +150,7 @@ enum DraftToolKind {
   driveAngular,
   driveRadius,
   driveDiameter,
+  printWindow,
   // Constraints (M4)
   ruleCoincident,
   rulePointOnCurve,
@@ -262,6 +264,9 @@ abstract class DraftTool {
   /// A typed option; false if the tool has none like it.
   bool option(String text) => false;
 
+  /// With a mouse, the second point can be where a drag from the first one ends.
+  bool get drags => false;
+
   /// "Select objects": clicks and boxes add to the session's selection until Enter, which
   /// calls [enter].
   bool get selecting => false;
@@ -344,6 +349,7 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.addVertex => VertexTool(host, add: true),
   DraftToolKind.removeVertex => VertexTool(host, add: false),
   DraftToolKind.dimSize => throw StateError('a dimension asks for its size'),
+  DraftToolKind.printWindow => throw StateError('the PDF dialog asks for a window'),
   DraftToolKind.measure => MeasureTool(host),
   DraftToolKind.wall => WallTool(host),
   DraftToolKind.door || DraftToolKind.window || DraftToolKind.opening => OpeningTool(host, kind),
@@ -662,6 +668,55 @@ class ArcTool extends DraftTool {
 }
 
 /// Two opposite corners: a closed four-vertex polyline.
+/// Two corners of the part of the drawing to print; nothing is drawn.
+class PrintWindowTool extends DraftTool {
+  PrintWindowTool(super.host);
+
+  Point2? _first;
+  final _picked = Completer<PdfBox?>();
+
+  /// The window, or null once the tool was cancelled.
+  Future<PdfBox?> get picked => _picked.future;
+
+  @override
+  DraftToolKind get kind => DraftToolKind.printWindow;
+  @override
+  String get name => l.toolPrintWindow;
+  @override
+  String get prompt => _first == null ? l.promptCorner : l.promptOtherCorner;
+  @override
+  Point2? get lastPoint => _first;
+  @override
+  bool get drags => _first != null;
+
+  @override
+  void point(Point2 p) {
+    final a = _first;
+    if (a == null) {
+      _first = p;
+      return;
+    }
+    if (a.x == p.x || a.y == p.y) throw StateError(l.draftRectangleFlat);
+    finish();
+    _picked.complete(PdfBox(math.min(a.x, p.x), math.min(a.y, p.y), math.max(a.x, p.x), math.max(a.y, p.y)));
+  }
+
+  @override
+  void enter() => cancel();
+
+  @override
+  void cancel() {
+    finish();
+    if (!_picked.isCompleted) _picked.complete(null);
+  }
+
+  @override
+  List<Preview> preview(Point2 cursor) {
+    final a = _first;
+    return a == null ? const [] : [PreviewPolyline(RectangleTool.corners(a, cursor), closed: true)];
+  }
+}
+
 class RectangleTool extends DraftTool {
   RectangleTool(super.host);
 
