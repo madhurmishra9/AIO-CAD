@@ -113,6 +113,8 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp.tmp" "${_out}
 configure_file("${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp.tmp"
   "${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp" COPYONLY)
 
+include(PlaneGCS)
+
 # 2D drawing: entities as styled strokes and wide-line meshes (no Filament; render/ draws them).
 add_library(aiocad_draw2d STATIC
   src/draw2d/font.cpp
