@@ -6,6 +6,7 @@ import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
 import '../model/workspace.dart';
 import '../part/part_controller.dart';
+import '../part/part_tree.dart';
 import '../part/step_fields.dart';
 import '../plan/plan_panels.dart';
 import 'dialogs.dart';
@@ -20,14 +21,14 @@ class SidePanels extends StatelessWidget {
     required this.workspace,
     this.drafting = false,
     this.planning = false,
-    this.part,
+    required this.part,
   });
 
   final DocumentSession session;
   final Workspace workspace;
   final bool drafting;
   final bool planning;
-  final PartController? part;
+  final PartController part;
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +44,7 @@ class SidePanels extends StatelessWidget {
             tabs: [
               for (final (key, label) in [
                 ('propertiesTab', l.properties),
-                ('objectsTab', l.objects),
+                ('objectsTab', drafting ? l.objects : l.partTree),
                 ('layersTab', l.layers),
                 if (drafting) ('variablesTab', l.variables),
                 if (planning) ('roomsTab', l.rooms),
@@ -58,7 +59,7 @@ class SidePanels extends StatelessWidget {
             child: TabBarView(
               children: [
                 if (drafting) DraftPropertiesPanel(session: session, part: part) else PropertiesPanel(session: session, part: part),
-                if (drafting) DraftObjectsPanel(session: session) else ObjectsPanel(session: session),
+                if (drafting) DraftObjectsPanel(session: session) else PartTree(session: session, part: part),
                 LayersPanel(session: session),
                 if (drafting) VariablesPanel(session: session),
                 if (planning) RoomSchedulePanel(session: session),
@@ -101,7 +102,10 @@ class PropertiesPanel extends StatelessWidget {
               session: s,
               step: step,
               state: part?.state.step(step),
-              onEdit: part == null ? null : () => part!.editor.open(step, l.opEditFeature(s.nameOf(step))),
+              // Not while it isn't built: suppressed, or after the rollback bar.
+              onEdit: !const [StepStatus.built, StepStatus.failed].contains(part?.state.step(step)?.status)
+                  ? null
+                  : () => part!.editor.open(step, l.opEditFeature(s.nameOf(step))),
             ),
     );
     final type = doc.entityType(id);
@@ -271,47 +275,6 @@ class ValueFieldState extends State<ValueField> {
         onSubmitted: (_) => _commit(),
       ),
     );
-  }
-}
-
-/// The document's bodies. Tap to select.
-class ObjectsPanel extends StatelessWidget {
-  const ObjectsPanel({super.key, required this.session});
-
-  final DocumentSession session;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final s = session;
-    final bodies = s.bodies;
-    if (bodies.isEmpty) {
-      return ListView(padding: const EdgeInsets.all(16), children: [Text(l.noObjects)]);
-    }
-    return ListView(
-      key: const Key('objectsPanel'),
-      children: [
-        for (final id in bodies)
-          ListTile(
-            key: Key('object-$id'),
-            selected: id == s.selected,
-            leading: CircleAvatar(radius: 10, backgroundColor: colourOf(s.displayColour(id))),
-            title: Text(s.nameOf(id)),
-            subtitle: Text(_layerName(s, id)),
-            onTap: () => s.selected = id,
-            trailing: IconButton(
-              tooltip: l.deleteWhat(s.nameOf(id)),
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () => _guard(context, () => s.remove(l.opDelete(s.nameOf(id)), id)),
-            ),
-          ),
-      ],
-    );
-  }
-
-  static String _layerName(DocumentSession s, int body) {
-    final layer = s.document.getRef(body, 'layer').id;
-    return s.document.exists(layer) ? s.nameOf(layer) : '';
   }
 }
 

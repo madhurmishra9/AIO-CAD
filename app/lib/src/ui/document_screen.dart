@@ -18,6 +18,7 @@ import '../model/units.dart';
 import '../model/workspace.dart';
 import '../part/feature_ui.dart';
 import '../part/part_controller.dart';
+import '../part/part_tree.dart';
 import '../part/sketch_ui.dart';
 import '../plan/preview_3d.dart';
 import '../plan/library_sheet.dart';
@@ -297,6 +298,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
 
   void _addBox() {
     final l = AppLocalizations.of(context);
+    _part.editor.done();
     try {
       s.addBox(l.opAddBox);
     } on Object catch (e) {
@@ -304,7 +306,16 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     }
   }
 
-  void _startSketch() => unawaited(startSketch(context, s, _part));
+  void _startSketch() {
+    _part.editor.done();
+    unawaited(startSketch(context, s, _part));
+  }
+
+  /// The step that failed, with what is wrong and its sizes.
+  void _showProblem(int step) {
+    s.selected = step;
+    if (_phone) _showSheet((_) => PropertiesPanel(session: s, part: _part));
+  }
 
   void _escapePart() => _part.editor.active ? _part.editor.cancel() : _part.clear();
 
@@ -490,7 +501,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                         ? Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Expanded(child: _PartPane(controller: _viewport, session: s, part: _part)),
+                              Expanded(child: _PartPane(controller: _viewport, session: s, part: _part, onProblem: _showProblem)),
                               FeatureBar(part: _part),
                             ],
                           )
@@ -682,7 +693,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           onObjects: () =>
                               _showSheet((context) => _drafting
                                   ? DraftObjectsPanel(session: s, onPicked: () => Navigator.of(context).pop())
-                                  : ObjectsPanel(session: s)),
+                                  : PartTree(session: s, part: _part, onEdit: () => Navigator.of(context).pop())),
                           onProperties: () => _showSheet(
                             (_) => _drafting ? DraftPropertiesPanel(session: s, part: _part) : PropertiesPanel(session: s, part: _part),
                           ),
@@ -987,11 +998,12 @@ class _PhoneBar extends StatelessWidget {
 
 /// The 3D view of Part mode: tap to select, and a bar while the part is being rebuilt.
 class _PartPane extends StatelessWidget {
-  const _PartPane({required this.controller, required this.session, required this.part});
+  const _PartPane({required this.controller, required this.session, required this.part, required this.onProblem});
 
   final AiocadViewportController controller;
   final DocumentSession session;
   final PartController part;
+  final ValueChanged<int> onProblem;
 
   /// The directions of the view menu: yaw and pitch.
   static const _views = {
@@ -1064,6 +1076,7 @@ class _PartPane extends StatelessWidget {
                 ),
         ),
         FeatureHandle(part: part),
+        Positioned(left: 12, right: 12, top: 12, child: PartNotices(part: part, onStep: onProblem)),
         Positioned(left: 12, right: 72, bottom: 12, child: FeatureOffers(part: part)),
         Positioned(
           right: 12,

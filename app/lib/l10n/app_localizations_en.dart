@@ -2351,4 +2351,87 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get propKeepTool => 'Keep the other body';
+
+  @override
+  String get partTree => 'Tree';
+
+  @override
+  String get treeBodies => 'Bodies';
+
+  @override
+  String get treeSteps => 'Steps';
+
+  @override
+  String stepMenu(String name) {
+    return 'Actions for $name';
+  }
+
+  @override
+  String get stepSuppressed => 'Suppressed';
+
+  @override
+  String get suppress => 'Suppress';
+
+  @override
+  String get unsuppress => 'Stop suppressing';
+
+  @override
+  String get rollBackBefore => 'Roll back to before this';
+
+  @override
+  String get rollbackEnd => 'Everything is built';
+
+  @override
+  String get rollbackHere => 'Built up to here';
+
+  @override
+  String get rollToEnd => 'Build all';
+
+  @override
+  String rolledBackBefore(String name) {
+    return 'Rolled back to before $name';
+  }
+
+  @override
+  String stepProblem(String name, String message) {
+    return '$name: $message';
+  }
+
+  @override
+  String stepProblems(int n, String name, String message) {
+    return '$n steps have a problem. $name: $message';
+  }
+
+  @override
+  String deleteStepWith(String names) {
+    return 'These need it and are deleted too: $names';
+  }
+
+  @override
+  String get opRollback => 'Move rollback bar';
+
+  @override
+  String opMoveStep(String name) {
+    return 'Move $name';
+  }
+
+  @override
+  String opSuppress(String name) {
+    return 'Suppress $name';
+  }
+
+  @override
+  String opUnsuppress(String name) {
+    return 'Stop suppressing $name';
+  }
+
+  @override
+  String opShow(String name) {
+    return 'Show $name';
+  }
+
+  @override
+  String opHide(String name) {
+    return 'Hide $name';
+  }
 }

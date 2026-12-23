@@ -404,6 +404,195 @@ void main() {
     expect(doc.undoLabel, 'Add Extrude');
   }, skip: engineSkip);
 
+  /// A box with its top edge rounded and a boss: sketch, extrude, fillet, sketch, extrude.
+  Future<(int, List<int>)> sample(WidgetTester tester, DocumentSession s) async {
+    final doc = s.document;
+    final box = s.addBox('Box');
+    final [base, extrude] = doc.steps;
+    final outline = doc.listIn('polyline', base).single;
+    final names = ['$extrude/$outline:s0', '$extrude/end']..sort();
+    late int fillet, boss;
+    s.edit('Fillet', () {
+      fillet = doc.createEntity('fillet');
+      doc
+        ..setRef(fillet, 'body', EntityRef(box))
+        ..setShapes(fillet, 'edges', [ShapeRef(kind: 'edge', of: box, name: names.join('&'))]);
+    });
+    final sketch = plate(s, size: 30);
+    s.edit('Boss', () {
+      final body = doc.createEntity('body');
+      boss = doc.createEntity('extrude');
+      doc
+        ..setRef(boss, 'sketch', EntityRef(sketch))
+        ..setRef(boss, 'body', EntityRef(body))
+        ..setString(boss, 'result', 'new')
+        ..setNumber(boss, 'length', 70);
+    });
+    await settleUntil(tester, () => !doc.partBusy, 'the solids');
+    final steps = [base, extrude, fillet, sketch, boss];
+    expect(doc.steps, steps);
+    return (box, steps);
+  }
+
+  testWidgets('the tree: rename, suppress, delete, and what goes wrong', (tester) async {
+    final s = await start(tester);
+    final doc = s.document;
+    final (box, steps) = await sample(tester, s);
+    final [base, extrude, fillet, sketch, boss] = steps;
+    Future<void> built() => settleUntil(tester, () => !doc.partBusy, 'the solids');
+    Future<void> act(int step, String action) async {
+      await tap(tester, 'step-menu-$step');
+      await tap(tester, 'step-$action');
+      await built();
+    }
+
+    await tap(tester, 'objectsTab');
+    for (final id in steps) {
+      expect(find.byKey(Key('step-row-$id')), findsOneWidget);
+    }
+    expect(find.byKey(Key('object-$box')), findsOneWidget);
+    expect(find.text('Everything is built'), findsOneWidget);
+
+    await act(fillet, 'rename');
+    await tester.enterText(find.byKey(const Key('askText')), 'Soft edge');
+    await tap(tester, 'askTextOk');
+    expect(s.nameOf(fillet), 'Soft edge');
+    expect(find.text('Soft edge'), findsOneWidget);
+
+    await act(fillet, 'suppress');
+    expect(doc.partState.step(fillet)!.status, StepStatus.suppressed);
+    expect(find.text('Suppressed'), findsOneWidget);
+    expect(doc.undoLabel, 'Suppress Soft edge');
+    await tap(tester, 'step-menu-$fillet');
+    expect(find.byKey(const Key('step-edit')), findsNothing);
+    await tap(tester, 'step-suppress');
+    await built();
+    expect(doc.partState.step(fillet)!.status, StepStatus.built);
+
+    // Something wrong is marked in the tree and said over the view, which leads to the step.
+    expect(find.byKey(const Key('partProblem')), findsNothing);
+    s.edit('Radius', () => doc.setNumber(fillet, 'radius', 500));
+    await built();
+    await settle(tester);
+    expect(find.byKey(Key('step-message-$fillet')), findsOneWidget);
+    expect(find.textContaining('Soft edge: '), findsOneWidget);
+    await tap(tester, 'partProblem');
+    expect(s.selected, fillet);
+    await tap(tester, 'propertiesTab');
+    expect(find.byKey(Key('step-error-$fillet')), findsOneWidget);
+    expect(find.byKey(Key('editFeature-$fillet')), findsOneWidget);
+    s.undo();
+    await built();
+    await settle(tester);
+    expect(find.byKey(const Key('partProblem')), findsNothing);
+    await tap(tester, 'objectsTab');
+
+    await tap(tester, 'visible-$sketch');
+    expect(doc.getBool(sketch, 'visible'), isFalse);
+    // Bodies are hidden the same way.
+    await tap(tester, 'visible-$box');
+    expect(doc.getBool(box, 'visible'), isFalse);
+    s.undo();
+    await settle(tester);
+
+    // Deleting the extrude takes the fillet on it, after asking.
+    await act(extrude, 'delete');
+    expect(find.textContaining('Soft edge'), findsNWidgets(2));
+    await tester.tap(find.text('Cancel'));
+    await tabs(tester);
+    expect(doc.exists(extrude), isTrue);
+    await act(extrude, 'delete');
+    await tap(tester, 'deleteStep');
+    await built();
+    expect(doc.steps, [base, sketch, boss]);
+    s.undo();
+    await built();
+    expect(doc.steps, steps);
+    // The boss alone goes at once, and its sketch shows again.
+    await settle(tester);
+    await act(boss, 'delete');
+    expect(doc.exists(boss), isFalse);
+    expect(doc.getBool(sketch, 'visible'), isTrue);
+
+    await act(fillet, 'edit');
+    expect(partOf(tester).editor.step, fillet);
+    // Another change ends the editing; a sketch opens for drawing.
+    await act(base, 'edit');
+    expect(find.byType(FeatureOffers), findsNothing);
+    expect(s.sketch, base);
+    expect(tester.takeException(), isNull);
+  }, skip: engineSkip);
+
+  testWidgets('the tree: steps and the rollback bar are dragged', (tester) async {
+    final s = await start(tester);
+    final doc = s.document;
+    final (_, steps) = await sample(tester, s);
+    final [base, extrude, fillet, sketch, boss] = steps;
+    Future<void> built() => settleUntil(tester, () => !doc.partBusy, 'the solids');
+    await tap(tester, 'objectsTab');
+
+    /// Drags a row by its handle, to just above another one or (`below`) just under it.
+    Future<void> drag(String row, String to, {bool below = false}) async {
+      final from = tester.getCenter(
+        find.descendant(of: find.byKey(Key(row)), matching: find.byIcon(Icons.drag_handle)),
+      );
+      final target = tester.getRect(find.byKey(Key(to)));
+      final up = target.top < from.dy;
+      final y = below ? target.bottom + (up ? 4 : -4) : target.top + (up ? 4 : -4);
+      final g = await tester.startGesture(from);
+      await tester.pump(const Duration(milliseconds: 100));
+      for (var i = 1; i <= 10; i++) {
+        await g.moveTo(Offset(from.dx, from.dy + (y - from.dy) * i / 10));
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await g.up();
+      await tabs(tester);
+      await built();
+      await settle(tester);
+    }
+
+    // The bar goes above the fillet: what follows isn't built.
+    await drag('rollbackBar', 'step-row-$fillet');
+    expect(doc.rollback, fillet);
+    expect(doc.partState.step(extrude)!.status, StepStatus.built);
+    expect(doc.partState.step(boss)!.status, StepStatus.waiting);
+    expect(find.byKey(const Key('rolledBack')), findsOneWidget);
+    expect(doc.undoLabel, 'Move rollback bar');
+    await tap(tester, 'rollToEnd');
+    await built();
+    expect(doc.rollback, 0);
+    expect(find.byKey(const Key('rolledBack')), findsNothing);
+
+    // The boss's sketch goes before the fillet; the boss itself can't go before its sketch.
+    await drag('step-row-$sketch', 'step-row-$fillet');
+    expect(doc.steps, [base, extrude, sketch, fillet, boss]);
+    expect(doc.undoLabel, startsWith('Move Sketch'));
+    final before = doc.revision;
+    await drag('step-row-$boss', 'step-row-$sketch');
+    expect(doc.revision, before);
+    expect(find.byKey(const Key('treeRefused')), findsOneWidget);
+    expect(doc.steps, [base, extrude, sketch, fillet, boss]);
+
+    // Under the bar, a step waits; from under it, it is built.
+    await drag('step-row-$boss', 'rollbackBar', below: true);
+    expect(find.byKey(const Key('treeRefused')), findsNothing);
+    expect(doc.rollback, boss);
+    expect(doc.steps, [base, extrude, sketch, fillet, boss]);
+    s.undo();
+    expect(doc.rollback, 0);
+
+    // Before a step, from its menu, and back through the notice.
+    await settle(tester);
+    await tap(tester, 'step-menu-$fillet');
+    await tap(tester, 'step-rollTo');
+    await built();
+    expect(doc.rollback, fillet);
+    await settle(tester);
+    await tap(tester, 'rolledBack');
+    expect(doc.rollback, 0);
+    expect(tester.takeException(), isNull);
+  }, skip: engineSkip);
+
   testWidgets('on a phone the bar leaves room for the part', (tester) async {
     final s = await start(tester, size: const Size(390, 844));
     plate(s);
@@ -416,5 +605,14 @@ void main() {
     expect(s.document.partState.step(step)!.status, StepStatus.built);
     await tap(tester, 'featureDone');
     expect(s.document.getBool(s.document.list('sketch').single, 'visible'), isFalse);
+
+    // The tree on its sheet closes for editing.
+    await tap(tester, 'objectsSheet');
+    await tap(tester, 'step-menu-$step');
+    await tap(tester, 'step-edit');
+    expect(find.byKey(const Key('objectsPanel')), findsNothing);
+    expect(find.byKey(const Key('featureBar')), findsOneWidget);
+    await tap(tester, 'featureCancel');
+    expect(tester.takeException(), isNull);
   }, skip: engineSkip);
 }

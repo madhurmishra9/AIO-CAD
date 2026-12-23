@@ -4337,6 +4337,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Keep the other body'**
   String get propKeepTool;
+
+  /// No description provided for @partTree.
+  ///
+  /// In en, this message translates to:
+  /// **'Tree'**
+  String get partTree;
+
+  /// No description provided for @treeBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Bodies'**
+  String get treeBodies;
+
+  /// No description provided for @treeSteps.
+  ///
+  /// In en, this message translates to:
+  /// **'Steps'**
+  String get treeSteps;
+
+  /// No description provided for @stepMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Actions for {name}'**
+  String stepMenu(String name);
+
+  /// No description provided for @stepSuppressed.
+  ///
+  /// In en, this message translates to:
+  /// **'Suppressed'**
+  String get stepSuppressed;
+
+  /// No description provided for @suppress.
+  ///
+  /// In en, this message translates to:
+  /// **'Suppress'**
+  String get suppress;
+
+  /// No description provided for @unsuppress.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop suppressing'**
+  String get unsuppress;
+
+  /// No description provided for @rollBackBefore.
+  ///
+  /// In en, this message translates to:
+  /// **'Roll back to before this'**
+  String get rollBackBefore;
+
+  /// No description provided for @rollbackEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Everything is built'**
+  String get rollbackEnd;
+
+  /// No description provided for @rollbackHere.
+  ///
+  /// In en, this message translates to:
+  /// **'Built up to here'**
+  String get rollbackHere;
+
+  /// No description provided for @rollToEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Build all'**
+  String get rollToEnd;
+
+  /// No description provided for @rolledBackBefore.
+  ///
+  /// In en, this message translates to:
+  /// **'Rolled back to before {name}'**
+  String rolledBackBefore(String name);
+
+  /// No description provided for @stepProblem.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}: {message}'**
+  String stepProblem(String name, String message);
+
+  /// No description provided for @stepProblems.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} steps have a problem. {name}: {message}'**
+  String stepProblems(int n, String name, String message);
+
+  /// No description provided for @deleteStepWith.
+  ///
+  /// In en, this message translates to:
+  /// **'These need it and are deleted too: {names}'**
+  String deleteStepWith(String names);
+
+  /// No description provided for @opRollback.
+  ///
+  /// In en, this message translates to:
+  /// **'Move rollback bar'**
+  String get opRollback;
+
+  /// No description provided for @opMoveStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Move {name}'**
+  String opMoveStep(String name);
+
+  /// No description provided for @opSuppress.
+  ///
+  /// In en, this message translates to:
+  /// **'Suppress {name}'**
+  String opSuppress(String name);
+
+  /// No description provided for @opUnsuppress.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop suppressing {name}'**
+  String opUnsuppress(String name);
+
+  /// No description provided for @opShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show {name}'**
+  String opShow(String name);
+
+  /// No description provided for @opHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide {name}'**
+  String opHide(String name);
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
