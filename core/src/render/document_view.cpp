@@ -63,7 +63,6 @@ bool drawnType(std::string_view type) {
   return doc::isCurveType(type) || type == "point" || type == "text" || type == "insert" || type == "dimension" ||
          type == "hatch";
 }
-bool topLevel(const doc::Entity& e) { return refOf(e, "owner") == doc::kNoEntity; }
 // Plan objects (ADR-019) are drawn together: a wall's drawing depends on the walls it joins.
 bool planType(std::string_view type) {
   return type == "wall" || type == "opening" || type == "column" || type == "room" || type == "plot" ||
@@ -143,6 +142,8 @@ struct DocumentView::State {
   std::shared_ptr<part::Engine> parts;
   part::PartPtr shownParts;  // the state that was synced last
   doc::Shapes selectedShapes, hoveredShapes;
+  doc::EntityId sketch = 0;        // the one shown in 2D
+  doc::EntityId syncedSketch = 0;  // by the last sync
   uint64_t syncedRevision = UINT64_MAX;  // revision the last sync read
   bool syncQueued = false;
   bool syncAgain = false;
@@ -152,6 +153,7 @@ struct DocumentView::State {
   draw2d::Scene scene2d;  // sync only (one sync at a time)
   uint64_t synced2d = 0;   // sync only
   bool first2d = true;     // sync only
+  doc::EntityId space2d = 0;           // sync only: what is drawn, the drawing (0) or a sketch
   int drawnLevel = INT_MIN;           // sync only: tolerance level of the drawn curves
   std::atomic<int> wantedLevel{-2};   // from the 2D view (0.25 px at 1 mm per pixel)
   double ltscale = 1;                 // sync only
@@ -206,14 +208,23 @@ struct DocumentView::State {
   };
 
   // Sync thread: reads the changes since the last 2D sync and draws what they affect.
-  static Update2D prepare2d(State& s, uint64_t revision) {
+  static Update2D prepare2d(State& s, uint64_t revision, doc::EntityId space) {
     Update2D u;
     const int level = std::clamp(s.wantedLevel.load(), kMinLevel, kMaxLevel);
     const bool regen = s.drawnLevel != INT_MIN && (level < s.drawnLevel || level > s.drawnLevel + 2);
     bool complete = !s.first2d;
     std::vector<doc::EntityId> changed;
     if (complete) changed = s.doc->changedSince(s.synced2d, &complete);
-    bool redrawAll = false, replan = false, furnish = false;
+    bool redrawAll = space != s.space2d, replan = false, furnish = false;
+    s.space2d = space;
+    const auto here = [&](const doc::Entity& e) { return refOf(e, "owner") == space; };
+    // On another sketch, which doesn't show.
+    const auto elsewhere = [&](const doc::Entity* e) {
+      const doc::EntityId owner = e ? refOf(*e, "owner") : 0;
+      if (owner == 0 || owner == space) return false;
+      const doc::Entity* o = s.scene2d.find(owner);
+      return o && o->type == "sketch";
+    };
     std::vector<doc::EntityId> redraw;
     if (!complete) {
       u.full = redrawAll = true;
@@ -224,7 +235,8 @@ struct DocumentView::State {
         const doc::Entity* old = s.scene2d.find(id);
         std::optional<doc::Entity> now = s.doc->get(id);
         const std::string_view type = now ? std::string_view(now->type) : old ? std::string_view(old->type) : "";
-        const bool member = (old && !topLevel(*old)) || (now && !topLevel(*now));
+        // In a block, or it changes places.
+        const bool member = (old && !here(*old)) || (now && !here(*now));
         if (type == "layer") {
           // Visibility and locking need no redraw; anything else restyles its entities.
           if (!old || !now || old->props.size() != now->props.size()) {
@@ -236,6 +248,8 @@ struct DocumentView::State {
               if (o == old->props.end() || !(o->second == v)) redrawAll = true;
             }
           }
+        } else if ((!old || elsewhere(old)) && (!now || elsewhere(&*now))) {
+          // Nothing to see here.
         } else if (type == "block" || member) {
           redrawAll = true;  // inserts show it (M2: all redrawn; blocks are rarely edited)
         } else if (type == "document") {
@@ -285,7 +299,7 @@ struct DocumentView::State {
     if (redrawAll || regen) {
       if (redrawAll) u.full = true;
       s.scene2d.forEach([&](const doc::Entity& e) {
-        if (!drawnType(e.type) || !topLevel(e)) return;
+        if (!drawnType(e.type) || !here(e)) return;
         if (redrawAll || !straight(e.type)) drawOne(e);
       });
     } else {
@@ -294,7 +308,7 @@ struct DocumentView::State {
       for (doc::EntityId id : redraw) {
         const doc::Entity* e = s.scene2d.find(id);
         if (!e) continue;
-        if (topLevel(*e)) {
+        if (here(*e)) {
           drawOne(*e);
         } else {
           u.removed.push_back(id);
@@ -318,7 +332,7 @@ struct DocumentView::State {
       u.model = plan::model3d(in, built, plan::furnitureOf(s.scene2d), slab ? *slab : 0);
       u.obstacles = plan::obstaclesOf(in, built);
       u.walkStart = plan::walkStart(built);
-      if ((replan || redrawAll || regen) && (!objects.empty() || replan)) {
+      if (space == 0 && (replan || redrawAll || regen) && (!objects.empty() || replan)) {
         u.removed.push_back(doc::kDocumentEntity);  // the automatic dimensions, redrawn below
         plan::DrawOptions popt;
         popt.tolerance = opt.tolerance;
@@ -506,17 +520,35 @@ struct DocumentView::State {
       for (doc::EntityId id : s->doc->list("layer")) {
         if (auto e = s->doc->get(id)) layers.emplace(id, std::move(*e));
       }
+      doc::EntityId sketch = 0;
+      {
+        std::lock_guard lock(s->mutex);
+        sketch = s->sketch;
+      }
       const part::PartPtr parts = s->parts->state();
       std::vector<std::pair<doc::Entity, part::BodyMeshPtr>> solids;  // and sketches
-      for (const auto* all : {&parts->meshes, &parts->sketches}) {
-        for (const auto& [id, mesh] : *all) {
+      const auto add = [&](const std::map<doc::EntityId, part::BodyMeshPtr>& all) {
+        for (const auto& [id, mesh] : all) {
           if (auto e = s->doc->get(id)) solids.emplace_back(std::move(*e), mesh);
         }
+      };
+      add(sketch != 0 && parts->sketch == sketch ? parts->behind : parts->meshes);
+      if (sketch == 0) add(parts->sketches);
+      std::optional<Viewport::Plane> plane;
+      if (const part::StepState* st = sketch ? parts->step(sketch) : nullptr; st && st->sketch) {
+        const gp_Ax3& a = st->sketch->frame.axes;
+        plane.emplace();
+        for (int k = 0; k < 3; ++k) {
+          plane->origin[k] = a.Location().Coord(k + 1);
+          plane->x[k] = a.XDirection().Coord(k + 1);
+          plane->y[k] = a.YDirection().Coord(k + 1);
+        }
       }
-      Update2D update = prepare2d(*s, revision);
+      Update2D update = prepare2d(*s, revision, sketch);
 
       std::unique_lock lock(s->mutex);
       if (!s->viewport) return;
+      s->viewport->setPlane(plane);
       std::optional<plan::Model3D> model = std::move(update.model);
       if (update.obstacles) {
         s->obstacles = std::move(*update.obstacles);
@@ -569,6 +601,7 @@ struct DocumentView::State {
       if (changed) highlightShapes(*s);
       if (s->shown.empty() && s->drawn.empty()) s->fitted = false;
       s->syncedRevision = revision;
+      s->syncedSketch = sketch;
       if (s->syncAgain) {
         s->syncAgain = false;
         continue;
@@ -725,8 +758,19 @@ bool DocumentView::waitIdle(std::chrono::milliseconds timeout) {
   std::unique_lock lock(state_->mutex);
   return state_->idle.wait_until(lock, until, [this] {
     return !state_->viewport || (!state_->busy() && state_->syncedRevision == state_->doc->revision() &&
+                                 state_->syncedSketch == state_->sketch &&
                                  state_->shownParts == state_->parts->state());
   });
+}
+
+void DocumentView::setSketch(doc::EntityId sketch) {
+  {
+    std::lock_guard lock(state_->mutex);
+    if (state_->sketch == sketch) return;
+    state_->sketch = sketch;
+  }
+  state_->parts->setSketch(sketch);
+  State::requestSync(state_);
 }
 
 void DocumentView::walkBegin() {

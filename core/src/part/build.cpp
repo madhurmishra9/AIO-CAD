@@ -9,6 +9,7 @@
 
 #include "document/geometry.h"
 #include "document/schema.h"
+#include "part/project.h"
 
 namespace aiocad::part {
 
@@ -92,7 +93,7 @@ const StepState* PartState::step(EntityId id) const {
 
 bool concernsParts(const doc::Entity& e) {
   // What belongs to a block is redrawn with it, not built; its owner isn't known here.
-  return e.type == "body" || e.type == "document" || isStep(e) || ref(e, "owner") != 0;
+  return e.type == "body" || e.type == "document" || e.type == "projection" || isStep(e) || ref(e, "owner") != 0;
 }
 
 template <class F>
@@ -133,6 +134,10 @@ PartPtr Builder::build(const std::vector<doc::Entity>& entities, Progress* progr
   std::vector<const doc::Entity*> steps;
   EntityId bar = 0;
   std::set<EntityId> sketchIds;
+  std::map<EntityId, const doc::Entity*> all;  // if anything is projected
+  if (std::any_of(entities.begin(), entities.end(), [](const auto& e) { return e.type == "projection"; })) {
+    for (const auto& e : entities) all.emplace(e.id, &e);
+  }
   for (const auto& e : entities) {
     if (e.type == "sketch") sketchIds.insert(e.id);
     if (isStep(e)) steps.push_back(&e);
@@ -183,6 +188,15 @@ PartPtr Builder::build(const std::vector<doc::Entity>& entities, Progress* progr
           on = TopoDS::Face(resolve(*s, {r}, "face").at(0));  // pieces of one face lie in one plane
         }
         const Frame frame = frameOf(e, onFace ? &on : nullptr);
+        st.bodies = out->bodies;
+        if (!all.empty()) {
+          Followed f = follow(e.id, all, frame, out->bodies, [&] { return progress && progress->cancelled(); });
+          for (auto& [id, x] : f.changed) {
+            if (const auto d = drawn[e.id].find(id); d != drawn[e.id].end()) d->second = x;
+            out->followed.insert_or_assign(id, std::move(x));
+          }
+          st.message = std::move(f.warning);
+        }
         auto& kept = sketches_[e.id];
         const auto same = std::find_if(kept.begin(), kept.end(), [&](const SketchPtr& s) {
           return sameFrame(s->frame, frame) && sameEntities(s->entities, drawn[e.id]);

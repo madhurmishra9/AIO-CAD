@@ -8,8 +8,10 @@
 #include "capi/guard.h"
 #include "capi/handles.h"
 #include "document/box.h"
+#include "document/shapes.h"
 #include "document/steps.h"
 #include "part/engine.h"
+#include "part/project.h"
 
 using aiocad::capi::copyOut;
 using aiocad::capi::fail;
@@ -79,6 +81,14 @@ int32_t ac_document_remove_step(ac_document* d, uint64_t step) {
 
 int32_t ac_document_remove_body(ac_document* d, uint64_t body) {
   return withDoc(d, [&] { doc::steps::removeBody(*d->impl, body); });
+}
+
+int32_t ac_document_project(ac_document* d, uint64_t sketch, const char* shapes, uint64_t* ids, size_t capacity,
+                            size_t* out_count) {
+  if (!shapes || !out_count) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] {
+    idsOut(part::project(*d->impl, *d->parts()->state(), sketch, doc::parseShapes(shapes)), ids, capacity, out_count);
+  });
 }
 
 int32_t ac_part_state(const ac_document* d, char* buf, size_t capacity, size_t* out_len) {

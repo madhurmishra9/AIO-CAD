@@ -38,7 +38,11 @@ class DocumentView {
   // false on timeout.
   bool waitIdle(std::chrono::milliseconds timeout);
 
-  // --- 3D (pixels from the top left of the frame).
+  // Shows what is drawn on a sketch in the 2D view, instead of the drawing and the plan, with the
+  // bodies as the sketch finds them behind it. 0: the drawing. Other sketches' shapes don't show.
+  void setSketch(doc::EntityId sketch);
+
+  // --- 3D, and what is behind a sketch (pixels from the top left of the frame).
   struct Hit {
     doc::ShapeRef ref;  // a face or edge of a body, or an area or curve of a sketch
     doc::EntityId owner = 0;  // the body or the sketch

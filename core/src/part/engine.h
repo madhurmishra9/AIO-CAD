@@ -26,6 +26,10 @@ class Engine {
   Engine(const Engine&) = delete;
   Engine& operator=(const Engine&) = delete;
 
+  // Which sketch is being drawn on (0: none): PartState::behind then has the bodies as it finds
+  // them, without what comes after it.
+  void setSketch(EntityId sketch);
+
   // The last finished build; never null.
   PartPtr state() const;
   // Is a newer one on its way?
@@ -55,6 +59,7 @@ class Engine {
 
   mutable std::mutex mutex_;  // everything below up to work_
   mutable std::condition_variable wake_;
+  EntityId sketch_ = 0;
   bool wanted_ = false, building_ = false, stop_ = false;
   std::shared_ptr<Progress> progress_;
   PartPtr state_ = std::make_shared<const PartState>();

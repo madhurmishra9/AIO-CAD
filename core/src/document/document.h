@@ -120,6 +120,11 @@ class Document {
   // The constraints and dimensions named by the last commit that failed because of them.
   std::vector<EntityId> ruleErrors() const;
   void abort();
+  // Curves that followed the part after it was rebuilt, and what followed them: adds them to the
+  // last transaction, so that they are undone with the edit that moved them. Later: nothing changed, as the document is being edited or no longer at
+  // `revision`. Refused: it would be invalid. From any thread.
+  enum class Amended { Done, Later, Refused };
+  Amended amend(const std::map<EntityId, Entity>& moved, uint64_t revision);
   bool inTransaction() const;
   // Reads inside the open transaction (pending state), e.g. to show a just-created entity.
   std::optional<Entity> getPending(EntityId id) const;

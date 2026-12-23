@@ -254,9 +254,10 @@ void materialVertex(inout MaterialVertexInputs material) {
     mat4 cam = getWorldFromViewMatrix();
     vec2 wpp = 2.0 * max(a.w, eps) / (vec2(proj[0][0], proj[1][1]) * res);
     here += cam[0].xyz * (px.x * wpp.x) + cam[1].xyz * (px.y * wpp.y);
-    vec3 toEye = cam[3].xyz - here;
+    bool parallel = proj[3][3] > 0.5;  // a sketch's view: every line of sight runs the same way
+    vec3 toEye = parallel ? cam[2].xyz : cam[3].xyz - here;
     float dist = length(toEye);
-    float nearer = min(2.5 * hw * wpp.y, 0.5 * dist);
+    float nearer = parallel ? 2.5 * hw * wpp.y : min(2.5 * hw * wpp.y, 0.5 * dist);
     material.worldPosition.xyz = here + toEye * (nearer / max(dist, 1e-6));
     // Both ends must agree on the sign: order them as stored.
     vec3 p = mesh_position.xyz, q = mesh_custom0.xyz;

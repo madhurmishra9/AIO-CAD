@@ -209,6 +209,7 @@ int32_t ac_viewport_get_camera(const ac_viewport* vp, ac_camera* out) {
     out->width = c.width;
     out->height = c.height;
     out->seq = c.seq;
+    out->parallel = c.perspective ? 0 : 1;
   });
 }
 
@@ -236,6 +237,12 @@ int32_t ac_viewport_set_shapes(ac_viewport* vp, const char* selected, const char
     const auto of = [](const char* s) { return s && *s ? aiocad::doc::parseShapes(s) : aiocad::doc::Shapes{}; };
     vp->view->setShapes(of(selected), of(hovered));
   });
+}
+
+int32_t ac_viewport_set_sketch(ac_viewport* vp, uint64_t sketch) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] { vp->view->setSketch(sketch); });
 }
 
 int32_t ac_viewport_set_mode_2d(ac_viewport* vp, int32_t on) {
@@ -437,6 +444,7 @@ int32_t ac_viewport_pick_3d(ac_viewport*, double, double, double, char*, size_t,
   return fail(AC_ERR_RENDER, "built without rendering");
 }
 int32_t ac_viewport_set_shapes(ac_viewport*, const char*, const char*) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_set_sketch(ac_viewport*, uint64_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_set_mode_2d(ac_viewport*, int32_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_pan(ac_viewport*, float, float) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_zoom_at(ac_viewport*, float, float, float) { return fail(AC_ERR_RENDER, "built without rendering"); }

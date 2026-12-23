@@ -99,6 +99,16 @@ void Engine::changed(const std::vector<EntityId>& ids) {
   wake_.notify_all();
 }
 
+void Engine::setSketch(EntityId sketch) {
+  std::lock_guard lock(mutex_);
+  if (sketch_ == sketch) return;
+  sketch_ = sketch;
+  if (!thread_.joinable()) return;  // there is nothing yet
+  wanted_ = true;
+  if (progress_) progress_->cancel();
+  wake_.notify_all();
+}
+
 void Engine::run() {
   std::unique_lock lock(mutex_);
   for (;;) {
@@ -107,6 +117,7 @@ void Engine::run() {
     wanted_ = false;
     building_ = true;
     const auto progress = progress_ = std::make_shared<Progress>();
+    const EntityId drawing = sketch_;
     lock.unlock();
 
     PartPtr built;
@@ -125,7 +136,13 @@ void Engine::run() {
         if (!st.sketch) continue;
         copy->sketches[st.id] = meshOf(st.id, st.sketch, progress.get(), [&] { return ofSketch(*st.sketch, st.id); });
       }
-      while (meshed_.size() > 2 * (copy->bodies.size() + copy->sketches.size()) + 8) meshed_.pop_back();
+      if (const StepState* st = p->step(drawing)) {
+        copy->sketch = drawing;
+        for (const auto& [body, solid] : st->bodies) {
+          copy->behind[body] = meshOf(body, solid, progress.get(), [&, body = body, solid = solid] { return ofSolid(*solid, body); });
+        }
+      }
+      while (meshed_.size() > 2 * (copy->bodies.size() + copy->sketches.size() + copy->behind.size()) + 8) meshed_.pop_back();
       built = std::move(copy);
     } catch (const Error&) {  // cancelled
     } catch (const std::exception&) {  // out of memory: the old solids stay
@@ -137,11 +154,19 @@ void Engine::run() {
       std::lock_guard listeners(listenerMutex_);
       for (const auto& [_, f] : listeners_) f(built);
     }
+    // What followed goes into the document, which wakes this thread again: the solids stay, as they
+    // were made with it.
+    const bool later = built && !built->followed.empty() &&
+                       document_->amend(built->followed, built->revision) == doc::Document::Amended::Later;
 
     lock.lock();
     building_ = false;
     progress_ = nullptr;
     wake_.notify_all();
+    if (later && !wanted_) {  // it is being edited: again in a moment
+      wanted_ = true;
+      wake_.wait_for(lock, std::chrono::milliseconds(50), [&] { return stop_; });
+    }
   }
 }
 

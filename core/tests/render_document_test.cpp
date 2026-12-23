@@ -264,6 +264,124 @@ TEST_F(RenderDocument, PicksAndHighlightsIn3D) {
 
 // Run by ctest with VK_ICD_FILENAMES/VK_DRIVER_FILES pointing nowhere (Linux): the viewport must
 // fail with an error instead of Filament aborting the process (KNOWN_GAPS G13).
+TEST_F(RenderDocument, ShowsASketchWithTheSolidBehind) {
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK);
+  ASSERT_EQ(ac_document_begin(doc, "box"), AC_OK);
+  const uint64_t body = box(10, 0x20A040FF);
+  // In the drawing, where the sketch's view mustn't show it.
+  const auto make = [&](const char* type) {
+    uint64_t id = 0;
+    EXPECT_EQ(ac_document_create_entity(doc, type, nullptr, &id), AC_OK) << ac_last_error();
+    return id;
+  };
+  const uint64_t other = make("circle");
+  ASSERT_EQ(ac_document_set_point(doc, other, "centre", 40, 20), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, other, "radius", 5), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  frame();
+
+  // A sketch on the box's right side: its x runs along y, its y is up, from the corner nearest
+  // the origin.
+  ASSERT_EQ(ac_viewport_look_from(vp, 0, 0), AC_OK);
+  frame();
+  ac_camera c{};
+  ASSERT_EQ(ac_viewport_get_camera(vp, &c), AC_OK);
+  EXPECT_EQ(c.parallel, 0u);
+  const auto pick = [&](double x, double y, double tolerance) {
+    size_t len = 0;
+    EXPECT_EQ(ac_viewport_pick_3d(vp, x, y, tolerance, nullptr, 0, &len), AC_OK) << ac_last_error();
+    std::string s(len + 1, '\0');
+    EXPECT_EQ(ac_viewport_pick_3d(vp, x, y, tolerance, s.data(), s.size(), &len), AC_OK);
+    s.resize(len);
+    return s;
+  };
+  const auto refOf = [](const std::string& hits) {
+    const size_t a = hits.find("{\"ref\":") + 7, b = hits.find(",\"owner\"");
+    return "[" + hits.substr(a, b - a) + "]";
+  };
+  const std::string side = refOf(pick(W / 2.0, H / 2.0, 0));
+  ASSERT_EQ(ac_document_begin(doc, "sketch"), AC_OK);
+  const uint64_t sketch = make("sketch");
+  ASSERT_EQ(ac_document_set_string(doc, sketch, "plane", "face"), AC_OK);
+  ASSERT_EQ(ac_document_set_shapes(doc, sketch, "face", side.c_str()), AC_OK) << ac_last_error();
+  const uint64_t circle = make("circle");
+  ASSERT_EQ(ac_document_set_ref(doc, circle, "owner", sketch), AC_OK);
+  ASSERT_EQ(ac_document_set_point(doc, circle, "centre", 60, 20), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, circle, "radius", 12), AC_OK);
+  ASSERT_EQ(ac_document_set_colour(doc, circle, "colour", 0xFF0000FF), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+
+  // Seen in 3D, green all over; behind its sketch, faded, and the circle on top.
+  const int solid = frame("sketch_3d").green;
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  EXPECT_EQ(frame("sketch_drawing").green, 0);  // the drawing: no solids there
+  ASSERT_EQ(ac_viewport_set_sketch(vp, sketch), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
+  ASSERT_EQ(ac_viewport_fit_all(vp), AC_OK);
+  const Counts on = frame("sketch_on_face");
+  EXPECT_GT(solid, 5000);
+  EXPECT_LT(on.green, solid / 4);
+  EXPECT_GT(on.red, 150);
+  ac_view_2d v{};
+  ASSERT_EQ(ac_viewport_get_view_2d(vp, &v), AC_OK);
+  EXPECT_NEAR(v.cx, 40, 1e-3);  // the face is 80 x 40
+  EXPECT_NEAR(v.cy, 20, 1e-3);
+  const auto pixel = [&](double x, double y) {
+    return std::pair(W / 2.0 + (x - v.cx) / v.mm_per_pixel, H / 2.0 - (y - v.cy) / v.mm_per_pixel);
+  };
+  // Its curve can be picked, the drawing's can't.
+  uint64_t hit = 0;
+  ASSERT_EQ(ac_viewport_pick(vp, 72, 20, 1, &hit), AC_OK);
+  EXPECT_EQ(hit, circle);
+  ASSERT_EQ(ac_viewport_pick(vp, 45, 20, 1, &hit), AC_OK);
+  EXPECT_EQ(hit, 0u);
+
+  // The camera is the view's, so faces and edges behind the sketch are where they show.
+  ASSERT_EQ(ac_viewport_get_camera(vp, &c), AC_OK);
+  EXPECT_EQ(c.parallel, 1u);
+  EXPECT_NEAR(c.forward[0], -1, 1e-9);
+  EXPECT_NEAR(c.up[2], 1, 1e-9);
+  const auto top = pixel(20, 40);
+  const std::string edge = refOf(pick(top.first, top.second - 2, 5));
+  EXPECT_NE(edge.find("\"edge\""), std::string::npos) << edge;
+  // Highlighted, it is a line of orange along the top, and the camera agrees with the picture.
+  ASSERT_EQ(ac_viewport_set_shapes(vp, edge.c_str(), nullptr), AC_OK);
+  frame("sketch_edge");
+  std::vector<uint8_t> img(size_t(W) * H * 4);
+  uint32_t w = 0, h = 0;
+  ASSERT_EQ(ac_viewport_copy_rgba(vp, img.data(), img.size(), &w, &h), AC_OK);
+  double row = 0;
+  int count = 0;
+  for (size_t i = 0; i < size_t(W) * H; ++i) {
+    if (!(img[i * 4] > img[i * 4 + 2] + 60 && img[i * 4 + 1] > img[i * 4 + 2] + 20 && img[i * 4] > 150)) continue;
+    row += double(i / W) + 0.5;
+    ++count;
+  }
+  ASSERT_GT(count, 200);
+  EXPECT_NEAR(row / count, top.second, 1);
+  ASSERT_EQ(ac_viewport_set_shapes(vp, nullptr, nullptr), AC_OK);
+
+  // Projected, it is a curve of the sketch, once.
+  uint64_t made = 0;
+  size_t n = 0;
+  ASSERT_EQ(ac_document_project(doc, sketch, edge.c_str(), &made, 1, &n), AC_OK) << ac_last_error();
+  ASSERT_EQ(n, 1u);
+  frame();
+  ASSERT_EQ(ac_viewport_pick(vp, 20, 40, 1, &hit), AC_OK);
+  EXPECT_EQ(hit, made);
+  ASSERT_EQ(ac_document_project(doc, sketch, edge.c_str(), nullptr, 0, &n), AC_OK);
+  EXPECT_EQ(n, 0u);
+
+  // Back to the drawing.
+  ASSERT_EQ(ac_viewport_set_sketch(vp, 0), AC_OK);
+  EXPECT_EQ(frame().red, 0);
+  ASSERT_EQ(ac_viewport_pick(vp, 45, 20, 1, &hit), AC_OK);
+  EXPECT_EQ(hit, other);
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 0), AC_OK);
+  EXPECT_GT(frame().green, 5000);  // and the solid isn't faded any more
+  (void)body;
+}
+
 TEST(NoVulkan, ViewportFailsSoftly) {
   if (!std::getenv("AIOCAD_EXPECT_NO_VULKAN")) GTEST_SKIP() << "only in the no-Vulkan ctest";
   ac_viewport_desc d{};

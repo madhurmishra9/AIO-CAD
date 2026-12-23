@@ -38,6 +38,7 @@ struct Part {
   std::map<EntityId, Entity> steps;
   std::vector<EntityId> order;
   std::map<EntityId, EntityId> first;  // body -> the step that starts it
+  std::map<EntityId, Shapes> projected;  // sketch -> the edges projected onto it
   EntityId bar = kNoEntity;
 
   explicit Part(const Document& d) {
@@ -52,21 +53,34 @@ struct Part {
       const auto r = e.props.find("result");
       if (r != e.props.end() && std::get<std::string>(r->second) == "new") first.emplace(refOf(e, "body"), id);
     }
+    for (EntityId id : d.listPending("projection")) {
+      const Entity p = *d.getPending(id);
+      const auto curve = d.getPending(std::get<Anchors>(p.props.at("anchors")).at(0).id);
+      if (!curve) continue;
+      Shapes& from = projected[refOf(*curve, "owner")];
+      for (const ShapeRef& r : std::get<Shapes>(p.props.at("source"))) from.push_back(r);
+    }
     if (const auto doc = d.getPending(kDocumentEntity)) bar = refOf(*doc, "rollback");
   }
   double at(EntityId id) const { return std::get<double>(steps.at(id).props.at("order")); }
   size_t index(EntityId id) const { return size_t(std::find(order.begin(), order.end(), id) - order.begin()); }
 
+  // The faces and edges a step refers to.
+  Shapes shapes(const Entity& e) const {
+    Shapes out;
+    const auto add = [&](const Shapes& s) {
+      std::copy_if(s.begin(), s.end(), std::back_inserter(out), [](const ShapeRef& r) { return r.kind != "area"; });
+    };
+    for (const auto& [_, v] : e.props) {
+      if (const Shapes* s = std::get_if<Shapes>(&v)) add(*s);
+    }
+    if (const auto p = projected.find(e.id); p != projected.end()) add(p->second);
+    return out;
+  }
   // The bodies a step works on or refers to.
   std::set<EntityId> bodies(const Entity& e) const {
     std::set<EntityId> out{refOf(e, "body"), refOf(e, "tool")};
-    for (const auto& [_, v] : e.props) {
-      if (const Shapes* s = std::get_if<Shapes>(&v)) {
-        for (const ShapeRef& r : *s) {
-          if (r.kind != "area") out.insert(r.of);
-        }
-      }
-    }
+    for (const ShapeRef& r : shapes(e)) out.insert(r.of);
     out.erase(kNoEntity);
     return out;
   }
@@ -76,13 +90,8 @@ struct Part {
     for (EntityId b : bodies(e)) {
       if (const auto it = first.find(b); it != first.end()) out.insert(it->second);
     }
-    for (const auto& [_, v] : e.props) {
-      const Shapes* s = std::get_if<Shapes>(&v);
-      if (!s) continue;
-      for (const ShapeRef& r : *s) {
-        if (r.kind == "area") continue;
-        for (EntityId x : stepsNamedIn(r.name)) out.insert(x);
-      }
+    for (const ShapeRef& r : shapes(e)) {
+      for (EntityId x : stepsNamedIn(r.name)) out.insert(x);
     }
     out.erase(id);
     std::erase_if(out, [&](EntityId x) { return !steps.contains(x); });

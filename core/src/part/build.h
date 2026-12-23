@@ -29,13 +29,15 @@ struct StepState {
   EntityId id = 0;
   std::string type;
   enum Status { Built, Failed, Suppressed, NotReached } status = NotReached;
-  std::string message;  // why it failed
+  // Why it failed; of a sketch that is built, what is wrong with it all the same.
+  std::string message;
   // The property with the references that failed, and which of them; or "" and none.
   std::string property;
   std::vector<size_t> bad;
   EntityId body = 0;       // what it works on
   SolidPtr before, after;  // that body around this step; null: it has no solid yet
   SketchPtr sketch;        // of a sketch
+  std::map<EntityId, SolidPtr> bodies;  // of a sketch: every body as it finds them
 };
 
 // A body to show and to pick from, without OCCT. Or a sketch: its areas are the faces (kind "area"),
@@ -52,6 +54,12 @@ struct PartState {
   std::map<EntityId, SolidPtr> bodies;
   std::map<EntityId, BodyMeshPtr> meshes;    // of the bodies, from Engine
   std::map<EntityId, BodyMeshPtr> sketches;  // of the sketches that are built
+  // Curves that followed an edge they are projected from, and what followed them. The document has
+  // them where they were until Engine stores this.
+  std::map<EntityId, doc::Entity> followed;
+  // The sketch that is being drawn on (Engine::setSketch), and the bodies as it finds them.
+  EntityId sketch = 0;
+  std::map<EntityId, BodyMeshPtr> behind;
   const StepState* step(EntityId id) const;
 };
 using PartPtr = std::shared_ptr<const PartState>;

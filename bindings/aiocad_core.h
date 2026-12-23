@@ -281,6 +281,16 @@ AC_API int32_t ac_document_steps_with(const ac_document* doc, uint64_t step, uin
 AC_API int32_t ac_document_remove_step(ac_document* doc, uint64_t step);
 /** Delete a body with every step on it, and the sketches that only those used. */
 AC_API int32_t ac_document_remove_body(ac_document* doc, uint64_t body);
+/**
+ * Add curves to a sketch that follow edges of the solids, as seen square to its plane: JSON as in
+ * ac_document_set_shapes, of edges, and faces for all of their edges. What the sketch has already
+ * is left out. min(count, capacity) of the new curves (may be NULL). When a rebuild moves an edge,
+ * its curve and what is constrained to it follow, as part of the edit that moved it.
+ * AC_ERR_NOT_FOUND if a shape comes after the sketch, AC_ERR_INVALID_ARGUMENT if only a point of it
+ * would show, AC_ERR_STATE if the sketch isn't built.
+ */
+AC_API int32_t ac_document_project(ac_document* doc, uint64_t sketch, const char* shapes, uint64_t* ids, size_t capacity,
+                                   size_t* out_count);
 
 /**
  * The last finished build, as JSON: {"revision": of the document, "steps": [{"id", "type", "body",
@@ -704,15 +714,20 @@ AC_API int32_t ac_viewport_zoom(ac_viewport* vp, float factor);
 AC_API int32_t ac_viewport_look_from(ac_viewport* vp, double yaw_deg, double pitch_deg);
 /** on != 0: solids fade, as they are out of date (see ac_part_busy). */
 AC_API int32_t ac_viewport_set_dimmed(ac_viewport* vp, int32_t on);
+/** Show what is drawn on a sketch in the 2D view instead of the drawing, with the solids as the
+ * sketch finds them (without what comes after it) faded behind. ac_viewport_get_camera and
+ * ac_viewport_pick_3d then go by the 2D view. 0: the drawing. */
+AC_API int32_t ac_viewport_set_sketch(ac_viewport* vp, uint64_t sketch);
 
 /** The 3D camera: a point p shows at width/2 + (p-eye).right / (p-eye).forward * pixels_per_unit,
- * height/2 - (p-eye).up / (p-eye).forward * pixels_per_unit. Device pixels from the top left. */
+ * height/2 - (p-eye).up / (p-eye).forward * pixels_per_unit. Device pixels from the top left.
+ * `parallel` (a sketch's view): without the division. */
 typedef struct ac_camera {
   double eye[3], forward[3], right[3], up[3];
   double pixels_per_unit;
   double width, height;
   uint32_t seq; /* changes whenever the camera does (wraps) */
-  uint32_t reserved;
+  uint32_t parallel; /* 0 or 1 */
 } ac_camera;
 AC_API int32_t ac_viewport_get_camera(const ac_viewport* vp, ac_camera* out);
 

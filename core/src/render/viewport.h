@@ -10,6 +10,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <optional>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -104,6 +105,15 @@ class Viewport {
   void setFillStyle(uint64_t key, const FillStyle& style);
   void removeFills(uint64_t key);
 
+  // Where the 2D view's sheet lies in space, for sketches: origin, X and Y (unit, square to each
+  // other). Solids then show behind the drawing, faded, and camera() is square to the sheet. None:
+  // solids don't show in the 2D view.
+  struct Plane {
+    double origin[3] = {0, 0, 0}, x[3] = {1, 0, 0}, y[3] = {0, 1, 0};
+    bool operator==(const Plane&) const = default;
+  };
+  void setPlane(std::optional<Plane> plane);
+
   // 2D mode: an orthographic plan view with a grid, panned and zoomed in pixels. 3D mode is the
   // orbit camera. Both show the same scene.
   void setMode2D(bool on);
@@ -119,7 +129,7 @@ class Viewport {
   void orbit(float yawDeg, float pitchDeg);
   // Looks from this direction (degrees; yaw from +X anticlockwise, pitch up) and frames the scene.
   void lookFrom(double yawDeg, double pitchDeg);
-  part::Camera camera() const;  // the 3D camera, as of its last change
+  part::Camera camera() const;  // of the 3D view, or of a 2D view with a plane; as of its last change
   void setDimmed(bool on);      // solids are out of date: they fade
   // First-person camera (the plan's walk mode): the eye in mm, yaw from +X anticlockwise, pitch
   // up from level, degrees. Orbiting and fitting don't move it; endWalk returns to the orbit.
@@ -146,6 +156,7 @@ class Viewport {
   void publish(Impl& i);  // render thread only
   void publishView(Impl& i);  // render thread only
   void publishCamera(Impl& i, const double (&eye)[3], double yaw, double pitch, double fov);
+  void publishCamera(Impl& i, double far);
 
   std::function<void(uint64_t)> onFrame_;
 

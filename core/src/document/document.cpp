@@ -1054,6 +1054,54 @@ void Document::commit(const std::function<bool()>& cancelled) {
   notify(rev, changed);
 }
 
+Document::Amended Document::amend(const std::map<EntityId, Entity>& moved, uint64_t revision) {
+  uint64_t rev = 0;
+  std::vector<EntityId> changed;
+  {
+    std::lock_guard edit(editMutex_);
+    if (pending_ || committing_ || revision_ != revision) return Amended::Later;
+    Pending p;
+    for (const auto& [id, e] : moved) {
+      if (!entities_.count(id)) return Amended::Refused;
+      p.touched[id] = e;
+    }
+    try {
+      followGeometry(p);  // dimensions
+      validate(p);
+    } catch (const Error&) {
+      return Amended::Refused;
+    }
+    std::unique_lock lock(mutex_);
+    std::vector<Change> changes;
+    for (auto& [id, after] : p.touched) {
+      const Entity& before = entities_.at(id);
+      if (after && !(before == *after)) changes.push_back({id, before, std::move(after)});
+    }
+    if (changes.empty()) return Amended::Done;
+    applyLocked(changes, true);
+    for (const auto& c : changes) changed.push_back(c.id);
+    if (undo_.empty()) {
+      savedSeq_ = UINT64_MAX;  // a file whose curves were out of date
+    } else {
+      Transaction& tx = undo_.back();
+      for (auto& c : changes) {
+        const auto had = std::find_if(tx.changes.begin(), tx.changes.end(), [&](const Change& x) { return x.id == c.id; });
+        if (had == tx.changes.end()) {
+          tx.changes.push_back(std::move(c));
+        } else {
+          had->after = std::move(c.after);
+        }
+      }
+      tx.seq = ++seqCounter_;
+    }
+    rev = ++revision_;
+    changeLog_.emplace_back(rev, changed);
+    if (changeLog_.size() > kChangeLogLimit) changeLog_.pop_front();
+  }
+  notify(rev, changed);
+  return Amended::Done;
+}
+
 void Document::applyLocked(const std::vector<Change>& changes, bool forward) {
   for (const auto& c : changes) {
     const auto& state = forward ? c.after : c.before;

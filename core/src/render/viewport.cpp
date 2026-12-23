@@ -56,7 +56,9 @@ namespace aiocad::render {
 using namespace filament;
 using filament::math::float3;
 using filament::math::float4;
+using filament::math::double4;
 using filament::math::mat4;
+using filament::math::mat4f;
 using filament::math::short4;
 using filament::math::double3;
 
@@ -168,6 +170,7 @@ struct Viewport::Impl {
 
   // 2D plan view (Draft mode).
   bool mode2d = false;
+  std::optional<Plane> plane;
   bool grid = true;
   double cx = 0, cy = 0, mmPerPx = 1;
   double gridMinor = 10;
@@ -277,10 +280,13 @@ struct Viewport::Impl {
     if (mode2d) {
       mmPerPx = std::clamp(mmPerPx, 1e-6, 1e7);
       const double hw = width * mmPerPx / 2, hh = height * mmPerPx / 2;
-      camera->lookAt(double3{cx, cy, 1e4}, double3{cx, cy, 0}, double3{0, 1, 0});
-      camera->setProjection(Camera::Projection::ORTHO, -hw, hw, -hh, hh, 1.0, 2e4);
+      const double far = plane ? std::max(100.0, reach() * 1.1) + 1 : 1e4;
+      camera->lookAt(double3{cx, cy, far}, double3{cx, cy, 0}, double3{0, 1, 0});
+      camera->setProjection(Camera::Projection::ORTHO, -hw, hw, -hh, hh, 0.5, 2 * far);
       updateGrid();
-      if (owner) owner->publishView(*this);
+      if (!owner) return;
+      owner->publishView(*this);
+      if (plane) owner->publishCamera(*this, far);
       return;
     }
     const double aspectW = double(width) / double(std::max(1u, height));
@@ -303,6 +309,27 @@ struct Viewport::Impl {
     camera->setProjection(kFov, aspectW, nearP, farP, Camera::Fov::VERTICAL);
     if (owner) owner->publishCamera(*this, {eye.x, eye.y, eye.z}, y + kPi, -p, kFov);
   }
+  bool faded() const { return dimmed || (mode2d && plane); }
+  // From the sheet's plane to the 2D view, where it is z = 0.
+  mat4 toSheet() const {
+    if (!mode2d || !plane) return mat4{};
+    const double3 o{plane->origin[0], plane->origin[1], plane->origin[2]}, x{plane->x[0], plane->x[1], plane->x[2]},
+        y{plane->y[0], plane->y[1], plane->y[2]}, z = cross(x, y);
+    // Columns: where the axes of space go.
+    return mat4{double4{x.x, y.x, z.x, 0}, double4{x.y, y.y, z.y, 0}, double4{x.z, y.z, z.z, 0},
+                double4{-dot(o, x), -dot(o, y), -dot(o, z), 1}};
+  }
+  // The furthest any solid is from the sheet.
+  double reach() const {
+    const mat4 m = toSheet();
+    double out = 0;
+    for (const auto& [k, it] : items) {
+      if (!it.hasBounds) continue;
+      const Box b = rigidTransform(Box(it.bounds), mat4f(m));
+      out = std::max(out, double(std::abs(b.center.z) + b.halfExtent.z));
+    }
+    return out;
+  }
   static float srgbToLinear(float c) {
     c = std::clamp(c, 0.0f, 1.0f);
     return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
@@ -311,7 +338,7 @@ struct Viewport::Impl {
   void applyStyle(Item& it, const ItemStyle& st) {
     it.style = st;
     float3 lin{srgbToLinear(st.rgb[0]), srgbToLinear(st.rgb[1]), srgbToLinear(st.rgb[2])};
-    const auto fade = [&](float3 c, float by) { return dimmed && !st.overlay ? c * (1 - by) + float3{0.70f} * by : c; };
+    const auto fade = [&](float3 c, float by) { return faded() && !st.overlay ? c * (1 - by) + float3{0.70f} * by : c; };
     lin = fade(lin, 0.55f);
     if (st.overlay) {
       it.mi->setParameter("color", float4{lin, std::clamp(st.alpha, 0.0f, 1.0f)});
@@ -330,7 +357,23 @@ struct Viewport::Impl {
     placeItem(it);
   }
   void placeItem(Item& it) {
-    const bool want = it.visible && !mode2d;
+    const bool want = it.visible && (!mode2d || plane);
+    if (want) {
+      auto& tcm = engine->getTransformManager();
+      auto& rm = engine->getRenderableManager();
+      const mat4f m(toSheet());
+      for (utils::Entity e : {it.part, it.edges}) {
+        if (e.isNull()) continue;
+        if (!tcm.hasComponent(e)) tcm.create(e);
+        tcm.setTransform(tcm.getInstance(e), m);
+      }
+      // Under the drawing, but over its grid.
+      const auto priority = [&](utils::Entity e, uint8_t normal) {
+        if (!e.isNull()) rm.setPriority(rm.getInstance(e), mode2d ? 2 : normal);
+      };
+      priority(it.part, 4);
+      priority(it.edges, it.style.overlay ? 6 : 5);
+    }
     if (want == it.inScene) return;
     for (utils::Entity e : {it.part, it.edges}) {
       if (e.isNull()) continue;
@@ -341,6 +384,11 @@ struct Viewport::Impl {
       }
     }
     it.inScene = want;
+  }
+
+  // After the mode or the plane changed.
+  void placeItems() {
+    for (auto& [k, it] : items) applyStyle(it, ItemStyle(it.style));  // some fade
   }
 
   void destroyItem(Item& it) {
@@ -694,7 +742,9 @@ struct Viewport::Impl {
           .build(*engine, it.edges);
     }
     applyStyle(it, style);
+    const bool deeper = it.hasBounds && mode2d && plane;
     items.emplace(key, it);
+    if (deeper) updateCamera();  // it may reach further from the sheet
   }
 
   void fitAll2d() {
@@ -705,9 +755,11 @@ struct Viewport::Impl {
     for (const auto& [k, f] : fills) {
       if (f.inScene) b.add(f.bounds);
     }
+    const mat4f sheet(toSheet());
     for (const auto& [k, it] : items) {
       if (!it.hasBounds || !it.visible) continue;
-      const float3 lo = it.bounds.getMin(), hi = it.bounds.getMax();
+      const Box at = rigidTransform(Box(it.bounds), sheet);
+      const float3 lo = at.getMin(), hi = at.getMax();
       b.add(geom2d::Vec2{lo.x, lo.y});
       b.add(geom2d::Vec2{hi.x, hi.y});
     }
@@ -961,12 +1013,23 @@ void Viewport::setMode2D(bool on) {
   post([on](Impl& i) {
     if (i.mode2d == on) return;
     i.mode2d = on;
-    for (auto& [k, it] : i.items) i.placeItem(it);
+    i.placeItems();
     for (auto& [k, l] : i.lines) i.placeLines(l);
     for (auto& [k, f] : i.fills) i.placeFills(f);
     if (!on) i.updateGrid();  // hides it
     i.updateCamera();
     if (!on) i.owner->publishView(i);
+  });
+  requestFrame();
+}
+
+void Viewport::setPlane(std::optional<Plane> plane) {
+  post([plane](Impl& i) {
+    if (i.plane == plane) return;
+    i.plane = plane;
+    if (!i.mode2d) return;
+    i.placeItems();
+    i.updateCamera();
   });
   requestFrame();
 }
@@ -1067,6 +1130,26 @@ void Viewport::publishCamera(Impl& i, const double (&eye)[3], double yaw, double
   c.width = i.width;
   c.height = i.height;
   c.pixelsPerUnit = i.height / 2.0 / std::tan(fov * kPi / 360.0);
+  std::lock_guard lock(viewMutex_);
+  c.seq = camera_.seq + 1;
+  camera_ = c;
+}
+
+// The 2D view's, square to its plane and `far` from it.
+void Viewport::publishCamera(Impl& i, double far) {
+  part::Camera c;
+  const Plane& p = *i.plane;
+  const double n[3] = {p.x[1] * p.y[2] - p.x[2] * p.y[1], p.x[2] * p.y[0] - p.x[0] * p.y[2], p.x[0] * p.y[1] - p.x[1] * p.y[0]};
+  for (int k = 0; k < 3; ++k) {
+    c.eye[k] = p.origin[k] + p.x[k] * i.cx + p.y[k] * i.cy + n[k] * far;
+    c.forward[k] = -n[k];
+    c.right[k] = p.x[k];
+    c.up[k] = p.y[k];
+  }
+  c.perspective = false;
+  c.pixelsPerUnit = 1 / i.mmPerPx;
+  c.width = i.width;
+  c.height = i.height;
   std::lock_guard lock(viewMutex_);
   c.seq = camera_.seq + 1;
   camera_ = c;
