@@ -213,8 +213,9 @@ struct Viewport::Impl {
   float3 target{0, 0, 0};
   float radius = 1.f;
   double yaw = -55.0, pitch = 28.0, distance = 3.0;
-  // The 3D camera is where fitAll() put it: a resize frames the scene again (the first fit can come
-  // before the view has its final size, and a phone can turn), until the camera is orbited or zoomed.
+  // The 3D camera is where fitAll() put it: a new size frames the scene again (the first fit can
+  // come before the view has its final size, and a phone can turn), until the camera is orbited or
+  // zoomed. Sizes come from resize() and, on Android and Apple, with each native window.
   bool autoFramed = false;
   // Walk camera (plan preview).
   bool walk = false;
@@ -677,6 +678,15 @@ struct Viewport::Impl {
     updateCamera();
   }
 
+  // After the view's size changed (resize, or a new native window on Android and Apple).
+  void sizeChanged() {
+    if (autoFramed && !mode2d && !walk) {
+      fitAll();
+    } else {
+      updateCamera();
+    }
+  }
+
   void fitAll() {
     if (mode2d) {
       fitAll2d();
@@ -1068,11 +1078,7 @@ void Viewport::resize(uint32_t w, uint32_t h) {
     i.height = h;
     i.view->setViewport({0, 0, w, h});
     if (i.offscreen) i.createSwapChain(nullptr, false);
-    if (i.autoFramed && !i.mode2d && !i.walk) {
-      i.fitAll();
-    } else {
-      i.updateCamera();
-    }
+    i.sizeChanged();
   });
   requestFrame();
 }
@@ -1083,7 +1089,7 @@ void Viewport::setNativeWindow(void* window, bool cvPixelBuffer, uint32_t w, uin
       i.width = w;
       i.height = h;
       i.view->setViewport({0, 0, w, h});
-      i.updateCamera();
+      i.sizeChanged();
     }
     i.createSwapChain(window, cvPixelBuffer);
   });
