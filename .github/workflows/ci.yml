@@ -51,6 +51,24 @@ jobs:
           cmake --build build/core
           ctest --test-dir build/core --output-on-failure
           build/core/tests/model/aiocad_model_tests --gtest_filter=Dwg.Corpus | grep '\[ corpus \]' | tee -a "$GITHUB_STEP_SUMMARY"
+      # The same trees every time: OCCT is far from free of mistakes, and a new one shouldn't turn up
+      # in a commit that has nothing to do with it. Look for those by hand (core/fuzz/CMakeLists.txt).
+      - name: Random feature trees (libFuzzer, ASan and UBSan)
+        env: { CC: clang, CXX: clang++, ASAN_OPTIONS: "alloc_dealloc_mismatch=0:detect_leaks=0" }
+        run: |
+          cmake -S core -B build/part-fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DAIOCAD_WITH_RENDER=OFF \
+            -DAIOCAD_BUILD_TESTS=OFF -DAIOCAD_FUZZ=ON -DAIOCAD_SANITIZE=address,undefined
+          cmake --build build/part-fuzz --target aiocad_part_fuzz
+          mkdir -p part-fuzz-work linux-part-fuzz
+          build/part-fuzz/fuzz/aiocad_part_fuzz -runs=0 core/fuzz/corpus/part
+          build/part-fuzz/fuzz/aiocad_part_fuzz -seed=1 -len_control=0 -max_len=400 -timeout=60 -max_total_time=90 \
+            -artifact_prefix=linux-part-fuzz/ part-fuzz-work core/fuzz/corpus/part
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: linux-part-fuzz
+          path: linux-part-fuzz/
+          if-no-files-found: ignore
       - name: Benchmarks, 50k-entity draft (lavapipe, a CPU rasteriser), a 200-wall plan and the constraint solver (recorded in the job summary)
         run: |
           build/core/tests/aiocad_core_tests --gtest_filter=RenderDraft.FiftyThousandEntities \
