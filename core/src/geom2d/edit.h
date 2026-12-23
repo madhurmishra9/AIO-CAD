@@ -38,7 +38,7 @@ std::vector<Polyline> trim(const Polyline& pl, const std::vector<Curve>& cutters
 // ---------------------------------------------------------------- extend
 // `c` with the end nearest `pick` lengthened to the first boundary it reaches (lines along their
 // direction, arcs and elliptical arcs around their carrier). nullopt: no boundary in reach.
-// Throws Error(InvalidArgument) for circles, full ellipses and splines.
+// Splines go straight on along the end's tangent. Throws Error(InvalidArgument) for closed curves.
 std::optional<Curve> extend(const Curve& c, const std::vector<Curve>& boundaries, Vec2 pick);
 // The same at one end of an open polyline (its first or last segment).
 std::optional<Polyline> extend(const Polyline& pl, const std::vector<Curve>& boundaries, Vec2 pick);
@@ -51,9 +51,11 @@ int offsetSide(const Polyline& pl, Vec2 pick);
 // is its inside). Lines, circles and arcs are exact; ellipses and splines become cubic splines
 // within `tolerance`. Throws Error(InvalidArgument) if the offset collapses (radius <= 0).
 Curve offset(const Curve& c, double distance, double tolerance = 1e-3);
-// Each segment offset; corners join where the offset segments meet, or with a round join.
-// Loops formed by a large inward offset of a concave polyline are kept (KNOWN_GAPS G23).
-Polyline offset(const Polyline& pl, double distance);
+// The polyline at `distance`; corners are sharp where the offset segments meet, else round. The
+// parts of it that would come nearer to `pl` than the distance are left out, so it can come apart
+// into several, in order along `pl`. A polyline that crosses itself is offset in one piece, loops
+// and all. Arcs stay arcs. Throws Error(InvalidArgument) if nothing is left.
+std::vector<Polyline> offset(const Polyline& pl, double distance);
 
 // Global cubic interpolation through points (chord-length parameters, averaged knots).
 Spline interpolate(const std::vector<Vec2>& points, int degree = 3);
@@ -66,5 +68,17 @@ struct Fillet {
 // A fillet of radius r >= 0 between two lines, arcs or circles. The picks choose the parts that
 // stay. Throws Error(InvalidArgument) for parallel lines, other curve types and radii that don't fit.
 Fillet fillet(const Curve& a, Vec2 pickA, const Curve& b, Vec2 pickB, double r);
+
+// A polyline with the corner between its segments `a` and `b` (numbered by their first vertex)
+// rounded with radius r, or sharp for r = 0. They are next to each other, or have one segment
+// between them, which goes (so an existing fillet or chamfer can be changed).
+struct CornerFillet {
+  Polyline polyline;
+  // Where each old vertex is now (nullopt: it went), and where the second side starts.
+  std::vector<std::optional<size_t>> vertexNow;
+  size_t a = 0, b = 0;  // the sides, in travel order, by their old numbers
+  size_t bNow = 0;
+};
+CornerFillet filletCorner(const Polyline& pl, size_t a, size_t b, double r);
 
 }  // namespace aiocad::geom2d

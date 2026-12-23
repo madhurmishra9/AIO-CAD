@@ -1958,7 +1958,9 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// Fillet two lines, arcs or circles (radius >= 0; 0 makes a sharp corner and *out_arc = 0).
+  /// Fillet two lines, arcs or circles (radius >= 0; 0 makes a sharp corner and *out_arc = 0). With
+  /// the same polyline twice: the corner between the two sides at the picks, which are next to each
+  /// other or have one side between them, which goes; *out_arc = 0.
   int ac_edit_fillet(
     ffi.Pointer<ac_document> doc,
     int a,
@@ -2163,7 +2165,8 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// A new entity offset from source by distance (> 0) towards the side point.
+  /// A new entity offset from source by distance (> 0) towards the side point. A polyline's offset
+  /// can come apart into several entities: *out_id is the first.
   int ac_edit_offset(
     ffi.Pointer<ac_document> doc,
     int source,

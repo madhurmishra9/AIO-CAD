@@ -73,7 +73,53 @@ void transformStrokes(std::vector<Stroke>& strokes, const Affine& m) {
 
 void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, const Affine& m, double scale,
               const Style* byBlock, EntityId insertLayer, int depth, Item& out);
-void addPart(Item& out, EntityId layer, const Style& style, std::vector<Stroke> strokes, std::vector<Polygon> fills);
+void addPart(Item& out, EntityId layer, const Style& style, std::vector<Stroke> strokes, std::vector<Polygon> fills,
+             bool wide = false);
+
+// The dashes of a line along `path`, in mm (empty: it has none, or far too many).
+std::vector<Stroke> dashesOf(const Stroke& path, const LineType& type, double scale, double width) {
+  std::vector<Stroke> out;
+  const double repeat = type.length() * scale;
+  double total = 0;
+  for (size_t i = 0; i + 1 < path.size(); ++i) total += geom2d::dist(path[i], path[i + 1]);
+  if (type.pattern.empty() || !(repeat > 0) || total / repeat * double(type.pattern.size()) > double(kMaxWideDashes)) {
+    return out;
+  }
+  // A dot is as long as it is wide, if the gaps leave room for that.
+  double dot = width;
+  for (float x : type.pattern) {
+    if (x < 0) dot = std::min(dot, -double(x) * scale / 2);
+  }
+  // Along the path: the point at a distance, and the corners up to it.
+  size_t i = 0;
+  double before = 0;  // the length up to path[i]
+  auto advance = [&](double to, Stroke* corners) {
+    while (i + 1 < path.size()) {
+      const double len = geom2d::dist(path[i], path[i + 1]);
+      if (before + len >= to) return path[i] + (path[i + 1] - path[i]) * (len > 0 ? (to - before) / len : 0);
+      before += len;
+      ++i;
+      if (corners) corners->push_back(path[i]);
+    }
+    return path.back();
+  };
+  double at = 0;
+  for (size_t k = 0; at < total; k = (k + 1) % type.pattern.size()) {
+    const double x = type.pattern[k] * scale;
+    if (x < 0) {
+      at -= x;
+      continue;
+    }
+    // A dot sits in the gap that follows it.
+    const double end = std::min(total, at + (x > 0 ? x : dot));
+    Stroke dash{advance(at, nullptr)};
+    dash.push_back(advance(end, &dash));
+    out.push_back(std::move(dash));
+    at += x;
+  }
+  return out;
+}
+
 
 }  // namespace
 
@@ -333,6 +379,24 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
     return;  // blocks, raw DXF, settings, plan objects
   }
   if (strokes.empty()) return;
+  const double width = e.type == "polyline" ? num(e, "width") : 0;
+  if (width > 0 && style.lineType != constructionLineType()) {
+    // The area the line covers and, so that it shows however far it is zoomed out, a thin line
+    // along its middle. The width is the line's own: the line weight doesn't apply.
+    const bool* closed = prop<bool>(e, "closed");
+    auto dashes = dashesOf(strokes[0], lineTypes()[style.lineType], opt.ltscale / std::max(scale, 1e-12), width);
+    std::vector<Polygon> area = dashes.empty() ? widePolygons(strokes, closed && *closed, width)
+                                               : widePolygons(dashes, false, width);
+    for (auto& p : area) {
+      transformStrokes(p, m);
+      for (Vec2 q : p[0]) out.bounds.add(q);
+    }
+    transformStrokes(strokes, m);
+    Style st = style;
+    st.weight = 0;
+    addPart(out, layer, st, std::move(strokes), std::move(area), true);
+    return;
+  }
   transformStrokes(strokes, m);
   for (const auto& st : strokes) {
     for (Vec2 p : st) out.bounds.add(p);
@@ -341,15 +405,16 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
 }
 
 // Merges into a part with the same layer and style.
-void addPart(Item& out, EntityId layer, const Style& style, std::vector<Stroke> strokes, std::vector<Polygon> fills) {
+void addPart(Item& out, EntityId layer, const Style& style, std::vector<Stroke> strokes, std::vector<Polygon> fills,
+             bool wide) {
   for (auto& part : out.parts) {
-    if (part.layer == layer && part.style == style) {
+    if (part.layer == layer && part.style == style && part.wide == wide) {
       for (auto& st : strokes) part.strokes.push_back(std::move(st));
       for (auto& f : fills) part.fills.push_back(std::move(f));
       return;
     }
   }
-  out.parts.push_back({layer, style, std::move(strokes), std::move(fills)});
+  out.parts.push_back({layer, style, std::move(strokes), std::move(fills), wide});
 }
 
 }  // namespace

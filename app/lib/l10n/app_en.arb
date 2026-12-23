@@ -358,7 +358,7 @@
   "toolOffsetTip": "Offset (O): distance, object, side",
   "toolTrimTip": "Trim (TR): pick the pieces to cut away",
   "toolExtendTip": "Extend (EX): pick the ends to lengthen",
-  "toolFilletTip": "Fillet (F): round or join two objects",
+  "toolFilletTip": "Fillet (F): round or join two objects, or a corner of a polyline",
   "promptSelectObjects": "Select objects, then press Enter:",
   "promptBasePoint": "Specify base point:",
   "promptSecondPoint": "Specify second point:",

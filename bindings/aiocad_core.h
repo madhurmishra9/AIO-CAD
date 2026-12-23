@@ -271,10 +271,17 @@ AC_API int32_t ac_edit_trim(ac_document* doc, uint64_t target, const uint64_t* c
 /** Lengthen the end of target nearest the pick to the first boundary; *out_extended = 0 if none. */
 AC_API int32_t ac_edit_extend(ac_document* doc, uint64_t target, const uint64_t* boundaries, size_t count,
                               double pick_x, double pick_y, int32_t* out_extended);
-/** A new entity offset from source by distance (> 0) towards the side point. */
+/**
+ * A new entity offset from source by distance (> 0) towards the side point. A polyline's offset
+ * can come apart into several entities: *out_id is the first.
+ */
 AC_API int32_t ac_edit_offset(ac_document* doc, uint64_t source, double distance, double side_x, double side_y,
                               uint64_t* out_id);
-/** Fillet two lines, arcs or circles (radius >= 0; 0 makes a sharp corner and *out_arc = 0). */
+/**
+ * Fillet two lines, arcs or circles (radius >= 0; 0 makes a sharp corner and *out_arc = 0). With
+ * the same polyline twice: the corner between the two sides at the picks, which are next to each
+ * other or have one side between them, which goes; *out_arc = 0.
+ */
 AC_API int32_t ac_edit_fillet(ac_document* doc, uint64_t a, double pick_ax, double pick_ay, uint64_t b, double pick_bx,
                               double pick_by, double radius, uint64_t* out_arc);
 /** Break polylines into lines and arcs, and block inserts into what their block holds. Writes

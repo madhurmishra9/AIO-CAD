@@ -1161,7 +1161,7 @@ abstract class AppLocalizations {
   /// No description provided for @toolFilletTip.
   ///
   /// In en, this message translates to:
-  /// **'Fillet (F): round or join two objects'**
+  /// **'Fillet (F): round or join two objects, or a corner of a polyline'**
   String get toolFilletTip;
 
   /// No description provided for @promptSelectObjects.

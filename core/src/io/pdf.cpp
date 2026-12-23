@@ -253,6 +253,12 @@ std::vector<double> dashOf(uint8_t lineType, double ltscale, double scale) {
   return out;
 }
 
+// Light lines (made for a dark screen) print black.
+uint32_t lineColour(uint32_t rgba, bool monochrome) {
+  const uint32_t c = rgba >> 8;
+  return monochrome || luminance(c) > 0.8 ? 0 : c;
+}
+
 void addDrawing(Page& pg, const Drawing& dr, const PdfOptions& o) {
   const Mapper map{pg.layout};
   for (const auto& item : dr.items) {
@@ -263,6 +269,7 @@ void addDrawing(Page& pg, const Drawing& dr, const PdfOptions& o) {
         fp.clipped = true;
         const uint32_t c = overWhite(part.style.rgba);
         fp.rgb = o.monochrome ? grey(std::min(luminance(c), 0.92)) : c;
+        if (part.wide) fp.rgb = lineColour(part.style.rgba, o.monochrome);
         for (const auto& poly : part.fills) {
           for (const auto& ring : poly) {
             Path p;
@@ -272,11 +279,11 @@ void addDrawing(Page& pg, const Drawing& dr, const PdfOptions& o) {
         }
         pg.paths.push_back(std::move(fp));
       }
-      if (!part.strokes.empty()) {
+      // The dashes of a wide line are areas already.
+      if (!part.strokes.empty() && !(part.wide && part.style.lineType != 0)) {
         PagePath sp;
         sp.clipped = true;
-        const uint32_t c = part.style.rgba >> 8;
-        sp.rgb = o.monochrome || luminance(c) > 0.8 ? 0 : c;
+        sp.rgb = lineColour(part.style.rgba, o.monochrome);
         sp.width = std::max(kMinWidth, double(part.style.weight));
         sp.dash = dashOf(part.style.lineType, dr.ltscale, pg.layout.scale);
         for (const auto& s : part.strokes) {

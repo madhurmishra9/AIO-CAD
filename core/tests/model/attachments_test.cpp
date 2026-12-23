@@ -375,3 +375,26 @@ TEST(Attachments, DeletingCountsWhatWentWithIt) {
   b.edit([&] { b.d.remove(b.width); });
   EXPECT_EQ(b.d.lostRules(), 0u);  // deleting a dimension itself isn't a surprise
 }
+
+TEST(Attachments, FilletingAPolylineKeepsWhatStillHolds) {
+  Drawing d;
+  const EntityId p = d.polyline({{0, 0, 0}, {100, 0, 0}, {100, 60, 0}, {0, 60, 0}}, true);
+  const EntityId right = d.rule("vertical", {{p, "s1"}}), far = d.rule("fixed", {{p, "v3"}});
+  const EntityId gone = d.rule("fixed", {{p, "v1"}});
+  EXPECT_EQ(edit::fillet(d.d, p, {60, 1}, p, {99, 30}, 10), kNoEntity);
+  ASSERT_EQ(vertices(d, p).size(), 5u);
+  EXPECT_EQ(anchors(d, right), (Anchors{{p, "s2"}}));
+  EXPECT_EQ(anchors(d, far), (Anchors{{p, "v4"}}));
+  EXPECT_FALSE(d.d.get(gone));
+  EXPECT_EQ(d.d.lostRules(), 1u);
+  d.check();
+  // Its radius changed: the same corner, with the arc between the sides.
+  edit::fillet(d.d, p, {60, 1}, p, {99, 40}, 20);
+  ASSERT_EQ(vertices(d, p).size(), 5u);
+  EXPECT_NEAR(vertices(d, p)[1].x, 80, 1e-9);
+  EXPECT_EQ(anchors(d, right), (Anchors{{p, "s2"}}));
+  d.check();
+  EXPECT_THROW(edit::fillet(d.d, p, {60, 1}, p, {99, 40}, 200), Error);
+  EXPECT_THROW(edit::fillet(d.d, p, {60, 1}, p, {40, -1}, 5), Error);  // the same side twice
+  EXPECT_EQ(vertices(d, p).size(), 5u);
+}

@@ -215,6 +215,45 @@ TEST(Pdf, MonochromeByDefaultColoursOnRequest) {
   EXPECT_NE(c.find(" re W n"), std::string::npos);
 }
 
+TEST(Pdf, PolylineWidthsPrint) {
+  // A white polyline 500 mm wide: 5 mm of black at 1:100, whatever its line weight.
+  doc::Document d;
+  d.begin("wide");
+  const doc::EntityId l = d.create("polyline");
+  d.set(l, "vertices", doc::Points{{0, 0, 0}, {10000, 0, 0}});
+  d.set(l, "width", 500.0);
+  d.set(l, "colour", doc::Colour{0xFFFFFFFF});
+  d.commit();
+  io::PdfOptions o;
+  o.scale = 100;
+  std::string c = content(io::pdfBytes(d, o));
+  ASSERT_FALSE(c.empty());
+  EXPECT_NE(c.find("0 0 0 rg"), std::string::npos);
+  if (have("pdftoppm")) {
+    const std::string pdf = out("wide.pdf");
+    const auto bytes = io::pdfBytes(d, o);
+    std::ofstream(pdf, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+    run("pdftoppm -r 254 -gray -singlefile '" + pdf + "' '" + out("wide") + "'");  // 10 px per mm
+    const Gray g = readPgm(out("wide.pgm"));
+    ASSERT_GT(g.w, 0);
+    int best = 0;
+    for (int x = 0; x < g.w; x += 50) {
+      int dark = 0, run = 0;
+      for (int y = 0; y < g.h; ++y) dark = std::max(dark, run = g.at(x, y) < 128 ? run + 1 : 0);
+      if (dark > 45 && dark < 55) ++best;
+    }
+    EXPECT_GE(best, 18);  // 100 mm of it, looked at every 5 mm
+  }
+  // Dashed: only the dashes, no line through the gaps.
+  d.begin("dashed");
+  d.set(l, "linetype", std::string("dashed"));
+  d.set(doc::kDocumentEntity, "ltscale", 100.0);
+  d.commit();
+  c = content(io::pdfBytes(d, o));
+  EXPECT_NE(c.find("0 0 0 rg"), std::string::npos);
+  EXPECT_EQ(c.find(" 0.13 w"), std::string::npos);
+}
+
 TEST(Pdf, APlanPrintsItsDrawingScheduleAndNorth) {
   doc::Document d;
   d.begin("plan");

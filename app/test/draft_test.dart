@@ -709,6 +709,38 @@ void main() {
       });
     });
 
+    test('fillet rounds a corner of a polyline, offset can come apart', () {
+      final doc = s.document;
+      final id = s.edit('rooms', () {
+        final id = doc.createEntity('polyline');
+        const xy = [
+          [0.0, 0.0], [50.0, 0.0], [50.0, 20.0], [100.0, 20.0], [100.0, 0.0], [150.0, 0.0], //
+          [150.0, 50.0], [100.0, 50.0], [100.0, 30.0], [50.0, 30.0], [50.0, 50.0], [0.0, 50.0],
+        ];
+        doc.setPoints(id, 'vertices', [for (final [x, y] in xy) PointW(x, y)]);
+        doc.setBool(id, 'closed', true);
+        return id;
+      });
+      OffsetTool.lastDistance = 6;
+      d.start(DraftToolKind.offset);
+      final o = d.tool! as OffsetTool;
+      o.enter(); // the last distance
+      o.pickEntity(id, const Point2(25, 0));
+      o.point(const Point2(25, 25));
+      expect(doc.list('polyline'), hasLength(3));
+      s.undo();
+      expect(doc.list('polyline'), [id]);
+
+      FilletTool.radius = 8;
+      d.start(DraftToolKind.fillet);
+      final f = d.tool! as FilletTool;
+      f.pickEntity(id, const Point2(25, 0));
+      f.pickEntity(id, const Point2(0, 25));
+      expect(doc.getPoints(id, 'vertices'), hasLength(13));
+      expect(doc.list('arc'), isEmpty);
+      FilletTool.radius = 0;
+    });
+
     group('auto constraints', () {
       late AiocadDocument doc;
       setUp(() {

@@ -20,6 +20,9 @@ namespace aiocad::draw2d {
 
 using doc::EntityId;
 
+// A wide polyline in more dashes than this is drawn without its gaps.
+constexpr size_t kMaxWideDashes = 5000;
+
 // Line weights: AutoCAD's default when nothing says otherwise (lineweight -3).
 constexpr float kDefaultWeightMm = 0.25f;
 
@@ -54,6 +57,7 @@ struct Part {
   Style style;
   std::vector<Stroke> strokes;  // world mm
   std::vector<Polygon> fills;   // world mm, filled in the style's colour under the strokes
+  bool wide = false;            // the fills are lines with a real width, along the strokes
 };
 
 struct Item {

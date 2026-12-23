@@ -21,6 +21,10 @@ std::vector<Polygon> fillPolygons(const std::vector<Stroke>& loops, double resol
 // The same for polygons that may overlap one another (each is filled; overlaps once).
 std::vector<Polygon> unitePolygons(const std::vector<Polygon>& polys, double resolution = 1e-3);
 
+// Lines of a real width (mm), with square ends and sharp corners (cut off when very acute), as
+// areas: `closed` ones have no ends.
+std::vector<Polygon> widePolygons(const std::vector<Stroke>& lines, bool closed, double width);
+
 double area(const Polygon& p);  // outer minus holes
 bool contains(const Polygon& p, geom2d::Vec2 q);
 

@@ -460,10 +460,13 @@ EntityId offset(Document& d, EntityId source, double distance, Point side, const
     const Entity e = requireCurve(d, source);
     if (e.type == "polyline") {
       const auto pl = toPolyline(e);
-      const auto o = geom2d::offset(pl, distance * geom2d::offsetSide(pl, vec(side)));
-      const EntityId id = createLike(d, e, "polyline", propsOf(o));
-      d.set(id, "width", e.props.at("width"));
-      return id;
+      EntityId first = kNoEntity;
+      for (const auto& o : geom2d::offset(pl, distance * geom2d::offsetSide(pl, vec(side)))) {
+        const EntityId id = createLike(d, e, "polyline", propsOf(o));
+        d.set(id, "width", e.props.at("width"));
+        if (first == kNoEntity) first = id;
+      }
+      return first;
     }
     const auto c = toCurve(e);
     const auto o = geom2d::offset(c, distance * geom2d::offsetSide(c, vec(side)));
@@ -471,12 +474,42 @@ EntityId offset(Document& d, EntityId source, double distance, Point side, const
   });
 }
 
+namespace {
+
+// The corner between the two sides of a polyline that were picked.
+void filletPolyline(Document& d, const Entity& e, Point pickA, Point pickB, double r) {
+  const auto pl = toPolyline(e);
+  const size_t sides = pl.closed ? pl.vertices.size() : pl.vertices.size() - 1;
+  auto sideAt = [&](Point p) { return std::min(size_t(geom2d::closestParam(pl, vec(p))), sides - 1); };
+  const auto f = geom2d::filletCorner(pl, sideAt(pickA), sideAt(pickB), r);
+  putAll(d, e.id, propsOf(f.polyline));
+  d.keepExact(e.id);
+  reattach(d, e, [&](const Part& p) -> std::optional<Anchor> {
+    Part now = p;
+    if (p.kind == PartKind::Vertex || p.kind == PartKind::Segment) {
+      const auto to = p.kind == PartKind::Segment && p.index == f.b ? std::optional(f.bNow) : f.vertexNow.at(p.index);
+      if (!to) return std::nullopt;
+      now.index = *to;
+    }
+    return Anchor{e.id, partName(now)};
+  }, {e.id});
+}
+
+}  // namespace
+
 EntityId fillet(Document& d, EntityId a, Point pickA, EntityId b, Point pickB, double r, const std::string& label) {
-  if (a == b) bad("pick two different curves");
+  if (a == b) {
+    return inTransaction(d, label, [&] {
+      const Entity e = current(d, a);
+      if (e.type != "polyline") bad("pick two different curves");
+      filletPolyline(d, e, pickA, pickB, r);
+      return kNoEntity;
+    });
+  }
   return inTransaction(d, label, [&] {
     const Entity ea = current(d, a), eb = current(d, b);
     for (const Entity* e : {&ea, &eb}) {
-      if (e->type != "line" && e->type != "arc" && e->type != "circle") bad("fillet works on lines, arcs and circles");
+      if (e->type != "line" && e->type != "arc" && e->type != "circle") bad("fillet works on lines, arcs and circles, or on two sides of one polyline");
     }
     const auto f = geom2d::fillet(toCurve(ea), vec(pickA), toCurve(eb), vec(pickB), r);
     const bool ruled = constrained(d, a) || constrained(d, b);

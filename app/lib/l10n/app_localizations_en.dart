@@ -601,7 +601,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get toolExtendTip => 'Extend (EX): pick the ends to lengthen';
 
   @override
-  String get toolFilletTip => 'Fillet (F): round or join two objects';
+  String get toolFilletTip => 'Fillet (F): round or join two objects, or a corner of a polyline';
 
   @override
   String get promptSelectObjects => 'Select objects, then press Enter:';

@@ -85,6 +85,20 @@ std::vector<Polygon> unitePolygons(const std::vector<Polygon>& polys, double res
   return solve(paths, C::FillRule::NonZero, scale);
 }
 
+std::vector<Polygon> widePolygons(const std::vector<Stroke>& lines, bool closed, double width) {
+  if (!(width > 0)) return {};
+  const double scale = scaleFor(std::min(1e-3, width / 1000));
+  C::Paths64 paths;
+  for (const auto& l : lines) {
+    auto p = toC(l, scale);
+    if (closed && p.size() > 1 && p.front() == p.back()) p.pop_back();
+    if (p.size() > 1) paths.push_back(std::move(p));
+  }
+  const auto areas = C::InflatePaths(paths, width / 2 * scale, C::JoinType::Miter,
+                                     closed ? C::EndType::Joined : C::EndType::Butt, 4.0);
+  return solve(areas, C::FillRule::NonZero, scale);
+}
+
 double area(const Polygon& p) {
   double a = 0;
   for (size_t k = 0; k < p.size(); ++k) a += (k == 0 ? 1 : -1) * std::abs(ringArea(p[k]));
