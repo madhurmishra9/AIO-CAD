@@ -12,8 +12,8 @@ import '../plan/plan_panels.dart';
 import 'dialogs.dart';
 import 'draft_panels.dart';
 
-/// Tablet and desktop side panel: Properties, Objects, Layers, in Draft and Plan Variables,
-/// and in Plan the room schedule.
+/// Tablet and desktop side panel: Properties, Objects (in Part the tree), Layers, Variables, and in
+/// Plan the room schedule.
 class SidePanels extends StatelessWidget {
   const SidePanels({
     super.key,
@@ -35,18 +35,18 @@ class SidePanels extends StatelessWidget {
     final l = AppLocalizations.of(context);
     return DefaultTabController(
       key: ValueKey((drafting, planning, session.sketch)),
-      length: (drafting ? 4 : 3) + (planning ? 1 : 0),
+      length: planning ? 5 : 4,
       child: Column(
         children: [
           TabBar(
-            // Four tabs share 300–340 px in Draft: tight padding, labels shrink to fit.
-            labelPadding: drafting ? const EdgeInsets.symmetric(horizontal: 4) : null,
+            // They share 300–340 px: tight padding, labels shrink to fit.
+            labelPadding: const EdgeInsets.symmetric(horizontal: 4),
             tabs: [
               for (final (key, label) in [
                 ('propertiesTab', l.properties),
                 ('objectsTab', drafting ? l.objects : l.partTree),
                 ('layersTab', l.layers),
-                if (drafting) ('variablesTab', l.variables),
+                ('variablesTab', l.variables),
                 if (planning) ('roomsTab', l.rooms),
               ])
                 Tab(
@@ -61,7 +61,7 @@ class SidePanels extends StatelessWidget {
                 if (drafting) DraftPropertiesPanel(session: session, part: part) else PropertiesPanel(session: session, part: part),
                 if (drafting) DraftObjectsPanel(session: session) else PartTree(session: session, part: part),
                 LayersPanel(session: session),
-                if (drafting) VariablesPanel(session: session),
+                VariablesPanel(session: session),
                 if (planning) RoomSchedulePanel(session: session),
               ],
             ),

@@ -7,7 +7,8 @@
 # (tools/ci/check_drawing_png.py). Then a constrained plate (tests/fixtures/draft), which must be
 # drawn in the colour of what can't move. Then opens the 20 ft x 30 ft house of the plan flow test
 # (tests/fixtures/plan), which shows in Plan mode: its drawing must be on screen, and once the
-# 3D preview is opened (the app bar's 3D button), shaded walls beside it.
+# 3D preview is opened (the app bar's 3D button), shaded walls beside it. Last the enclosure of the
+# part flow test (tests/fixtures/part): a shaded solid, built when the file is opened.
 # Needs: Xvfb, xdotool, xwd (x11-apps), xwdtopnm + pnmtopng (netpbm).
 # Usage: tools/ci/linux_screenshot_check.sh BUNDLE_DIR OUT_DIR
 set -u
@@ -82,4 +83,15 @@ shot linux-plan-3d.png
 python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/linux-plan-3d.png" \
   --region 0.42,0.2,0.72,0.9 --shaded --min-fraction 0.15 --min-columns 0.5 || rc=1
 kill -0 $APP 2>/dev/null || { echo "app exited early (see linux-plan.log)"; rc=1; }
+kill $APP 2>/dev/null; wait $APP 2>/dev/null
+# A part (M5): the enclosure with its bosses and the hole for a fan.
+WORK5="$(mktemp -d)"
+cp "$ROOT/tests/fixtures/part/enclosure.aiocad" "$WORK5/enclosure.aiocad"
+(cd "$BUNDLE" && HOME="$WORK5" exec ./aio_cad "$WORK5/enclosure.aiocad") > "$OUT/linux-part.log" 2>&1 &
+APP=$!
+sleep 10
+shot linux-part.png
+python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/linux-part.png" \
+  --region 0.08,0.2,0.7,0.85 --shaded --min-fraction 0.15 --min-columns 0.5 || rc=1
+kill -0 $APP 2>/dev/null || { echo "app exited early (see linux-part.log)"; rc=1; }
 exit $rc

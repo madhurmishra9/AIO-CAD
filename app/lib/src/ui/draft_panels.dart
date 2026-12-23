@@ -966,7 +966,7 @@ class _LayerDialogState extends State<_LayerDialog> {
   }
 }
 
-/// Phone sheet in Draft: layers and variables as two tabs; Plan adds the room schedule.
+/// Phone sheet: layers and variables as two tabs; Plan adds the room schedule.
 class LayersAndVariables extends StatelessWidget {
   const LayersAndVariables({super.key, required this.session, this.planning = false});
 

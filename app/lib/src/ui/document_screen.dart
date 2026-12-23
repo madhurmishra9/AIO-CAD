@@ -718,9 +718,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             (_) => _drafting ? DraftPropertiesPanel(session: s, part: _part) : PropertiesPanel(session: s, part: _part),
                           ),
                           onLayers: () => _showSheet(
-                            (_) => _drafting
-                                ? LayersAndVariables(session: s, planning: s.mode == WorkMode.plan)
-                                : LayersPanel(session: s),
+                            (_) => LayersAndVariables(session: s, planning: s.mode == WorkMode.plan),
                           ),
                         )
                       : null,

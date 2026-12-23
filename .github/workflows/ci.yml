@@ -141,13 +141,19 @@ jobs:
         working-directory: app
         env: { CC: clang, CXX: clang++ }
         run: |
-          xvfb-run -a flutter test integration_test/part_flow_test.dart -d linux
+          xvfb-run -a flutter test integration_test/part_flow_test.dart -d linux --dart-define=AIOCAD_SAVE_PART_TO="$RUNNER_TEMP/part"
           xvfb-run -a flutter test integration_test/part_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
           VK_ICD_FILENAMES=/nonexistent/icd.json VK_DRIVER_FILES=/nonexistent/icd.json \
             xvfb-run -a flutter test integration_test/part_flow_test.dart -d linux --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+      - name: The enclosure's STL and STEP read back by independent readers (closed, one solid, its volume)
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libglu1-mesa libxcursor1 libxinerama1 libxft2
+          python3 -m venv "$RUNNER_TEMP/gmsh"
+          "$RUNNER_TEMP/gmsh/bin/pip" install -q gmsh==5.0.0
+          "$RUNNER_TEMP/gmsh/bin/python" -I tools/ci/check_part_exports.py "$RUNNER_TEMP/part"
       - name: Linux C++ runtime check (engine errors are reported, not fatal)
         run: tools/ci/linux_runtime_check.sh app/build/linux/x64/release/bundle linux-evidence
-      - name: Linux app screenshot check (a box, orbit changes it; a drawing; its constraints; a plan in 2D and in 3D)
+      - name: Linux app screenshot check (a box, orbit changes it; a drawing; its constraints; a plan in 2D and in 3D; a part)
         run: tools/ci/linux_screenshot_check.sh app/build/linux/x64/release/bundle linux-evidence
       - name: Linux kill test (kill -9 after the autosave, restart, recover)
         run: tools/ci/linux_kill_test.sh app/build/linux/x64/release/bundle linux-evidence
