@@ -13,25 +13,44 @@ import 'dialogs.dart';
 /// Scales offered, 1:50 and 1:100 first; 0 is "fit to page".
 const pdfScales = <double>[50, 100, 0, 1, 2, 5, 10, 20, 25, 200, 250, 500, 1000];
 
-/// Shows the export dialog for [s] and writes the PDF the user asks for.
-Future<void> exportPdf(BuildContext context, Workspace ws, DocumentSession s, AiocadViewportController viewport) async {
+/// What the export dialog was closed with: options to export with, or to go on with once a window
+/// has been picked in the drawing.
+typedef PdfChoice = ({PdfOptions options, bool pickWindow});
+
+/// Shows the export dialog for [s] and writes the PDF the user asks for. [pickWindow] lets them
+/// pick a window in the drawing, while the dialog is away; null ends the export.
+Future<void> exportPdf(
+  BuildContext context,
+  Workspace ws,
+  DocumentSession s,
+  AiocadViewportController viewport, {
+  required Future<({PdfBox? window})?> Function() pickWindow,
+}) async {
   final l = AppLocalizations.of(context);
   final view = viewport.view2d.value;
-  final options = await showDialog<PdfOptions>(
-    context: context,
-    builder: (context) => PdfExportDialog(
-      session: s,
-      currentView: view.active && view.width > 0
-          ? PdfBox(
-              view.cx - view.width * view.mmPerPixel / 2,
-              view.cy - view.height * view.mmPerPixel / 2,
-              view.cx + view.width * view.mmPerPixel / 2,
-              view.cy + view.height * view.mmPerPixel / 2,
-            )
-          : null,
-    ),
-  );
-  if (options == null || !context.mounted) return;
+  final currentView = view.active && view.width > 0
+      ? PdfBox(
+          view.cx - view.width * view.mmPerPixel / 2,
+          view.cy - view.height * view.mmPerPixel / 2,
+          view.cx + view.width * view.mmPerPixel / 2,
+          view.cy + view.height * view.mmPerPixel / 2,
+        )
+      : null;
+  PdfOptions? options;
+  while (true) {
+    if (!context.mounted) return;
+    final choice = await showDialog<PdfChoice>(
+      context: context,
+      builder: (context) => PdfExportDialog(session: s, currentView: currentView, initial: options),
+    );
+    if (choice == null) return;
+    options = choice.options;
+    if (!choice.pickWindow) break;
+    final picked = await pickWindow();
+    if (picked == null) return;
+    if (picked.window case final window?) options = options.copyWith(window: () => window, clip: true);
+  }
+  if (!context.mounted) return;
   try {
     final layout = await ws.exportPdf(s, options, l.saving);
     if (layout == null || !context.mounted) return;
@@ -49,9 +68,12 @@ String _today() {
   return '${d.year}-${two(d.month)}-${two(d.day)}';
 }
 
+enum _Area { extents, view, window }
+
 class PdfExportDialog extends StatefulWidget {
-  const PdfExportDialog({super.key, required this.session, this.currentView});
+  const PdfExportDialog({super.key, required this.session, this.currentView, this.initial});
   final DocumentSession session;
+  final PdfOptions? initial; // from before a window was picked
   final PdfBox? currentView; // the 2D view's visible area, model mm
 
   @override
@@ -66,13 +88,18 @@ class PdfExportDialogState extends State<PdfExportDialog> {
   int _request = 0;
   Timer? _debounce;
 
+  /// The window picked in the drawing.
+  late final PdfBox? _window = widget.initial?.clip ?? false ? widget.initial!.window : null;
+
   bool get _plan => widget.session.mode == WorkMode.plan;
 
   @override
   void initState() {
     super.initState();
     // Plans print at 1:100 in black and grey; other drawings fit the page in colour.
-    options = PdfOptions(scale: _plan ? 100 : 0, monochrome: _plan, title: widget.session.title, date: _today());
+    options =
+        widget.initial ??
+        PdfOptions(scale: _plan ? 100 : 0, monochrome: _plan, title: widget.session.title, date: _today());
     _refresh();
   }
 
@@ -147,17 +174,42 @@ class PdfExportDialogState extends State<PdfExportDialog> {
           onChanged: (v) => _set(options.copyWith(scale: v)),
         ),
         const SizedBox(height: 12),
-        DropdownButtonFormField<bool>(
+        DropdownButtonFormField<_Area>(
           key: const Key('pdf-window'),
           isExpanded: true,
-          initialValue: options.window != null,
+          initialValue: options.window == null
+              ? _Area.extents
+              : options.clip
+              ? _Area.window
+              : _Area.view,
           decoration: InputDecoration(labelText: l.pdfArea),
           items: [
-            DropdownMenuItem(value: false, child: Text(l.pdfExtents, overflow: TextOverflow.ellipsis)),
-            if (widget.currentView != null)
-              DropdownMenuItem(value: true, child: Text(l.pdfCurrentView, overflow: TextOverflow.ellipsis)),
+            DropdownMenuItem(value: _Area.extents, child: Text(l.pdfExtents, overflow: TextOverflow.ellipsis)),
+            if (widget.currentView != null || (options.window != null && !options.clip))
+              DropdownMenuItem(value: _Area.view, child: Text(l.pdfCurrentView, overflow: TextOverflow.ellipsis)),
+            if (_window != null)
+              DropdownMenuItem(value: _Area.window, child: Text(l.pdfWindow, overflow: TextOverflow.ellipsis)),
           ],
-          onChanged: (v) => _set(options.copyWith(window: () => v == true ? widget.currentView : null)),
+          onChanged: (v) => _set(
+            options.copyWith(
+              window: () => switch (v) {
+                _Area.view => widget.currentView ?? options.window,
+                _Area.window => _window,
+                _ => null,
+              },
+              clip: v == _Area.window,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: const Key('pdf-pick-window'),
+            icon: const Icon(Icons.highlight_alt),
+            label: Text(l.pdfPickWindow),
+            onPressed: () => Navigator.of(context).pop<PdfChoice>((options: options, pickWindow: true)),
+          ),
         ),
         SwitchListTile(
           key: const Key('pdf-monochrome'),
@@ -188,7 +240,7 @@ class PdfExportDialogState extends State<PdfExportDialog> {
       FilledButton(
         key: const Key('pdf-export'),
         onPressed: error == null && preview != null && !preview!.layout.empty
-            ? () => Navigator.of(context).pop(options)
+            ? () => Navigator.of(context).pop<PdfChoice>((options: options, pickWindow: false))
             : null,
         child: Text(l.pdfExport),
       ),

@@ -79,9 +79,15 @@ class DraftOverlayPainter extends CustomPainter {
     }
     final hot = draft.hotGrip;
     if (hot != null) {
-      for (final p in hot.preview(at)) {
-        _preview(canvas, p, band);
+      if (draft.ruleDrag == null) {
+        for (final p in hot.preview(at)) {
+          _preview(canvas, p, band);
+        }
       }
+    }
+    // What constraints move, as solved; also for the moment between release and the edit.
+    for (final line in draft.ruleDrag?.outline ?? const <List<Point2>>[]) {
+      _preview(canvas, PreviewPolyline(line), band);
     }
     final b = draft.box;
     if (b != null) _box(canvas, b);
@@ -113,8 +119,18 @@ class DraftOverlayPainter extends CustomPainter {
 
   void _preview(Canvas canvas, Preview p, Paint paint) {
     switch (p) {
-      case PreviewLine(:final a, :final b):
-        canvas.drawLine(_s(a), _s(b), paint);
+      case PreviewLine(:final a, :final b, :final strong):
+        canvas.drawLine(
+          _s(a),
+          _s(b),
+          strong
+              ? (Paint()
+                  ..color = snapColour
+                  ..strokeWidth = 3)
+              : paint,
+        );
+      case PreviewMark(:final at):
+        canvas.drawCircle(_s(at), 5, Paint()..color = snapColour);
       case PreviewCircle(:final centre, :final radius):
         canvas.drawCircle(_s(centre), radius / view.mmPerLogicalPixel, paint);
       case PreviewArc(:final centre, :final radius, :final start, :final sweep):

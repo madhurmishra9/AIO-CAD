@@ -82,7 +82,9 @@ TEST(Drawing, EveryTypeIsValidByDefault) {
       const EntityId host = d.create(insert ? "block" : "wall", insert ? "B" : "");
       d.set(d.create(t.name, ""), insert ? "block" : "wall", Ref{host});
     } else {
-      d.create(t.name, t.name == "variable" ? "x" : "");
+      const EntityId id = d.create(t.name, t.name == "variable" ? "x" : "");
+      // A constraint needs something to constrain.
+      if (t.name == "constraint") d.set(id, "anchors", Anchors{{d.create("line"), "start"}, {d.create("line"), "end"}});
     }
     EXPECT_NO_THROW(d.commit()) << t.name;
   }

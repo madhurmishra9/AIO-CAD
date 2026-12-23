@@ -5,6 +5,7 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/foundation.dart';
 
 import '../services/recovery_store.dart';
+import 'units.dart';
 
 /// Box properties edited as lengths (millimetres in the engine), in panel order.
 const boxLengthProps = ['width', 'depth', 'height', 'x', 'y', 'z'];
@@ -19,7 +20,9 @@ extension WorkModeView on WorkMode {
 }
 
 /// Entity types drawn in Draft mode.
-const draftTypes = ['line', 'circle', 'arc', 'ellipse', 'spline', 'polyline', 'point', 'text', 'dimension', 'insert'];
+const draftTypes = [
+  'line', 'circle', 'arc', 'ellipse', 'spline', 'polyline', 'point', 'text', 'dimension', 'hatch', 'insert', //
+];
 
 /// Plan mode objects (ADR-019).
 const planTypes = ['wall', 'opening', 'room', 'column', 'plot', 'north_arrow'];
@@ -131,6 +134,17 @@ class DocumentSession extends ChangeNotifier {
 
   // ------------------------------------------------------------------ edits
 
+  /// Reads what was typed for a number property. A plain value is stored as the value; anything
+  /// else (a formula, a variable) binds the property to the expression. Throws if it can't be
+  /// read; otherwise call the result inside a transaction.
+  void Function() numberSetter(int id, String prop, String text, ExprExpect expect) {
+    final plain = expect == ExprExpect.length ? parseLength(text, units) : double.tryParse(text);
+    if (plain != null) return () => document.setNumber(id, prop, plain);
+    // Check it reads as the right kind of value before binding.
+    AiocadCore.instance!.evaluate(text, document: document, expect: expect);
+    return () => document.setExpression(id, prop, text);
+  }
+
   /// Adds a box on the current layer, beside the existing ones, and selects it.
   int addBox(String label, String name) {
     final count = boxes.length;
@@ -209,11 +223,12 @@ class DocumentSession extends ChangeNotifier {
   }
 
   /// One transaction (Draft tools); listeners hear about it at once.
-  R edit<R>(String label, R Function() body) => _edit(label, body);
+  /// [strict]: constraints that say nothing new are refused.
+  R edit<R>(String label, R Function() body, {bool strict = false}) => _edit(label, body, strict: strict);
 
   /// One transaction; listeners hear about it at once (engine change events follow later).
-  R _edit<R>(String label, R Function() body) {
-    final r = document.edit(label, body);
+  R _edit<R>(String label, R Function() body, {bool strict = false}) {
+    final r = document.edit(label, body, strict: strict);
     _changed();
     return r;
   }

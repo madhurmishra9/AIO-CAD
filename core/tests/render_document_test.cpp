@@ -2,6 +2,7 @@
 // The viewport follows a document (M1 step 5): colours, layer visibility, undo, edits, removal.
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>

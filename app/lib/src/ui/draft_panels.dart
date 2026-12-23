@@ -7,6 +7,8 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../draft/constraint_ui.dart';
+import '../draft/dim_tools.dart';
 import '../model/session.dart';
 import '../plan/plan_panels.dart';
 import '../plan/site.dart';
@@ -46,12 +48,6 @@ const lineWeights = [
   211,
 ];
 
-String _trimNum(double v, [int decimals = 4]) {
-  var t = v.toStringAsFixed(decimals);
-  if (t.contains('.')) t = t.replaceFirst(RegExp(r'\.?0+$'), '');
-  return t == '-0' ? '0' : t;
-}
-
 String typeLabel(AppLocalizations l, String type) => switch (type) {
   'line' => l.toolLine,
   'polyline' => l.toolPolyline,
@@ -62,6 +58,7 @@ String typeLabel(AppLocalizations l, String type) => switch (type) {
   'ellipse' => l.typeEllipse,
   'spline' => l.typeSpline,
   'dimension' => l.typeDimension,
+  'constraint' => l.typeConstraint,
   'insert' => l.typeInsert,
   'hatch' => l.toolHatch,
   'wall' => l.typeWall,
@@ -102,7 +99,7 @@ class NumberPropField extends StatelessWidget {
 
   String _format(double v) => switch (expect) {
     ExprExpect.length => formatLength(v, session.units),
-    _ => _trimNum(v),
+    _ => formatNumber(v),
   };
 
   @override
@@ -122,14 +119,8 @@ class NumberPropField extends StatelessWidget {
       },
       helper: expr.isNotEmpty ? l.expressionValue(_format(value)) : null,
       onCommit: (text) {
-        final plain = expect == ExprExpect.length ? parseLength(text, session.units) : double.tryParse(text);
-        if (plain != null) {
-          session.edit(l.opChange(label), () => doc.setNumber(id, prop, plain));
-          return;
-        }
-        // Check it reads as the right kind of value before binding.
-        AiocadCore.instance!.evaluate(text, document: doc, expect: expect);
-        session.edit(l.opChange(label), () => doc.setExpression(id, prop, text));
+        final set = session.numberSetter(id, prop, text, expect);
+        session.edit(l.opChange(label), set);
       },
     );
   }
@@ -198,6 +189,21 @@ class DraftPropertiesPanel extends StatelessWidget {
     final doc = s.document;
     final theme = Theme.of(context);
     final children = <Widget>[];
+    if (sel.any((id) => doc.entityType(id) == 'constraint')) {
+      // They have no geometry or style of their own.
+      return ListView(
+        key: const Key('propertiesPanel'),
+        padding: const EdgeInsets.all(16),
+        children: [
+          for (final id in sel)
+            Text(
+              doc.entityType(id) == 'constraint'
+                  ? describeRule(l, doc, id, (t) => typeLabel(l, t))
+                  : l.ruleObject(typeLabel(l, doc.entityType(id)), id),
+            ),
+        ],
+      );
+    }
     if (sel.length == 1) {
       final id = sel.single;
       final type = doc.entityType(id);
@@ -260,7 +266,7 @@ class DraftPropertiesPanel extends StatelessWidget {
           pt('start', l.propStart),
           pt('end', l.propEnd),
           info(
-            '${l.propLength}: ${formatLength(len, s.units)} ${unitSuffix(s.units)}   ${l.propAngle}: ${_trimNum(ang, 3)}°',
+            '${l.propLength}: ${formatLength(len, s.units)} ${unitSuffix(s.units)}   ${l.propAngle}: ${formatNumber(ang, 3)}°',
           ),
         ];
       case 'circle':
@@ -305,8 +311,23 @@ class DraftPropertiesPanel extends StatelessWidget {
         ];
       case 'dimension':
         final measured = doc.dimensionText(id);
+        final driving = doc.getBool(id, 'driving');
         return [
-          info('${l.propMeasured}: ${measured.text}'),
+          if (!driving) info('${l.propMeasured}: ${measured.text}'),
+          if (canDrive(doc, id))
+            SwitchListTile(
+              key: Key('prop-driving-$id'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(l.propDriving),
+              subtitle: Text(l.propDrivingHint),
+              value: driving,
+              onChanged: (v) =>
+                  _guard(context, () => s.edit(l.opDimSize, strict: true, () => setDriving(doc, id, v))),
+            ),
+          if (driving)
+            doc.getString(id, 'kind') == 'angular'
+                ? num('angle', l.propAngle, ExprExpect.angle)
+                : num('length', l.propDimSize),
           ValueField(
             key: Key('prop-text-$id'),
             label: l.propDimText,
@@ -465,7 +486,7 @@ class DraftPropertiesPanel extends StatelessWidget {
       return ValueField(
         key: Key('prop-$prop-$id'),
         label: label,
-        value: _trimNum(doc.getNumber(id, prop)),
+        value: formatNumber(doc.getNumber(id, prop)),
         suffix: angle ? '°' : null,
         onCommit: (text) {
           final v = double.tryParse(text.replaceAll('°', '').trim());
@@ -482,6 +503,24 @@ class DraftPropertiesPanel extends StatelessWidget {
 
     return [
       info(l.propHatchLoops(doc.getNumbers(id, 'loops').length)),
+      ...switch (doc.hatchState(id)) {
+        HatchState.free => const <Widget>[],
+        final state => [
+          info(
+            state == HatchState.open
+                ? l.hatchOpen
+                : l.hatchFollows(doc.getAnchors(id, 'anchors').length),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              key: Key('hatchDetach-$id'),
+              onPressed: () => s.edit(l.hatchDetach, () => doc.setAnchors(id, 'anchors', const [])),
+              child: Text(l.hatchDetach),
+            ),
+          ),
+        ],
+      },
       Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: DropdownButtonFormField<String>(
@@ -580,7 +619,7 @@ class DraftPropertiesPanel extends StatelessWidget {
           decoration: InputDecoration(labelText: l.propLineWeight, isDense: true),
           items: [
             DropdownMenuItem(value: -1, child: Text(l.byLayerOption)),
-            for (final w in lineWeights) DropdownMenuItem(value: w, child: Text('${_trimNum(w / 100, 2)} mm')),
+            for (final w in lineWeights) DropdownMenuItem(value: w, child: Text('${formatNumber(w / 100, 2)} mm')),
           ],
           onChanged: (v) {
             if (v != null) setAll(l.opLineWeight, (id) => doc.setInt(id, 'lineweight', v));
@@ -598,33 +637,81 @@ class DraftPropertiesPanel extends StatelessWidget {
   }
 }
 
-/// What the drawing holds, by type, with Select all.
-class DraftObjectsPanel extends StatelessWidget {
-  const DraftObjectsPanel({super.key, required this.session});
+/// What the drawing holds, by type, with Select all; and each constraint, to reach the ones whose
+/// glyphs are small, crowded or hidden.
+class DraftObjectsPanel extends StatefulWidget {
+  const DraftObjectsPanel({super.key, required this.session, this.onPicked});
 
   final DocumentSession session;
+
+  /// After a constraint is chosen: a sheet over the drawing closes to show it.
+  final VoidCallback? onPicked;
+
+  @override
+  State<DraftObjectsPanel> createState() => _DraftObjectsPanelState();
+}
+
+class _DraftObjectsPanelState extends State<DraftObjectsPanel> {
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final s = session;
+    final s = widget.session;
+    final doc = s.document;
     final counts = [
       for (final t in draftTypes)
-        if (s.document.list(t).isNotEmpty) (type: t, ids: s.document.list(t)),
+        if (doc.list(t).isNotEmpty) (type: t, ids: doc.list(t)),
     ];
     if (counts.isEmpty) return ListView(padding: const EdgeInsets.all(16), children: [Text(l.draftNoObjects)]);
-    return ListView(
+    final rules = [
+      ...doc.list('constraint'),
+      for (final id in doc.list('dimension'))
+        if (doc.getBool(id, 'driving')) id,
+    ];
+    final selected = s.selection.toSet();
+    return CustomScrollView(
       key: const Key('objectsPanel'),
-      children: [
-        for (final c in counts)
-          ListTile(
-            key: Key('objects-${c.type}'),
-            title: Text(typeLabel(l, c.type)),
-            subtitle: Text('${c.ids.length}'),
-            trailing: TextButton(
-              key: Key('select-${c.type}'),
-              onPressed: () => s.selection = [...s.selection, ...c.ids],
-              child: Text(l.selectAll),
+      primary: true,
+      slivers: [
+        SliverList.list(
+          children: [
+            for (final c in counts)
+              ListTile(
+                key: Key('objects-${c.type}'),
+                title: Text(typeLabel(l, c.type)),
+                subtitle: Text('${c.ids.length}'),
+                trailing: TextButton(
+                  key: Key('select-${c.type}'),
+                  onPressed: () => s.selection = [...s.selection, ...c.ids],
+                  child: Text(l.selectAll),
+                ),
+              ),
+            if (rules.isNotEmpty)
+              Semantics(
+                expanded: _open,
+                child: ListTile(
+                  key: const Key('objects-constraint'),
+                  title: Text(l.constraintsList),
+                  subtitle: Text('${rules.length}'),
+                  trailing: Icon(_open ? Icons.expand_less : Icons.expand_more),
+                  onTap: () => setState(() => _open = !_open),
+                ),
+              ),
+          ],
+        ),
+        if (_open)
+          SliverList.builder(
+            itemCount: rules.length,
+            itemBuilder: (context, i) => ListTile(
+              key: Key('constraint-${rules[i]}'),
+              contentPadding: const EdgeInsetsDirectional.only(start: 32, end: 16),
+              title: Text(describeRule(l, doc, rules[i], (t) => typeLabel(l, t))),
+              selected: selected.contains(rules[i]),
+              onTap: () {
+                s.selection = [rules[i]];
+                widget.onPicked?.call();
+              },
             ),
           ),
       ],
@@ -642,8 +729,8 @@ class VariablesPanel extends StatelessWidget {
     final v = s.document.getNumber(id, 'value');
     final len = s.document.getInt(id, 'length'), ang = s.document.getInt(id, 'angle');
     if (len == 1 && ang == 0) return '${formatLength(v, s.units)} ${unitSuffix(s.units)}';
-    if (len == 0 && ang == 1) return '${_trimNum(v)}°';
-    return _trimNum(v);
+    if (len == 0 && ang == 1) return '${formatNumber(v)}°';
+    return formatNumber(v);
   }
 
   @override
@@ -844,7 +931,7 @@ class _LayerDialogState extends State<_LayerDialog> {
             decoration: InputDecoration(labelText: l.propLineWeight),
             items: [
               DropdownMenuItem(value: -3, child: Text(l.defaultWeight)),
-              for (final w in lineWeights) DropdownMenuItem(value: w, child: Text('${_trimNum(w / 100, 2)} mm')),
+              for (final w in lineWeights) DropdownMenuItem(value: w, child: Text('${formatNumber(w / 100, 2)} mm')),
             ],
             onChanged: (v) => setState(() => _lw = v ?? _lw),
           ),

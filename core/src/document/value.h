@@ -40,9 +40,19 @@ struct PointW {
 };
 using Points = std::vector<PointW>;
 using Numbers = std::vector<double>;
+inline bool samePlace(const PointW& a, const PointW& b) { return a.x == b.x && a.y == b.y; }
+
+// A reference to a part of an entity (ADR-020, document/anchors.h): "start", "v3"...; "" is the
+// whole entity.
+struct Anchor {
+  EntityId id = kNoEntity;
+  std::string part;
+  bool operator==(const Anchor&) const = default;
+};
+using Anchors = std::vector<Anchor>;
 
 // Index order matches ValueKind (used by the C ABI and the file format).
-using Value = std::variant<double, int64_t, bool, std::string, Colour, Ref, Point, Points, Numbers>;
+using Value = std::variant<double, int64_t, bool, std::string, Colour, Ref, Point, Points, Numbers, Anchors>;
 enum class ValueKind : int {
   Number = 0,
   Int = 1,
@@ -53,6 +63,7 @@ enum class ValueKind : int {
   Point = 6,    // schema 2
   Points = 7,   // schema 2
   Numbers = 8,  // schema 2
+  Anchors = 9,  // schema 4
 };
 
 inline ValueKind kindOf(const Value& v) { return static_cast<ValueKind>(v.index()); }
@@ -72,5 +83,9 @@ struct Entity {
   std::map<std::string, std::string, std::less<>> exprs;
   bool operator==(const Entity&) const = default;
 };
+
+// Of a hatch and the objects around it. Free: not attached to any. Open: attached, but its outline
+// isn't where its boundary is, because that no longer closes.
+enum class HatchState { Free, Follows, Open };
 
 }  // namespace aiocad::doc

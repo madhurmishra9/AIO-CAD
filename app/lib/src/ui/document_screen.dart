@@ -7,8 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../draft/constraint_ui.dart';
 import '../draft/draft_controller.dart';
 import '../draft/draft_view.dart';
+import '../draft/rule_monitor.dart';
 import '../draft/tools.dart';
 import '../model/session.dart';
 import '../model/units.dart';
@@ -22,6 +24,8 @@ import 'dxf_ui.dart';
 import 'draft_panels.dart';
 import 'panels.dart';
 import 'pdf_ui.dart';
+import 'plan_dimension_dialog.dart';
+import 'rules_dialog.dart';
 import 'start_screen.dart';
 
 /// Layout breakpoints (logical pixels): phones below [_tablet], side panels from [_tablet].
@@ -50,6 +54,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     viewport: _viewport,
     evaluate: (text, expect) => AiocadCore.instance!.evaluate(text, document: s.document, expect: expect).value,
   );
+  late final RuleMonitor _rules;
   bool _offsetCursor = false;
 
   Workspace get ws => widget.workspace;
@@ -75,6 +80,18 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   Future<HatchFill?> askHatchFill(HatchFill current) => showHatchDialog(context, current);
 
   @override
+  Future<List<RuleSuggestion>?> reviewRules(List<int> ids) => showRulesDialog(context, s, ids);
+
+  @override
+  Future<bool> confirmLostRules(int n) {
+    final l = AppLocalizations.of(context);
+    return confirm(context, title: l.lostRulesTitle, message: l.lostRulesMessage(n), action: l.lostRulesAction);
+  }
+
+  @override
+  Future<void> editPlanDimension(PlanDimension dimension) => showPlanDimensionDialog(context, s, dimension);
+
+  @override
   Future<LibraryPick?> pickLibraryItem({required bool symbols}) async {
     final library = await Library.load();
     if (!mounted) return null;
@@ -93,6 +110,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     super.initState();
     _viewport.document = s.document;
     _viewport.mode2d = _drafting;
+    _rules = RuleMonitor(s, viewport: _viewport);
     s.addListener(_rebuild);
   }
 
@@ -105,12 +123,14 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       s.addListener(_rebuild);
       _viewport.document = s.document;
       _viewport.mode2d = _drafting;
+      _rules.session = s;
     }
   }
 
   @override
   void dispose() {
     s.removeListener(_rebuild);
+    _rules.dispose();
     _draft.dispose();
     _commandFocus.dispose();
     _commandText.dispose();
@@ -123,7 +143,16 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   void _rebuild() {
     if (!mounted) return;
     _viewport.mode2d = _drafting;
-    final sel = _drafting ? s.selection : const <int>[];
+    // A selected constraint shows as the objects it is on.
+    final sel = !_drafting
+        ? const <int>[]
+        : [
+            for (final id in s.selection)
+              if (s.document.entityType(id) == 'constraint') ...[
+                for (final a in s.document.getAnchors(id, 'anchors')) a.id,
+              ] else
+                id,
+          ];
     if (!_sameIds(sel, _shownSelection)) {
       _shownSelection = sel;
       _viewport.setSelection(sel);
@@ -150,26 +179,54 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     _focusCommandLine();
   }
 
+  /// Lets the user pick the part of the drawing to print. A null window: they pressed Esc; null:
+  /// they went on to something else.
+  Future<({PdfBox? window})?> _pickPrintWindow() async {
+    final mode = s.mode;
+    if (_phone && _show3d) setState(() => _show3d = false); // the drawing, not the preview over it
+    final tool = PrintWindowTool(this);
+    _draft.run(tool);
+    _focusCommandLine();
+    final window = await tool.picked;
+    if (!mounted || s.mode != mode || (_draft.tool != null && _draft.tool != tool)) return null;
+    return (window: window);
+  }
+
   Future<void> _drawSheet() async {
     final l = AppLocalizations.of(context);
     final picked = await showModalBottomSheet<DraftToolKind>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
       builder: (context) => SafeArea(
-        child: Wrap(
-          children: [
-            for (final t in [for (final g in _groups(l)) ...g.$2])
-              SizedBox(
-                width: 96,
-                child: _ToolButton(
-                  key: Key('tool-${t.kind.name}'),
-                  icon: t.icon,
-                  label: t.label,
-                  tooltip: t.tip,
-                  onPressed: () => Navigator.of(context).pop(t.kind),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (name, tools) in _groups(l)) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Text(name, style: Theme.of(context).textTheme.labelMedium),
                 ),
-              ),
-          ],
+                Wrap(
+                  children: [
+                    for (final t in tools)
+                      SizedBox(
+                        width: 88,
+                        child: _ToolButton(
+                          key: Key('tool-${t.kind.name}'),
+                          icon: toolIcon(t),
+                          label: t.label,
+                          tooltip: t.tip,
+                          onPressed: () => Navigator.of(context).pop(t.kind),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -349,6 +406,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       Expanded(
         child: _DraftPane(
           draft: _draft,
+          rules: _rules,
           controller: _viewport,
           session: s,
           offsetCursor: _offsetCursor,
@@ -507,7 +565,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             case 'exportDwg':
                               unawaited(exportDwg(context, ws, s));
                             case 'exportPdf':
-                              unawaited(exportPdf(context, ws, s, _viewport));
+                              unawaited(exportPdf(context, ws, s, _viewport, pickWindow: _pickPrintWindow));
                             case 'exportDrawing':
                               ws.exportAsDrawing(s, l.drawingTitle(s.title));
                             case 'documents':
@@ -584,7 +642,9 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           onOffsetCursor: () => setState(() => _offsetCursor = !_offsetCursor),
                           onBox: _addBox,
                           onObjects: () =>
-                              _showSheet((_) => _drafting ? DraftObjectsPanel(session: s) : ObjectsPanel(session: s)),
+                              _showSheet((context) => _drafting
+                                  ? DraftObjectsPanel(session: s, onPicked: () => Navigator.of(context).pop())
+                                  : ObjectsPanel(session: s)),
                           onProperties: () => _showSheet(
                             (_) => _drafting ? DraftPropertiesPanel(session: s) : PropertiesPanel(session: s),
                           ),
@@ -738,7 +798,7 @@ class _ToolRail extends StatelessWidget {
             const SizedBox(height: 8),
             _ToolButton(
               key: const Key('addBox'),
-              icon: Icons.check_box_outline_blank,
+              icon: const Icon(Icons.check_box_outline_blank),
               label: l.toolBox,
               tooltip: l.toolBoxTip,
               onPressed: onBox,
@@ -759,7 +819,7 @@ class _ToolButton extends StatelessWidget {
     required this.onPressed,
   });
 
-  final IconData icon;
+  final Widget icon;
   final String label;
   final String tooltip;
   final VoidCallback? onPressed;
@@ -775,7 +835,7 @@ class _ToolButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
           child: Column(
             children: [
-              Icon(icon),
+              icon,
               const SizedBox(height: 4),
               Text(label, style: Theme.of(context).textTheme.labelSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
             ],
@@ -820,14 +880,14 @@ class _PhoneBar extends StatelessWidget {
             if (drafting) ...[
               _ToolButton(
                 key: const Key('drawSheet'),
-                icon: Icons.draw_outlined,
+                icon: const Icon(Icons.draw_outlined),
                 label: l.groupDraw,
                 tooltip: l.groupDraw,
                 onPressed: onDraw,
               ),
               _ToolButton(
                 key: const Key('offsetCursor'),
-                icon: offsetCursor ? Icons.ads_click : Icons.touch_app_outlined,
+                icon: Icon(offsetCursor ? Icons.ads_click : Icons.touch_app_outlined),
                 label: l.toolCursor,
                 tooltip: l.offsetCursor,
                 onPressed: onOffsetCursor,
@@ -835,28 +895,28 @@ class _PhoneBar extends StatelessWidget {
             ] else
               _ToolButton(
                 key: const Key('addBox'),
-                icon: Icons.check_box_outline_blank,
+                icon: const Icon(Icons.check_box_outline_blank),
                 label: l.toolBox,
                 tooltip: l.toolBoxTip,
                 onPressed: onBox,
               ),
             _ToolButton(
               key: const Key('objectsSheet'),
-              icon: Icons.list,
+              icon: const Icon(Icons.list),
               label: l.objects,
               tooltip: l.objects,
               onPressed: onObjects,
             ),
             _ToolButton(
               key: const Key('propertiesSheet'),
-              icon: Icons.tune,
+              icon: const Icon(Icons.tune),
               label: l.properties,
               tooltip: l.properties,
               onPressed: onProperties,
             ),
             _ToolButton(
               key: const Key('layersSheet'),
-              icon: Icons.layers_outlined,
+              icon: const Icon(Icons.layers_outlined),
               label: l.layers,
               tooltip: l.layers,
               onPressed: onLayers,
@@ -959,7 +1019,7 @@ class _DraftRail extends StatelessWidget {
                                   key: Key('tool-${t.kind.name}'),
                                   visualDensity: VisualDensity.compact,
                                   tooltip: t.tip,
-                                  icon: Icon(t.icon),
+                                  icon: toolIcon(t),
                                   onPressed: () => onTool(t.kind),
                                 ),
                               ),
@@ -972,7 +1032,7 @@ class _DraftRail extends StatelessWidget {
                             margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                             child: _ToolButton(
                               key: Key('tool-${t.kind.name}'),
-                              icon: t.icon,
+                              icon: toolIcon(t),
                               label: t.label,
                               tooltip: t.tip,
                               onPressed: () => onTool(t.kind),
@@ -993,6 +1053,7 @@ class _DraftRail extends StatelessWidget {
 class _DraftPane extends StatelessWidget {
   const _DraftPane({
     required this.draft,
+    required this.rules,
     required this.controller,
     required this.session,
     required this.offsetCursor,
@@ -1001,6 +1062,7 @@ class _DraftPane extends StatelessWidget {
 
   final VoidCallback onPointerDown;
   final DraftController draft;
+  final RuleMonitor rules;
   final AiocadViewportController controller;
   final DocumentSession session;
   final bool offsetCursor;
@@ -1020,6 +1082,21 @@ class _DraftPane extends StatelessWidget {
             offsetCursor: offsetCursor,
             onPointerDown: onPointerDown,
           ),
+        ),
+        // Over the drawing, so that a tap on a glyph isn't also a click in it.
+        ClipRect(
+          child: ConstraintGlyphs(
+            draft: draft,
+            monitor: rules,
+            viewport: controller,
+            session: session,
+            typeName: (t) => typeLabel(l, t),
+          ),
+        ),
+        Positioned(
+          left: 12,
+          bottom: 12,
+          child: ConstraintStateChip(monitor: rules, draft: draft),
         ),
         if (empty)
           IgnorePointer(

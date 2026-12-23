@@ -78,8 +78,34 @@ final class PointW {
   String toString() => 'PointW($x, $y, $w)';
 }
 
+/// A reference to a part of an entity (`AC_VALUE_ANCHORS` items, ADR-020): `start`, `end`,
+/// `centre`, `mid`, a polyline vertex `v<n>` or segment `s<n>`, or `''` for the whole entity.
+final class Anchor {
+  const Anchor(this.id, [this.part = '']);
+  final int id;
+  final String part;
+  @override
+  bool operator ==(Object other) => other is Anchor && other.id == id && other.part == part;
+  @override
+  int get hashCode => Object.hash(id, part);
+
+  /// As in the C ABI: `12` or `12:start`.
+  @override
+  String toString() => part.isEmpty ? '$id' : '$id:$part';
+
+  /// Anchors separated by spaces, as the C ABI gives them.
+  static List<Anchor> parseList(String text) => [
+        for (final a in text.split(' '))
+          if (a.isNotEmpty)
+            switch (a.split(':')) {
+              [final i, final part] => Anchor(int.parse(i), part),
+              _ => Anchor(int.parse(a)),
+            },
+      ];
+}
+
 /// Kinds of property values (`AC_VALUE_*`).
-enum ValueKind { number, integer, boolean, string, colour, ref, point, points, numbers }
+enum ValueKind { number, integer, boolean, string, colour, ref, point, points, numbers, anchors }
 
 /// The result of [AiocadDocument.serialize]: the file bytes and the token that marks the
 /// document saved once they are safely written ([AiocadDocument.markSaved]).
@@ -384,14 +410,48 @@ class AiocadDocument implements Finalizable {
 
   /// Validates and applies the open transaction. On failure nothing changes, the
   /// transaction is discarded and an [AiocadCoreException] is thrown.
+  ///
+  /// Constraints can refuse an edit: the status is then `AC_ERR_CONFLICT` or `AC_ERR_REDUNDANT`
+  /// (see [strictRules]), and [conflicts] names the constraints involved.
   void commit() => _core.check(_raw.ac_document_commit(_p));
+
+  /// [commit] on a worker thread, for edits with a lot of constrained geometry. Until it
+  /// finishes, reads see the document as it was and edits fail. Cancelling discards the edit.
+  AiocadJob<void> commitJob() =>
+      AiocadJob.start(_core, (cb, out) => _raw.ac_job_commit(_p, cb, nullptr, out), (_, _) {});
+
+  /// In the open transaction: refuse new constraints and driving dimensions that say nothing new.
+  void strictRules() => _core.check(_raw.ac_document_strict_rules(_p));
+
+  /// How many constraints the last edit removed, and dimensions it stopped from driving, because
+  /// the geometry they were on went or changed (not counting ones deleted themselves).
+  int get lostRules => using((arena) {
+        final out = arena<Size>();
+        _core.check(_raw.ac_document_lost_rules(_p, out));
+        return out.value;
+      });
+
+  /// The constraints and dimensions named by the last commit that failed because of them.
+  List<int> get conflicts => _ids((ids, n, count) => _raw.ac_document_conflicts(_p, ids, n, count));
+
+  List<int> _ids(int Function(Pointer<Uint64> ids, int capacity, Pointer<Size> count) read) => using((arena) {
+        final count = arena<Size>();
+        _core.check(read(nullptr, 0, count));
+        final n = count.value;
+        final ids = arena<Uint64>(n == 0 ? 1 : n);
+        _core.check(read(ids, n, count));
+        return List<int>.generate(count.value < n ? count.value : n, (i) => ids[i]);
+      });
+
   void abort() => _raw.ac_document_abort(_p);
 
   /// Runs [body] in a transaction named [label] and commits it; aborts if [body] throws.
-  R edit<R>(String label, R Function() body) {
+  /// [strict]: see [strictRules].
+  R edit<R>(String label, R Function() body, {bool strict = false}) {
     begin(label);
     final R result;
     try {
+      if (strict) strictRules();
       result = body();
     } catch (_) {
       abort();
@@ -451,6 +511,12 @@ class AiocadDocument implements Finalizable {
         _core.check(_raw.ac_document_set_numbers(_p, id, p, buf, v.length));
       });
 
+  void setAnchors(int id, String prop, List<Anchor> v) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final t = v.join(' ').toNativeUtf8(allocator: arena).cast<Char>();
+        _core.check(_raw.ac_document_set_anchors(_p, id, p, t));
+      });
+
   /// Binds a number property to an expression such as `wall_t / 2` (ADR-018), or unbinds it
   /// with `''`. The value is computed on commit. Throws [AiocadCoreException] on a syntax error.
   void setExpression(int id, String prop, String text) => using((arena) {
@@ -486,6 +552,8 @@ class AiocadDocument implements Finalizable {
         setPoint(id, prop, v);
       case List<PointW> v:
         setPoints(id, prop, v);
+      case List<Anchor> v:
+        setAnchors(id, prop, v);
       case List<double> v:
         setNumbers(id, prop, v);
       default:
@@ -582,8 +650,13 @@ class AiocadDocument implements Finalizable {
         return List<double>.generate(count.value < n ? count.value : n, (i) => buf[i]);
       });
 
+  List<Anchor> getAnchors(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        return Anchor.parseList(_core.readString((b, c, l) => _raw.ac_document_get_anchors(_p, id, p, b, c, l)));
+      });
+
   /// The value of any property as double, int, bool, String, [RgbaColour], [EntityRef],
-  /// [Point2], `List<PointW>` or `List<double>`.
+  /// [Point2], `List<PointW>`, `List<double>` or `List<Anchor>`.
   Object getValue(int id, String prop) => switch (kindOf(id, prop)) {
         ValueKind.number => getNumber(id, prop),
         ValueKind.integer => getInt(id, prop),
@@ -594,6 +667,7 @@ class AiocadDocument implements Finalizable {
         ValueKind.point => getPoint(id, prop),
         ValueKind.points => getPoints(id, prop),
         ValueKind.numbers => getNumbers(id, prop),
+        ValueKind.anchors => getAnchors(id, prop),
       };
 
   // ------------------------------------------------------------------ undo

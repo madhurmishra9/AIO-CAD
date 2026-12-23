@@ -44,6 +44,8 @@ enum {
   AC_ERR_STATE = -6,      /* not valid now, e.g. no open transaction, nothing to undo */
   AC_ERR_FORMAT = -7,     /* malformed, unsupported or newer file */
   AC_ERR_CANCELLED = -8,  /* job cancelled */
+  AC_ERR_CONFLICT = -9,   /* constraints prevent the edit: see ac_document_conflicts */
+  AC_ERR_REDUNDANT = -10, /* a new constraint says nothing new: see ac_document_conflicts */
   AC_ERR_INTERNAL = -100
 };
 
@@ -95,7 +97,8 @@ enum {
   AC_VALUE_REF = 5,    /* entity id */
   AC_VALUE_POINT = 6,  /* x, y in mm */
   AC_VALUE_POINTS = 7, /* (x, y, w) triples: w is a polyline bulge or a spline weight */
-  AC_VALUE_NUMBERS = 8 /* doubles, e.g. spline knots */
+  AC_VALUE_NUMBERS = 8, /* doubles, e.g. spline knots */
+  AC_VALUE_ANCHORS = 9  /* references to parts of entities (ac_document_set_anchors) */
 };
 
 /* Ids of the entities every document has. */
@@ -115,8 +118,48 @@ AC_API int32_t ac_document_is_dirty(const ac_document* doc);
 AC_API void ac_document_set_dirty(ac_document* doc, int32_t dirty);
 
 AC_API int32_t ac_document_begin(ac_document* doc, const char* label);
-/** Validate and apply; on failure nothing changes, the transaction is discarded and an error is returned. */
+/**
+ * Apply the transaction: compute expressions, move geometry so that constraints hold (ADR-020),
+ * validate. On failure nothing changes, the transaction is discarded and an error is returned;
+ * AC_ERR_CONFLICT if constraints prevent it (ac_document_conflicts names them).
+ */
 AC_API int32_t ac_document_commit(ac_document* doc);
+/** In an open transaction: refuse new constraints and driving dimensions that say nothing new
+ * (AC_ERR_REDUNDANT; ac_document_conflicts then names what already implies them). */
+AC_API int32_t ac_document_strict_rules(ac_document* doc);
+/**
+ * The constraints that fit a selection, best first, as text: a line per kind, holding the kind
+ * and then the anchors (see ac_document_set_anchors) of each constraint to add, separated by
+ * tabs. Constraints that exist already are left out. Empty if nothing fits. Strings per the usual
+ * buffer protocol.
+ */
+AC_API int32_t ac_document_suggest_rules(const ac_document* doc, const uint64_t* ids, size_t count, char* buf,
+                                         size_t capacity, size_t* out_len);
+/**
+ * In an open transaction: add those of `rules` (lines as ac_document_suggest_rules gives them) that
+ * hold as things are and say something new. *out_added (may be NULL): how many. For constraints
+ * that come with drawing something; the rest are left out without an error.
+ */
+AC_API int32_t ac_document_add_fitting_rules(ac_document* doc, const char* rules, size_t* out_added);
+/** The part of an entity nearest (x, y), as in anchors: a point of it or, with curve != 0, a
+ * line, circle, arc or ellipse. AC_ERR_INVALID_ARGUMENT if it has none. */
+AC_API int32_t ac_document_nearest_part(const ac_document* doc, uint64_t id, double x, double y, int32_t curve,
+                                        char* buf, size_t capacity, size_t* out_len);
+/** 1 if a constraint or driving dimension holds the entity, else 0. */
+AC_API int32_t ac_document_is_constrained(const ac_document* doc, uint64_t id);
+/** Does a hatch follow the objects around it? 0: it isn't attached to any, 1: yes, 2: they no longer
+ * close, so it keeps its last shape. 0 for other entities. */
+AC_API int32_t ac_document_hatch_state(const ac_document* doc, uint64_t id);
+/** Where a part of an entity is, as in anchors ("start", "v3"). AC_ERR_INVALID_ARGUMENT if the part
+ * isn't a point of it. */
+AC_API int32_t ac_document_anchor_point(const ac_document* doc, uint64_t id, const char* part, double* out_x,
+                                        double* out_y);
+/** How many constraints the last commit removed, and dimensions it stopped from driving, because
+ * the geometry they were on went or changed (not counting ones that were deleted themselves). */
+AC_API int32_t ac_document_lost_rules(const ac_document* doc, size_t* out_count);
+/** The constraints and dimensions named by the last commit that failed because of them. Writes
+ * min(count, capacity) ids (may be NULL). */
+AC_API int32_t ac_document_conflicts(const ac_document* doc, uint64_t* ids, size_t capacity, size_t* out_count);
 AC_API void ac_document_abort(ac_document* doc);
 
 /** Create an entity with default properties. name may be NULL or "" for an automatic name ("Box 3"). */
@@ -162,6 +205,13 @@ AC_API int32_t ac_document_set_numbers(ac_document* doc, uint64_t id, const char
                                        size_t count);
 AC_API int32_t ac_document_get_numbers(const ac_document* doc, uint64_t id, const char* prop, double* values,
                                        size_t capacity, size_t* out_count);
+/**
+ * References to parts of entities (ADR-020), as text: "<id>" or "<id>:<part>", separated by
+ * spaces. Parts: start, end, centre, mid, v<n> (a polyline vertex) and s<n> (a polyline segment).
+ */
+AC_API int32_t ac_document_set_anchors(ac_document* doc, uint64_t id, const char* prop, const char* anchors);
+AC_API int32_t ac_document_get_anchors(const ac_document* doc, uint64_t id, const char* prop, char* buf,
+                                       size_t capacity, size_t* out_len);
 
 /**
  * Bind a number property to an expression (ADR-018), or unbind it with "". The value is computed on
@@ -221,12 +271,28 @@ AC_API int32_t ac_edit_trim(ac_document* doc, uint64_t target, const uint64_t* c
 /** Lengthen the end of target nearest the pick to the first boundary; *out_extended = 0 if none. */
 AC_API int32_t ac_edit_extend(ac_document* doc, uint64_t target, const uint64_t* boundaries, size_t count,
                               double pick_x, double pick_y, int32_t* out_extended);
-/** A new entity offset from source by distance (> 0) towards the side point. */
+/**
+ * A new entity offset from source by distance (> 0) towards the side point. A polyline's offset
+ * can come apart into several entities: *out_id is the first.
+ */
 AC_API int32_t ac_edit_offset(ac_document* doc, uint64_t source, double distance, double side_x, double side_y,
                               uint64_t* out_id);
-/** Fillet two lines, arcs or circles (radius >= 0; 0 makes a sharp corner and *out_arc = 0). */
+/**
+ * Fillet two lines, arcs or circles (radius >= 0; 0 makes a sharp corner and *out_arc = 0). With
+ * the same polyline twice: the corner between the two sides at the picks, which are next to each
+ * other or have one side between them, which goes; *out_arc = 0.
+ */
 AC_API int32_t ac_edit_fillet(ac_document* doc, uint64_t a, double pick_ax, double pick_ay, uint64_t b, double pick_bx,
                               double pick_by, double radius, uint64_t* out_arc);
+/** Break polylines into lines and arcs, and block inserts into what their block holds. Writes
+ * min(*out_count, capacity) ids of the new entities. */
+AC_API int32_t ac_edit_explode(ac_document* doc, const uint64_t* ids, size_t count, uint64_t* out_ids,
+                               size_t capacity, size_t* out_count);
+/** Split the polyline segment nearest the pick there; *out_index is the new vertex. */
+AC_API int32_t ac_edit_insert_vertex(ac_document* doc, uint64_t polyline, double pick_x, double pick_y,
+                                     size_t* out_index);
+/** Join the neighbours of a vertex with a straight segment. */
+AC_API int32_t ac_edit_remove_vertex(ac_document* doc, uint64_t polyline, size_t index);
 
 /* ---------------------------------------------------------------- hatches (M3) */
 /*
@@ -265,6 +331,23 @@ AC_API int32_t ac_hatch_patterns(char* buf, size_t capacity, size_t* out_len);
  * Per the string-out convention.
  */
 AC_API int32_t ac_plan_info(ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+
+/**
+ * The automatic dimension drawn at (x, y), within `tolerance` mm of its line or text, as JSON;
+ * empty text if there is none:
+ *   {"index":i,"value":mm,"text":s,"rotation":deg,"from":k,"to":k}
+ * from, to: what typing a length changes when that end moves. 0: nothing, 1: a wall moves, 2: a
+ * door or window moves, 3: its width, 4: a wall's thickness. Built from the committed state.
+ */
+AC_API int32_t ac_plan_dimension_at(ac_document* doc, double x, double y, double tolerance, char* buf,
+                                    size_t capacity, size_t* out_len);
+/**
+ * Gives automatic dimension `index` the length `value` (mm), in the open transaction. The end
+ * that moves is the right or upper one or, with move_from != 0, the left or lower one. Walls keep
+ * their directions, and openings their distance from the nearer end of their wall. Fails with the
+ * reason if that can't be done.
+ */
+AC_API int32_t ac_edit_plan_dimension(ac_document* doc, int32_t index, double value, int32_t move_from);
 
 /**
  * Plan to Draft: a new document with the committed state's plan objects as ordinary drawing
@@ -333,6 +416,41 @@ AC_API void ac_bytes_destroy(ac_bytes* bytes);
 AC_API int32_t ac_document_serialize(ac_document* doc, ac_bytes** out, uint64_t* out_save_token);
 AC_API void ac_document_mark_saved(ac_document* doc, uint64_t save_token);
 
+/* ------------------------------------------------------------------ dragging
+ * Moving geometry that has constraints (ac_document_is_constrained), as the pointer goes. Each
+ * place is solved on a thread of the drag's own; places that newer ones overtake are skipped.
+ * The document changes only when ac_drag_apply writes the result into a transaction.
+ */
+
+typedef struct ac_drag ac_drag;
+/** A place was solved. Called on the drag's thread. `seq` is what ac_drag_move gave it. */
+typedef void (*ac_drag_callback)(void* user_data, uint64_t seq);
+
+/**
+ * Start dragging a grip of an entity: a point as in anchors ("start", "centre", "v3"; "" for a
+ * point), where "mid" of a line and "centre" of a curve move all of it; or "radius" of a circle or
+ * arc. Curves in the outline are drawn to `tolerance` (mm). Returns at once: a grip that can't be
+ * dragged is reported by ac_drag_status.
+ */
+AC_API int32_t ac_drag_begin(ac_document* doc, uint64_t id, const char* grip, double tolerance,
+                             ac_drag_callback cb, void* user_data, ac_drag** out);
+/** The pointer is at (x, y). */
+AC_API int32_t ac_drag_move(ac_drag* drag, double x, double y, uint64_t* out_seq);
+/** AC_OK, or why the drag doesn't work (ac_last_error has the message). */
+AC_API int32_t ac_drag_status(ac_drag* drag);
+/**
+ * What moved, as solved last: polylines of x, y pairs, each ended by a pair of NaNs. Writes
+ * min(count, capacity) doubles (may be NULL).
+ */
+AC_API int32_t ac_drag_outline(ac_drag* drag, double* xy, size_t capacity, size_t* out_count);
+/**
+ * Write the result solved last into the document's open transaction. *out_changed (may be NULL):
+ * how many entities changed. AC_ERR_STATE if the document has changed since ac_drag_begin.
+ */
+AC_API int32_t ac_drag_apply(ac_drag* drag, size_t* out_changed);
+/** End the drag. No callback comes after this returns. */
+AC_API void ac_drag_end(ac_drag* drag);
+
 /* ---------------------------------------------------------------- jobs (ADR-009)
  * Long operations run on the core's worker pool and never block the caller. The callback is
  * called exactly once, from a worker thread, when the job has finished: done, failed or
@@ -352,6 +470,27 @@ AC_API int32_t ac_job_load(const char* path, ac_job_callback cb, void* user_data
 /** As ac_job_load, from bytes (copied, so the caller may free them at once). */
 AC_API int32_t ac_job_load_bytes(const uint8_t* data, size_t size, ac_job_callback cb, void* user_data,
                                  ac_job** out);
+/** ac_document_commit as a job, for edits with a lot of constrained geometry. Until it finishes,
+ * reads see the document as it was and edits fail with AC_ERR_STATE. Cancelling discards the
+ * edit. */
+AC_API int32_t ac_job_commit(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
+/**
+ * Find the constraints that geometry nearly keeps: ends within `distance` (mm) touch, directions
+ * within `angle` degrees are the same, and so on. `skip`: constraint kinds not to look for,
+ * separated by spaces (may be NULL). The result (ac_job_report) has lines like
+ * ac_document_suggest_rules. They can all be added together; that moves geometry a little.
+ */
+AC_API int32_t ac_job_infer_rules(ac_document* doc, const uint64_t* ids, size_t count, double distance, double angle,
+                                  const char* skip, ac_job_callback cb, void* user_data, ac_job** out);
+/**
+ * The state of the constraints. The report (ac_job_report) is JSON: "revision", "dof" (degrees of
+ * freedom), "groups", "skipped" (groups too large to analyse), entity ids in "free", "full" (fully
+ * constrained) and "conflict", constraint ids in "broken", "redundant" ([id, [ids that imply
+ * it]]) and "glyphs" ([constraint, kind, x, y]; kind "driving" for a
+ * driving dimension). Groups that haven't changed since the last call
+ * aren't worked out again.
+ */
+AC_API int32_t ac_job_rule_state(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
 /** ac_document_serialize as a job; take the result with ac_job_take_bytes. */
 AC_API int32_t ac_job_serialize(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
 
@@ -396,7 +535,8 @@ AC_API int32_t ac_job_report(const ac_job* job, char* buf, size_t capacity, size
 
 /* PDF export at scale (M3). `options` is JSON (NULL or "" for the defaults):
  *   {"paper":"A3", "landscape":true, "margin":10, "scale":100 (1:100; 0 fits the page),
- *    "window":[x0,y0,x1,y1] or null (the drawing's extents), "centre":true, "monochrome":true,
+ *    "window":[x0,y0,x1,y1] or null (the drawing's extents), "clip":false (true: print nothing
+ *    outside the window), "centre":true, "monochrome":true,
  *    "title":"", "date":"", "schedule":true}
  * Paper: A0-A4, Letter, Legal, ANSI-B-ANSI-E. A plan is plotted as its drawing (Plan to Draft),
  * with its room schedule beside it. The layout is JSON, paper mm:
@@ -595,6 +735,8 @@ AC_API int32_t ac_viewport_snap(ac_viewport* vp, double x, double y, double aper
                                 int32_t has_from, double from_x, double from_y, double grid, ac_snap* out);
 /** Highlight entities as selected (replaces the previous selection; count 0 clears). */
 AC_API int32_t ac_viewport_set_selection(ac_viewport* vp, const uint64_t* ids, size_t count);
+/** Draw entities in other colours (0xRRGGBBAA; replaces the previous ones; count 0 clears). */
+AC_API int32_t ac_viewport_set_tints(ac_viewport* vp, const uint64_t* ids, const uint32_t* colours, size_t count);
 /** Highlight one entity under the pointer (0: none). */
 AC_API int32_t ac_viewport_set_hover(ac_viewport* vp, uint64_t id);
 

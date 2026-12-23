@@ -4,7 +4,8 @@
 # (tests/fixtures/one_box.aiocad, passed on the command line), takes a screenshot before and after
 # an orbit drag, and fails unless both show the box (tools/ci/check_cube_png.py). Then opens the
 # DXF fixture, which shows in Draft mode, and fails unless its line work is on screen
-# (tools/ci/check_drawing_png.py). Then opens the 20 ft x 30 ft house of the plan flow test
+# (tools/ci/check_drawing_png.py). Then a constrained plate (tests/fixtures/draft), which must be
+# drawn in the colour of what can't move. Then opens the 20 ft x 30 ft house of the plan flow test
 # (tests/fixtures/plan), which shows in Plan mode: its drawing must be on screen, and once the
 # 3D preview is opened (the app bar's 3D button), shaded walls beside it.
 # Needs: Xvfb, xdotool, xwd (x11-apps), xwdtopnm + pnmtopng (netpbm).
@@ -54,6 +55,17 @@ shot linux-drawing.png
 # spans about a quarter of the view's width.
 python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/linux-drawing.png" --min-columns 0.2 || rc=1
 kill -0 $APP 2>/dev/null || { echo "app exited early (see linux-drawing.log)"; rc=1; }
+kill $APP 2>/dev/null; wait $APP 2>/dev/null
+# A constrained drawing (M4): its glyphs and dimensions, and the plate in the "fully constrained" green.
+WORK4="$(mktemp -d)"
+cp "$ROOT/tests/fixtures/draft/constraints.aiocad" "$WORK4/constraints.aiocad"
+(cd "$BUNDLE" && HOME="$WORK4" exec ./aio_cad "$WORK4/constraints.aiocad") > "$OUT/linux-constraints.log" 2>&1 &
+APP=$!
+sleep 10
+shot linux-constraints.png
+python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/linux-constraints.png" \
+  --region 0.1,0.15,0.73,0.88 --colour 1F9D55 --min-fraction 0.002 --min-columns 0.3 || rc=1
+kill -0 $APP 2>/dev/null || { echo "app exited early (see linux-constraints.log)"; rc=1; }
 kill $APP 2>/dev/null; wait $APP 2>/dev/null
 # A plan (M3), in 2D and then with the 3D preview beside it.
 WORK3="$(mktemp -d)"

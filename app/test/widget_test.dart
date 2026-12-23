@@ -5,9 +5,10 @@
 import 'dart:io';
 
 import 'package:aio_cad/main.dart';
+import 'package:aio_cad/src/draft/draft_view.dart';
+import 'package:aio_cad/src/draft/tools.dart';
 import 'package:aio_cad/src/model/session.dart';
 import 'package:aio_cad/src/model/units.dart';
-import 'package:aio_cad/src/plan/plan_tools.dart' show variableNamed;
 import 'package:aio_cad/src/plan/preview_3d.dart';
 import 'package:aio_cad/src/ui/pdf_ui.dart';
 import 'package:aio_cad/l10n/app_localizations.dart';
@@ -138,8 +139,7 @@ void main() {
       'bracket',
     );
     await tester.tap(find.byKey(const Key('askTextOk')));
-    await settle(tester);
-    expect(s.isDirty, isFalse);
+    await settleUntil(tester, () => !s.isDirty, 'the save');
     expect(File(p.join(root.path, 'documents', 'bracket.aiocad')).existsSync(), isTrue);
   }, skip: engineSkip);
 
@@ -231,7 +231,7 @@ void main() {
     await settleUntil(tester, () => find.byType(Image).evaluate().isNotEmpty, 'the thumbnail');
 
     await tester.tap(find.text('part'));
-    await settle(tester);
+    await settleUntil(tester, () => app.workspace.active != null, 'the document to open');
     final reopened = app.workspace.active!;
     expect(reopened.document.getNumber(reopened.boxes.single, 'width'), 42);
     expect(reopened.isDirty, isFalse);
@@ -385,6 +385,76 @@ void main() {
     expect(parseLength('abc', 'mm'), isNull);
     expect(parseLength('', 'mm'), isNull);
   });
+  testWidgets('Plan mode: tap an automatic dimension and type its length', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    const corners = [Point2(0, 0), Point2(4000, 0), Point2(4000, 3000), Point2(0, 3000)];
+    final walls = s.edit('Walls', () {
+      return [
+        for (var i = 0; i < 4; i++)
+          () {
+            final id = doc.createEntity('wall');
+            doc.setPoint(id, 'start', corners[i]);
+            doc.setPoint(id, 'end', corners[(i + 1) % 4]);
+            return id;
+          }(),
+      ];
+    });
+    s.mode = WorkMode.plan;
+    await settle(tester);
+    final view = tester.widget<AiocadViewport>(find.byType(AiocadViewport)).controller!;
+    // No engine viewport here: the view is set by hand, and only its middle takes taps.
+    final size = tester.getSize(find.byKey(const Key('viewport')));
+    Future<void> tap(Point2 at) async {
+      view.view2d.value = View2D(
+        cx: at.x,
+        cy: at.y,
+        mmPerPixel: 20,
+        width: size.width.round(),
+        height: size.height.round(),
+        active: true,
+      );
+      await settle(tester);
+      await tester.tapAt(tester.getCenter(find.byKey(const Key('viewport'))));
+      await settle(tester);
+    }
+
+    // The whole width, below: 4230 over the outer faces.
+    final field = find.byKey(const Key('planDimension'));
+    await tap(const Point2(2000, -115 - 1000 - 625 - 400));
+    expect(field, findsOneWidget);
+    expect(tester.widget<TextField>(field).controller!.text, '4230');
+    // Too short: the reason is in the dialog, and nothing changes.
+    await tester.enterText(field, '100');
+    await tester.tap(find.byKey(const Key('planDimensionOk')));
+    await settle(tester);
+    expect(find.textContaining('no length left'), findsOneWidget);
+    await tester.enterText(field, '5000 + 230');
+    await tester.tap(find.byKey(const Key('planDimensionOk')));
+    await settle(tester);
+    expect(field, findsNothing);
+    expect(doc.getPoint(walls[1], 'start').x, closeTo(5000, 1e-9));
+    s.undo();
+    await settle(tester);
+    // The other end.
+    await tap(const Point2(2000, -115 - 1000 - 625 - 400));
+    await tester.tap(find.text('Left'));
+    await settle(tester);
+    await tester.enterText(field, '4730');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(doc.getPoint(walls[0], 'start').x, closeTo(-500, 1e-9));
+    expect(doc.getPoint(walls[1], 'start').x, closeTo(4000, 1e-9));
+    // Draft mode doesn't ask.
+    s.mode = WorkMode.draft;
+    await settle(tester);
+    await tap(const Point2(2000, -115 - 1000 - 625 - 400));
+    expect(field, findsNothing);
+  }, skip: engineSkip);
+
   testWidgets('Plan mode: walls with presets, a door, a window, a column; Delete takes openings', (tester) async {
     final app = await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));
@@ -657,6 +727,335 @@ void main() {
     expect(find.byKey(const Key('commandBar')), findsNothing);
   }, skip: engineSkip);
 
+  testWidgets('Constrain automatically lists what it found; Auto is a toggle', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    s.mode = WorkMode.draft;
+    await settle(tester);
+    final ids = s.edit('draw', () {
+      int line(Point2 a, Point2 b) {
+        final id = doc.createEntity('line');
+        doc.setPoint(id, 'start', a);
+        doc.setPoint(id, 'end', b);
+        return id;
+      }
+
+      return [
+        line(const Point2(0, 0), const Point2(100, 0.4)),
+        line(const Point2(100.2, 0), const Point2(150, 60)),
+      ];
+    });
+    s.selection = ids;
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('commandField')), 'gcauto');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(find.text('Add 2'), findsOneWidget);
+    // Without one kind it searches again; the row stays to switch it back on.
+    await tester.tap(find.byKey(const Key('rules:horizontal')));
+    await settle(tester);
+    expect(find.text('Add 1'), findsOneWidget);
+    expect(find.byKey(const Key('rules:horizontal')), findsOneWidget);
+    // A tighter tolerance finds nothing.
+    await tester.enterText(find.byKey(const Key('rulesDistance')), '0.1');
+    await settle(tester);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('rulesAdd'))).onPressed, isNull);
+    await tester.enterText(find.byKey(const Key('rulesDistance')), '0.5');
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('rulesAdd')));
+    await settle(tester);
+    expect([for (final id in doc.list('constraint')) doc.getString(id, 'kind')], ['coincident']);
+    expect(find.byKey(const Key('rulesAdd')), findsNothing);
+
+    // Auto: a rectangle typed in keeps its shape.
+    await tester.tap(find.byKey(const Key('toggle-autoRules')));
+    await settle(tester);
+    for (final text in ['rec', '0,100', '80,150']) {
+      await tester.enterText(find.byKey(const Key('commandField')), text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+    expect(doc.list('constraint'), hasLength(5));
+  }, skip: engineSkip);
+
+  testWidgets('A hatch follows its boundary, says when that is open, and can be detached', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    s.mode = WorkMode.draft;
+    const corners = [Point2(0, 0), Point2(80, 0), Point2(80, -60), Point2(0, -60)];
+    final sides = s.edit('Draw', () {
+      return [
+        for (var i = 0; i < 4; i++)
+          () {
+            final id = doc.createEntity('line');
+            doc.setPoint(id, 'start', corners[i]);
+            doc.setPoint(id, 'end', corners[(i + 1) % 4]);
+            return id;
+          }(),
+      ];
+    });
+    final hatch = s.edit('Hatch', () => doc.hatchAt(const Point2(40, -30), const HatchFill(), tolerance: 0.1));
+    s.selection = [hatch];
+    await settle(tester);
+    expect(find.text('Follows 4 objects'), findsOneWidget);
+    expect(find.byKey(Key('glyph-$hatch')), findsNothing);
+    s.edit('Move', () {
+      doc.setPoint(sides[1], 'start', const Point2(120, 0));
+      doc.setPoint(sides[1], 'end', const Point2(120, -60));
+    });
+    await settle(tester);
+    expect(doc.hatchState(hatch), HatchState.open);
+    expect(find.text("The hatch's boundary is open, so it keeps its last shape"), findsOneWidget);
+    expect(find.byKey(Key('glyph-$hatch')), findsOneWidget);
+    s.undo();
+    await settle(tester);
+    expect(find.byKey(Key('glyph-$hatch')), findsNothing);
+    await tester.tap(find.byKey(Key('hatchDetach-$hatch')));
+    await settle(tester);
+    expect(doc.hatchState(hatch), HatchState.free);
+    expect(find.byKey(Key('hatchDetach-$hatch')), findsNothing);
+  }, skip: engineSkip);
+
+  testWidgets('Constraints: chips that fit the selection, glyphs, the state, delete', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    late int a, b;
+    s.edit('Draw', () {
+      a = s.document.createEntity('line');
+      s.document.setPoint(a, 'start', const Point2(0, -40));
+      s.document.setPoint(a, 'end', const Point2(60, -44));
+      b = s.document.createEntity('line');
+      s.document.setPoint(b, 'start', const Point2(0, -100)); // in sight of the default view
+      s.document.setPoint(b, 'end', const Point2(60, -80));
+    });
+    s.mode = WorkMode.draft;
+    await settle(tester);
+    expect(find.byKey(const Key('constrainBar')), findsNothing);
+    expect(find.byKey(const Key('rulesChip')), findsNothing); // an ordinary drawing looks as before
+
+    // The drawing mustn't move when the chips appear: the next click would miss.
+    final drawing = tester.getRect(find.byKey(const Key('viewport')));
+    s.selection = [a, b];
+    await settle(tester);
+    expect(find.byKey(const Key('constrain-parallel')), findsOneWidget);
+    expect(tester.getRect(find.byKey(const Key('viewport'))), drawing);
+    expect(find.byKey(const Key('constrain-tangent')), findsNothing); // two lines
+    await tester.tap(find.byKey(const Key('constrain-parallel')));
+    await settle(tester);
+    final rule = s.document.list('constraint').single;
+    expect(find.text('DOF 7'), findsOneWidget);
+    expect(find.byKey(const Key('constrain-parallel')), findsNothing); // it's there now
+    expect(find.byKey(Key('glyph-$rule')), findsNWidgets(2)); // on each line
+    expect(find.bySemanticsLabel('Parallel: Line #$a, Line #$b'), findsWidgets);
+
+    // Perpendicular contradicts it: refused, naming it, and its glyph turns red.
+    await tester.ensureVisible(find.byKey(const Key('constrain-perpendicular')));
+    await tester.tap(find.byKey(const Key('constrain-perpendicular')));
+    await settle(tester);
+    expect(s.document.list('constraint'), [rule]);
+    expect(find.textContaining('parallel (on #$a and #$b)'), findsOneWidget);
+
+    // While a tool runs, a click on the chip is one on the drawing under it.
+    final selected = s.selection;
+    final draft = tester.widget<DraftViewport>(find.byType(DraftViewport)).draft;
+    draft.start(DraftToolKind.line);
+    await settle(tester);
+    expect(find.byKey(const Key('rulesChip')), findsOneWidget);
+    expect(find.byKey(const Key('rulesChip')).hitTestable(), findsNothing);
+    draft.escape();
+    s.selection = selected;
+    await settle(tester);
+    expect(find.byKey(const Key('rulesChip')).hitTestable(), findsOneWidget);
+
+    // The chip selects what can move; hiding takes the glyphs away.
+    s.selection = const [];
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('rulesChip')));
+    await settle(tester);
+    expect(s.selection, [a, b]);
+    await tester.tap(find.byKey(const Key('rulesShown')));
+    await settle(tester);
+    expect(find.byKey(Key('glyph-$rule')), findsNothing);
+    await tester.tap(find.byKey(const Key('rulesShown')));
+    await settle(tester);
+
+    // A glyph selects its constraint; from there to its objects, or delete it.
+    await tester.tap(find.byKey(Key('glyph-$rule')).first);
+    await settle(tester);
+    expect(s.selection, [rule]);
+    expect(find.text('Constraint: Parallel'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ruleObjects')));
+    await settle(tester);
+    expect(s.selection, [a, b]);
+    s.selected = rule;
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('ruleDelete')));
+    await settle(tester);
+    expect(s.document.list('constraint'), isEmpty);
+    expect(find.byKey(const Key('rulesChip')), findsNothing);
+    s.undo();
+    await settle(tester);
+    expect(find.byKey(const Key('rulesChip')), findsOneWidget);
+
+    // The Objects panel lists every constraint, also with the glyphs hidden.
+    s.selection = const [];
+    await tester.tap(find.byKey(const Key('objectsTab')));
+    await settle(tester);
+    await settle(tester); // the tab slides in
+    expect(find.byKey(Key('constraint-$rule')), findsNothing);
+    await tester.tap(find.byKey(const Key('objects-constraint')));
+    await settle(tester);
+    final row = find.byKey(Key('constraint-$rule'));
+    expect(find.descendant(of: row, matching: find.text('Parallel: Line #$a, Line #$b')), findsOneWidget);
+    await tester.tap(row);
+    await settle(tester);
+    expect(s.selection, [rule]);
+    expect(find.text('Constraint: Parallel'), findsOneWidget);
+
+    // Fixing both lines leaves nothing free. Erasing one says what went with it.
+    s.selection = [a, b];
+    await settle(tester);
+    await tester.ensureVisible(find.byKey(const Key('constrain-fixed')));
+    await tester.tap(find.byKey(const Key('constrain-fixed')));
+    await settle(tester);
+    expect(find.text('Fully constrained'), findsOneWidget);
+    s.selection = [a];
+    await tester.enterText(find.byKey(const Key('commandField')), 'e');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.list('line'), [b]);
+    expect(find.text('2 constraints removed'), findsOneWidget);
+    semantics.dispose();
+  }, skip: engineSkip);
+
+  testWidgets('A driving dimension: from the selection, placed, then its size in the command line', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    late int line;
+    s.edit('Draw', () {
+      line = s.document.createEntity('line');
+      s.document.setPoint(line, 'start', const Point2(0, -40));
+      s.document.setPoint(line, 'end', const Point2(60, -40));
+    });
+    s.mode = WorkMode.draft;
+    s.selection = [line];
+    await settle(tester);
+    final drawing = tester.getRect(find.byKey(const Key('viewport')));
+    await tester.ensureVisible(find.byKey(const Key('constrain-length')));
+    await tester.tap(find.byKey(const Key('constrain-length')));
+    await settle(tester);
+    final field = find.byKey(const Key('commandField'));
+    TextEditingController text() => tester.widget<TextField>(field).controller!;
+    Future<void> type(String t) async {
+      await tester.enterText(field, t);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+
+    await type('30,-60');
+    final dim = s.document.list('dimension').single;
+    expect(s.document.getBool(dim, 'driving'), isTrue);
+    // Its measured size is there to be typed over.
+    expect(text().text, '60');
+    expect(text().selection, const TextSelection(baseOffset: 0, extentOffset: 2));
+    expect(find.textContaining('Dimension size'), findsOneWidget);
+    expect(tester.getRect(find.byKey(const Key('viewport'))), drawing);
+    await type('75');
+    expect(text().text, '');
+    final a = s.document.getPoint(line, 'start'), b = s.document.getPoint(line, 'end');
+    expect(b.x - a.x, closeTo(75, 1e-6));
+    await settleUntil(tester, () => find.byKey(Key('glyph-$dim')).evaluate().isNotEmpty, 'its lock');
+
+    // The lock selects it: the size again, and in the panel whether it drives.
+    await tester.tap(find.byKey(Key('glyph-$dim')));
+    await settle(tester);
+    expect(s.selection, [dim]);
+    await tester.tap(find.byKey(const Key('dimensionSize')));
+    await settle(tester);
+    expect(text().text, '75');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(text().text, '');
+    await tester.tap(find.byKey(Key('prop-driving-$dim')));
+    await settle(tester);
+    expect(s.document.getBool(dim, 'driving'), isFalse);
+    expect(find.text('Measured: 75'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, skip: engineSkip);
+
+  testWidgets('Constraints on a phone: the chips sit in the prompt area', (tester) async {
+    final app = await start(tester, size: const Size(360, 740));
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    late int line, circle;
+    s.edit('Draw', () {
+      line = s.document.createEntity('line');
+      s.document.setPoint(line, 'end', const Point2(60, 0));
+      circle = s.document.createEntity('circle');
+      s.document.setPoint(circle, 'centre', const Point2(30, 25));
+      s.document.setNumber(circle, 'radius', 20);
+    });
+    s.mode = WorkMode.draft;
+    s.selection = [line, circle];
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('constrain-tangent')));
+    await settle(tester);
+    expect(s.document.list('constraint'), hasLength(1));
+    expect(find.text('DOF 6'), findsOneWidget);
+
+    // Choosing it in the list of objects closes the sheet, to show it.
+    s.selection = const [];
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('objectsSheet')));
+    await settle(tester);
+    await settle(tester); // the sheet slides in
+    await tester.tap(find.byKey(const Key('objects-constraint')));
+    await settle(tester);
+    await tester.tap(find.byKey(Key('constraint-${s.document.list('constraint').single}')));
+    await settle(tester);
+    expect(s.selection, s.document.list('constraint'));
+    await settleUntil(tester, () => find.byKey(const Key('objectsPanel')).evaluate().isEmpty, 'the sheet to close');
+
+    // The number field shows by itself for a dimension's size.
+    s.selection = [circle];
+    await settle(tester);
+    expect(find.byKey(const Key('commandField')), findsNothing);
+    await tester.ensureVisible(find.byKey(const Key('constrain-radius')));
+    await tester.tap(find.byKey(const Key('constrain-radius')));
+    await settle(tester);
+    await tester.tapAt(tester.getCenter(find.byKey(const Key('viewport'))));
+    await settle(tester);
+    final field = find.byKey(const Key('commandField'));
+    expect(field, findsOneWidget);
+    await tester.enterText(field, '15');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.getNumber(circle, 'radius'), closeTo(15, 1e-9));
+    expect(field, findsNothing);
+
+    // Every tool can be reached in the sheet.
+    await tester.tap(find.byKey(const Key('drawSheet')));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.byKey(const Key('tool-driveDiameter')), 100,
+        scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.byKey(const Key('tool-driveDiameter')));
+    await settle(tester);
+    expect(find.textContaining('Select arc or circle'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, skip: engineSkip);
+
   testWidgets('Draft panels: properties with expressions, variables, layer lock, Delete', (tester) async {
     final app = await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));
@@ -867,6 +1266,67 @@ void main() {
     final bytes = dialogs.exported['${s.title}.pdf']!;
     expect(String.fromCharCodes(bytes.take(8)), '%PDF-1.4');
     expect(find.text('PDF exported at 1:50'), findsOneWidget);
+  }, skip: engineSkip);
+
+  testWidgets('Export as PDF: pick a window in the drawing', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    s.edit('line', () => doc.setPoint(doc.createEntity('line'), 'end', const Point2(300, 200)));
+    s.mode = WorkMode.draft;
+    await settle(tester);
+    Future<PdfExportDialogState> dialog() async {
+      await settleUntil(tester, () => find.byKey(const Key('pdf-preview')).evaluate().isNotEmpty, 'the preview');
+      return tester.state<PdfExportDialogState>(find.byType(PdfExportDialog));
+    }
+
+    Future<void> open() async {
+      await tester.tap(find.byKey(const Key('menu')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('menu-export-pdf')));
+      await dialog();
+    }
+
+    Future<void> pick() async {
+      await tester.ensureVisible(find.byKey(const Key('pdf-pick-window')));
+      await tester.tap(find.byKey(const Key('pdf-pick-window')));
+      await settle(tester);
+      expect(find.byType(PdfExportDialog), findsNothing);
+      expect(find.text('Window to print: Specify first corner:'), findsOneWidget);
+    }
+
+    final field = find.byKey(const Key('commandField'));
+    Future<void> type(String text) async {
+      await tester.enterText(field, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+
+    await open();
+    await tester.tap(find.byKey(const Key('pdf-monochrome')));
+    await pick();
+    await type('100,80');
+    await type('20,10');
+    var state = await dialog();
+    expect(state.options.window!.toJson(), [20, 10, 100, 80]);
+    expect(state.options.clip, isTrue);
+    expect(state.options.monochrome, isTrue); // as it was set before
+    expect(find.text('The picked window'), findsOneWidget);
+    expect(doc.list('polyline'), isEmpty);
+    // Esc while picking goes back, with the window from before.
+    await pick();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    state = await dialog();
+    expect(state.options.window!.toJson(), [20, 10, 100, 80]);
+    // Going on to something else ends it.
+    await pick();
+    s.mode = WorkMode.plan;
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('tool-wall')));
+    await settle(tester);
+    expect(find.byType(PdfExportDialog), findsNothing);
   }, skip: engineSkip);
 
   testWidgets('Plan mode: the 3D preview beside the drawing, or in its place on a phone', (tester) async {

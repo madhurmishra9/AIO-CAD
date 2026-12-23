@@ -251,6 +251,13 @@ class MakeBlockTool extends SelectionTool {
     }
   }
 
+  /// Constraints and driving dimensions on [ids]: objects in a block can't have them.
+  int _rulesOn(Set<int> ids) {
+    bool on(int rule) => doc.getAnchors(rule, 'anchors').any((a) => ids.contains(a.id));
+    return doc.list('constraint').where(on).length +
+        doc.list('dimension').where((id) => doc.getBool(id, 'driving') && on(id)).length;
+  }
+
   @override
   void point(Point2 p) {
     if (selecting || _asking) return;
@@ -269,6 +276,8 @@ class MakeBlockTool extends SelectionTool {
       if (name == null) return;
       if (name.startsWith('*')) throw StateError(l.blockNameStar);
       if (used.contains(name)) throw StateError(l.blockNameTaken(name));
+      final lost = _rulesOn(ids.toSet());
+      if (lost > 0 && !await host.confirmLostRules(lost)) return;
       final insert = host.session.edit(name, () {
         final block = doc.createEntity('block', name: name);
         final moved = doc.transform(ids, Affine2.translate(Point2(-p.x, -p.y)));

@@ -45,6 +45,7 @@ final class PdfOptions {
     this.margin = 10,
     this.scale = 100,
     this.window,
+    this.clip = false,
     this.centre = true,
     this.monochrome = true,
     this.title = '',
@@ -56,6 +57,7 @@ final class PdfOptions {
   final double margin; // mm
   final double scale; // 1:scale; 0 fits the drawing to the page
   final PdfBox? window; // model mm; null: the drawing's extents
+  final bool clip; // nothing outside the window, even where the page has room
   final bool centre;
   final bool monochrome;
   final String title, date;
@@ -67,6 +69,7 @@ final class PdfOptions {
     double? margin,
     double? scale,
     PdfBox? Function()? window,
+    bool? clip,
     bool? centre,
     bool? monochrome,
     String? title,
@@ -79,6 +82,7 @@ final class PdfOptions {
         margin: margin ?? this.margin,
         scale: scale ?? this.scale,
         window: window != null ? window() : this.window,
+        clip: clip ?? this.clip,
         centre: centre ?? this.centre,
         monochrome: monochrome ?? this.monochrome,
         title: title ?? this.title,
@@ -92,6 +96,7 @@ final class PdfOptions {
         'margin': margin,
         'scale': scale,
         'window': window?.toJson(),
+        'clip': clip,
         'centre': centre,
         'monochrome': monochrome,
         'title': title,

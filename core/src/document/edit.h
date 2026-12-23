@@ -32,13 +32,25 @@ std::vector<EntityId> trim(Document& d, EntityId target, const std::vector<Entit
 bool extend(Document& d, EntityId target, const std::vector<EntityId>& boundaries, Point pick,
             const std::string& label = "Extend");
 
-// A new entity offset from `source` by `distance` (> 0) towards `side`. Returns its id.
+// A new entity offset from `source` by `distance` (> 0) towards `side`. Returns its id. The offset of
+// a polyline can come apart into several: the first one's.
 EntityId offset(Document& d, EntityId source, double distance, Point side, const std::string& label = "Offset");
 
 // Fillets two lines, arcs or circles with radius r >= 0. Returns the new arc's id (kNoEntity for
-// radius 0).
+// radius 0). With one polyline twice: the corner between the two sides at the picks, within the
+// polyline (kNoEntity).
 EntityId fillet(Document& d, EntityId a, Point pickA, EntityId b, Point pickB, double r,
                 const std::string& label = "Fillet");
+
+// Breaks polylines into lines and arcs, and inserts into what their block holds. The pieces of a
+// polyline that has constraints stay joined by coincident ones. Returns the new entities. Throws
+// for anything else, and for inserts stretched more one way than the other.
+std::vector<EntityId> explode(Document& d, const std::vector<EntityId>& ids, const std::string& label = "Explode");
+
+// Splits the polyline segment nearest `pick` at that place. Returns the new vertex's index.
+size_t insertVertex(Document& d, EntityId polyline, Point pick, const std::string& label = "Add vertex");
+// Joins the neighbours of a vertex with a straight segment. Throws if too few would be left.
+void removeVertex(Document& d, EntityId polyline, size_t index, const std::string& label = "Remove vertex");
 
 // How a new hatch fills: "SOLID" or a pattern name, with the pattern's scale and angle (degrees).
 struct HatchFill {

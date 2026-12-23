@@ -1,0 +1,275 @@
+diff --git a/planegcs/Constraints.cpp b/planegcs/Constraints.cpp
+index e35c3c9..1508643 100644
+--- a/planegcs/Constraints.cpp
++++ b/planegcs/Constraints.cpp
+@@ -35,7 +35,6 @@
+ # include <cassert>
+ #endif
+ 
+-#include <boost/graph/graph_concepts.hpp>
+ 
+ #include "Constraints.h"
+ 
+diff --git a/planegcs/Constraints.h b/planegcs/Constraints.h
+index 01f8cd1..b3c4929 100644
+--- a/planegcs/Constraints.h
++++ b/planegcs/Constraints.h
+@@ -24,7 +24,7 @@
+ 
+ #pragma once
+ 
+-#include "../../SketcherGlobal.h"
++#include "aiocad_compat.h"
+ #include "Geo.h"
+ #include <optional>
+ 
+diff --git a/planegcs/GCS.cpp b/planegcs/GCS.cpp
+index e6327c6..544dc1c 100644
+--- a/planegcs/GCS.cpp
++++ b/planegcs/GCS.cpp
+@@ -55,7 +55,6 @@
+ #include <numbers>
+ #include <utility>
+ 
+-#include <Base/Tools.h>
+ 
+ #include "GCS.h"
+ #include "qp_eq.h"
+@@ -100,11 +99,7 @@
+      }
+ #endif
+ 
+-#include <Base/Console.h>
+-#include <FCConfig.h>
+ 
+-#include <boost/graph/connected_components.hpp>
+-#include <boost_graph_adjacency_list.hpp>
+ 
+ using MatrixIndexType = Eigen::FullPivHouseholderQR<Eigen::MatrixXd>::IntDiagSizeVectorType;
+ 
+@@ -460,8 +455,6 @@ void SolverReportingManager::LogMatrix(const std::string str, MatrixIndexType ma
+ #endif
+ 
+ 
+-using Graph = boost::adjacency_list<boost::vecS, boost::vecS, boost::undirectedS>;
+-
+ ///////////////////////////////////////
+ // Solver
+ ///////////////////////////////////////
+@@ -1781,10 +1774,7 @@ void System::initSolution(Algorithm alg)
+     }
+ 
+     // partitioning into decoupled components
+-    Graph g;
+-    for (int i = 0; i < int(plist.size() + clistR.size()); i++) {
+-        boost::add_vertex(g);
+-    }
++    Components g(int(plist.size() + clistR.size()));
+ 
+     int cvtid = int(plist.size());
+     for (const auto constr : clistR) {
+@@ -1792,17 +1782,14 @@ void System::initSolution(Algorithm alg)
+         for (const auto param : cparams) {
+             MAP_pD_I::const_iterator it = pIndex.find(param);
+             if (it != pIndex.end()) {
+-                boost::add_edge(cvtid, it->second, g);
++                g.join(cvtid, it->second);
+             }
+         }
+         ++cvtid;
+     }
+ 
+-    VEC_I components(boost::num_vertices(g));
+-    int componentsSize = 0;
+-    if (!components.empty()) {
+-        componentsSize = boost::connected_components(g, &components[0]);
+-    }
++    VEC_I components;
++    const int componentsSize = g.number(components);
+ 
+     // identification of equality constraints and parameter reduction
+     std::set<Constraint*> reducedConstrs;  // constraints that will be eliminated through reduction
+@@ -1956,7 +1943,7 @@ SolveStatus System::solve(SubSystem* subsys, Algorithm alg, bool isRedundantsolv
+         case Algorithm::DogLeg:
+             return solve_DL(subsys, isRedundantsolving);
+         default:
+-            std::unreachable();
++            return SolveStatus::Failed;
+     }
+ }
+ 
+@@ -2014,6 +2001,9 @@ SolveStatus System::solve_BFGS(SubSystem* subsys, bool isRedundantsolving)
+     double h_norm {};
+ 
+     for (int iter = 1; iter < maxIterNumber; ++iter) {
++        if (cancelled && cancelled()) {
++            return SolveStatus::Failed;
++        }
+         h_norm = h.norm();
+         if (h_norm <= convCriterion || err <= smallF) {
+             if (debugMode == IterationLevel) {
+@@ -2139,6 +2129,9 @@ SolveStatus System::solve_LM(SubSystem* subsys, bool isRedundantsolving)
+     double nu = 2, mu = 0;
+     int iter = 0, stop = 0;
+     for (iter = 0; iter < maxIterNumber && !stop; ++iter) {
++        if (cancelled && cancelled()) {
++            return SolveStatus::Failed;
++        }
+         // check error
+         double err = e.squaredNorm();
+         if (err <= eps * eps) {
+@@ -2332,6 +2325,9 @@ SolveStatus System::solve_DL(SubSystem* subsys, bool isRedundantsolving)
+     double nu = 2.;
+     int iter = 0, stop = 0, reduce = 0;
+     while (!stop) {
++        if (cancelled && cancelled()) {
++            return SolveStatus::Failed;
++        }
+         // check if finished
+         if (fx_inf <= tolf) {
+             // Success
+@@ -4583,6 +4579,9 @@ SolveStatus System::solve(SubSystem* subsysA, SubSystem* subsysB, bool isRedunda
+     double mu = 0;
+     lambda.setZero();
+     for (int iter = 1; iter < maxIterNumber; iter++) {
++        if (cancelled && cancelled()) {
++            return SolveStatus::Failed;
++        }
+         int status = qp_eq(B, grad, JA, resA, xdir, Y, Z);
+         if (status) {
+             break;
+diff --git a/planegcs/GCS.h b/planegcs/GCS.h
+index ec1a191..cfa2039 100644
+--- a/planegcs/GCS.h
++++ b/planegcs/GCS.h
+@@ -24,9 +24,12 @@
+ 
+ #pragma once
+ 
++#include <functional>
++#include <optional>
++
+ #include <Eigen/QR>
+ 
+-#include "../../SketcherGlobal.h"
++#include "aiocad_compat.h"
+ #include "SubSystem.h"
+ 
+ 
+@@ -233,6 +236,14 @@ private:
+     void extractSubsystem(SubSystem* subsys, bool isRedundantsolving);
+ #endif
+ public:
++    // AIO-CAD: polled once per iteration; when it returns true the solve stops and fails.
++    std::function<bool()> cancelled;
++    // AIO-CAD: the constraints, in the order they were added.
++    const std::vector<Constraint*>& constraints() const
++    {
++        return clist;
++    }
++
+     int maxIter;
+     int maxIterRedundant;
+     bool sketchSizeMultiplier;  // if true note that the total number of iterations allowed is
+diff --git a/planegcs/Geo.h b/planegcs/Geo.h
+index ffe8aff..1a2e8e0 100644
+--- a/planegcs/Geo.h
++++ b/planegcs/Geo.h
+@@ -25,8 +25,7 @@
+ #pragma once
+ 
+ #include "Util.h"
+-#include <boost/math/constants/constants.hpp>
+-#include "../../SketcherGlobal.h"
++#include "aiocad_compat.h"
+ 
+ #ifdef _MSC_VER
+ # pragma warning(disable : 4251)
+diff --git a/planegcs/aiocad_compat.h b/planegcs/aiocad_compat.h
+new file mode 100644
+index 0000000..284f82a
+--- /dev/null
++++ b/planegcs/aiocad_compat.h
+@@ -0,0 +1,82 @@
++// SPDX-License-Identifier: LGPL-2.1-or-later
++// AIO-CAD: stands in for the FreeCAD and Boost headers PlaneGCS includes, so that it builds alone.
++#pragma once
++
++#include <cassert>
++#include <cmath>
++#include <numeric>
++#include <vector>
++
++#define SketcherExport
++
++namespace Base
++{
++// PlaneGCS only logs diagnostics; AIO-CAD reports through its own results.
++struct NullConsole
++{
++    template<typename... Args>
++    void log(Args&&...) const {}
++    template<typename... Args>
++    void warning(Args&&...) const {}
++};
++inline NullConsole Console()
++{
++    return {};
++}
++struct TimeElapsed
++{
++    static float diffTimeF(const TimeElapsed&, const TimeElapsed&)
++    {
++        return 0.0F;
++    }
++};
++}  // namespace Base
++
++namespace GCS
++{
++// Connected components by union-find; components are numbered by their lowest vertex.
++class Components
++{
++public:
++    explicit Components(int n)
++        : parent(n)
++    {
++        std::iota(parent.begin(), parent.end(), 0);
++    }
++    void join(int a, int b)
++    {
++        a = root(a);
++        b = root(b);
++        if (a != b) {
++            parent[a > b ? a : b] = a > b ? b : a;
++        }
++    }
++    // Writes each vertex's component number to out; returns how many there are.
++    int number(std::vector<int>& out)
++    {
++        out.assign(parent.size(), -1);
++        int count = 0;
++        for (int i = 0; i < int(parent.size()); ++i) {
++            const int r = root(i);
++            if (r == i) {
++                out[i] = count++;
++            }
++            else {
++                out[i] = out[r];
++            }
++        }
++        return count;
++    }
++
++private:
++    int root(int i)
++    {
++        while (parent[i] != i) {
++            parent[i] = parent[parent[i]];
++            i = parent[i];
++        }
++        return i;
++    }
++    std::vector<int> parent;
++};
++}  // namespace GCS

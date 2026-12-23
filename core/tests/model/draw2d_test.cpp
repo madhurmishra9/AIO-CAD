@@ -198,6 +198,76 @@ TEST(Draw2d, EntitiesAndInserts) {
   EXPECT_TRUE(draw(s, *d.get(blk), opt).parts.empty());
 }
 
+TEST(Draw2d, PolylineWidthsAreAreas) {
+  Document d;
+  d.begin("wide");
+  const auto l = d.create("polyline");
+  d.set(l, "vertices", doc::Points{{0, 0, 0}, {100, 0, 0}, {100, 50, 0}});
+  d.set(l, "width", 10.0);
+  d.set(l, "lineweight", int64_t{200});
+  const auto ring = d.create("polyline");
+  d.set(ring, "vertices", doc::Points{{0, 0, 1}, {100, 0, 1}});  // a circle: a donut
+  d.set(ring, "closed", true);
+  d.set(ring, "width", 20.0);
+  const auto dashed = d.create("polyline");
+  d.set(dashed, "vertices", doc::Points{{0, 0, 0}, {30, 0, 0}, {30, 30, 0}});
+  d.set(dashed, "width", 2.0);
+  d.set(dashed, "linetype", std::string("dashed"));  // 12.7 on, 6.35 off
+  const auto block = d.create("block", "b");
+  const auto inside = d.create("polyline");
+  d.set(inside, "owner", doc::Ref{block});
+  d.set(inside, "vertices", doc::Points{{0, 0, 0}, {10, 0, 0}});
+  d.set(inside, "width", 1.0);
+  const auto insert = d.create("insert");
+  d.set(insert, "block", doc::Ref{block});
+  d.set(insert, "scale_x", 3.0);
+  d.set(insert, "scale_y", 3.0);
+  d.commit();
+  const Scene s = sceneOf(d);
+  auto drawn = [&](doc::EntityId id, double ltscale = 1) {
+    DrawOptions o;
+    o.ltscale = ltscale;
+    return draw(s, *d.get(id), o);
+  };
+  auto areaOf = [](const Item& it) {
+    double a = 0;
+    for (const auto& p : it.parts.at(0).fills) a += area(p);
+    return a;
+  };
+
+  // Square ends, a sharp corner; the line weight doesn't add to it.
+  Item it = drawn(l);
+  ASSERT_EQ(it.parts.size(), 1u);
+  EXPECT_TRUE(it.parts[0].wide);
+  EXPECT_EQ(it.parts[0].style.weight, 0);
+  EXPECT_NEAR(areaOf(it), 100 * 10 + 50 * 10 + 5 * 5 - 5 * 5, 0.01);
+  EXPECT_NEAR(it.bounds.min.x, 0, 1e-3);
+  EXPECT_NEAR(it.bounds.min.y, -5, 1e-3);
+  EXPECT_NEAR(it.bounds.max.x, 105, 1e-3);
+  EXPECT_EQ(it.parts[0].strokes.size(), 1u);  // the thin line that shows it from afar
+  EXPECT_EQ(distanceTo(it, {50, 4}, false, {}), 0);
+
+  it = drawn(ring);
+  ASSERT_EQ(it.parts[0].fills.size(), 1u);
+  EXPECT_EQ(it.parts[0].fills[0].size(), 2u);  // with its hole
+  EXPECT_NEAR(areaOf(it), geom2d::kPi * (60 * 60 - 40 * 40), 10);
+
+  // 60 long: dashes at 0, 19.05 (round the corner) and 38.1, and what is left at 57.15.
+  it = drawn(dashed);
+  EXPECT_EQ(it.parts[0].fills.size(), 4u);
+  EXPECT_NEAR(areaOf(it), 2 * (3 * 12.7 + 2.85), 0.01);
+  EXPECT_NEAR(areaOf(drawn(dashed, 10)), 2 * 60, 0.01);  // one dash is longer than the line
+  EXPECT_NEAR(areaOf(drawn(dashed, 1e-4)), 2 * 60, 0.01);  // too many to draw: without the gaps
+
+  // In a block it scales.
+  EXPECT_NEAR(areaOf(drawn(insert)), 30 * 3, 0.01);
+  // Construction geometry has no width.
+  d.begin("construction");
+  d.set(l, "construction", true);
+  d.commit();
+  EXPECT_TRUE(draw(sceneOf(d), *d.get(l), {}).parts.at(0).fills.empty());
+}
+
 TEST(Draw2d, LineMeshesAndBatches) {
   LineMesh mesh;
   mesh.origin = {100, 100};

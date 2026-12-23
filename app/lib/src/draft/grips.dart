@@ -8,11 +8,15 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'tools.dart';
 
 final class Grip {
-  Grip(this.id, this.at, this.preview, this.apply);
+  Grip(this.id, this.at, this.preview, this.apply, {this.part});
 
   /// The entity it belongs to.
   final int id;
   final Point2 at;
+
+  /// What the engine calls this grip when it drags the entity with its constraints ([RuleDrag]);
+  /// null for entities that can't have any.
+  final String? part;
 
   /// The rubber band while dragged to `to`.
   final List<Preview> Function(Point2 to) preview;
@@ -27,8 +31,13 @@ double _deg(double rad) => rad * 180 / math.pi;
 Point2 _polar(Point2 c, double r, double a) => Point2(c.x + r * math.cos(a), c.y + r * math.sin(a));
 
 /// Moves the whole entity: its grip goes to `to`.
-Grip _mover(int id, Point2 at, List<Preview> Function(Point2 delta) ghost) =>
-    Grip(id, at, (to) => [PreviewLine(at, to), ...ghost(to - at)], (doc, to) => doc.move([id], to - at));
+Grip _mover(int id, Point2 at, List<Preview> Function(Point2 delta) ghost, {String? part}) => Grip(
+  id,
+  at,
+  (to) => [PreviewLine(at, to), ...ghost(to - at)],
+  (doc, to) => doc.move([id], to - at),
+  part: part,
+);
 
 /// The grips of entity `id`, or none for types without any.
 List<Grip> gripsOf(AiocadDocument doc, int id) {
@@ -37,21 +46,22 @@ List<Grip> gripsOf(AiocadDocument doc, int id) {
       final a = doc.getPoint(id, 'start'), b = doc.getPoint(id, 'end');
       final mid = Point2((a.x + b.x) / 2, (a.y + b.y) / 2);
       return [
-        Grip(id, a, (to) => [PreviewLine(to, b)], (d, to) => d.setPoint(id, 'start', to)),
-        Grip(id, b, (to) => [PreviewLine(a, to)], (d, to) => d.setPoint(id, 'end', to)),
-        _mover(id, mid, (v) => [PreviewLine(a + v, b + v)]),
+        Grip(id, a, (to) => [PreviewLine(to, b)], (d, to) => d.setPoint(id, 'start', to), part: 'start'),
+        Grip(id, b, (to) => [PreviewLine(a, to)], (d, to) => d.setPoint(id, 'end', to), part: 'end'),
+        _mover(id, mid, (v) => [PreviewLine(a + v, b + v)], part: 'mid'),
       ];
     case 'circle':
       final c = doc.getPoint(id, 'centre');
       final r = doc.getNumber(id, 'radius');
       return [
-        _mover(id, c, (v) => [PreviewCircle(c + v, r)]),
+        _mover(id, c, (v) => [PreviewCircle(c + v, r)], part: 'centre'),
         for (var k = 0; k < 4; ++k)
           Grip(
             id,
             _polar(c, r, k * math.pi / 2),
             (to) => [PreviewCircle(c, _dist(c, to))],
             (d, to) => d.setNumber(id, 'radius', _dist(c, to)),
+            part: 'radius',
           ),
       ];
     case 'arc':
@@ -64,26 +74,27 @@ List<Grip> gripsOf(AiocadDocument doc, int id) {
       }
       double angleTo(Point2 p) => math.atan2(p.y - c.y, p.x - c.x);
       return [
-        _mover(id, c, (v) => [PreviewArc(c + v, r, s, sweep)]),
+        _mover(id, c, (v) => [PreviewArc(c + v, r, s, sweep)], part: 'centre'),
         Grip(id, _polar(c, r, s), (to) {
           var sw = e - angleTo(to);
           while (sw <= 0) {
             sw += 2 * math.pi;
           }
           return [PreviewArc(c, r, angleTo(to), sw)];
-        }, (d, to) => d.setNumber(id, 'start_angle', _deg(angleTo(to)))),
+        }, (d, to) => d.setNumber(id, 'start_angle', _deg(angleTo(to))), part: 'start'),
         Grip(id, _polar(c, r, e), (to) {
           var sw = angleTo(to) - s;
           while (sw <= 0) {
             sw += 2 * math.pi;
           }
           return [PreviewArc(c, r, s, sw)];
-        }, (d, to) => d.setNumber(id, 'end_angle', _deg(angleTo(to)))),
+        }, (d, to) => d.setNumber(id, 'end_angle', _deg(angleTo(to))), part: 'end'),
         Grip(
           id,
           _polar(c, r, s + sweep / 2),
           (to) => [PreviewArc(c, _dist(c, to), s, sweep)],
           (d, to) => d.setNumber(id, 'radius', _dist(c, to)),
+          part: 'radius',
         ),
       ];
     case 'polyline':
@@ -101,16 +112,18 @@ List<Grip> gripsOf(AiocadDocument doc, int id) {
             (d, to) => d.setPoints(id, 'vertices', [
               for (var k = 0; k < v.length; ++k) k == i ? PointW(to.x, to.y, v[k].w) : v[k],
             ]),
+            part: 'v$i',
           ),
       ];
     case 'point':
+      return [_mover(id, doc.getPoint(id, 'position'), (_) => const [], part: '')];
     case 'text':
     case 'insert':
       final p = doc.getPoint(id, 'position');
       return [_mover(id, p, (_) => const [])];
     case 'ellipse':
       final c = doc.getPoint(id, 'centre');
-      return [_mover(id, c, (_) => const [])];
+      return [_mover(id, c, (_) => const [], part: 'centre')];
     case 'dimension':
       final pts = doc.getPoints(id, 'points');
       return [

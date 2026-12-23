@@ -2,6 +2,7 @@
 // Property tests: the 2D kernel (ADR-017) agrees with OCCT's Geom2d on random curves.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <random>
 
 #include <Geom2dAPI_InterCurveCurve.hxx>

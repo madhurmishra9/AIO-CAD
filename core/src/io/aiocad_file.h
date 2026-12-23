@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The .aiocad document format, schema 2 (ADR-013). A zip archive holding:
+// The .aiocad document format (ADR-013). A zip archive holding:
 //   manifest.json   {"format": "aiocad", "schema": 1, "app": "<version>"}
 //   document.json   {"next_id": N, "entities": [{"id", "type", "name", "props": {name: {kind: value}},
 //                                                  "exprs": {name: "expression"} (optional)}]}
@@ -21,7 +21,8 @@
 
 namespace aiocad::io {
 
-constexpr int kSchemaVersion = 3;  // 2: M2 drawing entities; 3: M3 plan objects, hatches (ADR-013)
+// 2: M2 drawing entities; 3: M3 plan objects, hatches; 4: M4 constraints (ADR-013)
+constexpr int kSchemaVersion = 4;
 
 struct LoadLimits {
   size_t maxFileBytes = size_t(512) << 20;   // whole archive

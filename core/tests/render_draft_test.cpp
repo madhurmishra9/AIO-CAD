@@ -199,14 +199,34 @@ TEST_F(RenderDraft, LinesLayersPickingAndZoom) {
   frame();
   EXPECT_EQ(around(100, 150, 4, halo), 0);
 
+  // Tints: another colour, with the line type kept, until they are cleared.
+  const uint64_t tinted[] = {redLine, dashed};
+  const uint32_t greens[] = {0x10A030FF, 0x10A030FF};
+  ASSERT_EQ(ac_viewport_set_tints(vp, tinted, greens, 2), AC_OK) << ac_last_error();
+  frame("draft_tinted");
+  EXPECT_TRUE(green(at(100, 0)));
+  int dashes = 0, gaps = 0;
+  for (double x = 5; x < 195; x += view.mm_per_pixel) {
+    const Rgb c = at(x, 40);  // a thin line is blended with the paper
+    (c.g > c.r + 40 && c.g > c.b + 40 ? dashes : gaps)++;
+  }
+  EXPECT_GT(dashes, 100);
+  EXPECT_GT(gaps, 50);
+  EXPECT_TRUE(dark(at(100, 80)));
+  ASSERT_EQ(ac_viewport_set_tints(vp, nullptr, nullptr, 0), AC_OK);
+  frame();
+  EXPECT_TRUE(red(at(100, 0)));
+
   // Zoom about a point: the world point under it stays there.
   const double mpp = view.mm_per_pixel;
   const float px = float((100 - view.cx) / mpp + W / 2.0), py = float(H / 2.0 - (130 - view.cy) / mpp);
   ASSERT_EQ(ac_viewport_zoom_at(vp, 0.25f, px, py), AC_OK);
   frame("draft_zoomed");
   EXPECT_NEAR(view.mm_per_pixel, mpp * 0.25, 1e-9);
-  EXPECT_NEAR((100 - view.cx) / view.mm_per_pixel + W / 2.0, px, 1e-6);
-  EXPECT_NEAR(H / 2.0 - (130 - view.cy) / view.mm_per_pixel, py, 1e-6);
+  // Pixels are floats: rounding one to a float moves it by up to 8e-6 px here, and zooming in 4x
+  // makes that 4 times as much.
+  EXPECT_NEAR((100 - view.cx) / view.mm_per_pixel + W / 2.0, px, 3.2e-5);
+  EXPECT_NEAR(H / 2.0 - (130 - view.cy) / view.mm_per_pixel, py, 3.2e-5);
   // Zoomed in 4x, the circle was redrawn finer and still lies on its radius.
   EXPECT_TRUE(green(at(100, 110)) || green(at(100, 110.1)));  // the bottom (the top is out of view)
   EXPECT_TRUE(green(at(80, 130)) || green(at(80.1, 130)));
@@ -400,6 +420,29 @@ TEST_F(RenderDraft, SolidAndPatternedHatches) {
   EXPECT_GT(g, 50);
   EXPECT_GT(p, 100);
   EXPECT_EQ(around(270, 50, 4, greenish), 0);
+  // Picking: an object at the edge of a hatch, or under a dimension's lines, comes before them.
+  uint64_t edge = 0, dim = 0;
+  ASSERT_EQ(ac_document_begin(doc, "edge"), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc, "line", nullptr, &edge), AC_OK);
+  const double from[] = {0, 0}, to[] = {100, 0};
+  ASSERT_EQ(ac_document_set_point(doc, edge, "start", from[0], from[1]), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_set_point(doc, edge, "end", to[0], to[1]), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc, "dimension", nullptr, &dim), AC_OK);
+  // The height at the right, measured from the bottom left: a line of it runs along the bottom.
+  const double dp[] = {0, 0, 0, 0, 100, 0, 130, 50, 0};
+  ASSERT_EQ(ac_document_set_points(doc, dim, "points", dp, 3), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_set_number(doc, dim, "rotation", 90), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  frame("draft_hatches_edge");
+  const auto pickAt = [&](double x, double y) {
+    uint64_t id = 0;
+    EXPECT_EQ(ac_viewport_pick(vp, x, y, 4, &id), AC_OK);
+    return id;
+  };
+  EXPECT_EQ(pickAt(50, 0), edge);
+  EXPECT_EQ(pickAt(50, 2), edge);   // inside the hatch, near its edge
+  EXPECT_EQ(pickAt(50, 6), solid);  // further in
+  EXPECT_EQ(pickAt(115, 0), dim);   // past the end of the line
   // Picking: inside the solid fill, not in its island.
   uint64_t picked = 0;
   ASSERT_EQ(ac_viewport_pick(vp, 15, 15, 1, &picked), AC_OK);
@@ -461,14 +504,16 @@ TEST_F(RenderDraft, PlanSymbols) {
   EXPECT_EQ(picked, room);
 
   // The automatic dimensions: the chain 1000 mm below the south wall's face (text 2.5 x 100),
-  // the overall 625 mm further. Drawn, never picked.
+  // the overall 625 mm further, and 400 mm more for the walls' thicknesses, whose text goes between
+  // the two. Drawn, never picked.
   ASSERT_EQ(ac_document_begin(doc, "dims"), AC_OK);
   ASSERT_EQ(ac_document_set_bool(doc, AC_ENTITY_DOCUMENT, "auto_dimensions", 1), AC_OK);
   ASSERT_EQ(ac_document_commit(doc), AC_OK);
   ASSERT_EQ(ac_viewport_set_view_2d(vp, 4000, 1500, 32), AC_OK);  // 12.8 m x 9.6 m
   frame("plan_dimensions");
   EXPECT_GT(around(3000, -1115, 1, inked), 0);
-  EXPECT_GT(around(3000, -1740, 1, inked), 0);
+  EXPECT_GT(around(3000, -2140, 1, inked), 0);
+  EXPECT_EQ(around(3000, -1740, 1, inked), 0);
   EXPECT_TRUE(paper(at(3000, -1400)));
   ASSERT_EQ(ac_viewport_pick(vp, 3000, -1115, 20, &picked), AC_OK);
   EXPECT_EQ(picked, 0u);

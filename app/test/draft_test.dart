@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:aio_cad/l10n/app_localizations.dart';
+import 'package:aio_cad/src/draft/auto_rules.dart';
 import 'package:aio_cad/src/draft/coords.dart';
 import 'package:aio_cad/src/draft/draft_controller.dart';
 import 'package:aio_cad/src/draft/grips.dart';
@@ -46,6 +47,32 @@ class _Host implements ToolHost {
 
   @override
   Future<LibraryPick?> pickLibraryItem({required bool symbols}) async => nextPick;
+
+  /// Picks from what was found; by default all of it.
+  List<RuleSuggestion>? Function(List<RuleSuggestion>) review = (found) => found;
+
+  @override
+  Future<List<RuleSuggestion>?> reviewRules(List<int> ids) async =>
+      review(await session.document.inferRules(ids, distance: 0.5, angle: 1).result);
+
+  /// What to type into the plan dimension that was tapped, and which end moves.
+  double? nextLength;
+  PlanDimension? tapped;
+
+  @override
+  Future<void> editPlanDimension(PlanDimension dimension) async {
+    tapped = dimension;
+    if (nextLength case final v?) session.edit('len', () => session.document.setPlanDimension(dimension, v));
+  }
+
+  int? askedLost;
+  bool loseRules = true;
+
+  @override
+  Future<bool> confirmLostRules(int n) async {
+    askedLost = n;
+    return loseRules;
+  }
 
   @override
   double pixelSize = 0.5;
@@ -541,6 +568,483 @@ void main() {
       expect(pts(dia)[0].y, closeTo(-12.5, 1e-9)); // the diameter runs toward the text
     });
 
+    group('dimensions on objects', () {
+      AiocadDocument doc() => s.document;
+      int line(Point2 a, Point2 b) => s.edit('line', () {
+        final id = doc().createEntity('line');
+        doc().setPoint(id, 'start', a);
+        doc().setPoint(id, 'end', b);
+        return id;
+      });
+      void snapTo(int id, double x, double y, [SnapKind kind = SnapKind.endpoint]) => d.tool!
+        ..snap = Snap(Point2(x, y), kind, id)
+        ..point(Point2(x, y));
+
+      test('a dimension between snapped ends follows them, and drives them once it has a size', () {
+        final a = line(const Point2(0, 0), const Point2(100, 0));
+        final b = line(const Point2(0, 50), const Point2(130, 50));
+        d.submit('dal');
+        snapTo(a, 0, 0);
+        snapTo(b, 0, 50);
+        d.submit('-10,25');
+        final dim = all('dimension').single;
+        expect(doc().getAnchors(dim, 'anchors'), [Anchor(a, 'start'), Anchor(b, 'start')]);
+        // Now it asks for a size, with the measured one filled in; Enter only measures.
+        expect(d.tool, isA<DimSizeTool>());
+        expect(d.tool!.initialText, '50');
+        expect(d.submit('50'), isTrue);
+        expect(d.tool, isNull);
+        expect(doc().getBool(dim, 'driving'), isFalse);
+        s.edit('move', () => doc().setPoint(b, 'start', const Point2(0, 70)));
+        expect(doc().dimensionText(dim).text, '70');
+
+        s.selection = [dim];
+        expect(d.selectedDimension, dim);
+        d.run(DimSizeTool(host, dim));
+        expect(d.submit('60'), isTrue, reason: d.message);
+        expect(doc().getBool(dim, 'driving'), isTrue);
+        final p = doc().getPoint(a, 'start'), q = doc().getPoint(b, 'start');
+        expect(math.sqrt(math.pow(p.x - q.x, 2) + math.pow(p.y - q.y, 2)), closeTo(60, 1e-6));
+        // An expression keeps following its variable.
+        s.edit('variable', () {
+          final v = doc().createEntity('variable', name: 'gap');
+          doc().setString(v, 'expression', '40mm');
+        });
+        d.run(DimSizeTool(host, dim));
+        expect(d.submit('gap * 2'), isTrue, reason: d.message);
+        expect(doc().getNumber(dim, 'length'), closeTo(80, 1e-9));
+        d.run(DimSizeTool(host, dim));
+        expect(d.tool!.initialText, 'gap * 2');
+        // A word that is no variable starts its command; nonsense stays to be corrected.
+        expect(d.submit('gap *'), isFalse);
+        expect(d.tool, isA<DimSizeTool>());
+        expect(d.submit('l'), isTrue);
+        expect(d.tool, isA<LineTool>());
+        d.escape();
+        d.run(DimSizeTool(host, dim));
+        expect(d.submit('Reference'), isTrue);
+        expect(doc().getBool(dim, 'driving'), isFalse);
+        expect(doc().getExpression(dim, 'length'), '');
+      });
+
+      test('typed points and middles of polyline segments stay unattached', () {
+        final pl = s.edit('polyline', () {
+          final id = doc().createEntity('polyline');
+          doc().setPoints(id, 'vertices', const [PointW(0, 0), PointW(10, 0), PointW(10, 10)]);
+          return id;
+        });
+        expect(anchorOf(doc(), Snap(const Point2(5, 0), SnapKind.midpoint, pl)), isNull);
+        expect(anchorOf(doc(), Snap(const Point2(10, 0), SnapKind.endpoint, pl)), Anchor(pl, 'v1'));
+        d.submit('dal');
+        snapTo(pl, 0, 0);
+        d.submit('10,0');
+        d.submit('5,5');
+        expect(d.tool, isNull);
+        expect(doc().getAnchors(all('dimension').single, 'anchors'), isEmpty);
+        // A constraint needs objects.
+        d.submit('dcaligned');
+        expect(d.submit('0,0'), isFalse);
+        expect(d.message, contains('objects'));
+        // A straight segment is as good as a line.
+        d.enter();
+        (d.tool as LinearDimTool).pickEntity(pl, const Point2(10, 6));
+        expect(d.submit('20,5'), isTrue, reason: d.message);
+        expect(doc().getAnchors(all('dimension').last, 'anchors'), [Anchor(pl, 's1')]);
+        expect(d.submit('25'), isTrue, reason: d.message);
+        final v = doc().getPoints(pl, 'vertices');
+        expect(math.sqrt(math.pow(v[2].x - v[1].x, 2) + math.pow(v[2].y - v[1].y, 2)), closeTo(25, 1e-6));
+      });
+
+      test('a size the drawing already keeps can be added as a measurement', () {
+        final a = line(const Point2(0, 0), const Point2(100, 0));
+        void add() {
+          d.submit('dca');
+          d.enter();
+          (d.tool as LinearDimTool).pickEntity(a, const Point2(50, 0));
+        }
+
+        add();
+        expect(d.submit('50,20'), isTrue, reason: d.message);
+        expect(d.tool!.focus, isTrue);
+        d.enter();
+        expect(doc().getBool(all('dimension').single, 'driving'), isTrue);
+        add();
+        expect(d.submit('50,30'), isFalse);
+        expect(d.refusedBy, {all('dimension').single});
+        expect(d.tool!.options.map((o) => o.keyword), ['Horizontal', 'Vertical', 'Reference'].skip(2));
+        expect(d.submit('Reference'), isTrue);
+        expect(all('dimension'), hasLength(2));
+        expect(doc().getBool(all('dimension').last, 'driving'), isFalse);
+      });
+
+      test('the dimensions that fit a selection', () {
+        final a = line(const Point2(0, 0), const Point2(100, 0));
+        final b = line(const Point2(0, 50), const Point2(100, 50));
+        final c = line(const Point2(0, 0), const Point2(0, 80));
+        final k = s.edit('circle', () {
+          final id = doc().createEntity('circle');
+          doc().setPoint(id, 'centre', const Point2(200, 30));
+          doc().setNumber(id, 'radius', 10);
+          return id;
+        });
+        List<String> kinds(List<int> ids) => [for (final o in dimensionOffers(doc(), ids)) o.kind];
+        expect(kinds([a]), ['length']);
+        expect(kinds([k]), ['radius', 'diameter']);
+        expect(kinds([a, b]), ['distance']);
+        expect(kinds([a, c]), ['angle']);
+        expect(kinds([a, k]), ['distance']);
+        expect(kinds([a, b, c]), isEmpty);
+        void add(List<int> ids, String at, String size) {
+          d.run(dimensionOffers(doc(), ids).first.tool(host));
+          expect(d.submit(at), isTrue, reason: d.message);
+          expect(d.submit(size), isTrue, reason: d.message);
+          expect(doc().getBool(all('dimension').last, 'driving'), isTrue);
+        }
+
+        add([k], '230,40', '15');
+        expect(doc().getNumber(k, 'radius'), closeTo(15, 1e-9));
+        add([a, k], '150,10', '45');
+        // Between lines: from the ends nearest to where it is placed, on either side.
+        final e = line(const Point2(0, 300), const Point2(100, 300));
+        final f = line(const Point2(0, 350), const Point2(100, 350));
+        d.run(dimensionOffers(doc(), [e, f]).single.tool(host));
+        expect((d.tool!.preview(const Point2(130, 325)).first as PreviewLine).a, const Point2(100, 300));
+        expect((d.tool!.preview(const Point2(-20, 325)).first as PreviewLine).a, const Point2(0, 300));
+        d.submit('130,325');
+        expect(doc().getAnchors(all('dimension').last, 'anchors'), [Anchor(e, 'end'), Anchor(f)]);
+        d.submit('40');
+        expect(doc().getPoint(f, 'end').y - doc().getPoint(e, 'end').y, closeTo(40, 1e-6));
+        add([a, c], '10,10', '60');
+        expect(doc().dimensionText(all('dimension').last).text, '60°');
+      });
+    });
+
+    test('fillet rounds a corner of a polyline, offset can come apart', () {
+      final doc = s.document;
+      final id = s.edit('rooms', () {
+        final id = doc.createEntity('polyline');
+        const xy = [
+          [0.0, 0.0], [50.0, 0.0], [50.0, 20.0], [100.0, 20.0], [100.0, 0.0], [150.0, 0.0], //
+          [150.0, 50.0], [100.0, 50.0], [100.0, 30.0], [50.0, 30.0], [50.0, 50.0], [0.0, 50.0],
+        ];
+        doc.setPoints(id, 'vertices', [for (final [x, y] in xy) PointW(x, y)]);
+        doc.setBool(id, 'closed', true);
+        return id;
+      });
+      OffsetTool.lastDistance = 6;
+      d.start(DraftToolKind.offset);
+      final o = d.tool! as OffsetTool;
+      o.enter(); // the last distance
+      o.pickEntity(id, const Point2(25, 0));
+      o.point(const Point2(25, 25));
+      expect(doc.list('polyline'), hasLength(3));
+      s.undo();
+      expect(doc.list('polyline'), [id]);
+
+      FilletTool.radius = 8;
+      d.start(DraftToolKind.fillet);
+      final f = d.tool! as FilletTool;
+      f.pickEntity(id, const Point2(25, 0));
+      f.pickEntity(id, const Point2(0, 25));
+      expect(doc.getPoints(id, 'vertices'), hasLength(13));
+      expect(doc.list('arc'), isEmpty);
+      FilletTool.radius = 0;
+    });
+
+    group('auto constraints', () {
+      late AiocadDocument doc;
+      setUp(() {
+        doc = s.document;
+        d.toggle(auto: true, ortho: true);
+      });
+      List<String> rules() => [
+        for (final id in doc.list('constraint'))
+          '${doc.getString(id, 'kind')} ${doc.getAnchors(id, 'anchors').join(' ')}',
+      ];
+      void click(double x, double y) {
+        final at = d.viewport.view2d.value.worldToScreen(Point2(x, y));
+        d.click(at);
+      }
+
+      test('lines keep their joints and directions', () {
+        d.start(DraftToolKind.line);
+        click(0, 0);
+        click(100, 3); // ortho: (100, 0)
+        click(98, 60); // (100, 60)
+        d.submit('Close');
+        final [a, b, c] = doc.list('line');
+        expect(doc.getPoint(a, 'end').x, closeTo(100, 1e-9));
+        expect(rules(), [
+          'horizontal $a',
+          'coincident $b:start $a:end',
+          'vertical $b',
+          'coincident $c:start $b:end',
+          'coincident $c:end $a:start',
+        ]);
+        // Undoing a segment takes its constraints with it.
+        doc.undo();
+        expect(rules(), hasLength(3));
+      });
+
+      test('a rectangle stays one; typed input has no directions to keep', () {
+        d.submit('rec');
+        d.submit('0,0');
+        d.submit('80,50');
+        final r = doc.list('polyline').single;
+        expect(rules(), ['horizontal $r:s0', 'horizontal $r:s2', 'vertical $r:s1', 'vertical $r:s3']);
+        d.submit('l');
+        d.submit('200,0');
+        d.submit('250,0');
+        d.escape();
+        expect(rules(), hasLength(4));
+        d.toggle(auto: false);
+        d.submit('rec');
+        d.submit('300,0');
+        d.submit('380,50');
+        expect(rules(), hasLength(4));
+      });
+
+      test('snapped points stay on what they were snapped to', () {
+        final line = s.edit('line', () {
+          final id = doc.createEntity('line');
+          doc.setPoint(id, 'end', const Point2(100, 0));
+          return id;
+        });
+        Snap end() => Snap(const Point2(100, 0), SnapKind.endpoint, line);
+        void at(DraftTool t, Point2 p, [Snap? snap]) {
+          t
+            ..auto = true
+            ..tracked = false
+            ..snap = snap;
+          t.point(p);
+        }
+
+        final circle = CircleTool(host);
+        at(circle, const Point2(100, 0), end());
+        at(circle, const Point2(100, 30));
+        final c = doc.list('circle').single;
+        final arc = ArcTool(host);
+        // Clockwise, so the arc's own start is where it was drawn to.
+        at(arc, const Point2(0, 0), Snap(const Point2(0, 0), SnapKind.endpoint, line));
+        at(arc, const Point2(20, 20));
+        at(arc, const Point2(40, 0), Snap(const Point2(40, 0), SnapKind.nearest, line));
+        final a = doc.list('arc').single;
+        final p = PointTool(host);
+        at(p, const Point2(50, 0), Snap(const Point2(50, 0), SnapKind.midpoint, line));
+        final pt = doc.list('point').single;
+        expect(rules(), [
+          'coincident $c:centre $line:end',
+          'coincident $a:end $line:start',
+          'point_on_curve $a:start $line',
+          'coincident $pt $line:mid',
+        ]);
+      });
+    });
+
+    test('constrain automatically, after a review', () async {
+      final doc = s.document;
+      final ids = s.edit('draw', () {
+        int line(Point2 a, Point2 b) {
+          final id = doc.createEntity('line');
+          doc.setPoint(id, 'start', a);
+          doc.setPoint(id, 'end', b);
+          return id;
+        }
+
+        return [
+          line(const Point2(0, 0), const Point2(100, 0.4)),
+          line(const Point2(100.2, 0), const Point2(100, 60)),
+        ];
+      });
+      s.selection = ids;
+      host.review = (found) => null; // cancelled
+      d.submit('autoconstrain');
+      await (d.tool! as AutoConstrainTool).pending;
+      expect(d.tool, isNull);
+      expect(doc.list('constraint'), isEmpty);
+      host.review = (found) => found;
+      d.submit('gcauto');
+      await (d.tool! as AutoConstrainTool).pending;
+      expect(d.message, isNull);
+      expect([for (final id in doc.list('constraint')) doc.getString(id, 'kind')], [
+        'coincident',
+        'horizontal',
+        'vertical',
+      ]);
+      expect(doc.getPoint(ids[0], 'start').y, closeTo(doc.getPoint(ids[0], 'end').y, 1e-6));
+      doc.undo(); // one step
+      expect(doc.list('constraint'), isEmpty);
+    });
+
+    test('explode, and corners added and removed', () {
+      final doc = s.document;
+      final p = s.edit('draw', () {
+        final id = doc.createEntity('polyline');
+        doc.setPoints(id, 'vertices', const [PointW(0, 0), PointW(50, 0), PointW(50, 30)]);
+        return id;
+      });
+      d.submit('av');
+      (d.tool! as VertexTool).pickEntity(p, const Point2(20, 1));
+      expect(doc.getPoints(p, 'vertices'), hasLength(4));
+      expect(doc.getPoints(p, 'vertices')[1].x, closeTo(20, 1e-9));
+      d.submit('rv');
+      (d.tool! as VertexTool).pickEntity(p, const Point2(49, 2));
+      expect([for (final v in doc.getPoints(p, 'vertices')) v.x], [0, 20, 50]);
+      d.escape();
+      s.selection = [p];
+      d.submit('x');
+      expect(d.tool, isNull);
+      expect(s.selection, doc.list('line'));
+      expect(doc.list('line'), hasLength(2));
+      d.submit('explode');
+      expect(d.message, contains('polylines'));
+    });
+
+    test('dragging a constrained line takes its neighbours along', () async {
+      final doc = s.document;
+      final ids = <int>[];
+      doc.edit('Draw', () {
+        for (final (a, b) in const [
+          (Point2(0, 0), Point2(100, 0)),
+          (Point2(100, 0), Point2(100, 60)),
+        ]) {
+          ids.add(doc.createEntity('line'));
+          doc.setPoint(ids.last, 'start', a);
+          doc.setPoint(ids.last, 'end', b);
+        }
+        void rule(String kind, List<Anchor> anchors) {
+          final id = doc.createEntity('constraint');
+          doc.setString(id, 'kind', kind);
+          doc.setAnchors(id, 'anchors', anchors);
+        }
+
+        rule('horizontal', [Anchor(ids[0])]);
+        rule('vertical', [Anchor(ids[1])]);
+        rule('coincident', [Anchor(ids[0], 'end'), Anchor(ids[1], 'start')]);
+      });
+      final view = d.viewport.view2d.value;
+      s.selection = [ids[0]];
+      expect(d.beginDrag(view.worldToScreen(const Point2(100, 0))), isTrue);
+      expect(d.ruleDrag, isNotNull);
+      for (var i = 1; i <= 10; i++) {
+        d.dragTo(view.worldToScreen(Point2(100.0 + 4 * i, 2.0 * i)));
+      }
+      await d.ruleDrag!.settled;
+      expect(d.ruleDrag!.outline, hasLength(2)); // both lines
+      expect(doc.getPoint(ids[1], 'end').x, 100); // nothing is written yet
+      expect(d.endDrag(view.worldToScreen(const Point2(150, 30))), isTrue);
+      while (d.ruleDrag != null) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(d.message, isNull);
+      expect(doc.getPoint(ids[0], 'end').x, closeTo(150, 1e-6));
+      expect(doc.getPoint(ids[0], 'start').y, closeTo(30, 1e-6));
+      expect(doc.getPoint(ids[1], 'end').x, closeTo(150, 1e-6));
+      doc.undo(); // one step
+      expect(doc.getPoint(ids[0], 'end'), const Point2(100, 0));
+
+      // Held in place: it says so and nothing changes.
+      doc.edit('Fix', () {
+        for (final id in ids) {
+          final r = doc.createEntity('constraint');
+          doc.setString(r, 'kind', 'fixed');
+          doc.setAnchors(r, 'anchors', [Anchor(id)]);
+        }
+      });
+      final revision = doc.revision;
+      d.beginDrag(view.worldToScreen(const Point2(100, 0)));
+      d.endDrag(view.worldToScreen(const Point2(150, 30)));
+      while (d.ruleDrag != null) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(d.message, contains('constraints hold it'));
+      expect(doc.revision, revision);
+
+      // Esc drops it.
+      d.beginDrag(view.worldToScreen(const Point2(100, 0)));
+      d.dragTo(view.worldToScreen(const Point2(150, 30)));
+      d.escape();
+      expect(d.ruleDrag, isNull);
+      expect(doc.revision, revision);
+    });
+
+    test('constraint tools pick parts: ends, polyline segments, arcs', () {
+      final doc = s.document;
+      late int ln, pl, circle;
+      s.edit('draw', () {
+        ln = doc.createEntity('line');
+        doc.setPoint(ln, 'start', const Point2(0, 0));
+        doc.setPoint(ln, 'end', const Point2(100, 5));
+        pl = doc.createEntity('polyline');
+        // Along the top, then a half circle to the right of the way down.
+        doc.setPoints(pl, 'vertices', const [PointW(0, 50), PointW(80, 60, -1), PointW(80, 20)]);
+        circle = doc.createEntity('circle');
+        doc.setPoint(circle, 'centre', const Point2(200, 0));
+        doc.setNumber(circle, 'radius', 10);
+      });
+      void pick(int id, double x, double y) => (d.tool as RuleTool).pickEntity(id, Point2(x, y));
+      List<Anchor> last() => doc.getAnchors(all('constraint').last, 'anchors');
+
+      expect(d.submit('gcpar'), isTrue);
+      expect(d.tool!.prompt, 'Pick a line:');
+      expect(() => pick(circle, 200, 0), throwsStateError);
+      pick(ln, 50, 0);
+      expect(d.tool!.prompt, 'Pick the second line:');
+      expect(() => pick(ln, 10, 0), throwsStateError); // the same one
+      expect(() => pick(pl, 100, 40), throwsStateError); // the arc
+      d.tool!.hovered = pl;
+      expect(d.tool!.preview(const Point2(40, 55)), hasLength(2)); // both lines light up
+      pick(pl, 40, 55);
+      expect(d.tool!.done, isTrue);
+      expect(last(), [Anchor(ln), Anchor(pl, 's0')]);
+      final v = doc.getPoints(pl, 'vertices'), a = doc.getPoint(ln, 'start'), b = doc.getPoint(ln, 'end');
+      expect((v[1].x - v[0].x) * (b.y - a.y) - (v[1].y - v[0].y) * (b.x - a.x), closeTo(0, 1e-6));
+
+      d.submit('gceq');
+      pick(pl, 100, 40);
+      pick(circle, 210, 0);
+      expect(last(), [Anchor(pl, 's1'), Anchor(circle)]);
+      final arc = circleAnchorAt(doc, pl, const Point2(100, 40))!;
+      expect(arc.radius, closeTo(doc.getNumber(circle, 'radius'), 1e-6));
+
+      d.submit('gcc');
+      pick(ln, 90, 5);
+      pick(circle, 200, 0);
+      expect(last(), [Anchor(ln, 'end'), Anchor(circle, 'centre')]);
+      expect(doc.getPoint(ln, 'end').x, closeTo(doc.getPoint(circle, 'centre').x, 1e-6));
+
+      // Two points instead of a line; what the drawing keeps already is refused.
+      d.submit('gch');
+      d.submit('Points');
+      d.tool!.hovered = ln;
+      expect(d.tool!.preview(const Point2(0, 0)).single, isA<PreviewMark>()); // where it would pick
+      pick(ln, 0, 0);
+      expect(d.tool!.preview(const Point2(0, 0)).single, isA<PreviewMark>());
+      pick(circle, 200, 0);
+      expect(last(), [Anchor(ln, 'start'), Anchor(circle, 'centre')]);
+      final n = all('constraint').length;
+      d.submit('gch');
+      expect(() => pick(ln, 50, 0), throwsA(isA<AiocadCoreException>()));
+      expect(all('constraint'), hasLength(n));
+      d.escape();
+      d.submit('gcfix');
+      d.submit('Object');
+      pick(ln, 50, 0);
+      expect(last(), [Anchor(ln)]);
+      // With objects selected, a command adds its constraint at once.
+      final other = s.edit('line', () {
+        final id = doc.createEntity('line');
+        doc.setPoint(id, 'start', const Point2(0, -50));
+        doc.setPoint(id, 'end', const Point2(40, -90));
+        return id;
+      });
+      s.selection = [ln, other];
+      d.submit('gcperp');
+      expect(d.tool, isNull);
+      expect(doc.getString(all('constraint').last, 'kind'), 'perpendicular');
+      expect(toolAliases.values.toSet(), containsAll(ruleOfTool.keys));
+    });
+
     test('measure distance, angle, area by points and by object', () {
       d.submit('mea');
       final m = d.tool as MeasureTool;
@@ -769,6 +1273,29 @@ void main() {
       again.point(Point2.zero);
       await again.pending;
       expect(message, 'There is already a block called Chair');
+      // Constraints can't go into a block: it asks first.
+      s.selection = [
+        s.edit('constrain', () {
+          final id = doc.createEntity('line');
+          final c = doc.createEntity('constraint');
+          doc.setString(c, 'kind', 'horizontal');
+          doc.setAnchors(c, 'anchors', [Anchor(id)]);
+          return id;
+        }),
+      ];
+      host
+        ..nextName = 'Bench'
+        ..loseRules = false;
+      await (MakeBlockTool(host)..point(Point2.zero)).pending;
+      expect(host.askedLost, 1);
+      expect(all('constraint'), hasLength(1));
+      expect(all('block'), hasLength(1));
+      host.loseRules = true;
+      await (MakeBlockTool(host)..point(Point2.zero)).pending;
+      expect(all('constraint'), isEmpty);
+      expect(all('block'), hasLength(2));
+      s.undo();
+      s.undo();
       s.selection = [doc.list('wall').single];
       expect(() => MakeBlockTool(host).point(Point2.zero), throwsA(isA<StateError>()));
       s.undo();

@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/units.dart';
+import 'constraint_ui.dart';
 import 'draft_controller.dart';
 import 'overlay.dart';
 import 'tools.dart';
@@ -58,6 +59,7 @@ class _DraftViewportState extends State<DraftViewport> {
   int? _touch;
   Offset? _touchDownAt;
   bool _touchDragging = false;
+  Offset? _dragFrom; // where a mouse press placed the first point of a tool that takes drags
   bool _touchMoved = false;
   Timer? _longPress;
 
@@ -74,6 +76,7 @@ class _DraftViewportState extends State<DraftViewport> {
       if (e.buttons != kPrimaryButton) return;
       if (d.placesPoints) {
         d.click(e.localPosition);
+        _dragFrom = d.tool?.drags ?? false ? e.localPosition : null;
       } else {
         _mouseDownAt = e.localPosition;
         _mouseDragging = d.beginDrag(e.localPosition);
@@ -132,6 +135,10 @@ class _DraftViewportState extends State<DraftViewport> {
 
   void _up(PointerUpEvent e) {
     if (e.kind == PointerDeviceKind.mouse) {
+      if (_dragFrom case final from?) {
+        _dragFrom = null;
+        if ((d.tool?.drags ?? false) && (e.localPosition - from).distance > 10) d.click(e.localPosition);
+      }
       if (_mouseDragging) {
         _mouseDragging = false;
         // A press on nothing that didn't move: a click there (clears the selection).
@@ -272,9 +279,56 @@ class _CommandBarState extends State<CommandBar> {
   DraftController get d => widget.draft;
   TextEditingController get _text => widget.text;
 
+  DraftTool? _seen;
+
+  @override
+  void initState() {
+    super.initState();
+    d.addListener(_onTool);
+  }
+
+  @override
+  void didUpdateWidget(CommandBar old) {
+    super.didUpdateWidget(old);
+    if (old.draft == widget.draft) return;
+    old.draft.removeListener(_onTool);
+    d.addListener(_onTool);
+    _onTool();
+  }
+
+  @override
+  void dispose() {
+    d.removeListener(_onTool);
+    super.dispose();
+  }
+
+  /// A tool that takes a text starts with its present value in the field, selected.
+  void _onTool() {
+    final t = d.tool;
+    if (t == _seen) return;
+    final before = _seen?.initialText;
+    _seen = t;
+    final initial = t?.initialText;
+    if (initial != null) {
+      _text.value = TextEditingValue(
+        text: initial,
+        selection: TextSelection(baseOffset: 0, extentOffset: initial.length),
+      );
+      if (!widget.compact || t!.focus) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || d.tool != t) return;
+          widget.focus.requestFocus();
+          _text.selection = TextSelection(baseOffset: 0, extentOffset: _text.text.length);
+        });
+      }
+    } else if (before != null) {
+      _text.clear();
+    }
+  }
+
   void _submit(String value) {
     if (d.submit(value)) {
-      _text.clear();
+      if (d.tool?.initialText == null) _text.clear();
     } else {
       // Kept for correcting, selected so that typing something else replaces it.
       WidgetsBinding.instance.addPostFrameCallback(
@@ -289,12 +343,15 @@ class _CommandBarState extends State<CommandBar> {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     return ListenableBuilder(
-      listenable: d,
+      listenable: Listenable.merge([d, d.host.session]), // the selection's constraints
       builder: (context, _) {
         final tool = d.tool;
-        final message = d.message;
+        final message = d.message ?? d.notice;
+        final rule = d.selectedRule;
+        final constrain =
+            rule != null || d.suggestions.isNotEmpty || d.dimensions.isNotEmpty || d.selectedDimension != null;
         final at = d.effective;
-        final showField = !widget.compact || _keyboard;
+        final showField = !widget.compact || _keyboard || tool?.initialText != null;
         return Material(
           color: theme.colorScheme.surfaceContainer,
           child: Padding(
@@ -305,24 +362,36 @@ class _CommandBarState extends State<CommandBar> {
               children: [
                 if (tool?.info case final info?)
                   SelectableText(info, key: const Key('toolResult'), style: theme.textTheme.titleSmall),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        message ?? (tool == null ? l.promptCommand : '${tool.name}: ${tool.prompt}'),
-                        key: const Key('prompt'),
-                        style: message != null ? TextStyle(color: theme.colorScheme.error) : null,
-                        overflow: TextOverflow.ellipsis,
+                // At least as tall as its chips and buttons: were it to grow with them, the drawing would
+                // shift under the pointer between two clicks.
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  child: LayoutBuilder(
+                    builder: (context, box) => Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          message ??
+                              (tool != null
+                                  ? '${tool.name}: ${tool.prompt}'
+                                  : rule != null
+                                  ? l.promptRule(ruleLabel(l, d.host.session.document.getString(rule, 'kind')))
+                                  : l.promptCommand),
+                          key: const Key('prompt'),
+                          style: d.message != null ? TextStyle(color: theme.colorScheme.error) : null,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                    // Options scroll sideways when they don't fit (the Wall tool has six).
-                    if (tool?.options case final options? when options.isNotEmpty)
-                      Flexible(
-                        flex: 2,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
+                      if (constrain)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: box.maxWidth * 0.75),
+                          child: ConstrainBar(key: const Key('constrainBar'), draft: d),
+                        ),
+                      // Options scroll sideways when they don't fit (the Wall tool has six).
+                      if (tool?.options case final options? when options.isNotEmpty)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: math.max(0, box.maxWidth - 80) * 0.6),
+                          child: ChipRow(
                             children: [
                               for (final o in options)
                                 Padding(
@@ -337,24 +406,25 @@ class _CommandBarState extends State<CommandBar> {
                             ],
                           ),
                         ),
-                      ),
-                    if (tool != null) ...[
-                      IconButton(
-                        key: const Key('finishTool'),
-                        tooltip: l.finishTool,
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.check),
-                        onPressed: d.enter,
-                      ),
-                      IconButton(
-                        key: const Key('cancelTool'),
-                        tooltip: l.cancelTool,
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.close),
-                        onPressed: d.escape,
-                      ),
+                      if (tool != null) ...[
+                        IconButton(
+                          key: const Key('finishTool'),
+                          tooltip: l.finishTool,
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.check),
+                          onPressed: d.enter,
+                        ),
+                        IconButton(
+                          key: const Key('cancelTool'),
+                          tooltip: l.cancelTool,
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.close),
+                          onPressed: d.escape,
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
+                  ),
                 ),
                 // In a narrow column (a small window, or beside the 3D preview) the field keeps at
                 // least 120 px: the cursor readout goes first, then the toggles scroll sideways.
@@ -388,6 +458,13 @@ class _CommandBarState extends State<CommandBar> {
                         tooltip: l.gridSnapToggle,
                         on: d.gridSnap,
                         onChanged: (v) => d.toggle(gridSnap: v),
+                      ),
+                      _Toggle(
+                        keyName: 'autoRules',
+                        icon: Icons.add_link,
+                        tooltip: l.autoToggle,
+                        on: d.auto,
+                        onChanged: (v) => d.toggle(auto: v),
                       ),
                     ];
                     final fixed = (widget.compact ? 48.0 : 0.0) + toggles.length * 40.0;
@@ -518,6 +595,52 @@ List<ToolEntry> annotateTools(AppLocalizations l) => [
   (kind: DraftToolKind.dimDiameter, icon: Icons.blur_circular, label: l.toolDimDiameter, tip: l.toolDimDiameterTip),
 ];
 
+/// A tool's icon: constraints have symbols of their own.
+Widget toolIcon(ToolEntry t) => switch (ruleOfTool[t.kind]) {
+  final rule? => RuleSymbol(rule, size: 24),
+  null => Icon(t.icon),
+};
+
+/// The Constrain tools: geometric constraints and driving dimensions.
+List<ToolEntry> constrainTools(AppLocalizations l) => [
+  for (final (kind, command) in const [
+    (DraftToolKind.ruleCoincident, 'GCCOINCIDENT, GCC'),
+    (DraftToolKind.rulePointOnCurve, 'GCONCURVE, GCON'),
+    (DraftToolKind.ruleMidpoint, 'GCMIDPOINT, GCMID'),
+    (DraftToolKind.ruleHorizontal, 'GCHORIZONTAL, GCH'),
+    (DraftToolKind.ruleVertical, 'GCVERTICAL, GCV'),
+    (DraftToolKind.ruleParallel, 'GCPARALLEL, GCPAR'),
+    (DraftToolKind.rulePerpendicular, 'GCPERPENDICULAR, GCPERP'),
+    (DraftToolKind.ruleTangent, 'GCTANGENT, GCTAN'),
+    (DraftToolKind.ruleEqual, 'GCEQUAL, GCEQ'),
+    (DraftToolKind.ruleConcentric, 'GCCONCENTRIC, GCCON'),
+    (DraftToolKind.ruleSymmetric, 'GCSYMMETRIC, GCSYM'),
+    (DraftToolKind.ruleFixed, 'GCFIX, GCF'),
+  ])
+    (
+      kind: kind,
+      icon: Icons.link,
+      label: ruleLabel(l, ruleOfTool[kind]!),
+      tip: l.toolRuleTip(ruleLabel(l, ruleOfTool[kind]!), command),
+    ),
+  (
+    kind: DraftToolKind.autoConstrain,
+    icon: Icons.auto_fix_high,
+    label: l.toolAutoConstrain,
+    tip: l.toolAutoConstrainTip,
+  ),
+  (kind: DraftToolKind.driveLinear, icon: Icons.space_bar, label: l.toolDriveLinear, tip: l.toolDriveLinearTip),
+  (kind: DraftToolKind.driveAligned, icon: Icons.call_made, label: l.toolDriveAligned, tip: l.toolDriveAlignedTip),
+  (kind: DraftToolKind.driveAngular, icon: Icons.square_foot, label: l.toolDriveAngular, tip: l.toolDriveAngularTip),
+  (kind: DraftToolKind.driveRadius, icon: Icons.adjust, label: l.toolDriveRadius, tip: l.toolDriveRadiusTip),
+  (
+    kind: DraftToolKind.driveDiameter,
+    icon: Icons.blur_circular,
+    label: l.toolDriveDiameter,
+    tip: l.toolDriveDiameterTip,
+  ),
+];
+
 /// The Measure tool.
 List<ToolEntry> measureTools(AppLocalizations l) => [
   (kind: DraftToolKind.measure, icon: Icons.straighten, label: l.toolMeasure, tip: l.toolMeasureTip),
@@ -529,6 +652,7 @@ List<(String, List<ToolEntry>)> toolGroups(AppLocalizations l) => [
   (l.groupModify, modifyTools(l)),
   (l.groupAnnotate, annotateTools(l)),
   (l.groupMeasure, measureTools(l)),
+  (l.groupConstrain, constrainTools(l)),
 ];
 
 /// Plan mode's Build tools (M3).
@@ -602,6 +726,14 @@ List<ToolEntry> modifyTools(AppLocalizations l) => [
   (kind: DraftToolKind.trim, icon: Icons.content_cut, label: l.toolTrim, tip: l.toolTrimTip),
   (kind: DraftToolKind.extend, icon: Icons.east, label: l.toolExtend, tip: l.toolExtendTip),
   (kind: DraftToolKind.fillet, icon: Icons.rounded_corner, label: l.toolFillet, tip: l.toolFilletTip),
+  (kind: DraftToolKind.explode, icon: Icons.call_split, label: l.toolExplode, tip: l.toolExplodeTip),
+  (kind: DraftToolKind.addVertex, icon: Icons.add_location_alt_outlined, label: l.toolAddVertex, tip: l.toolAddVertexTip),
+  (
+    kind: DraftToolKind.removeVertex,
+    icon: Icons.wrong_location_outlined,
+    label: l.toolRemoveVertex,
+    tip: l.toolRemoveVertexTip,
+  ),
   (kind: DraftToolKind.erase, icon: Icons.delete_outline, label: l.toolErase, tip: l.toolEraseTip),
 ];
 
@@ -649,7 +781,8 @@ KeyEventResult draftKey(DraftController d, KeyEvent e, FocusNode commandField, T
     commandField.requestFocus();
     // After the field has its input connection, or the platform's state would replace ours.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final t = text.text + ch;
+      // What a tool filled in is replaced, as the selected text it is.
+      final t = (text.text == d.tool?.initialText ? '' : text.text) + ch;
       text.value = TextEditingValue(
         text: t,
         selection: TextSelection.collapsed(offset: t.length),

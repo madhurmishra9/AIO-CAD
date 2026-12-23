@@ -601,7 +601,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get toolExtendTip => 'Extend (EX): pick the ends to lengthen';
 
   @override
-  String get toolFilletTip => 'Fillet (F): round or join two objects';
+  String get toolFilletTip => 'Fillet (F): round or join two objects, or a corner of a polyline';
 
   @override
   String get promptSelectObjects => 'Select objects, then press Enter:';
@@ -718,7 +718,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String propHatchLoops(int n) {
-    return '$n boundary loops';
+    String _temp0 = intl.Intl.pluralLogic(n, locale: localeName, other: '$n boundary loops', one: '1 boundary loop');
+    return '$_temp0';
   }
 
   @override
@@ -1723,6 +1724,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pdfCurrentView => 'The current view';
 
   @override
+  String get pdfWindow => 'The picked window';
+
+  @override
+  String get pdfPickWindow => 'Pick a window…';
+
+  @override
+  String get toolPrintWindow => 'Window to print';
+
+  @override
   String get pdfMonochrome => 'Black and grey (monochrome)';
 
   @override
@@ -1743,5 +1753,387 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String pdfExported(String scale) {
     return 'PDF exported at $scale';
+  }
+
+  @override
+  String get ruleCoincident => 'Coincident';
+
+  @override
+  String get rulePointOnCurve => 'Point on curve';
+
+  @override
+  String get ruleMidpoint => 'Midpoint';
+
+  @override
+  String get ruleHorizontal => 'Horizontal';
+
+  @override
+  String get ruleVertical => 'Vertical';
+
+  @override
+  String get ruleParallel => 'Parallel';
+
+  @override
+  String get rulePerpendicular => 'Perpendicular';
+
+  @override
+  String get ruleTangent => 'Tangent';
+
+  @override
+  String get ruleEqual => 'Equal';
+
+  @override
+  String get ruleConcentric => 'Concentric';
+
+  @override
+  String get ruleSymmetric => 'Symmetric';
+
+  @override
+  String get ruleFixed => 'Fixed';
+
+  @override
+  String get typeConstraint => 'Constraint';
+
+  @override
+  String get constraintsList => 'Constraints';
+
+  @override
+  String get opConstrain => 'Add constraint';
+
+  @override
+  String get delete => 'Delete';
+
+  @override
+  String get ruleSelectObjects => 'Select objects';
+
+  @override
+  String promptRule(String kind) {
+    return 'Constraint: $kind';
+  }
+
+  @override
+  String ruleObject(String type, int id) {
+    return '$type #$id';
+  }
+
+  @override
+  String ruleOn(String kind, String objects) {
+    return '$kind: $objects';
+  }
+
+  @override
+  String ruleGroup(int n) {
+    return '$n constraints here';
+  }
+
+  @override
+  String get dragHeld => 'Its constraints hold it where it is.';
+
+  @override
+  String get autoToggle => 'Constrain while drawing: snapped ends stay together, straight lines stay straight';
+
+  @override
+  String get toolAutoConstrain => 'Constrain automatically';
+
+  @override
+  String get toolAutoConstrainTip =>
+      'Constrain automatically (AUTOCONSTRAIN, GCAUTO): find what a selection nearly keeps';
+
+  @override
+  String get opPlanDimension => 'Set length';
+
+  @override
+  String get planDimLength => 'Set length';
+
+  @override
+  String get planDimWidth => 'Set opening width';
+
+  @override
+  String get planDimThickness => 'Set wall thickness';
+
+  @override
+  String get planDimMoves => 'Which end moves';
+
+  @override
+  String get planDimLeft => 'Left';
+
+  @override
+  String get planDimRight => 'Right';
+
+  @override
+  String get planDimBottom => 'Bottom';
+
+  @override
+  String get planDimTop => 'Top';
+
+  @override
+  String get planDimWallHint =>
+      'The wall at that end moves, and the walls joined to it get longer or shorter. Doors and windows keep their distance from the nearer corner.';
+
+  @override
+  String get planDimOpeningHint => 'The door or window moves along its wall.';
+
+  @override
+  String get planDimWidthHint => 'The other side of the door or window stays where it is.';
+
+  @override
+  String get planDimThicknessHint => 'The wall\'s thickness changes.';
+
+  @override
+  String get planDimensionFixed => 'This length can\'t be typed: no single wall sets it';
+
+  @override
+  String hatchFollows(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Follows $count objects',
+      one: 'Follows 1 object',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hatchOpen => 'The hatch\'s boundary is open, so it keeps its last shape';
+
+  @override
+  String get hatchDetach => 'Detach from boundary';
+
+  @override
+  String get promptAutoConstrain => 'Choose what to add';
+
+  @override
+  String get toolExplode => 'Explode';
+
+  @override
+  String get toolExplodeTip => 'Explode (X): polylines into lines and arcs, blocks into their objects';
+
+  @override
+  String get toolAddVertex => 'Add corner';
+
+  @override
+  String get toolAddVertexTip => 'Add corner (AV): click a polyline where the corner goes';
+
+  @override
+  String get toolRemoveVertex => 'Remove corner';
+
+  @override
+  String get toolRemoveVertexTip => 'Remove corner (RV): click a polyline near the corner';
+
+  @override
+  String get promptAddVertex => 'Click a polyline where the new corner goes';
+
+  @override
+  String get promptRemoveVertex => 'Click a polyline near the corner to remove';
+
+  @override
+  String get draftPickPolyline => 'Pick a polyline';
+
+  @override
+  String get draftNothingToExplode => 'Only polylines and blocks can be exploded';
+
+  @override
+  String get autoRulesTitle => 'Constrain automatically';
+
+  @override
+  String get autoRulesDistance => 'Ends touch within';
+
+  @override
+  String get autoRulesAngle => 'Directions match within';
+
+  @override
+  String get autoRulesNone => 'Nothing to add: the selection isn\'t close to any constraint it doesn\'t have yet.';
+
+  @override
+  String autoRulesAdd(int n) {
+    String _temp0 = intl.Intl.pluralLogic(n, locale: localeName, other: 'Add $n', one: 'Add 1', zero: 'Add');
+    return '$_temp0';
+  }
+
+  @override
+  String get autoRulesMoves => 'Adding them moves the geometry a little, so that they hold exactly.';
+
+  @override
+  String get lostRulesTitle => 'Remove constraints?';
+
+  @override
+  String lostRulesMessage(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other:
+          '$n constraints are on these objects. Objects in a block can\'t have constraints, so they will be removed.',
+      one: '1 constraint is on these objects. Objects in a block can\'t have constraints, so it will be removed.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get lostRulesAction => 'Remove and make block';
+
+  @override
+  String rulesRemoved(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n constraints removed',
+      one: '1 constraint removed',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String rulesDof(int n) {
+    return 'DOF $n';
+  }
+
+  @override
+  String rulesDofTip(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n degrees of freedom left',
+      one: '1 degree of freedom left',
+    );
+    return '$_temp0. Tap to select what can still move.';
+  }
+
+  @override
+  String get rulesFull => 'Fully constrained';
+
+  @override
+  String get rulesFullTip => 'Nothing that has constraints can move.';
+
+  @override
+  String get rulesConflict => 'Conflict';
+
+  @override
+  String get rulesConflictTip => 'Some geometry doesn\'t fit its constraints. Tap to select it.';
+
+  @override
+  String get rulesTooLarge => 'Too large to check';
+
+  @override
+  String get rulesTooLargeTip => 'Some geometry joined by constraints is too large to analyse.';
+
+  @override
+  String get rulesShow => 'Show constraints';
+
+  @override
+  String get rulesHide => 'Hide constraints';
+
+  @override
+  String get groupConstrain => 'Constrain';
+
+  @override
+  String toolRuleTip(String kind, String command) {
+    return '$kind ($command)';
+  }
+
+  @override
+  String get promptRulePoint => 'Pick an end, middle or centre:';
+
+  @override
+  String get promptRulePoint2 => 'Pick the second point:';
+
+  @override
+  String get promptRuleLine => 'Pick a line:';
+
+  @override
+  String get promptRuleLine2 => 'Pick the second line:';
+
+  @override
+  String get promptRuleAxis => 'Pick the line of symmetry:';
+
+  @override
+  String get promptRuleRound => 'Pick a circle, arc or ellipse:';
+
+  @override
+  String get promptRuleRound2 => 'Pick the second one:';
+
+  @override
+  String get promptRuleCurve => 'Pick a line, circle, arc or ellipse:';
+
+  @override
+  String get promptRuleCurve2 => 'Pick the second one:';
+
+  @override
+  String get optionTwoPoints => 'Two points';
+
+  @override
+  String get draftPickObject => 'Pick an object in the drawing';
+
+  @override
+  String get draftPickRound => 'Pick a circle, arc or ellipse';
+
+  @override
+  String get draftPickAnother => 'That is picked already: pick another';
+
+  @override
+  String get toolDimSize => 'Dimension size';
+
+  @override
+  String get toolDriveLinear => 'Linear';
+
+  @override
+  String get toolDriveAligned => 'Length';
+
+  @override
+  String get toolDriveAngular => 'Angle';
+
+  @override
+  String get toolDriveRadius => 'Radius';
+
+  @override
+  String get toolDriveDiameter => 'Diameter';
+
+  @override
+  String get toolDriveLinearTip => 'Keep a horizontal or vertical distance (DCLINEAR, DCL)';
+
+  @override
+  String get toolDriveAlignedTip => 'Keep a length or distance (DCALIGNED, DCA)';
+
+  @override
+  String get toolDriveAngularTip => 'Keep an angle (DCANGULAR, DCAN)';
+
+  @override
+  String get toolDriveRadiusTip => 'Keep a radius (DCRADIUS, DCR)';
+
+  @override
+  String get toolDriveDiameterTip => 'Keep a diameter (DCDIAMETER, DCD)';
+
+  @override
+  String get promptDimSizeReference => 'Type a size to change the drawing, or press Enter to only measure it:';
+
+  @override
+  String get promptDimSizeDriving => 'Type the size to keep, or press Enter to leave it:';
+
+  @override
+  String get optionReference => 'Only measure';
+
+  @override
+  String get optionDrive => 'Keep this size';
+
+  @override
+  String get opDimSize => 'Set dimension size';
+
+  @override
+  String get dimNeedsObjects => 'Pick ends, middles or centres of objects: this dimension moves them';
+
+  @override
+  String get dimSetSize => 'Set size';
+
+  @override
+  String get propDriving => 'Keeps its size';
+
+  @override
+  String get propDrivingHint => 'The drawing follows this dimension';
+
+  @override
+  String get propDimSize => 'Size';
+
+  @override
+  String ruleDriving(String text) {
+    return 'Dimension $text';
   }
 }

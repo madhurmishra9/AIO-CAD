@@ -218,6 +218,12 @@ PdfLayout layoutFor(const PdfOptions& o, const Box2& extents, bool table) {
     lo = m.min;
   }
   l.model = {lo, lo + size};
+  l.clip = l.area;
+  if (o.clip && o.window) {
+    const Vec2 a = l.area.min + (m.min - lo) / l.scale, b = l.area.min + (m.max - lo) / l.scale;
+    l.clip = {{std::max(a.x, l.area.min.x), std::max(a.y, l.area.min.y)},
+              {std::min(b.x, l.area.max.x), std::min(b.y, l.area.max.y)}};
+  }
   return l;
 }
 
@@ -253,6 +259,12 @@ std::vector<double> dashOf(uint8_t lineType, double ltscale, double scale) {
   return out;
 }
 
+// Light lines (made for a dark screen) print black.
+uint32_t lineColour(uint32_t rgba, bool monochrome) {
+  const uint32_t c = rgba >> 8;
+  return monochrome || luminance(c) > 0.8 ? 0 : c;
+}
+
 void addDrawing(Page& pg, const Drawing& dr, const PdfOptions& o) {
   const Mapper map{pg.layout};
   for (const auto& item : dr.items) {
@@ -263,6 +275,7 @@ void addDrawing(Page& pg, const Drawing& dr, const PdfOptions& o) {
         fp.clipped = true;
         const uint32_t c = overWhite(part.style.rgba);
         fp.rgb = o.monochrome ? grey(std::min(luminance(c), 0.92)) : c;
+        if (part.wide) fp.rgb = lineColour(part.style.rgba, o.monochrome);
         for (const auto& poly : part.fills) {
           for (const auto& ring : poly) {
             Path p;
@@ -272,11 +285,11 @@ void addDrawing(Page& pg, const Drawing& dr, const PdfOptions& o) {
         }
         pg.paths.push_back(std::move(fp));
       }
-      if (!part.strokes.empty()) {
+      // The dashes of a wide line are areas already.
+      if (!part.strokes.empty() && !(part.wide && part.style.lineType != 0)) {
         PagePath sp;
         sp.clipped = true;
-        const uint32_t c = part.style.rgba >> 8;
-        sp.rgb = o.monochrome || luminance(c) > 0.8 ? 0 : c;
+        sp.rgb = lineColour(part.style.rgba, o.monochrome);
         sp.width = std::max(kMinWidth, double(part.style.weight));
         sp.dash = dashOf(part.style.lineType, dr.ltscale, pg.layout.scale);
         for (const auto& s : part.strokes) {
@@ -491,7 +504,7 @@ std::string contents(const Page& pg) {
     }
     s += p.fill ? "f*\n" : "S\n";
   };
-  const Box2& a = pg.layout.area;
+  const Box2& a = pg.layout.empty ? pg.layout.area : pg.layout.clip;
   s += "q " + num(a.min.x) + " " + num(a.min.y) + " " + num(a.max.x - a.min.x) + " " + num(a.max.y - a.min.y) +
        " re W n\n";
   for (const auto& p : pg.paths) {
@@ -659,7 +672,7 @@ std::vector<uint8_t> rasterize(const Page& pg, int widthPx) {
   const double k = widthPx / pg.layout.width;
   const int h = std::max(1, int(std::lround(pg.layout.height * k)));
   Raster r(widthPx, h, k, pg.layout.height);
-  const Box2& a = pg.layout.area;
+  const Box2& a = pg.layout.empty ? pg.layout.area : pg.layout.clip;
   const Box2 clip{r.at({a.min.x, a.max.y}), r.at({a.max.x, a.min.y})};
   for (const auto& p : pg.paths) {
     const float c[3] = {((p.rgb >> 16) & 0xFF) / 255.0f, ((p.rgb >> 8) & 0xFF) / 255.0f, (p.rgb & 0xFF) / 255.0f};
@@ -758,6 +771,7 @@ PdfOptions pdfOptionsFromJson(const std::string& text) {
       }
       o.window = b;
     }
+    if (j.contains("clip")) o.clip = j.at("clip").get<bool>();
     if (j.contains("centre")) o.centre = j.at("centre").get<bool>();
     if (j.contains("monochrome")) o.monochrome = j.at("monochrome").get<bool>();
     if (j.contains("title")) o.title = j.at("title").get<std::string>();

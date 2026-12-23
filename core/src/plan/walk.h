@@ -3,6 +3,7 @@
 // plain openings let it through; windows, walls and columns don't. Furniture doesn't block.
 #pragma once
 
+#include <utility>
 #include <vector>
 
 #include "plan/plan.h"

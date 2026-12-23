@@ -3,10 +3,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <compare>
 #include <cstdint>
 #include <map>
 #include <numeric>
 #include <unordered_map>
+#include <utility>
 
 #include "error.h"
 
@@ -16,6 +18,7 @@ namespace {
 
 struct Seg {
   Vec2 a, b;
+  size_t curve = 0;
 };
 
 // Uniform grid over the segments' box: each cell lists the segments passing through it.
@@ -165,17 +168,104 @@ bool insideLoop(const std::vector<Vec2>& loop, Vec2 p) {
   return in;
 }
 
+bool inside(const Region& r, Vec2 p) {
+  for (size_t i = 0; i < r.loops.size(); ++i) {
+    if (insideLoop(r.loops[i], p) != (i == 0)) return false;
+  }
+  return !r.loops.empty();
+}
+
+namespace {
+
+// A loop whose edge i comes from curve `source[i]`, with the curves themselves in place of their
+// tessellation.
+Polyline exactLoop(const std::vector<Vec2>& loop, const std::vector<size_t>& source, const std::vector<Curve>& curves,
+                   double reach) {
+  const size_t n = loop.size();
+  Polyline out;
+  out.closed = true;
+  const auto round = [&](size_t c) -> std::optional<Circle> {
+    if (const auto* k = std::get_if<Circle>(&curves[c])) return *k;
+    if (const auto* k = std::get_if<Arc>(&curves[c])) return Circle{k->c, k->r};
+    return std::nullopt;
+  };
+  size_t first = 0;  // where one curve ends and another starts
+  while (first < n && source[first] == source[(first + n - 1) % n]) ++first;
+  if (first == n) {  // one curve all round
+    if (const auto c = round(source[0])) {
+      const double bulge = signedArea(loop) > 0 ? 1 : -1;
+      out.vertices = {{c->c + Vec2{c->r, 0}, bulge}, {c->c - Vec2{c->r, 0}, bulge}};
+    } else {
+      for (const Vec2 p : loop) out.vertices.push_back({p, 0});
+    }
+    return out;
+  }
+  std::vector<std::pair<size_t, size_t>> runs;  // first edge, count
+  for (size_t k = 0; k < n; ++k) {
+    const size_t i = (first + k) % n;
+    if (k == 0 || source[i] != source[(i + n - 1) % n]) runs.push_back({i, 0});
+    ++runs.back().second;
+  }
+  // The corner at the start of each run, where the two curves really meet.
+  std::vector<Vec2> corner;
+  for (size_t r = 0; r < runs.size(); ++r) {
+    const Vec2 at = loop[runs[r].first];
+    const size_t a = source[runs[(r + runs.size() - 1) % runs.size()].first], b = source[runs[r].first];
+    Vec2 best = at;
+    double d = reach;
+    for (const Hit& h : intersect(curves[a], curves[b])) {
+      if (dist(h.point, at) <= d) best = h.point, d = dist(h.point, at);
+    }
+    corner.push_back(best);
+  }
+  for (size_t r = 0; r < runs.size(); ++r) {
+    const auto [from, count] = runs[r];
+    const Vec2 a = corner[r], b = corner[(r + 1) % runs.size()];
+    const size_t c = source[from];
+    if (const auto k = round(c)) {
+      // The way round is the way its tessellation goes.
+      double turn = 0;
+      for (size_t i = 0; i < count; ++i) turn += cross(loop[(from + i) % n] - k->c, loop[(from + i + 1) % n] - k->c);
+      const double a0 = angleOf(a - k->c), a1 = angleOf(b - k->c);
+      const double angle = turn > 0 ? sweep(a0, a1) : -sweep(a1, a0);
+      // A run too short to have a direction of its own is a straight step.
+      if (dist(a, b) <= reach && count < 3) {
+        out.vertices.push_back({a, 0});
+      } else if (std::fabs(angle) > kPi) {  // in two: a bulge has no value for a whole turn
+        out.vertices.push_back({a, std::tan(angle / 8)});
+        out.vertices.push_back({k->c + polar(a0 + angle / 2, k->r), std::tan(angle / 8)});
+      } else {
+        out.vertices.push_back({a, std::tan(angle / 4)});
+      }
+      continue;
+    }
+    out.vertices.push_back({a, 0});
+    if (std::holds_alternative<Line>(curves[c])) continue;
+    for (size_t i = 1; i < count; ++i) out.vertices.push_back({loop[(from + i) % n], 0});
+  }
+  return out;
+}
+
+}  // namespace
+
 std::optional<std::vector<std::vector<Vec2>>> regionAt(const std::vector<Curve>& curves, Vec2 pick, double tolerance,
                                                       const RegionLimits& limits) {
+  auto r = findRegion(curves, pick, tolerance, limits);
+  if (!r) return std::nullopt;
+  return std::move(r->loops);
+}
+
+std::optional<Region> findRegion(const std::vector<Curve>& curves, Vec2 pick, double tolerance,
+                                 const RegionLimits& limits) {
   // 1. The curves as segments.
   std::vector<Seg> segs;
   Box2 box;
-  for (const auto& c : curves) {
-    Box2 cb;
+  for (size_t ci = 0; ci < curves.size(); ++ci) {
+    const auto& c = curves[ci];
     const auto pts = tessellate(c, std::max(tolerance, 1e-9), limits.maxSegments + 1);
     for (size_t i = 0; i + 1 < pts.size(); ++i) {
       if (pts[i] == pts[i + 1]) continue;
-      segs.push_back({pts[i], pts[i + 1]});
+      segs.push_back({pts[i], pts[i + 1], ci});
       box.add(pts[i]);
       box.add(pts[i + 1]);
     }
@@ -221,22 +311,31 @@ std::optional<std::vector<std::vector<Vec2>>> regionAt(const std::vector<Curve>&
 
   // 3. The graph: nodes, and edges without repeats or dangling ends.
   Nodes nodes(gap);
-  std::vector<std::pair<int, int>> edges;
+  struct Edge {
+    int u, v;
+    size_t curve;
+    auto operator<=>(const Edge&) const = default;
+  };
+  std::vector<Edge> edges;
   for (size_t i = 0; i < segs.size(); ++i) {
     auto& c = cuts[i];
     std::sort(c.begin(), c.end());
     int prev = nodes.at(segs[i].a);
     for (size_t k = 1; k < c.size(); ++k) {
       const int n = k + 1 == c.size() ? nodes.at(segs[i].b) : nodes.at(segs[i].a + (segs[i].b - segs[i].a) * c[k]);
-      if (n != prev) edges.emplace_back(std::min(prev, n), std::max(prev, n));
+      if (n != prev) edges.push_back({std::min(prev, n), std::max(prev, n), segs[i].curve});
       prev = n;
     }
   }
   std::sort(edges.begin(), edges.end());
-  edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
+  const auto same = [](const Edge& a, const Edge& b) { return a.u == b.u && a.v == b.v; };
+  edges.erase(std::unique(edges.begin(), edges.end(), same), edges.end());
+  const auto curveOf = [&](int a, int b) {
+    return std::lower_bound(edges.begin(), edges.end(), Edge{std::min(a, b), std::max(a, b), 0})->curve;
+  };
   const auto& pts = nodes.points;
   std::vector<std::vector<int>> adj(pts.size());
-  for (const auto& [u, v] : edges) {
+  for (const auto& [u, v, curve] : edges) {
     adj[size_t(u)].push_back(v);
     adj[size_t(v)].push_back(u);
   }
@@ -273,6 +372,7 @@ std::optional<std::vector<std::vector<Vec2>>> regionAt(const std::vector<Curve>&
   // 4. Faces: each half-edge once, the face on its left (bounded faces counter-clockwise).
   struct Face {
     std::vector<Vec2> loop;
+    std::vector<int> nodes;
     double area;
     int component;
   };
@@ -286,6 +386,7 @@ std::optional<std::vector<std::vector<Vec2>>> regionAt(const std::vector<Curve>&
       while (!used[first[a] + ak]) {
         used[first[a] + ak] = 1;
         f.loop.push_back(pts[a]);
+        f.nodes.push_back(int(a));
         const size_t b = size_t(adj[a][ak]);
         const auto& nb = adj[b];
         const size_t back = size_t(std::find(nb.begin(), nb.end(), int(a)) - nb.begin());
@@ -314,12 +415,23 @@ std::optional<std::vector<std::vector<Vec2>>> regionAt(const std::vector<Curve>&
   for (const auto& [c, h] : hull) {
     if (insideLoop(outer->loop, h->loop.front()) && !insideLoop(h->loop, pick)) islands.push_back(h);
   }
-  std::vector<std::vector<Vec2>> out{withoutStraightRuns(outer->loop, gap)};
+  Region out;
+  const double reach = std::max(4 * tolerance, 2 * gap);
+  const auto add = [&](const Face& f) {
+    std::vector<size_t> source(f.nodes.size());
+    for (size_t i = 0; i < source.size(); ++i) source[i] = curveOf(f.nodes[i], f.nodes[(i + 1) % source.size()]);
+    out.loops.push_back(withoutStraightRuns(f.loop, gap));
+    out.exact.push_back(exactLoop(f.loop, source, curves, reach));
+    out.curves.insert(out.curves.end(), source.begin(), source.end());
+  };
+  add(*outer);
   for (const Face* h : islands) {
     bool nested = false;
     for (const Face* o : islands) nested = nested || (o != h && insideLoop(o->loop, h->loop.front()));
-    if (!nested) out.push_back(withoutStraightRuns(h->loop, gap));
+    if (!nested) add(*h);
   }
+  std::sort(out.curves.begin(), out.curves.end());
+  out.curves.erase(std::unique(out.curves.begin(), out.curves.end()), out.curves.end());
   return out;
 }
 

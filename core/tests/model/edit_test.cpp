@@ -203,7 +203,20 @@ TEST(Edit, ExtendOffsetFillet) {
   d.undo();
   EXPECT_FALSE(d.get(arc));
   expectPoint(pt(d, h, "start"), {0, 300});
-  EXPECT_THROW(edit::fillet(d, h, {50, 300}, pl, {0, 50}, 5), Error);  // polylines aren't filleted
+  EXPECT_THROW(edit::fillet(d, h, {50, 300}, pl, {0, 50}, 5), Error);  // a line with a polyline isn't
+
+  // An offset that comes apart: both parts, in one undo step.
+  d.begin("rooms");
+  const EntityId rooms = d.create("polyline");
+  d.set(rooms, "vertices", Points{{0, 0, 0}, {50, 0, 0}, {50, 20, 0}, {100, 20, 0}, {100, 0, 0}, {150, 0, 0},
+                                  {150, 50, 0}, {100, 50, 0}, {100, 30, 0}, {50, 30, 0}, {50, 50, 0}, {0, 50, 0}});
+  d.set(rooms, "closed", true);
+  d.commit();
+  const size_t before = d.list("polyline").size();
+  EXPECT_TRUE(d.get(edit::offset(d, rooms, 6, {25, 25})));
+  EXPECT_EQ(d.list("polyline").size(), before + 2);
+  d.undo();
+  EXPECT_EQ(d.list("polyline").size(), before);
 }
 
 TEST(Edit, LockedLayersRefuseEdits) {

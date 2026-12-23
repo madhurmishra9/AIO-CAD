@@ -2,13 +2,18 @@
 
 One offline-first CAD app for **3D parts**, **2D drafting (DXF)** and **floor plans**, for Android, iOS, macOS, Windows and Linux. It has a Flutter UI over a C++20 engine (Open CASCADE for geometry, Filament for rendering).
 
-**Status: Milestone 0 (feasibility).** The app is currently a single spike page that loads the engine, runs an OCCT kernel check and shows an orbitable cube rendered by Filament inside a Flutter `Texture` (Android and Linux).
+**Status: Milestone 4 of 8.** Working today:
+- **Draft:** 2D drawing with typed coordinates, snaps, units (mm to feet and inches), expressions and variables, dimensions, hatches, layers and blocks. Geometric constraints and driving dimensions.
+- **Plan:** walls, doors, windows, rooms with areas, furniture, automatic dimensions, and a 3D view you can walk through.
+- **Files:** `.aiocad` with crash recovery; DXF import and export; DWG import (export is experimental); PDF to scale.
+
+**Part** mode has only a test box until Milestone 5. No builds are released yet: CI builds the app for all five platforms, and [`docs/KNOWN_GAPS.md`](docs/KNOWN_GAPS.md) says what is missing or not yet tried on real devices.
 
 - Product brief: [`PROMPT.md`](PROMPT.md)
 - Decisions (stack, licensing, DWG): [`docs/DECISIONS.md`](docs/DECISIONS.md)
 - Architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - Known gaps: [`docs/KNOWN_GAPS.md`](docs/KNOWN_GAPS.md)
-- Current plan and demo: [`docs/plans/M0.md`](docs/plans/M0.md), [`docs/demos/M0.md`](docs/demos/M0.md)
+- Current plan and demo: [`docs/plans/M4.md`](docs/plans/M4.md), [`docs/demos/M4.md`](docs/demos/M4.md)
 - Build instructions: [`CLAUDE.md`](CLAUDE.md#build-commands-linux-host)
 
 ## Layout

@@ -274,6 +274,26 @@ class AiocadViewportController extends ChangeNotifier {
     }
   }
 
+  Map<int, int> _tints = const {};
+
+  /// Draws entities in other colours (0xRRGGBBAA by id; empty clears), until the next call.
+  void setTints(Map<int, int> tints) {
+    _tints = tints;
+    if (_vp == nullptr || _document == null) return;
+    final core = AiocadCore.instance!;
+    using((arena) {
+      final n = tints.length;
+      final ids = arena<Uint64>(n == 0 ? 1 : n);
+      final colours = arena<Uint32>(n == 0 ? 1 : n);
+      var i = 0;
+      tints.forEach((id, colour) {
+        ids[i] = id;
+        colours[i++] = colour;
+      });
+      core.check(core.raw.ac_viewport_set_tints(_vp, ids, colours, n));
+    });
+  }
+
   /// Highlights the entity under the pointer (0: none).
   void setHover(int id) {
     if (_vp == nullptr || _document == null) return;
@@ -357,6 +377,7 @@ class AiocadViewportController extends ChangeNotifier {
     final core = AiocadCore.instance!;
     final doc = _document;
     core.check(core.raw.ac_viewport_set_document(_vp, doc == null || doc.isDisposed ? nullptr : doc.handle));
+    if (_tints.isNotEmpty) setTints(_tints);
     if (_mode2d) _followView(); // framed once drawn
   }
 

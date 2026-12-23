@@ -2,11 +2,14 @@
 // DXF export (ADR-016): document entities through libdxfrw's writer, dxf_raw entities replayed
 // with new handles. Dimensions get an anonymous block with their graphics, as AutoCAD expects.
 #include <algorithm>
-#include <atomic>
+#include <cstdint>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <map>
+#include <random>
 #include <set>
 #include <system_error>
 #include <type_traits>
@@ -1298,8 +1301,10 @@ DxfReport exportWith(const doc::Document& d, const std::string& path, const std:
 #if defined(_WIN32)
   dir = asciiFolder(dir);
 #endif
-  static std::atomic<unsigned> counter{0};
-  const std::filesystem::path tmp = dir / ("aiocad-export-" + std::to_string(++counter) + ".tmp");
+  // The name is random: another copy of the app may be exporting to the same folder.
+  std::random_device random;
+  const uint64_t unique = uint64_t(random()) << 32 | random();
+  const std::filesystem::path tmp = dir / ("aiocad-export-" + std::to_string(unique) + ".tmp");
   struct Remove {
     std::filesystem::path p;
     ~Remove() {
@@ -1371,12 +1376,34 @@ DxfReport exportWith(const doc::Document& d, const std::string& path, const std:
 
 }  // namespace
 
+namespace {
+
+// Constraints stay behind: the file has the drawing as they left it.
+DxfReport noteRules(const doc::Document& d, DxfReport rep) {
+  size_t rules = 0, driving = 0;
+  for (const auto& e : d.snapshot()) {
+    rules += e.type == "constraint";
+    driving += e.type == "dimension" && flag(e, "driving");
+  }
+  if (rules) {
+    rep.notes.push_back(dxf::counted(rules, "constraint wasn't", "constraints weren't") +
+                        " written. The geometry is as they left it; save as .aiocad to keep them.");
+  }
+  if (driving) {
+    rep.notes.push_back(dxf::counted(driving, "driving dimension was written as an ordinary one",
+                                     "driving dimensions were written as ordinary ones") + ".");
+  }
+  return rep;
+}
+
+}  // namespace
+
 DxfReport exportDxf(const doc::Document& d, const std::string& path, const std::string& version) {
-  return exportWith<dxfRW>(d, path, version);
+  return noteRules(d, exportWith<dxfRW>(d, path, version));
 }
 
 DxfReport exportDwg(const doc::Document& d, const std::string& path, const std::string& version) {
-  return exportWith<dwgRW>(d, path, version);
+  return noteRules(d, exportWith<dwgRW>(d, path, version));
 }
 
 }  // namespace aiocad::io

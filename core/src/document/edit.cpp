@@ -7,6 +7,8 @@
 #include <map>
 #include <set>
 
+#include "document/attachments.h"
+#include "document/hatching.h"
 #include "document/geometry.h"
 #include "error.h"
 #include "geom2d/edit.h"
@@ -195,7 +197,10 @@ void transformEntity(Document& d, const Entity& e, const Affine& m) {
     put(d, e.id, e, "points", p);
     const double th = num("rotation") * kDegToRad;
     const double r = geom2d::angleOf(m.applyVector({std::cos(th), std::sin(th)}));
-    put(d, e.id, e, "rotation", std::fmod(geom2d::normAngle(r) * kRadToDeg, 180.0));  // a direction
+    double deg = std::fmod(geom2d::normAngle(r) * kRadToDeg, 180.0);  // a direction
+    // Exactly horizontal or vertical where rounding alone is in the way: only those can drive.
+    if (const double right = 90 * std::round(deg / 90); std::fabs(deg - right) < 1e-9) deg = std::fmod(right, 180.0);
+    put(d, e.id, e, "rotation", deg);
     return;
   }
   if (e.type == "insert") {
@@ -268,8 +273,13 @@ void transformEntity(Document& d, const Entity& e, const Affine& m) {
 
 EntityId copyEntity(Document& d, const Entity& e) {
   const EntityId id = d.create(e.type);
-  for (const auto& [k, v] : e.props) d.set(id, k, v);
-  for (const auto& [k, x] : e.exprs) d.setExpression(id, k, x);
+  for (const auto& [k, v] : e.props) {
+    // A copy isn't attached to what the original is (copyAttachments attaches it to copies).
+    if (k != "anchors" && k != "driving") d.set(id, k, v);
+  }
+  for (const auto& [k, x] : e.exprs) {
+    if (e.type != "dimension" || (k != "length" && k != "angle")) d.setExpression(id, k, x);
+  }
   return id;
 }
 
@@ -280,6 +290,23 @@ bool layerVisible(const Document& d, const Entity& e) {
   return !l || std::get<bool>(l->props.at("visible"));
 }
 
+// Constraints and dimensions on `old` move to what an edit left of it, which stays as it is.
+void settle(Document& d, const Entity& old, const std::vector<EntityId>& pieces) {
+  for (EntityId id : pieces) d.keepExact(id);
+  reattach(d, old, pieces);
+}
+
+// The ends of a and b that are in the same place.
+std::optional<std::pair<Anchor, Anchor>> touchingEnds(const Entity& a, const Entity& b) {
+  for (const char* i : {"start", "end"}) {
+    for (const char* j : {"start", "end"}) {
+      const auto p = anchorPoint(a, *parsePart(i)), q = anchorPoint(b, *parsePart(j));
+      if (p && q && geom2d::norm(*p - *q) < 1e-7) return std::pair{Anchor{a.id, i}, Anchor{b.id, j}};
+    }
+  }
+  return std::nullopt;
+}
+
 const Entity requireCurve(const Document& d, EntityId id) {
   Entity e = current(d, id);
   if (!isCurveType(e.type)) bad(e.type + " has no curve to edit");
@@ -288,14 +315,14 @@ const Entity requireCurve(const Document& d, EntityId id) {
 
 }  // namespace
 
-std::vector<geom2d::Curve> edges(const Document& d, const std::vector<EntityId>& ids, EntityId exclude) {
-  std::vector<geom2d::Curve> out;
-  auto add = [&](const Entity& e) {
-    for (auto& c : curvesOf(e)) out.push_back(std::move(c));
-  };
+namespace {
+
+// The entities behind edges().
+std::vector<Entity> edgeObjects(const Document& d, const std::vector<EntityId>& ids, EntityId exclude) {
+  std::vector<Entity> out;
   if (!ids.empty()) {
     for (EntityId id : ids) {
-      if (id != exclude) add(current(d, id));
+      if (id != exclude) out.push_back(current(d, id));
     }
     return out;
   }
@@ -304,7 +331,17 @@ std::vector<geom2d::Curve> edges(const Document& d, const std::vector<EntityId>&
     auto e = d.getPending(id);
     if (!e || !isCurveType(e->type)) continue;
     if (std::get<Ref>(e->props.at("owner")).id != kNoEntity || !layerVisible(d, *e)) continue;
-    add(*e);
+    out.push_back(std::move(*e));
+  }
+  return out;
+}
+
+}  // namespace
+
+std::vector<geom2d::Curve> edges(const Document& d, const std::vector<EntityId>& ids, EntityId exclude) {
+  std::vector<geom2d::Curve> out;
+  for (const Entity& e : edgeObjects(d, ids, exclude)) {
+    for (auto& c : curvesOf(e)) out.push_back(std::move(c));
   }
   return out;
 }
@@ -334,11 +371,13 @@ std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, c
       }
     }
     std::vector<EntityId> out;
-    std::map<EntityId, EntityId> copies;  // wall -> its copy
+    std::map<EntityId, EntityId> copies;  // what was transformed -> itself, or its copy
+    if (!copy && m.scaleFactor() != 1) scaleDrivers(d, chosen, m.scaleFactor());
     for (EntityId id : order) {
       const Entity e = current(d, id);
       const EntityId target = copy ? copyEntity(d, e) : id;
       transformEntity(d, current(d, target), m);
+      d.keepExact(target);
       copies[id] = target;
       out.push_back(target);
     }
@@ -352,6 +391,7 @@ std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, c
       transformEntity(d, current(d, target), m);
       if (chosen.count(id) || copy) out.push_back(target);
     }
+    if (copy) copyAttachments(d, copies, m);
     return out;
   });
 }
@@ -378,6 +418,7 @@ std::vector<EntityId> trim(Document& d, EntityId target, const std::vector<Entit
       putAll(d, target, propsOf(pieces[0]));
       out.push_back(target);
       for (size_t i = 1; i < pieces.size(); ++i) out.push_back(createLike(d, e, "polyline", propsOf(pieces[i])));
+      settle(d, e, out);
       return out;
     }
     const auto pieces = geom2d::trim(toCurve(e), cuts, vec(pick));
@@ -389,6 +430,7 @@ std::vector<EntityId> trim(Document& d, EntityId target, const std::vector<Entit
     for (size_t i = 1; i < pieces.size(); ++i) {
       out.push_back(createLike(d, e, curveTypeOf(pieces[i]), propsOf(pieces[i])));
     }
+    settle(d, e, out);
     return out;
   });
 }
@@ -402,11 +444,12 @@ bool extend(Document& d, EntityId target, const std::vector<EntityId>& boundarie
       auto pl = geom2d::extend(toPolyline(e), bounds, vec(pick));
       if (!pl) return false;
       putAll(d, target, propsOf(*pl));
+      settle(d, e, {target});
       return true;
     }
     auto c = geom2d::extend(toCurve(e), bounds, vec(pick));
     if (!c) return false;
-    writeCurve(d, e, *c);
+    settle(d, e, {writeCurve(d, e, *c)});
     return true;
   });
 }
@@ -417,10 +460,13 @@ EntityId offset(Document& d, EntityId source, double distance, Point side, const
     const Entity e = requireCurve(d, source);
     if (e.type == "polyline") {
       const auto pl = toPolyline(e);
-      const auto o = geom2d::offset(pl, distance * geom2d::offsetSide(pl, vec(side)));
-      const EntityId id = createLike(d, e, "polyline", propsOf(o));
-      d.set(id, "width", e.props.at("width"));
-      return id;
+      EntityId first = kNoEntity;
+      for (const auto& o : geom2d::offset(pl, distance * geom2d::offsetSide(pl, vec(side)))) {
+        const EntityId id = createLike(d, e, "polyline", propsOf(o));
+        d.set(id, "width", e.props.at("width"));
+        if (first == kNoEntity) first = id;
+      }
+      return first;
     }
     const auto c = toCurve(e);
     const auto o = geom2d::offset(c, distance * geom2d::offsetSide(c, vec(side)));
@@ -428,58 +474,278 @@ EntityId offset(Document& d, EntityId source, double distance, Point side, const
   });
 }
 
+namespace {
+
+// The corner between the two sides of a polyline that were picked.
+void filletPolyline(Document& d, const Entity& e, Point pickA, Point pickB, double r) {
+  const auto pl = toPolyline(e);
+  const size_t sides = pl.closed ? pl.vertices.size() : pl.vertices.size() - 1;
+  auto sideAt = [&](Point p) { return std::min(size_t(geom2d::closestParam(pl, vec(p))), sides - 1); };
+  const auto f = geom2d::filletCorner(pl, sideAt(pickA), sideAt(pickB), r);
+  putAll(d, e.id, propsOf(f.polyline));
+  d.keepExact(e.id);
+  reattach(d, e, [&](const Part& p) -> std::optional<Anchor> {
+    Part now = p;
+    if (p.kind == PartKind::Vertex || p.kind == PartKind::Segment) {
+      const auto to = p.kind == PartKind::Segment && p.index == f.b ? std::optional(f.bNow) : f.vertexNow.at(p.index);
+      if (!to) return std::nullopt;
+      now.index = *to;
+    }
+    return Anchor{e.id, partName(now)};
+  }, {e.id});
+}
+
+}  // namespace
+
 EntityId fillet(Document& d, EntityId a, Point pickA, EntityId b, Point pickB, double r, const std::string& label) {
-  if (a == b) bad("pick two different curves");
+  if (a == b) {
+    return inTransaction(d, label, [&] {
+      const Entity e = current(d, a);
+      if (e.type != "polyline") bad("pick two different curves");
+      filletPolyline(d, e, pickA, pickB, r);
+      return kNoEntity;
+    });
+  }
   return inTransaction(d, label, [&] {
     const Entity ea = current(d, a), eb = current(d, b);
     for (const Entity* e : {&ea, &eb}) {
-      if (e->type != "line" && e->type != "arc" && e->type != "circle") bad("fillet works on lines, arcs and circles");
+      if (e->type != "line" && e->type != "arc" && e->type != "circle") bad("fillet works on lines, arcs and circles, or on two sides of one polyline");
     }
     const auto f = geom2d::fillet(toCurve(ea), vec(pickA), toCurve(eb), vec(pickB), r);
-    if (f.a) writeCurve(d, ea, *f.a);
-    if (f.b) writeCurve(d, eb, *f.b);
-    if (!f.arc) return kNoEntity;
+    const bool ruled = constrained(d, a) || constrained(d, b);
+    const EntityId na = f.a ? writeCurve(d, ea, *f.a) : a, nb = f.b ? writeCurve(d, eb, *f.b) : b;
+    if (f.a) settle(d, ea, {na});
+    if (f.b) settle(d, eb, {nb});
+    if (!f.arc) {
+      const auto ends = touchingEnds(current(d, na), current(d, nb));
+      if (ruled && ends) addRule(d, "coincident", {ends->first, ends->second});
+      return kNoEntity;
+    }
     // The arc goes on the curves' layer if they share one, else on the current layer.
-    if (ea.props.at("layer") == eb.props.at("layer")) return createLike(d, ea, "arc", propsOf(*f.arc));
-    const EntityId id = d.create("arc");
-    for (const auto& [k, v] : propsOf(*f.arc)) d.set(id, k, v);
+    EntityId id;
+    if (ea.props.at("layer") == eb.props.at("layer")) {
+      id = createLike(d, ea, "arc", propsOf(*f.arc));
+    } else {
+      id = d.create("arc");
+      for (const auto& [k, v] : propsOf(*f.arc)) d.set(id, k, v);
+    }
+    extendBoundaries(d, na, nb, id);
+    if (!ruled) return id;
+    // Constrained curves stay joined and tangent.
+    d.keepExact(id);
+    for (EntityId side : {na, nb}) {
+      const Entity arc = current(d, id), e = current(d, side);
+      if (const auto ends = touchingEnds(arc, e)) {
+        addRule(d, "coincident", {ends->first, ends->second});
+      } else {  // a circle
+        const auto c = toCurve(e);
+        const auto off = [&](const char* part) {
+          const Vec2 p = *anchorPoint(arc, *parsePart(part));
+          return geom2d::norm(geom2d::closest(c, p).point - p);
+        };
+        addRule(d, "point_on_curve", {{id, off("start") < off("end") ? "start" : "end"}, {side, ""}});
+      }
+      addRule(d, "tangent", {{id, ""}, {side, ""}});
+    }
     return id;
   });
 }
 
 namespace {
 
-EntityId newHatch(Document& d, Points v, Numbers loops, const HatchFill& fill) {
+std::vector<EntityId> explodePolyline(Document& d, const Entity& e) {
+  const Points& v = std::get<Points>(e.props.at("vertices"));
+  const size_t n = v.size();
+  struct Piece {
+    EntityId id = kNoEntity;
+    bool reversed = false;
+    const char* from() const { return reversed ? "end" : "start"; }
+    const char* to() const { return reversed ? "start" : "end"; }
+  };
+  std::vector<Piece> pieces(n);  // by segment; kNoEntity: no length
+  std::vector<EntityId> out;
+  for (size_t i = 0; i < n; ++i) {
+    bool reversed = false;
+    const auto c = anchorCurve(e, {PartKind::Segment, i}, &reversed);
+    if (!c) continue;
+    pieces[i] = {createLike(d, e, curveTypeOf(*c), propsOf(*c)), reversed};
+    out.push_back(pieces[i].id);
+    d.keepExact(pieces[i].id);
+  }
+  if (out.empty()) bad("the polyline has no length");
+  const bool ruled = constrained(d, e.id);
+  // The piece that starts at vertex i or, at the end of an open polyline, the one that ends there.
+  const auto corner = [&](size_t i) -> std::optional<Anchor> {
+    for (size_t k = 0; k < n; ++k) {  // past segments without length
+      const Piece& p = pieces[(i + k) % n];
+      if (p.id != kNoEntity) return Anchor{p.id, p.from()};
+      if (i + k + 1 == n && !std::get<bool>(e.props.at("closed"))) break;
+      if (!samePlace(v[(i + k) % n], v[(i + k + 1) % n])) break;
+    }
+    for (size_t k = 1; k <= n; ++k) {
+      const Piece& p = pieces[(i + n - k) % n];
+      if (p.id != kNoEntity) return Anchor{p.id, p.to()};
+    }
+    return std::nullopt;
+  };
+  reattach(d, e, [&](const Part& p) -> std::optional<Anchor> {
+    if (p.kind == PartKind::Vertex) return corner(p.index);
+    if (p.kind == PartKind::Segment && pieces[p.index].id != kNoEntity) return Anchor{pieces[p.index].id, ""};
+    return std::nullopt;
+  }, out);
+  if (ruled) {
+    std::vector<Piece> chain;
+    for (const Piece& p : pieces) {
+      if (p.id != kNoEntity) chain.push_back(p);
+    }
+    const bool closed = std::get<bool>(e.props.at("closed"));
+    for (size_t i = 0; i + (closed ? 0 : 1) < chain.size() && chain.size() > 1; ++i) {
+      const Piece &a = chain[i], &b = chain[(i + 1) % chain.size()];
+      addRule(d, "coincident", {{a.id, a.to()}, {b.id, b.from()}});
+    }
+  }
+  d.remove(e.id);
+  return out;
+}
+
+std::vector<EntityId> explodeInsert(Document& d, const Entity& e) {
+  const auto num = [&](const char* k) { return std::get<double>(e.props.at(k)); };
+  const double sx = num("scale_x"), sy = num("scale_y");
+  if (std::fabs(std::fabs(sx) - std::fabs(sy)) > 1e-9 * std::fabs(sx)) {
+    bad("this block is stretched more one way than the other, so it can't be exploded");
+  }
+  const EntityId block = std::get<Ref>(e.props.at("block")).id;
+  const Entity b = current(d, block);
+  const Affine m = Affine::translate(-vec(std::get<Point>(b.props.at("base"))))
+                       .then(Affine::scale(sx, sy))
+                       .then(Affine::rotate(num("rotation") * kDegToRad))
+                       .then(Affine::translate(vec(std::get<Point>(e.props.at("position")))));
+  std::vector<EntityId> out;
+  for (EntityId id : d.list()) {
+    const auto member = d.getPending(id);
+    if (!member) continue;
+    const auto owner = member->props.find("owner");
+    if (owner == member->props.end() || std::get<Ref>(owner->second).id != block || !isDrawing(*member)) continue;
+    const EntityId copy = copyEntity(d, *member);
+    d.set(copy, "owner", e.props.at("owner"));
+    transformEntity(d, current(d, copy), m);
+    // On layer 0, "by layer" meant the insert's own settings (draw2d styleOf).
+    const bool inherit = std::get<Ref>(member->props.at("layer")).id == kDefaultLayer;
+    if (inherit) {
+      d.set(copy, "layer", e.props.at("layer"));
+      if (std::get<Colour>(member->props.at("colour")).rgba == 0) d.set(copy, "colour", e.props.at("colour"));
+      if (std::get<std::string>(member->props.at("linetype")).empty()) d.set(copy, "linetype", e.props.at("linetype"));
+    }
+    const int64_t weight = std::get<int64_t>(member->props.at("lineweight"));
+    if (weight == -2 || (inherit && weight == -1)) d.set(copy, "lineweight", e.props.at("lineweight"));
+    out.push_back(copy);
+  }
+  if (out.empty()) bad("the block is empty");
+  d.remove(e.id);
+  return out;
+}
+
+Entity requirePolyline(const Document& d, EntityId id) {
+  Entity e = current(d, id);
+  if (e.type != "polyline") bad("only polylines have vertices to add or remove");
+  return e;
+}
+
+}  // namespace
+
+std::vector<EntityId> explode(Document& d, const std::vector<EntityId>& ids, const std::string& label) {
+  return inTransaction(d, label, [&] {
+    std::vector<EntityId> out;
+    for (EntityId id : ids) {
+      const Entity e = current(d, id);
+      if (e.type != "polyline" && e.type != "insert") bad("only polylines and blocks can be exploded");
+      const auto pieces = e.type == "polyline" ? explodePolyline(d, e) : explodeInsert(d, e);
+      out.insert(out.end(), pieces.begin(), pieces.end());
+    }
+    return out;
+  });
+}
+
+size_t insertVertex(Document& d, EntityId polyline, Point pick, const std::string& label) {
+  return inTransaction(d, label, [&] {
+    const Entity e = requirePolyline(d, polyline);
+    Points v = std::get<Points>(e.props.at("vertices"));
+    double best = 0;
+    size_t segment = v.size();
+    Vec2 at;
+    for (size_t i = 0; i < v.size(); ++i) {
+      const auto c = anchorCurve(e, {PartKind::Segment, i});
+      if (!c) continue;
+      const auto near = geom2d::closest(*c, vec(pick));
+      if (segment == v.size() || near.distance < best) segment = i, best = near.distance, at = near.point;
+    }
+    if (segment == v.size()) bad("the polyline has no length");
+    const PointW a = v[segment], b = v[(segment + 1) % v.size()];
+    if (geom2d::norm(at - Vec2{a.x, a.y}) < 1e-6 || geom2d::norm(at - Vec2{b.x, b.y}) < 1e-6) {
+      bad("there is a vertex there already");
+    }
+    PointW mid{at.x, at.y, 0};
+    if (a.w != 0) {  // each part of an arc keeps its share of the angle: bulge = tan(angle / 4)
+      const auto arc = std::get<geom2d::Arc>(*anchorCurve(e, {PartKind::Segment, segment}));
+      const double angle = 4 * std::atan(a.w), whole = geom2d::sweep(arc.start, arc.end);
+      const double part = geom2d::sweep(arc.start, geom2d::angleOf(at - arc.c)) / whole;
+      const double first = angle * (a.w > 0 ? part : 1 - part);
+      v[segment].w = std::tan(first / 4);
+      mid.w = std::tan((angle - first) / 4);
+    }
+    v.insert(v.begin() + std::ptrdiff_t(segment) + 1, mid);
+    d.set(polyline, "vertices", v);
+    d.keepExact(polyline);
+    reattach(d, e, [&](const Part& p) {
+      Part now = p;
+      if ((p.kind == PartKind::Vertex || p.kind == PartKind::Segment) && p.index > segment) ++now.index;
+      return std::optional(Anchor{polyline, partName(now)});
+    }, {polyline});
+    return segment + 1;
+  });
+}
+
+void removeVertex(Document& d, EntityId polyline, size_t index, const std::string& label) {
+  inTransaction(d, label, [&] {
+    const Entity e = requirePolyline(d, polyline);
+    Points v = std::get<Points>(e.props.at("vertices"));
+    const bool closed = std::get<bool>(e.props.at("closed"));
+    const size_t n = v.size();
+    if (index >= n) bad("the polyline has no vertex " + std::to_string(index));
+    if (n <= (closed ? 3u : 2u)) bad("the polyline needs its last vertices: delete it instead");
+    const bool open = !closed && (index == 0 || index + 1 == n);  // an end: nothing to join
+    const size_t before = (index + n - 1) % n;
+    if (!open) v[before].w = 0;
+    v.erase(v.begin() + std::ptrdiff_t(index));
+    if (!closed) v.back().w = 0;
+    d.set(polyline, "vertices", v);
+    d.keepExact(polyline);
+    reattach(d, e, [&](const Part& p) -> std::optional<Anchor> {
+      Part now = p;
+      if (p.kind == PartKind::Vertex || p.kind == PartKind::Segment) {
+        if (p.index == index) return std::nullopt;
+        if (p.kind == PartKind::Segment && p.index == before && (closed || index > 0)) return std::nullopt;
+        if (p.index > index) --now.index;
+      }
+      return Anchor{polyline, partName(now)};
+    }, {polyline});
+    return true;
+  });
+}
+
+namespace {
+
+EntityId newHatch(Document& d, Boundary b, const HatchFill& fill) {
   std::string pattern = fill.pattern.empty() ? std::string("SOLID") : fill.pattern;
   std::transform(pattern.begin(), pattern.end(), pattern.begin(), [](unsigned char c) { return char(std::toupper(c)); });
   const EntityId id = d.create("hatch");
-  d.set(id, "vertices", std::move(v));
-  d.set(id, "loops", std::move(loops));
+  d.set(id, "vertices", std::move(b.vertices));
+  d.set(id, "loops", std::move(b.loops));
+  d.set(id, "anchors", std::move(b.anchors));  // it follows these from now on
   d.set(id, "pattern", pattern);
   d.set(id, "scale", fill.scale);
   d.set(id, "angle", fill.angle);
   return id;
-}
-
-// A closed object's outline, bulges kept where it has them.
-Points closedLoop(const Entity& e, double tolerance) {
-  if (e.type == "polyline") {
-    if (!std::get<bool>(e.props.at("closed"))) bad("the polyline isn't closed");
-    return std::get<Points>(e.props.at("vertices"));
-  }
-  if (e.type == "circle") {
-    const Point c = std::get<Point>(e.props.at("centre"));
-    const double r = std::get<double>(e.props.at("radius"));
-    return {{c.x + r, c.y, 1}, {c.x - r, c.y, 1}};
-  }
-  const bool whole = (e.type == "ellipse" && std::fabs(std::get<double>(e.props.at("end_param")) -
-                                                       std::get<double>(e.props.at("start_param"))) >= 360 - 1e-9) ||
-                     (e.type == "spline" && std::get<bool>(e.props.at("closed")));
-  if (!whole) bad("only closed shapes can be hatched: pick inside the area instead");
-  Points out;
-  for (const auto& p : geom2d::tessellate(toCurve(e), std::max(tolerance, 1e-6))) out.push_back({p.x, p.y, 0});
-  if (out.size() > 1 && out.front().x == out.back().x && out.front().y == out.back().y) out.pop_back();
-  return out;
 }
 
 }  // namespace
@@ -487,29 +753,18 @@ Points closedLoop(const Entity& e, double tolerance) {
 EntityId hatchAt(Document& d, const std::vector<EntityId>& boundaries, Point pick, double tolerance,
                  const HatchFill& fill, const std::string& label) {
   if (!std::isfinite(tolerance) || !(tolerance > 0)) bad("the tolerance must be > 0");
-  const auto loops = geom2d::regionAt(edges(d, boundaries, kNoEntity), vec(pick), tolerance);
-  if (!loops) return kNoEntity;
-  Points v;
-  Numbers counts;
-  for (const auto& l : *loops) {
-    for (const auto& p : l) v.push_back({p.x, p.y, 0});
-    counts.push_back(double(l.size()));
-  }
-  return inTransaction(d, label, [&] { return newHatch(d, std::move(v), std::move(counts), fill); });
+  auto b = boundaryAt(edgeObjects(d, boundaries, kNoEntity), vec(pick), tolerance);
+  if (!b) return kNoEntity;
+  return inTransaction(d, label, [&] { return newHatch(d, std::move(*b), fill); });
 }
 
 EntityId hatchObjects(Document& d, const std::vector<EntityId>& ids, double tolerance, const HatchFill& fill,
                       const std::string& label) {
   if (ids.empty()) bad("select the closed shapes to hatch");
-  Points v;
-  Numbers counts;
-  for (EntityId id : ids) {
-    const Points l = closedLoop(current(d, id), tolerance);
-    if (l.size() < 2) bad("a shape is too small to hatch");
-    v.insert(v.end(), l.begin(), l.end());
-    counts.push_back(double(l.size()));
-  }
-  return inTransaction(d, label, [&] { return newHatch(d, std::move(v), std::move(counts), fill); });
+  std::vector<Entity> objects;
+  for (EntityId id : ids) objects.push_back(current(d, id));
+  Boundary b = boundaryOf(objects, tolerance);
+  return inTransaction(d, label, [&] { return newHatch(d, std::move(b), fill); });
 }
 
 }  // namespace aiocad::doc::edit

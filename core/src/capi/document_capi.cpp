@@ -5,6 +5,9 @@
 #include "aiocad_core.h"
 #include "capi/guard.h"
 #include "capi/handles.h"
+#include "document/anchors.h"
+#include "document/infer.h"
+#include "document/suggest.h"
 #include "draw2d/dimension.h"
 #include "expr/expr.h"
 #include "io/aiocad_file.h"
@@ -93,6 +96,76 @@ int32_t ac_document_begin(ac_document* d, const char* label) {
 
 int32_t ac_document_commit(ac_document* d) {
   return withDoc(d, [&] { d->impl->commit(); });
+}
+
+int32_t ac_document_strict_rules(ac_document* d) {
+  return withDoc(d, [&] { d->impl->strictRules(); });
+}
+
+int32_t ac_document_suggest_rules(const ac_document* d, const uint64_t* ids, size_t count, char* buf, size_t capacity,
+                                  size_t* out_len) {
+  if (!ids && count) return fail(AC_ERR_INVALID_ARGUMENT, "ids is null");
+  return withDoc(d, [&] {
+    std::string text;
+    for (const auto& s : doc::suggestRules(*d->impl, std::vector<doc::EntityId>(ids, ids + count))) {
+      text += s.kind;
+      for (const auto& as : s.each) text += "\t" + doc::anchorsText(as);
+      text += "\n";
+    }
+    copyOut(text, buf, capacity, out_len);
+  });
+}
+
+int32_t ac_document_add_fitting_rules(ac_document* d, const char* rules, size_t* out_added) {
+  if (!rules) return fail(AC_ERR_INVALID_ARGUMENT, "rules is null");
+  return withDoc(d, [&] {
+    const std::vector<doc::NewRule> fit = doc::fittingRules(d->impl->pendingView(), doc::parseRules(rules), 1e-6);
+    for (const doc::NewRule& r : fit) {
+      const doc::EntityId id = d->impl->create("constraint");
+      d->impl->set(id, "kind", r.kind);
+      d->impl->set(id, "anchors", r.anchors);
+    }
+    if (out_added) *out_added = fit.size();
+  });
+}
+
+int32_t ac_document_nearest_part(const ac_document* d, uint64_t id, double x, double y, int32_t curve, char* buf,
+                                 size_t capacity, size_t* out_len) {
+  return withDoc(d, [&] { copyOut(doc::nearestPart(*d->impl, id, {x, y}, curve != 0), buf, capacity, out_len); });
+}
+
+int32_t ac_document_is_constrained(const ac_document* d, uint64_t id) {
+  return d && d->impl->constrained(id) ? 1 : 0;
+}
+
+int32_t ac_document_hatch_state(const ac_document* d, uint64_t id) {
+  return d ? int32_t(d->impl->hatchState(id)) : 0;
+}
+
+int32_t ac_document_anchor_point(const ac_document* d, uint64_t id, const char* part, double* out_x, double* out_y) {
+  if (!part || !out_x || !out_y) return fail(AC_ERR_INVALID_ARGUMENT, "part, out_x or out_y is null");
+  return withDoc(d, [&] {
+    const doc::Entity e = entity(d, id);
+    const auto parsed = doc::parsePart(part);
+    const auto p = parsed && doc::anchorable(e) ? doc::anchorPoint(e, *parsed) : std::nullopt;
+    if (!p) throw Error(ErrorKind::InvalidArgument, "that isn't a point of the object");
+    *out_x = p->x;
+    *out_y = p->y;
+  });
+}
+
+int32_t ac_document_lost_rules(const ac_document* d, size_t* out_count) {
+  if (!out_count) return fail(AC_ERR_INVALID_ARGUMENT, "out_count is null");
+  return withDoc(d, [&] { *out_count = d->impl->lostRules(); });
+}
+
+int32_t ac_document_conflicts(const ac_document* d, uint64_t* ids, size_t capacity, size_t* out_count) {
+  if (!out_count) return fail(AC_ERR_INVALID_ARGUMENT, "out_count is null");
+  return withDoc(d, [&] {
+    const auto all = d->impl->ruleErrors();
+    *out_count = all.size();
+    for (size_t i = 0; ids && i < all.size() && i < capacity; ++i) ids[i] = all[i];
+  });
 }
 
 void ac_document_abort(ac_document* d) {
@@ -248,6 +321,18 @@ int32_t ac_document_get_numbers(const ac_document* d, uint64_t id, const char* p
     const auto& xs = std::get<doc::Numbers>(value(e, prop, doc::ValueKind::Numbers));
     *out_count = xs.size();
     for (size_t i = 0; values && i < xs.size() && i < capacity; ++i) values[i] = xs[i];
+  });
+}
+
+int32_t ac_document_set_anchors(ac_document* d, uint64_t id, const char* prop, const char* anchors) {
+  if (!prop || !anchors) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] { d->impl->set(id, prop, doc::parseAnchors(anchors)); });
+}
+int32_t ac_document_get_anchors(const ac_document* d, uint64_t id, const char* prop, char* buf, size_t capacity,
+                                size_t* out_len) {
+  return withDoc(d, [&] {
+    const doc::Entity e = entity(d, id);
+    copyOut(doc::anchorsText(std::get<doc::Anchors>(value(e, prop, doc::ValueKind::Anchors))), buf, capacity, out_len);
   });
 }
 

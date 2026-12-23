@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // C ABI: background jobs (bindings/aiocad_core.h, "jobs"; ADR-009).
 #include <chrono>
+#include <memory>
+#include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "aiocad_core.h"
 #include "capi/guard.h"
 #include "capi/handles.h"
+#include "document/infer.h"
 #include "io/aiocad_file.h"
 #include "io/dxf.h"
 #include "io/pdf.h"
@@ -81,6 +86,47 @@ int32_t ac_job_load_bytes(const uint8_t* data, size_t size, ac_job_callback cb, 
   return startJob(
       [bytes = std::move(copy)](ac_job_state& s, Progress& progress) {
         s.document = io::deserialize(bytes.data(), bytes.size(), {}, &progress);
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_commit(ac_document* d, ac_job_callback cb, void* user, ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  return startJob(
+      [docRef = d->impl](ac_job_state&, Progress& progress) {
+        docRef->commit([&] { return progress.cancelled(); });
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_rule_state(ac_document* d, ac_job_callback cb, void* user, ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  return startJob(
+      [docRef = d->impl, rules = d->rules](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        s.report = doc::toJson(rules->analyse(*docRef, [&] { return progress.cancelled(); }));
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_infer_rules(ac_document* d, const uint64_t* ids, size_t count, double distance, double angle,
+                           const char* skip, ac_job_callback cb, void* user, ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  if (!ids && count) return fail(AC_ERR_INVALID_ARGUMENT, "ids is null");
+  doc::InferOptions options;
+  std::vector<doc::EntityId> list;
+  const int32_t st = guarded([&] {
+    list.assign(ids, ids + count);
+    options.distance = distance;
+    options.angle = angle;
+    std::istringstream words(skip ? skip : "");
+    for (std::string w; words >> w;) options.skip.insert(w);
+  });
+  if (st != AC_OK) return st;
+  return startJob(
+      [docRef = d->impl, list = std::move(list), options = std::move(options)](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        s.report = doc::rulesText(doc::inferRules(*docRef, list, options, [&] { return progress.cancelled(); }));
       },
       cb, user, out);
 }

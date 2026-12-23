@@ -4,10 +4,12 @@
 #include <gtest/gtest.h>
 #include <miniz.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <regex>
 #include <sstream>
@@ -211,6 +213,64 @@ TEST(Pdf, MonochromeByDefaultColoursOnRequest) {
   EXPECT_NE(c.find(" 0.25 w"), std::string::npos);
   // A window clips: the drawing is inside the area's clipping rectangle.
   EXPECT_NE(c.find(" re W n"), std::string::npos);
+}
+
+TEST(Pdf, APickedWindowPrintsNothingAroundIt) {
+  auto ten = tenMetreLine();
+  io::PdfOptions o = io::pdfOptionsFromJson(R"({"scale":100,"window":[2000,-1000,6000,1000],"clip":true})");
+  EXPECT_TRUE(o.clip);
+  const io::PdfLayout l = io::pdfLayout(*ten, o);
+  EXPECT_NEAR(l.clip.max.x - l.clip.min.x, 40, 1e-9);  // 4 m x 2 m at 1:100, in the middle
+  EXPECT_NEAR(l.clip.max.y - l.clip.min.y, 20, 1e-9);
+  EXPECT_NEAR(l.clip.centre().x, l.area.centre().x, 1e-9);
+  const std::string c = content(io::pdfBytes(*ten, o));
+  EXPECT_NE(c.find(" 40 20 re W n"), std::string::npos);
+  // Bigger than the page: the page's area is the limit.
+  o.window = Box2{{-1e6, -1e6}, {1e6, 1e6}};
+  EXPECT_EQ(io::pdfLayout(*ten, o).clip.min, l.area.min);
+  EXPECT_EQ(io::pdfLayout(*ten, o).clip.max, l.area.max);
+  o.clip = false;
+  o.window = Box2{{2000, -1000}, {6000, 1000}};
+  EXPECT_EQ(io::pdfLayout(*ten, o).clip.max, l.area.max);
+}
+
+TEST(Pdf, PolylineWidthsPrint) {
+  // A white polyline 500 mm wide: 5 mm of black at 1:100, whatever its line weight.
+  doc::Document d;
+  d.begin("wide");
+  const doc::EntityId l = d.create("polyline");
+  d.set(l, "vertices", doc::Points{{0, 0, 0}, {10000, 0, 0}});
+  d.set(l, "width", 500.0);
+  d.set(l, "colour", doc::Colour{0xFFFFFFFF});
+  d.commit();
+  io::PdfOptions o;
+  o.scale = 100;
+  std::string c = content(io::pdfBytes(d, o));
+  ASSERT_FALSE(c.empty());
+  EXPECT_NE(c.find("0 0 0 rg"), std::string::npos);
+  if (have("pdftoppm")) {
+    const std::string pdf = out("wide.pdf");
+    const auto bytes = io::pdfBytes(d, o);
+    std::ofstream(pdf, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+    run("pdftoppm -r 254 -gray -singlefile '" + pdf + "' '" + out("wide") + "'");  // 10 px per mm
+    const Gray g = readPgm(out("wide.pgm"));
+    ASSERT_GT(g.w, 0);
+    int best = 0;
+    for (int x = 0; x < g.w; x += 50) {
+      int dark = 0, run = 0;
+      for (int y = 0; y < g.h; ++y) dark = std::max(dark, run = g.at(x, y) < 128 ? run + 1 : 0);
+      if (dark > 45 && dark < 55) ++best;
+    }
+    EXPECT_GE(best, 18);  // 100 mm of it, looked at every 5 mm
+  }
+  // Dashed: only the dashes, no line through the gaps.
+  d.begin("dashed");
+  d.set(l, "linetype", std::string("dashed"));
+  d.set(doc::kDocumentEntity, "ltscale", 100.0);
+  d.commit();
+  c = content(io::pdfBytes(d, o));
+  EXPECT_NE(c.find("0 0 0 rg"), std::string::npos);
+  EXPECT_EQ(c.find(" 0.13 w"), std::string::npos);
 }
 
 TEST(Pdf, APlanPrintsItsDrawingScheduleAndNorth) {

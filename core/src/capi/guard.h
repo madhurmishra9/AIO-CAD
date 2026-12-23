@@ -32,6 +32,8 @@ inline int32_t toStatus(ErrorKind k) {
     case ErrorKind::State: return AC_ERR_STATE;
     case ErrorKind::Format: return AC_ERR_FORMAT;
     case ErrorKind::Cancelled: return AC_ERR_CANCELLED;
+    case ErrorKind::Conflict: return AC_ERR_CONFLICT;
+    case ErrorKind::Redundant: return AC_ERR_REDUNDANT;
     case ErrorKind::Internal: break;
   }
   return AC_ERR_INTERNAL;

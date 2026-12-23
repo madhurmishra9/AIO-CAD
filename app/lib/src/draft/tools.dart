@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Draft tools: state machines that turn points, typed values and options into document edits,
 // one transaction each (M2 plan, "Tools").
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
@@ -11,12 +12,16 @@ import '../plan/furnish_tools.dart';
 import '../plan/plan_tools.dart';
 import '../plan/site.dart';
 import 'annotate_tools.dart';
+import 'auto_rules.dart';
 import 'hatch_tool.dart';
 import 'modify_tools.dart';
+import 'rule_tools.dart';
 
 export 'annotate_tools.dart';
+export 'dim_tools.dart';
 export 'hatch_tool.dart';
 export 'modify_tools.dart';
+export 'rule_tools.dart';
 export '../plan/furnish_tools.dart';
 export '../plan/library.dart';
 export '../plan/plan_tools.dart';
@@ -28,8 +33,17 @@ sealed class Preview {
 }
 
 final class PreviewLine extends Preview {
-  const PreviewLine(this.a, this.b);
+  const PreviewLine(this.a, this.b, {this.strong = false});
   final Point2 a, b;
+
+  /// Drawn over a part of an object, to show it is picked.
+  final bool strong;
+}
+
+/// A point that is picked, or would be: a mark of constant size.
+final class PreviewMark extends Preview {
+  const PreviewMark(this.at);
+  final Point2 at;
 }
 
 final class PreviewCircle extends Preview {
@@ -90,6 +104,16 @@ abstract interface class ToolHost {
   /// symbols) and the document's own blocks; null if dismissed.
   Future<LibraryPick?> pickLibraryItem({required bool symbols});
 
+  /// Finds the constraints that [ids] nearly keep and lists them; the ones to add, or null if
+  /// cancelled.
+  Future<List<RuleSuggestion>?> reviewRules(List<int> ids);
+
+  /// Asks whether to go on although [n] constraints will be removed.
+  Future<bool> confirmLostRules(int n);
+
+  /// Lets the user type a length into an automatic dimension of the plan.
+  Future<void> editPlanDimension(PlanDimension dimension);
+
   /// The size of a screen pixel in the drawing (mm): how closely curves need following.
   double get pixelSize;
 }
@@ -119,6 +143,31 @@ enum DraftToolKind {
   dimRadius,
   dimDiameter,
   measure,
+  // Driving dimensions (M4)
+  dimSize,
+  driveLinear,
+  driveAligned,
+  driveAngular,
+  driveRadius,
+  driveDiameter,
+  printWindow,
+  // Constraints (M4)
+  ruleCoincident,
+  rulePointOnCurve,
+  ruleMidpoint,
+  ruleHorizontal,
+  ruleVertical,
+  ruleParallel,
+  rulePerpendicular,
+  ruleTangent,
+  ruleEqual,
+  ruleConcentric,
+  ruleSymmetric,
+  ruleFixed,
+  autoConstrain,
+  explode,
+  addVertex,
+  removeVertex,
   // Plan mode (M3)
   wall,
   door,
@@ -176,7 +225,31 @@ abstract class DraftTool {
   bool _done = false;
   void finish() => _done = true;
 
+  /// The step that follows once this tool has finished (a dimension's size).
+  DraftTool? next;
+
+  /// The object snap behind the point given to [point]; null for a typed or tracked one.
+  Snap? snap;
+
+  /// Whether ortho or polar tracking placed that point.
+  bool tracked = false;
+
+  /// Keep what drawing implies as constraints (the Auto toggle).
+  bool auto = false;
+
   void point(Point2 p);
+
+  /// False: a click ends the tool and does what it would without one.
+  bool get takesPoints => true;
+
+  /// A tool whose input is a text ([text]), not points, starts with this in the command line,
+  /// selected; null for the others.
+  String? get initialText => null;
+
+  /// Whether a phone opens its keyboard for [initialText].
+  bool get focus => false;
+
+  void text(String text) {}
 
   /// A bare number. By default a distance along the cursor's direction from the last point.
   void value(double v, Point2 cursor) {
@@ -191,6 +264,9 @@ abstract class DraftTool {
   /// A typed option; false if the tool has none like it.
   bool option(String text) => false;
 
+  /// With a mouse, the second point can be where a drag from the first one ends.
+  bool get drags => false;
+
   /// "Select objects": clicks and boxes add to the session's selection until Enter, which
   /// calls [enter].
   bool get selecting => false;
@@ -204,6 +280,9 @@ abstract class DraftTool {
 
   /// The next click picks one entity ([pickEntity]) rather than a point.
   bool get picksEntity => false;
+
+  /// The entity under the cursor (0: none), while the tool picks.
+  int hovered = 0;
 
   /// The entity under a click, and where it was picked.
   void pickEntity(int id, Point2 at) {}
@@ -248,6 +327,29 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.dimAngular => AngularDimTool(host),
   DraftToolKind.dimRadius => RadialDimTool(host, diameter: false),
   DraftToolKind.dimDiameter => RadialDimTool(host, diameter: true),
+  DraftToolKind.driveLinear => LinearDimTool(host, aligned: false, driving: true),
+  DraftToolKind.driveAligned => LinearDimTool(host, aligned: true, driving: true),
+  DraftToolKind.driveAngular => AngularDimTool(host, driving: true),
+  DraftToolKind.driveRadius => RadialDimTool(host, diameter: false, driving: true),
+  DraftToolKind.driveDiameter => RadialDimTool(host, diameter: true, driving: true),
+  DraftToolKind.ruleCoincident ||
+  DraftToolKind.rulePointOnCurve ||
+  DraftToolKind.ruleMidpoint ||
+  DraftToolKind.ruleHorizontal ||
+  DraftToolKind.ruleVertical ||
+  DraftToolKind.ruleParallel ||
+  DraftToolKind.rulePerpendicular ||
+  DraftToolKind.ruleTangent ||
+  DraftToolKind.ruleEqual ||
+  DraftToolKind.ruleConcentric ||
+  DraftToolKind.ruleSymmetric ||
+  DraftToolKind.ruleFixed => RuleTool(host, kind),
+  DraftToolKind.autoConstrain => AutoConstrainTool(host),
+  DraftToolKind.explode => ExplodeTool(host),
+  DraftToolKind.addVertex => VertexTool(host, add: true),
+  DraftToolKind.removeVertex => VertexTool(host, add: false),
+  DraftToolKind.dimSize => throw StateError('a dimension asks for its size'),
+  DraftToolKind.printWindow => throw StateError('the PDF dialog asks for a window'),
   DraftToolKind.measure => MeasureTool(host),
   DraftToolKind.wall => WallTool(host),
   DraftToolKind.door || DraftToolKind.window || DraftToolKind.opening => OpeningTool(host, kind),
@@ -267,7 +369,7 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
 class LineTool extends DraftTool {
   LineTool(super.host);
 
-  final _points = <Point2>[];
+  final _points = <PlacedPoint>[];
   final _created = <int>[];
 
   @override
@@ -282,17 +384,22 @@ class LineTool extends DraftTool {
     if (_points.isNotEmpty) ToolOption('Undo', l.optionUndo),
   ];
   @override
-  Point2? get lastPoint => _points.isEmpty ? null : _points.last;
+  Point2? get lastPoint => _points.isEmpty ? null : _points.last.at;
 
   @override
-  void point(Point2 p) {
+  void point(Point2 p) => _add(placed(p));
+
+  void _add(PlacedPoint p) {
     if (_points.isNotEmpty) {
-      if (p == _points.last) return; // a zero-length line isn't valid
+      if (p.at == _points.last.at) return; // a zero-length line isn't valid
       final a = _points.last;
+      // A line starts where the one before ended.
+      final from = _created.isEmpty ? a : PlacedPoint(a.at, on: Anchor(_created.last, 'end'));
       _created.add(
         create('line', (id) {
-          doc.setPoint(id, 'start', a);
-          doc.setPoint(id, 'end', p);
+          doc.setPoint(id, 'start', a.at);
+          doc.setPoint(id, 'end', p.at);
+          keep([from.join(Anchor(id, 'start')), p.join(Anchor(id, 'end')), p.along(a, Anchor(id))]);
         }),
       );
     }
@@ -304,7 +411,7 @@ class LineTool extends DraftTool {
     for (final o in options) {
       if (!o.matches(text)) continue;
       if (o.keyword == 'Close') {
-        point(_points.first);
+        _add(PlacedPoint(_points.first.at, on: Anchor(_created.first, 'start')));
         finish();
       } else {
         // Undo the last segment (its own transaction), or forget the first point.
@@ -320,14 +427,14 @@ class LineTool extends DraftTool {
   }
 
   @override
-  List<Preview> preview(Point2 cursor) => _points.isEmpty ? const [] : [PreviewLine(_points.last, cursor)];
+  List<Preview> preview(Point2 cursor) => _points.isEmpty ? const [] : [PreviewLine(_points.last.at, cursor)];
 }
 
 /// One polyline of straight segments, created when finished.
 class PolylineTool extends DraftTool {
   PolylineTool(super.host);
 
-  final _points = <Point2>[];
+  final _points = <PlacedPoint>[];
 
   @override
   DraftToolKind get kind => DraftToolKind.polyline;
@@ -341,12 +448,12 @@ class PolylineTool extends DraftTool {
     if (_points.isNotEmpty) ToolOption('Undo', l.optionUndo),
   ];
   @override
-  Point2? get lastPoint => _points.isEmpty ? null : _points.last;
+  Point2? get lastPoint => _points.isEmpty ? null : _points.last.at;
 
   @override
   void point(Point2 p) {
-    if (_points.isNotEmpty && p == _points.last) return;
-    _points.add(p);
+    if (_points.isNotEmpty && p == _points.last.at) return;
+    _points.add(placed(p));
   }
 
   @override
@@ -365,10 +472,14 @@ class PolylineTool extends DraftTool {
 
   void _commit({required bool closed}) {
     if (_points.length >= 2) {
-      final pts = [for (final p in _points) PointW(p.x, p.y)];
+      final pts = [for (final p in _points) PointW(p.at.x, p.at.y)];
       create('polyline', (id) {
         doc.setPoints(id, 'vertices', pts);
         if (closed) doc.setBool(id, 'closed', true);
+        keep([
+          for (final (i, p) in _points.indexed) p.join(Anchor(id, 'v$i')),
+          for (var i = 1; i < _points.length; ++i) _points[i].along(_points[i - 1], Anchor(id, 's${i - 1}')),
+        ]);
       });
     }
     finish();
@@ -381,7 +492,7 @@ class PolylineTool extends DraftTool {
   List<Preview> preview(Point2 cursor) => _points.isEmpty
       ? const []
       : [
-          PreviewPolyline([..._points, cursor]),
+          PreviewPolyline([for (final p in _points) p.at, cursor]),
         ];
 }
 
@@ -389,7 +500,7 @@ class PolylineTool extends DraftTool {
 class CircleTool extends DraftTool {
   CircleTool(super.host);
 
-  Point2? _centre;
+  PlacedPoint? _centre;
   bool _diameter = false;
 
   @override
@@ -401,17 +512,17 @@ class CircleTool extends DraftTool {
   @override
   List<ToolOption> get options => [if (_centre != null && !_diameter) ToolOption('Diameter', l.optionDiameter)];
   @override
-  Point2? get lastPoint => _centre;
+  Point2? get lastPoint => _centre?.at;
 
   @override
   void point(Point2 p) {
     final c = _centre;
     if (c == null) {
-      _centre = p;
+      _centre = placed(p);
       return;
     }
-    final d = p - c;
-    _radius(math.sqrt(d.x * d.x + d.y * d.y) * (_diameter ? 0.5 : 1));
+    final d = p - c.at;
+    _radius(math.sqrt(d.x * d.x + d.y * d.y) * (_diameter ? 0.5 : 1), _diameter ? null : placed(p));
   }
 
   @override
@@ -420,12 +531,14 @@ class CircleTool extends DraftTool {
     _radius(_diameter ? v / 2 : v);
   }
 
-  void _radius(double r) {
+  /// [through]: the point on the circle that gave the radius.
+  void _radius(double r, [PlacedPoint? through]) {
     if (!(r > 0)) throw StateError(l.draftRadiusPositive);
     final c = _centre!;
     create('circle', (id) {
-      doc.setPoint(id, 'centre', c);
+      doc.setPoint(id, 'centre', c.at);
       doc.setNumber(id, 'radius', r);
+      keep([c.join(Anchor(id, 'centre')), _through(through, id)]);
     });
     finish();
   }
@@ -443,11 +556,19 @@ class CircleTool extends DraftTool {
   List<Preview> preview(Point2 cursor) {
     final c = _centre;
     if (c == null) return const [];
-    final d = cursor - c;
+    final d = cursor - c.at;
     final r = math.sqrt(d.x * d.x + d.y * d.y);
-    return [PreviewCircle(c, _diameter ? r / 2 : r), PreviewLine(c, cursor)];
+    return [PreviewCircle(c.at, _diameter ? r / 2 : r), PreviewLine(c.at, cursor)];
   }
 }
+
+/// Keeps the point that [p] was snapped to on the new round object [id].
+RuleSuggestion? _through(PlacedPoint? p, int id) => switch (p) {
+  PlacedPoint(:final on?, onCurve: false) => RuleSuggestion('point_on_curve', [
+    [on, Anchor(id)],
+  ]),
+  _ => null,
+};
 
 /// The circle through three points, or null if they are in a line.
 ({Point2 centre, double radius})? circleThrough(Point2 a, Point2 b, Point2 c) {
@@ -490,7 +611,7 @@ class CircleTool extends DraftTool {
 class ArcTool extends DraftTool {
   ArcTool(super.host);
 
-  final _points = <Point2>[];
+  final _points = <PlacedPoint>[];
 
   @override
   DraftToolKind get kind => DraftToolKind.arc;
@@ -503,16 +624,16 @@ class ArcTool extends DraftTool {
     _ => l.promptArcEnd,
   };
   @override
-  Point2? get lastPoint => _points.isEmpty ? null : _points.last;
+  Point2? get lastPoint => _points.isEmpty ? null : _points.last.at;
 
   @override
   void point(Point2 p) {
-    if (_points.isNotEmpty && p == _points.last) return;
+    if (_points.isNotEmpty && p == _points.last.at) return;
     if (_points.length < 2) {
-      _points.add(p);
+      _points.add(placed(p));
       return;
     }
-    final arc = arcThrough(_points[0], _points[1], p);
+    final arc = arcThrough(_points[0].at, _points[1].at, p);
     if (arc == null) throw StateError(l.draftPointsInLine);
     // The entity's arc runs counter-clockwise from start_angle to end_angle (degrees).
     final s = arc.sweep >= 0 ? arc.start : arc.start + arc.sweep;
@@ -522,6 +643,12 @@ class ArcTool extends DraftTool {
       doc.setNumber(id, 'radius', arc.radius);
       doc.setNumber(id, 'start_angle', s * 180 / math.pi);
       doc.setNumber(id, 'end_angle', e * 180 / math.pi);
+      final (first, last) = arc.sweep >= 0 ? ('start', 'end') : ('end', 'start');
+      keep([
+        _points[0].join(Anchor(id, first)),
+        placed(p).join(Anchor(id, last)),
+        _through(_points[1], id),
+      ]);
     });
     finish();
   }
@@ -529,11 +656,11 @@ class ArcTool extends DraftTool {
   @override
   List<Preview> preview(Point2 cursor) {
     if (_points.isEmpty) return const [];
-    if (_points.length == 1) return [PreviewLine(_points[0], cursor)];
-    final arc = arcThrough(_points[0], _points[1], cursor);
+    if (_points.length == 1) return [PreviewLine(_points[0].at, cursor)];
+    final arc = arcThrough(_points[0].at, _points[1].at, cursor);
     if (arc == null) {
       return [
-        PreviewPolyline([_points[0], _points[1], cursor]),
+        PreviewPolyline([_points[0].at, _points[1].at, cursor]),
       ];
     }
     return [PreviewArc(arc.centre, arc.radius, arc.start, arc.sweep)];
@@ -541,21 +668,26 @@ class ArcTool extends DraftTool {
 }
 
 /// Two opposite corners: a closed four-vertex polyline.
-class RectangleTool extends DraftTool {
-  RectangleTool(super.host);
+/// Two corners of the part of the drawing to print; nothing is drawn.
+class PrintWindowTool extends DraftTool {
+  PrintWindowTool(super.host);
 
   Point2? _first;
+  final _picked = Completer<PdfBox?>();
+
+  /// The window, or null once the tool was cancelled.
+  Future<PdfBox?> get picked => _picked.future;
 
   @override
-  DraftToolKind get kind => DraftToolKind.rectangle;
+  DraftToolKind get kind => DraftToolKind.printWindow;
   @override
-  String get name => l.toolRectangle;
+  String get name => l.toolPrintWindow;
   @override
   String get prompt => _first == null ? l.promptCorner : l.promptOtherCorner;
   @override
   Point2? get lastPoint => _first;
-
-  static List<Point2> corners(Point2 a, Point2 b) => [a, Point2(b.x, a.y), b, Point2(a.x, b.y)];
+  @override
+  bool get drags => _first != null;
 
   @override
   void point(Point2 p) {
@@ -565,9 +697,63 @@ class RectangleTool extends DraftTool {
       return;
     }
     if (a.x == p.x || a.y == p.y) throw StateError(l.draftRectangleFlat);
+    finish();
+    _picked.complete(PdfBox(math.min(a.x, p.x), math.min(a.y, p.y), math.max(a.x, p.x), math.max(a.y, p.y)));
+  }
+
+  @override
+  void enter() => cancel();
+
+  @override
+  void cancel() {
+    finish();
+    if (!_picked.isCompleted) _picked.complete(null);
+  }
+
+  @override
+  List<Preview> preview(Point2 cursor) {
+    final a = _first;
+    return a == null ? const [] : [PreviewPolyline(RectangleTool.corners(a, cursor), closed: true)];
+  }
+}
+
+class RectangleTool extends DraftTool {
+  RectangleTool(super.host);
+
+  PlacedPoint? _first;
+
+  @override
+  DraftToolKind get kind => DraftToolKind.rectangle;
+  @override
+  String get name => l.toolRectangle;
+  @override
+  String get prompt => _first == null ? l.promptCorner : l.promptOtherCorner;
+  @override
+  Point2? get lastPoint => _first?.at;
+
+  static List<Point2> corners(Point2 a, Point2 b) => [a, Point2(b.x, a.y), b, Point2(a.x, b.y)];
+
+  @override
+  void point(Point2 p) {
+    final a = _first;
+    if (a == null) {
+      _first = placed(p);
+      return;
+    }
+    if (a.at.x == p.x || a.at.y == p.y) throw StateError(l.draftRectangleFlat);
     create('polyline', (id) {
-      doc.setPoints(id, 'vertices', [for (final c in corners(a, p)) PointW(c.x, c.y)]);
+      doc.setPoints(id, 'vertices', [for (final c in corners(a.at, p)) PointW(c.x, c.y)]);
       doc.setBool(id, 'closed', true);
+      RuleSuggestion sides(String kind, String a, String b) => RuleSuggestion(kind, [
+        [Anchor(id, a)],
+        [Anchor(id, b)],
+      ]);
+      keep([
+        sides('horizontal', 's0', 's2'),
+        sides('vertical', 's1', 's3'),
+        a.join(Anchor(id, 'v0')),
+        placed(p).join(Anchor(id, 'v2')),
+      ]);
     });
     finish();
   }
@@ -575,7 +761,7 @@ class RectangleTool extends DraftTool {
   @override
   List<Preview> preview(Point2 cursor) {
     final a = _first;
-    return a == null ? const [] : [PreviewPolyline(corners(a, cursor), closed: true)];
+    return a == null ? const [] : [PreviewPolyline(corners(a.at, cursor), closed: true)];
   }
 }
 
@@ -596,7 +782,10 @@ class PointTool extends DraftTool {
 
   @override
   void point(Point2 p) {
-    create('point', (id) => doc.setPoint(id, 'position', p));
+    create('point', (id) {
+      doc.setPoint(id, 'position', p);
+      keep([placed(p).join(Anchor(id))]);
+    });
     _last = p;
   }
 

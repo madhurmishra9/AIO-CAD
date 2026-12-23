@@ -74,10 +74,13 @@ target_include_directories(aiocad_geom2d PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 add_library(aiocad_document STATIC
   src/document/schema.cpp
   src/document/document.cpp
-  src/document/geometry.cpp src/document/edit.cpp
+  src/document/geometry.cpp src/document/anchors.cpp src/document/edit.cpp
+  src/document/measure.cpp src/document/constraints.cpp src/document/attachments.cpp
+  src/document/rule_state.cpp src/document/suggest.cpp src/document/drag.cpp src/document/infer.cpp src/document/hatching.cpp
 )
-target_link_libraries(aiocad_document PUBLIC aiocad_geom2d aiocad_expr)
+target_link_libraries(aiocad_document PUBLIC aiocad_geom2d aiocad_expr PRIVATE aiocad_solver)
 target_include_directories(aiocad_document PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+target_include_directories(aiocad_document SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 
 # Vendored: miniz (zip) and nlohmann/json, see third_party/VENDORED.md.
 add_library(aiocad_miniz STATIC "${CMAKE_CURRENT_LIST_DIR}/../third_party/miniz/miniz.c")
@@ -112,6 +115,15 @@ string(APPEND _out "}  // namespace aiocad::draw2d::embedded\n")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp.tmp" "${_out}")
 configure_file("${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp.tmp"
   "${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp" COPYONLY)
+
+include(PlaneGCS)
+# The constraint solver (ADR-008): the only code that sees PlaneGCS.
+add_library(aiocad_solver STATIC src/solver/sketch.cpp src/solver/rules.cpp)
+target_link_libraries(aiocad_solver PUBLIC aiocad_geom2d PRIVATE aiocad_planegcs)
+target_include_directories(aiocad_solver PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+if(MSVC)
+  target_compile_options(aiocad_solver PRIVATE /bigobj)
+endif()
 
 # 2D drawing: entities as styled strokes and wide-line meshes (no Filament; render/ draws them).
 add_library(aiocad_draw2d STATIC
@@ -204,6 +216,7 @@ set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBI
 add_library(aiocad_core SHARED
   src/capi/aiocad_capi.cpp
   src/capi/document_capi.cpp
+  src/capi/drag_capi.cpp
   src/capi/edit_capi.cpp
   src/capi/plan_capi.cpp
   src/capi/job_capi.cpp

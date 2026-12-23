@@ -18,6 +18,8 @@ void registerNativeLicences() {
     yield LicenseEntryWithLineBreaks(['earcut.hpp'], await text('earcut-isc.txt'));
     yield LicenseEntryWithLineBreaks(['nlohmann/json'], await text('nlohmann-json.txt'));
     yield LicenseEntryWithLineBreaks(['libdxfrw'], await text('libdxfrw.txt'));
+    yield LicenseEntryWithLineBreaks(['PlaneGCS (FreeCAD)'], await text('planegcs-lgpl-2.1.txt'));
+    yield LicenseEntryWithLineBreaks(['Eigen'], await text('eigen-mpl-2.0.txt'));
     yield LicenseEntryWithLineBreaks(['LibreCAD fonts'], await text('librecad-fonts.txt'));
   });
 }

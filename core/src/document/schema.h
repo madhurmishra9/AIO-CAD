@@ -23,7 +23,7 @@ struct PropSpec {
   std::optional<double> minInclusive;  // Number and Int
   std::optional<double> maxInclusive;  // Number and Int
   bool nullable = false;               // Ref only: kNoEntity allowed
-  size_t maxItems = 0;                 // String (bytes), Points, Numbers: 0 = the default limit
+  size_t maxItems = 0;                 // String (bytes), Points, Numbers, Anchors: 0 = the default limit
 };
 
 struct TypeSpec {
@@ -49,6 +49,8 @@ constexpr double kMaxLength = 1e9;
 // Default size limits for list values and strings (files are untrusted).
 constexpr size_t kMaxListItems = 1'000'000;
 constexpr size_t kMaxStringBytes = size_t(16) << 20;
+// Constraints and driving dimensions in one document (ADR-020).
+constexpr size_t kMaxConstraints = 100'000;
 
 // The built-in line types (ADR-007); "" on an entity means "by layer".
 const std::vector<std::string>& lineTypes();

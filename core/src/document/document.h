@@ -20,12 +20,16 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "document/schema.h"
 #include "document/value.h"
 
 namespace aiocad::doc {
+
+class RuleError;  // document/constraints.h
+struct RuleView;
 
 // One entity's state before and after a transaction; nullopt = did not exist.
 struct Change {
@@ -66,7 +70,12 @@ class Document {
   // --- reading (any thread)
   std::optional<Entity> get(EntityId id) const;
   std::vector<EntityId> list(std::string_view type = {}) const;  // ascending ids
+  // Does a constraint or driving dimension hold this entity?
+  bool constrained(EntityId id) const;
+  // Does a hatch follow its boundary? Free for anything else.
+  HatchState hatchState(EntityId id) const;
   std::vector<Entity> snapshot() const;                           // all entities, ascending ids
+  bool anythingAttached() const;  // constraints, dimensions or hatches on objects (committed)
   size_t size() const;
   EntityId nextId() const;
   uint64_t revision() const;  // increments on every commit, undo and redo
@@ -88,9 +97,28 @@ class Document {
   void setExpression(EntityId id, std::string_view prop, std::string text);
   void rename(EntityId id, std::string name);
   void remove(EntityId id);
-  // Validates the result, then applies it. On failure nothing changes, the transaction is
-  // discarded and Error(InvalidArgument) is thrown.
-  void commit();
+  // Computes expressions, moves geometry so that constraints hold and attached dimensions follow,
+  // validates the result and applies it. On failure nothing changes, the transaction is discarded
+  // and an Error is thrown (InvalidArgument; Conflict or Redundant for constraints: ruleErrors()).
+  // It may run on another thread than the edits: until it returns, reads see the state before it
+  // and edits are refused (State).
+  void commit(const std::function<bool()>& cancelled = {});
+  // In the open transaction: refuse new constraints and driving dimensions that say nothing new.
+  void strictRules();
+  // In the open transaction: this entity is wanted exactly as it is then (it was moved as a whole).
+  // Otherwise constraints may also move the parts of an edited entity that the edit left alone.
+  void keepExact(EntityId id);
+  // In the open transaction: a constraint had to go, or a dimension stopped driving, because of
+  // what else was edited (not because it was deleted itself).
+  void countLostRule();
+  // How many did in the last commit.
+  size_t lostRules() const;
+  // Throws `e`, and ruleErrors() names its constraints.
+  [[noreturn]] void refuse(const RuleError& e);
+  // The document with the open transaction applied. Valid until the next change.
+  RuleView pendingView() const;
+  // The constraints and dimensions named by the last commit that failed because of them.
+  std::vector<EntityId> ruleErrors() const;
   void abort();
   bool inTransaction() const;
   // Reads inside the open transaction (pending state), e.g. to show a just-created entity.
@@ -116,21 +144,32 @@ class Document {
 
  private:
   struct Pending {
+    Pending() : strictRules(false) {}  // (a default member value here isn't portable in an optional)
     std::string label;
     std::map<EntityId, std::optional<Entity>> touched;  // pending state of each touched entity
     std::set<EntityId> edited;  // touched through the public API (not by expression updates)
+    bool strictRules;
+    std::set<EntityId> rigid;   // keepExact()
+    size_t lost = 0;            // countLostRule()
   };
 
   const Entity* lookup(EntityId id) const;       // pending state if touched, else committed
   Entity& touch(EntityId id);                    // copy into the pending set; throws NotFound
   void validate(const Pending& p) const;         // throws InvalidArgument
   void resolveExpressions(Pending& p) const;     // computes variables and bound properties
+  void dropLostAnchors(Pending& p) const;        // what was attached to something that is gone
+  RuleView viewOf(const Pending& p) const;       // entities_ with p applied
+  void keepRules(Pending& p, const std::function<bool()>& cancelled) const;  // constraints (ADR-020)
+  void followGeometry(Pending& p) const;         // attached dimensions
+  void index(const Entity& e, bool add);         // keeps holders_ and constraints_
   void applyLocked(const std::vector<Change>& changes, bool forward);
   void notify(uint64_t revision, const std::vector<EntityId>& changed);
   uint64_t currentSeq() const;
 
   mutable std::shared_mutex mutex_;  // committed state below
   std::map<EntityId, Entity> entities_;
+  std::map<EntityId, std::set<EntityId>> holders_;  // entity -> what is attached to it (ADR-020)
+  size_t constraints_ = 0;                          // how many constraints and driving dimensions
   EntityId nextId_ = 1;
   uint64_t revision_ = 0;
   std::vector<Transaction> undo_;
@@ -141,6 +180,9 @@ class Document {
 
   mutable std::recursive_mutex editMutex_;  // serialises edit calls; guards pending_
   std::optional<Pending> pending_;
+  std::vector<EntityId> ruleErrors_;
+  size_t lostRules_ = 0;
+  bool committing_ = false;  // a commit is running: edits are refused, entities_ doesn't change
 
   std::mutex listenerMutex_;
   std::condition_variable listenerIdle_;

@@ -8,9 +8,11 @@
 #include <vector>
 
 #include "document/document.h"
+#include "document/rule_state.h"
 
 struct ac_document {
   std::shared_ptr<aiocad::doc::Document> impl;
+  std::shared_ptr<aiocad::doc::RuleStates> rules = std::make_shared<aiocad::doc::RuleStates>();
 };
 
 struct ac_bytes {

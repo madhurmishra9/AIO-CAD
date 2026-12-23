@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include "document/document.h"
@@ -45,6 +46,8 @@ class DocumentView {
   // Highlights (drawn under the lines).
   void setSelection(std::vector<doc::EntityId> ids);
   void setHover(doc::EntityId id);
+  // Draws these entities in another colour (0xRRGGBBAA); replaces the previous tints.
+  void setTints(std::unordered_map<doc::EntityId, uint32_t> tints);
   // Visits the drawn items whose bounds overlap `box` (snaps).
   void visit(const geom2d::Box2& box, const std::function<void(doc::EntityId, const draw2d::Item&)>& f) const;
   size_t drawnCount() const;

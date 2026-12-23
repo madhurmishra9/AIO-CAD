@@ -80,8 +80,16 @@ struct Drawn {
   draw2d::Item item;
   doc::EntityId layer = 0;  // the entity's own layer (locking)
   bool area = false;        // text: picked anywhere inside its bounds
+  double behind = 0;        // picked this much later (of the tolerance) than objects as near
   bool curved = false;      // regenerated when the tolerance changes
   draw2d::SnapGeometry snap;  // exact geometry
+  uint32_t tint = 0;          // drawn in this colour instead (0: its own)
+
+  draw2d::BatchKey batch(const draw2d::Part& p) const {
+    draw2d::BatchKey key{p.layer, p.style};
+    if (tint) key.style.rgba = tint;
+    return key;
+  }
 };
 
 struct LayerState {
@@ -159,6 +167,7 @@ struct DocumentView::State {
   mutable bool indexDirty = true;
   std::vector<doc::EntityId> selection;
   doc::EntityId hover = doc::kNoEntity;
+  std::unordered_map<doc::EntityId, uint32_t> tints;
   // Walking (under `mutex`): what blocks the walker, where a walk starts, and the walker.
   plan::Obstacles obstacles;
   geom2d::Vec2 walkStart;
@@ -269,6 +278,9 @@ struct DocumentView::State {
       d.item = draw2d::draw(s.scene2d, e, opt);
       d.layer = refOf(e, "layer");
       d.area = e.type == "text";
+      // A dimension's lines often run along what it measures, and a hatch touches its boundary:
+      // the object is meant unless the dimension is clearly nearer, or there is only the hatch.
+      d.behind = e.type == "dimension" ? 0.25 : e.type == "hatch" ? 1 : 0;
       d.curved = !straight(e.type);
       d.snap = draw2d::snapGeometry(s.scene2d, e);
       u.items.emplace_back(e.id, std::move(d));
@@ -338,7 +350,7 @@ struct DocumentView::State {
       auto it = s.drawn.find(id);
       if (it == s.drawn.end()) return;
       for (const auto& part : it->second.item.parts) {
-        const draw2d::BatchKey key{part.layer, part.style};
+        const draw2d::BatchKey key = it->second.batch(part);
         s.batchMembers[key].erase(id);
         dirty.insert(key);
       }
@@ -361,8 +373,10 @@ struct DocumentView::State {
       forget(id);
       touchesHighlight(id);
       if (d.item.parts.empty()) continue;
+      const auto tint = s.tints.find(id);
+      d.tint = tint == s.tints.end() ? 0 : tint->second;
       for (const auto& part : d.item.parts) {
-        const draw2d::BatchKey key{part.layer, part.style};
+        const draw2d::BatchKey key = d.batch(part);
         s.batchMembers[key].insert(id);
         dirty.insert(key);
       }
@@ -400,7 +414,7 @@ struct DocumentView::State {
       fills.origin = mesh.origin;
       for (doc::EntityId id : members->second) {
         for (const auto& part : s.drawn.at(id).item.parts) {
-          if (part.layer != key.layer || !(part.style == key.style)) continue;
+          if (const auto k = s.drawn.at(id).batch(part); k.layer != key.layer || !(k.style == key.style)) continue;
           for (const auto& st : part.strokes) mesh.append(st);
           for (const auto& f : part.fills) fills.append(f);
         }
@@ -723,11 +737,13 @@ doc::EntityId DocumentView::pick(double x, double y, double tolerance) const {
   const geom2d::Vec2 p{x, y};
   const auto filter = s.partFilter();
   doc::EntityId best = doc::kNoEntity;
-  double bestD = tolerance;
+  double bestD = HUGE_VAL;
   s.index.query(geom2d::Box2{p, p}.inflated(tolerance), [&](doc::EntityId id, const geom2d::Box2&) {
     const Drawn& d = s.drawn.at(id);
     if (id == doc::kDocumentEntity || !s.pickable(d)) return;  // the automatic dimensions
-    const double dist = draw2d::distanceTo(d.item, p, d.area, filter);
+    double dist = draw2d::distanceTo(d.item, p, d.area, filter);
+    if (dist >= tolerance) return;
+    dist += d.behind * tolerance;
     // Ties (overlapping entities) go to the newest, which is drawn on top.
     if (dist < bestD || (dist == bestD && best != doc::kNoEntity && id > best)) {
       bestD = dist;
@@ -759,6 +775,21 @@ void DocumentView::setSelection(std::vector<doc::EntityId> ids) {
   if (!state_->viewport || ids == state_->selection) return;
   state_->selection = std::move(ids);
   State::updateHighlights(*state_);
+}
+
+void DocumentView::setTints(std::unordered_map<doc::EntityId, uint32_t> tints) {
+  std::lock_guard lock(state_->mutex);
+  State& s = *state_;
+  if (!s.viewport || tints == s.tints) return;
+  s.tints = std::move(tints);
+  State::Update2D u;
+  for (const auto& [id, d] : s.drawn) {
+    const auto t = s.tints.find(id);
+    if (d.tint != (t == s.tints.end() ? 0 : t->second)) u.items.emplace_back(id, d);
+  }
+  if (u.items.empty()) return;
+  u.layers = s.layerStates;
+  State::apply2d(s, std::move(u));
 }
 
 void DocumentView::setHover(doc::EntityId id) {

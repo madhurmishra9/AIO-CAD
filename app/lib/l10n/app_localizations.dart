@@ -1161,7 +1161,7 @@ abstract class AppLocalizations {
   /// No description provided for @toolFilletTip.
   ///
   /// In en, this message translates to:
-  /// **'Fillet (F): round or join two objects'**
+  /// **'Fillet (F): round or join two objects, or a corner of a polyline'**
   String get toolFilletTip;
 
   /// No description provided for @promptSelectObjects.
@@ -1389,7 +1389,7 @@ abstract class AppLocalizations {
   /// No description provided for @propHatchLoops.
   ///
   /// In en, this message translates to:
-  /// **'{n} boundary loops'**
+  /// **'{n, plural, =1{1 boundary loop} other{{n} boundary loops}}'**
   String propHatchLoops(int n);
 
   /// No description provided for @propHatchForeign.
@@ -3204,6 +3204,24 @@ abstract class AppLocalizations {
   /// **'The current view'**
   String get pdfCurrentView;
 
+  /// No description provided for @pdfWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'The picked window'**
+  String get pdfWindow;
+
+  /// No description provided for @pdfPickWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a window…'**
+  String get pdfPickWindow;
+
+  /// No description provided for @toolPrintWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Window to print'**
+  String get toolPrintWindow;
+
   /// No description provided for @pdfMonochrome.
   ///
   /// In en, this message translates to:
@@ -3245,6 +3263,666 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'PDF exported at {scale}'**
   String pdfExported(String scale);
+
+  /// No description provided for @ruleCoincident.
+  ///
+  /// In en, this message translates to:
+  /// **'Coincident'**
+  String get ruleCoincident;
+
+  /// No description provided for @rulePointOnCurve.
+  ///
+  /// In en, this message translates to:
+  /// **'Point on curve'**
+  String get rulePointOnCurve;
+
+  /// No description provided for @ruleMidpoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Midpoint'**
+  String get ruleMidpoint;
+
+  /// No description provided for @ruleHorizontal.
+  ///
+  /// In en, this message translates to:
+  /// **'Horizontal'**
+  String get ruleHorizontal;
+
+  /// No description provided for @ruleVertical.
+  ///
+  /// In en, this message translates to:
+  /// **'Vertical'**
+  String get ruleVertical;
+
+  /// No description provided for @ruleParallel.
+  ///
+  /// In en, this message translates to:
+  /// **'Parallel'**
+  String get ruleParallel;
+
+  /// No description provided for @rulePerpendicular.
+  ///
+  /// In en, this message translates to:
+  /// **'Perpendicular'**
+  String get rulePerpendicular;
+
+  /// No description provided for @ruleTangent.
+  ///
+  /// In en, this message translates to:
+  /// **'Tangent'**
+  String get ruleTangent;
+
+  /// No description provided for @ruleEqual.
+  ///
+  /// In en, this message translates to:
+  /// **'Equal'**
+  String get ruleEqual;
+
+  /// No description provided for @ruleConcentric.
+  ///
+  /// In en, this message translates to:
+  /// **'Concentric'**
+  String get ruleConcentric;
+
+  /// No description provided for @ruleSymmetric.
+  ///
+  /// In en, this message translates to:
+  /// **'Symmetric'**
+  String get ruleSymmetric;
+
+  /// No description provided for @ruleFixed.
+  ///
+  /// In en, this message translates to:
+  /// **'Fixed'**
+  String get ruleFixed;
+
+  /// No description provided for @typeConstraint.
+  ///
+  /// In en, this message translates to:
+  /// **'Constraint'**
+  String get typeConstraint;
+
+  /// No description provided for @constraintsList.
+  ///
+  /// In en, this message translates to:
+  /// **'Constraints'**
+  String get constraintsList;
+
+  /// No description provided for @opConstrain.
+  ///
+  /// In en, this message translates to:
+  /// **'Add constraint'**
+  String get opConstrain;
+
+  /// No description provided for @delete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get delete;
+
+  /// No description provided for @ruleSelectObjects.
+  ///
+  /// In en, this message translates to:
+  /// **'Select objects'**
+  String get ruleSelectObjects;
+
+  /// No description provided for @promptRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Constraint: {kind}'**
+  String promptRule(String kind);
+
+  /// No description provided for @ruleObject.
+  ///
+  /// In en, this message translates to:
+  /// **'{type} #{id}'**
+  String ruleObject(String type, int id);
+
+  /// No description provided for @ruleOn.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind}: {objects}'**
+  String ruleOn(String kind, String objects);
+
+  /// No description provided for @ruleGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} constraints here'**
+  String ruleGroup(int n);
+
+  /// No description provided for @dragHeld.
+  ///
+  /// In en, this message translates to:
+  /// **'Its constraints hold it where it is.'**
+  String get dragHeld;
+
+  /// No description provided for @autoToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Constrain while drawing: snapped ends stay together, straight lines stay straight'**
+  String get autoToggle;
+
+  /// No description provided for @toolAutoConstrain.
+  ///
+  /// In en, this message translates to:
+  /// **'Constrain automatically'**
+  String get toolAutoConstrain;
+
+  /// No description provided for @toolAutoConstrainTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Constrain automatically (AUTOCONSTRAIN, GCAUTO): find what a selection nearly keeps'**
+  String get toolAutoConstrainTip;
+
+  /// No description provided for @opPlanDimension.
+  ///
+  /// In en, this message translates to:
+  /// **'Set length'**
+  String get opPlanDimension;
+
+  /// No description provided for @planDimLength.
+  ///
+  /// In en, this message translates to:
+  /// **'Set length'**
+  String get planDimLength;
+
+  /// No description provided for @planDimWidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Set opening width'**
+  String get planDimWidth;
+
+  /// No description provided for @planDimThickness.
+  ///
+  /// In en, this message translates to:
+  /// **'Set wall thickness'**
+  String get planDimThickness;
+
+  /// No description provided for @planDimMoves.
+  ///
+  /// In en, this message translates to:
+  /// **'Which end moves'**
+  String get planDimMoves;
+
+  /// No description provided for @planDimLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Left'**
+  String get planDimLeft;
+
+  /// No description provided for @planDimRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Right'**
+  String get planDimRight;
+
+  /// No description provided for @planDimBottom.
+  ///
+  /// In en, this message translates to:
+  /// **'Bottom'**
+  String get planDimBottom;
+
+  /// No description provided for @planDimTop.
+  ///
+  /// In en, this message translates to:
+  /// **'Top'**
+  String get planDimTop;
+
+  /// No description provided for @planDimWallHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The wall at that end moves, and the walls joined to it get longer or shorter. Doors and windows keep their distance from the nearer corner.'**
+  String get planDimWallHint;
+
+  /// No description provided for @planDimOpeningHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The door or window moves along its wall.'**
+  String get planDimOpeningHint;
+
+  /// No description provided for @planDimWidthHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The other side of the door or window stays where it is.'**
+  String get planDimWidthHint;
+
+  /// No description provided for @planDimThicknessHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The wall\'s thickness changes.'**
+  String get planDimThicknessHint;
+
+  /// No description provided for @planDimensionFixed.
+  ///
+  /// In en, this message translates to:
+  /// **'This length can\'t be typed: no single wall sets it'**
+  String get planDimensionFixed;
+
+  /// No description provided for @hatchFollows.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Follows 1 object} other{Follows {count} objects}}'**
+  String hatchFollows(int count);
+
+  /// No description provided for @hatchOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'The hatch\'s boundary is open, so it keeps its last shape'**
+  String get hatchOpen;
+
+  /// No description provided for @hatchDetach.
+  ///
+  /// In en, this message translates to:
+  /// **'Detach from boundary'**
+  String get hatchDetach;
+
+  /// No description provided for @promptAutoConstrain.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose what to add'**
+  String get promptAutoConstrain;
+
+  /// No description provided for @toolExplode.
+  ///
+  /// In en, this message translates to:
+  /// **'Explode'**
+  String get toolExplode;
+
+  /// No description provided for @toolExplodeTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Explode (X): polylines into lines and arcs, blocks into their objects'**
+  String get toolExplodeTip;
+
+  /// No description provided for @toolAddVertex.
+  ///
+  /// In en, this message translates to:
+  /// **'Add corner'**
+  String get toolAddVertex;
+
+  /// No description provided for @toolAddVertexTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Add corner (AV): click a polyline where the corner goes'**
+  String get toolAddVertexTip;
+
+  /// No description provided for @toolRemoveVertex.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove corner'**
+  String get toolRemoveVertex;
+
+  /// No description provided for @toolRemoveVertexTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove corner (RV): click a polyline near the corner'**
+  String get toolRemoveVertexTip;
+
+  /// No description provided for @promptAddVertex.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a polyline where the new corner goes'**
+  String get promptAddVertex;
+
+  /// No description provided for @promptRemoveVertex.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a polyline near the corner to remove'**
+  String get promptRemoveVertex;
+
+  /// No description provided for @draftPickPolyline.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a polyline'**
+  String get draftPickPolyline;
+
+  /// No description provided for @draftNothingToExplode.
+  ///
+  /// In en, this message translates to:
+  /// **'Only polylines and blocks can be exploded'**
+  String get draftNothingToExplode;
+
+  /// No description provided for @autoRulesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Constrain automatically'**
+  String get autoRulesTitle;
+
+  /// No description provided for @autoRulesDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Ends touch within'**
+  String get autoRulesDistance;
+
+  /// No description provided for @autoRulesAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'Directions match within'**
+  String get autoRulesAngle;
+
+  /// No description provided for @autoRulesNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to add: the selection isn\'t close to any constraint it doesn\'t have yet.'**
+  String get autoRulesNone;
+
+  /// No description provided for @autoRulesAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =0{Add} =1{Add 1} other{Add {n}}}'**
+  String autoRulesAdd(int n);
+
+  /// No description provided for @autoRulesMoves.
+  ///
+  /// In en, this message translates to:
+  /// **'Adding them moves the geometry a little, so that they hold exactly.'**
+  String get autoRulesMoves;
+
+  /// No description provided for @lostRulesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove constraints?'**
+  String get lostRulesTitle;
+
+  /// No description provided for @lostRulesMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 constraint is on these objects. Objects in a block can\'t have constraints, so it will be removed.} other{{n} constraints are on these objects. Objects in a block can\'t have constraints, so they will be removed.}}'**
+  String lostRulesMessage(int n);
+
+  /// No description provided for @lostRulesAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove and make block'**
+  String get lostRulesAction;
+
+  /// No description provided for @rulesRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 constraint removed} other{{n} constraints removed}}'**
+  String rulesRemoved(int n);
+
+  /// No description provided for @rulesDof.
+  ///
+  /// In en, this message translates to:
+  /// **'DOF {n}'**
+  String rulesDof(int n);
+
+  /// No description provided for @rulesDofTip.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 degree of freedom left} other{{n} degrees of freedom left}}. Tap to select what can still move.'**
+  String rulesDofTip(int n);
+
+  /// No description provided for @rulesFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Fully constrained'**
+  String get rulesFull;
+
+  /// No description provided for @rulesFullTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing that has constraints can move.'**
+  String get rulesFullTip;
+
+  /// No description provided for @rulesConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'Conflict'**
+  String get rulesConflict;
+
+  /// No description provided for @rulesConflictTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Some geometry doesn\'t fit its constraints. Tap to select it.'**
+  String get rulesConflictTip;
+
+  /// No description provided for @rulesTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Too large to check'**
+  String get rulesTooLarge;
+
+  /// No description provided for @rulesTooLargeTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Some geometry joined by constraints is too large to analyse.'**
+  String get rulesTooLargeTip;
+
+  /// No description provided for @rulesShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show constraints'**
+  String get rulesShow;
+
+  /// No description provided for @rulesHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide constraints'**
+  String get rulesHide;
+
+  /// No description provided for @groupConstrain.
+  ///
+  /// In en, this message translates to:
+  /// **'Constrain'**
+  String get groupConstrain;
+
+  /// No description provided for @toolRuleTip.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind} ({command})'**
+  String toolRuleTip(String kind, String command);
+
+  /// No description provided for @promptRulePoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick an end, middle or centre:'**
+  String get promptRulePoint;
+
+  /// No description provided for @promptRulePoint2.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the second point:'**
+  String get promptRulePoint2;
+
+  /// No description provided for @promptRuleLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a line:'**
+  String get promptRuleLine;
+
+  /// No description provided for @promptRuleLine2.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the second line:'**
+  String get promptRuleLine2;
+
+  /// No description provided for @promptRuleAxis.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the line of symmetry:'**
+  String get promptRuleAxis;
+
+  /// No description provided for @promptRuleRound.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a circle, arc or ellipse:'**
+  String get promptRuleRound;
+
+  /// No description provided for @promptRuleRound2.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the second one:'**
+  String get promptRuleRound2;
+
+  /// No description provided for @promptRuleCurve.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a line, circle, arc or ellipse:'**
+  String get promptRuleCurve;
+
+  /// No description provided for @promptRuleCurve2.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the second one:'**
+  String get promptRuleCurve2;
+
+  /// No description provided for @optionTwoPoints.
+  ///
+  /// In en, this message translates to:
+  /// **'Two points'**
+  String get optionTwoPoints;
+
+  /// No description provided for @draftPickObject.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick an object in the drawing'**
+  String get draftPickObject;
+
+  /// No description provided for @draftPickRound.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a circle, arc or ellipse'**
+  String get draftPickRound;
+
+  /// No description provided for @draftPickAnother.
+  ///
+  /// In en, this message translates to:
+  /// **'That is picked already: pick another'**
+  String get draftPickAnother;
+
+  /// No description provided for @toolDimSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Dimension size'**
+  String get toolDimSize;
+
+  /// No description provided for @toolDriveLinear.
+  ///
+  /// In en, this message translates to:
+  /// **'Linear'**
+  String get toolDriveLinear;
+
+  /// No description provided for @toolDriveAligned.
+  ///
+  /// In en, this message translates to:
+  /// **'Length'**
+  String get toolDriveAligned;
+
+  /// No description provided for @toolDriveAngular.
+  ///
+  /// In en, this message translates to:
+  /// **'Angle'**
+  String get toolDriveAngular;
+
+  /// No description provided for @toolDriveRadius.
+  ///
+  /// In en, this message translates to:
+  /// **'Radius'**
+  String get toolDriveRadius;
+
+  /// No description provided for @toolDriveDiameter.
+  ///
+  /// In en, this message translates to:
+  /// **'Diameter'**
+  String get toolDriveDiameter;
+
+  /// No description provided for @toolDriveLinearTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep a horizontal or vertical distance (DCLINEAR, DCL)'**
+  String get toolDriveLinearTip;
+
+  /// No description provided for @toolDriveAlignedTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep a length or distance (DCALIGNED, DCA)'**
+  String get toolDriveAlignedTip;
+
+  /// No description provided for @toolDriveAngularTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep an angle (DCANGULAR, DCAN)'**
+  String get toolDriveAngularTip;
+
+  /// No description provided for @toolDriveRadiusTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep a radius (DCRADIUS, DCR)'**
+  String get toolDriveRadiusTip;
+
+  /// No description provided for @toolDriveDiameterTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep a diameter (DCDIAMETER, DCD)'**
+  String get toolDriveDiameterTip;
+
+  /// No description provided for @promptDimSizeReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Type a size to change the drawing, or press Enter to only measure it:'**
+  String get promptDimSizeReference;
+
+  /// No description provided for @promptDimSizeDriving.
+  ///
+  /// In en, this message translates to:
+  /// **'Type the size to keep, or press Enter to leave it:'**
+  String get promptDimSizeDriving;
+
+  /// No description provided for @optionReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Only measure'**
+  String get optionReference;
+
+  /// No description provided for @optionDrive.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep this size'**
+  String get optionDrive;
+
+  /// No description provided for @opDimSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Set dimension size'**
+  String get opDimSize;
+
+  /// No description provided for @dimNeedsObjects.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick ends, middles or centres of objects: this dimension moves them'**
+  String get dimNeedsObjects;
+
+  /// No description provided for @dimSetSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Set size'**
+  String get dimSetSize;
+
+  /// No description provided for @propDriving.
+  ///
+  /// In en, this message translates to:
+  /// **'Keeps its size'**
+  String get propDriving;
+
+  /// No description provided for @propDrivingHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The drawing follows this dimension'**
+  String get propDrivingHint;
+
+  /// No description provided for @propDimSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get propDimSize;
+
+  /// No description provided for @ruleDriving.
+  ///
+  /// In en, this message translates to:
+  /// **'Dimension {text}'**
+  String ruleDriving(String text);
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

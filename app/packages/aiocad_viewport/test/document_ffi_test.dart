@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
+import 'package:aiocad_viewport/src/aiocad_core_bindings.g.dart' show AC_ERR_CONFLICT, AC_ERR_REDUNDANT;
 
 void main() {
   final libPath = Platform.environment['AIOCAD_CORE_LIB'];
@@ -138,7 +139,7 @@ void main() {
         throwsA(isA<AiocadCoreException>()
             .having((e) => e.status, 'status', anyOf(AC_ERR_CANCELLED, AC_ERR_FORMAT))),
       );
-      expect(core.fileSchemaVersion, 3);
+      expect(core.fileSchemaVersion, 4);
     });
 
     test('drawing values, variables and expressions', () {
@@ -175,6 +176,185 @@ void main() {
       expect(core.isValidVariableName('wall_t'), isTrue);
       expect(core.isValidVariableName('mm'), isFalse);
       doc.dispose();
+    });
+
+    test('constraints solve, refuse and name what is in the way', () async {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      late int line, dim;
+      int rule(String kind, List<Anchor> anchors) {
+        final id = doc.createEntity('constraint');
+        doc.setString(id, 'kind', kind);
+        doc.setAnchors(id, 'anchors', anchors);
+        return id;
+      }
+
+      int drive(double length) {
+        final id = doc.createEntity('dimension');
+        doc.setAnchors(id, 'anchors', [Anchor(line)]);
+        doc.setBool(id, 'driving', true);
+        doc.setNumber(id, 'length', length);
+        return id;
+      }
+
+      doc.edit('Draw', () {
+        line = doc.createEntity('line');
+        rule('fixed', [Anchor(line, 'start')]);
+        rule('horizontal', [Anchor(line)]);
+        dim = drive(100);
+      });
+      doc.edit('Longer', () => doc.setNumber(dim, 'length', 150));
+      expect(doc.getPoint(line, 'end').x, closeTo(150, 1e-9));
+
+      Matcher refused(int status) =>
+          throwsA(isA<AiocadCoreException>().having((e) => e.status, 'status', status));
+      expect(() => doc.edit('Conflict', () => drive(80)), refused(AC_ERR_CONFLICT));
+      expect(doc.conflicts, contains(dim));
+      expect(() => doc.edit('Same', () => drive(150), strict: true), refused(AC_ERR_REDUNDANT));
+      expect(doc.conflicts, [dim]);
+
+      // As a job: the document can be read meanwhile and is changed when it finishes.
+      doc.begin('Job');
+      doc.setNumber(dim, 'length', 175);
+      final job = doc.commitJob();
+      expect(doc.exists(line), isTrue);
+      await job.result;
+      expect(doc.getPoint(line, 'end').x, closeTo(175, 1e-9));
+      expect(doc.conflicts, isEmpty);
+      doc.undo();
+      expect(doc.getPoint(line, 'end').x, closeTo(150, 1e-9));
+    });
+
+    test('constraints that fit, nearest parts and the state', () async {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      late int a, b;
+      doc.edit('Draw', () {
+        a = doc.createEntity('line');
+        doc.setPoint(a, 'end', const Point2(100, 0));
+        b = doc.createEntity('line');
+        doc.setPoint(b, 'start', const Point2(101, 1));
+        doc.setPoint(b, 'end', const Point2(100, 60));
+      });
+      expect(doc.nearestPart(a, const Point2(90, 5)), Anchor(a, 'end'));
+      expect(doc.nearestPart(a, const Point2(90, 5), curve: true), Anchor(a));
+      expect(doc.suggestRules(const []), isEmpty);
+      final fits = doc.suggestRules([a, b]);
+      expect(fits.map((s) => s.kind), containsAllInOrder(['coincident', 'parallel', 'perpendicular']));
+      expect(fits.first.each, [
+        [Anchor(a, 'end'), Anchor(b, 'start')],
+      ]);
+      expect((await doc.ruleState().result).groups, 0);
+      final rules = <int>[];
+      doc.edit('Constrain', () {
+        for (final kind in ['coincident', 'perpendicular']) {
+          final s = fits.firstWhere((s) => s.kind == kind);
+          rules.add(doc.createEntity('constraint'));
+          doc.setString(rules.last, 'kind', kind);
+          doc.setAnchors(rules.last, 'anchors', s.each.single);
+        }
+      });
+      final state = await doc.ruleState().result;
+      expect(state.revision, doc.revision);
+      expect(state.dof, 5); // eight values, less two and one
+      expect(state.free, {a, b});
+      expect(state.full, isEmpty);
+      expect(state.glyphs.map((g) => g.rule).toSet(), rules.toSet());
+      expect(state.glyphs.first.at.x, closeTo(doc.getPoint(a, 'end').x, 1e-9));
+    });
+
+    test('dragging constrained geometry', () async {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      late int c, l;
+      doc.edit('Draw', () {
+        c = doc.createEntity('circle');
+        doc.setNumber(c, 'radius', 10);
+        l = doc.createEntity('line');
+        doc.setPoint(l, 'start', const Point2(-50, 10));
+        doc.setPoint(l, 'end', const Point2(50, 10));
+      });
+      expect(doc.isConstrained(c), isFalse);
+      doc.edit('Tangent', () {
+        final r = doc.createEntity('constraint');
+        doc.setString(r, 'kind', 'tangent');
+        doc.setAnchors(r, 'anchors', [Anchor(l), Anchor(c)]);
+      });
+      expect(doc.isConstrained(c), isTrue);
+      expect(doc.anchorPoint(Anchor(l, 'mid')), const Point2(0, 10));
+
+      var solved = 0;
+      final drag = RuleDrag(doc, c, 'radius', tolerance: 0.1, onSolved: () => solved++);
+      await drag.settled; // nothing asked yet
+      for (var i = 1; i <= 50; i++) {
+        drag.move(Point2(0, 10.0 + i));
+      }
+      await drag.settled;
+      expect(solved, inInclusiveRange(1, 50));
+      expect(drag.error, isNull);
+      expect(drag.outline, hasLength(2));
+      doc.edit('Drag', drag.apply);
+      drag.dispose();
+      drag.dispose();
+      expect(doc.getNumber(c, 'radius'), closeTo(60, 1e-6));
+
+      final bad = RuleDrag(doc, l, 'radius', tolerance: 0.1);
+      bad.move(const Point2(1, 1));
+      await bad.settled;
+      expect(bad.error?.status, AC_ERR_INVALID_ARGUMENT);
+      bad.dispose();
+      await bad.settled;
+    });
+
+    test('explode and vertices, with constraints', () {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      late int p;
+      doc.edit('Draw', () {
+        p = doc.createEntity('polyline');
+        doc.setPoints(p, 'vertices', const [PointW(0, 0), PointW(50, 0), PointW(50, 30), PointW(0, 30)]);
+        doc.setBool(p, 'closed', true);
+        for (final (kind, part) in [('horizontal', 's0'), ('vertical', 's1')]) {
+          final c = doc.createEntity('constraint');
+          doc.setString(c, 'kind', kind);
+          doc.setAnchors(c, 'anchors', [Anchor(p, part)]);
+        }
+      });
+      expect(doc.insertVertex(p, const Point2(20, -1)), 1);
+      expect(doc.getAnchors(doc.list('constraint')[1], 'anchors'), [Anchor(p, 's2')]);
+      doc.removeVertex(p, 2);
+      expect(doc.lostRules, 1); // the vertical side went
+      final pieces = doc.explode([p]);
+      expect(pieces, hasLength(4));
+      expect(doc.exists(p), isFalse);
+      expect(doc.lostRules, 0);
+      expect(doc.list('constraint'), hasLength(5)); // horizontal and four corners
+      expect(() => doc.explode([doc.list('layer').first]), throwsA(isA<AiocadCoreException>()));
+    });
+
+    test('anchors and constraints', () {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      late int a, b, c;
+      doc.edit('constrain', () {
+        a = doc.createEntity('line');
+        b = doc.createEntity('line');
+        doc.setPoint(b, 'end', const Point2(100, 50));
+        c = doc.createEntity('constraint');
+        doc.setString(c, 'kind', 'coincident');
+        doc.setValue(c, 'anchors', [Anchor(a, 'start'), Anchor(b, 'start')]);
+      });
+      expect(doc.kindOf(c, 'anchors'), ValueKind.anchors);
+      expect(doc.getValue(c, 'anchors'), [Anchor(a, 'start'), Anchor(b, 'start')]);
+      doc.edit('whole', () {
+        doc.setString(c, 'kind', 'parallel');
+        doc.setAnchors(c, 'anchors', [Anchor(a), Anchor(b)]);
+      });
+      expect(doc.getAnchors(c, 'anchors'), [Anchor(a), Anchor(b)]);
+      doc.edit('delete', () => doc.removeEntity(b));
+      expect(doc.exists(c), isFalse);
+      doc.undo();
+      expect(doc.exists(c), isTrue);
     });
 
     test('2D edits', () {

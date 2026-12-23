@@ -167,6 +167,36 @@ class AiocadCoreBindings {
   late final _ac_document_abort = _ac_document_abortPtr
       .asFunction<void Function(ffi.Pointer<ac_document>)>();
 
+  /// In an open transaction: add those of `rules` (lines as ac_document_suggest_rules gives them) that
+  /// hold as things are and say something new. *out_added (may be NULL): how many. For constraints
+  /// that come with drawing something; the rest are left out without an error.
+  int ac_document_add_fitting_rules(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> rules,
+    ffi.Pointer<ffi.Size> out_added,
+  ) {
+    return _ac_document_add_fitting_rules(doc, rules, out_added);
+  }
+
+  late final _ac_document_add_fitting_rulesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_add_fitting_rules');
+  late final _ac_document_add_fitting_rules = _ac_document_add_fitting_rulesPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   int ac_document_add_listener(
     ffi.Pointer<ac_document> doc,
     ac_document_callback cb,
@@ -194,6 +224,41 @@ class AiocadCoreBindings {
           ac_document_callback,
           ffi.Pointer<ffi.Void>,
           ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// Where a part of an entity is, as in anchors ("start", "v3"). AC_ERR_INVALID_ARGUMENT if the part
+  /// isn't a point of it.
+  int ac_document_anchor_point(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> part,
+    ffi.Pointer<ffi.Double> out_x,
+    ffi.Pointer<ffi.Double> out_y,
+  ) {
+    return _ac_document_anchor_point(doc, id, part, out_x, out_y);
+  }
+
+  late final _ac_document_anchor_pointPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Double>,
+            ffi.Pointer<ffi.Double>,
+          )
+        >
+      >('ac_document_anchor_point');
+  late final _ac_document_anchor_point = _ac_document_anchor_pointPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Double>,
+          ffi.Pointer<ffi.Double>,
         )
       >();
 
@@ -283,7 +348,9 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// Validate and apply; on failure nothing changes, the transaction is discarded and an error is returned.
+  /// Apply the transaction: compute expressions, move geometry so that constraints hold (ADR-020),
+  /// validate. On failure nothing changes, the transaction is discarded and an error is returned;
+  /// AC_ERR_CONFLICT if constraints prevent it (ac_document_conflicts names them).
   int ac_document_commit(ffi.Pointer<ac_document> doc) {
     return _ac_document_commit(doc);
   }
@@ -294,6 +361,38 @@ class AiocadCoreBindings {
       );
   late final _ac_document_commit = _ac_document_commitPtr
       .asFunction<int Function(ffi.Pointer<ac_document>)>();
+
+  /// The constraints and dimensions named by the last commit that failed because of them. Writes
+  /// min(count, capacity) ids (may be NULL).
+  int ac_document_conflicts(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_conflicts(doc, ids, capacity, out_count);
+  }
+
+  late final _ac_document_conflictsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_conflicts');
+  late final _ac_document_conflicts = _ac_document_conflictsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
 
   /// New document with the settings entity and layer "0". [any thread]
   int ac_document_create(ffi.Pointer<ffi.Pointer<ac_document>> out) {
@@ -431,6 +530,42 @@ class AiocadCoreBindings {
       >('ac_document_exists');
   late final _ac_document_exists = _ac_document_existsPtr
       .asFunction<int Function(ffi.Pointer<ac_document>, int)>();
+
+  int ac_document_get_anchors(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_document_get_anchors(doc, id, prop, buf, capacity, out_len);
+  }
+
+  late final _ac_document_get_anchorsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_get_anchors');
+  late final _ac_document_get_anchors = _ac_document_get_anchorsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
 
   int ac_document_get_bool(
     ffi.Pointer<ac_document> doc,
@@ -791,6 +926,35 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Does a hatch follow the objects around it? 0: it isn't attached to any, 1: yes, 2: they no longer
+  /// close, so it keeps its last shape. 0 for other entities.
+  int ac_document_hatch_state(ffi.Pointer<ac_document> doc, int id) {
+    return _ac_document_hatch_state(doc, id);
+  }
+
+  late final _ac_document_hatch_statePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64)
+        >
+      >('ac_document_hatch_state');
+  late final _ac_document_hatch_state = _ac_document_hatch_statePtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int)>();
+
+  /// 1 if a constraint or driving dimension holds the entity, else 0.
+  int ac_document_is_constrained(ffi.Pointer<ac_document> doc, int id) {
+    return _ac_document_is_constrained(doc, id);
+  }
+
+  late final _ac_document_is_constrainedPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64)
+        >
+      >('ac_document_is_constrained');
+  late final _ac_document_is_constrained = _ac_document_is_constrainedPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int)>();
+
   /// 1 if there are changes since the last save or load, else 0. [any thread]
   int ac_document_is_dirty(ffi.Pointer<ac_document> doc) {
     return _ac_document_is_dirty(doc);
@@ -888,6 +1052,26 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// How many constraints the last commit removed, and dimensions it stopped from driving, because
+  /// the geometry they were on went or changed (not counting ones that were deleted themselves).
+  int ac_document_lost_rules(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_lost_rules(doc, out_count);
+  }
+
+  late final _ac_document_lost_rulesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Pointer<ffi.Size>)
+        >
+      >('ac_document_lost_rules');
+  late final _ac_document_lost_rules = _ac_document_lost_rulesPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, ffi.Pointer<ffi.Size>)
+      >();
+
   void ac_document_mark_saved(ffi.Pointer<ac_document> doc, int save_token) {
     return _ac_document_mark_saved(doc, save_token);
   }
@@ -900,6 +1084,59 @@ class AiocadCoreBindings {
       >('ac_document_mark_saved');
   late final _ac_document_mark_saved = _ac_document_mark_savedPtr
       .asFunction<void Function(ffi.Pointer<ac_document>, int)>();
+
+  /// The part of an entity nearest (x, y), as in anchors: a point of it or, with curve != 0, a
+  /// line, circle, arc or ellipse. AC_ERR_INVALID_ARGUMENT if it has none.
+  int ac_document_nearest_part(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    double x,
+    double y,
+    int curve,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_document_nearest_part(
+      doc,
+      id,
+      x,
+      y,
+      curve,
+      buf,
+      capacity,
+      out_len,
+    );
+  }
+
+  late final _ac_document_nearest_partPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Int32,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_nearest_part');
+  late final _ac_document_nearest_part = _ac_document_nearest_partPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          int,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
 
   int ac_document_redo(ffi.Pointer<ac_document> doc) {
     return _ac_document_redo(doc);
@@ -1051,6 +1288,38 @@ class AiocadCoreBindings {
           ffi.Pointer<ac_document>,
           ffi.Pointer<ffi.Pointer<ac_bytes>>,
           ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// References to parts of entities (ADR-020), as text: "<id>" or "<id>:<part>", separated by
+  /// spaces. Parts: start, end, centre, mid, v<n> (a polyline vertex) and s<n> (a polyline segment).
+  int ac_document_set_anchors(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Char> anchors,
+  ) {
+    return _ac_document_set_anchors(doc, id, prop, anchors);
+  }
+
+  late final _ac_document_set_anchorsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('ac_document_set_anchors');
+  late final _ac_document_set_anchors = _ac_document_set_anchorsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
         )
       >();
 
@@ -1361,6 +1630,59 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// In an open transaction: refuse new constraints and driving dimensions that say nothing new
+  /// (AC_ERR_REDUNDANT; ac_document_conflicts then names what already implies them).
+  int ac_document_strict_rules(ffi.Pointer<ac_document> doc) {
+    return _ac_document_strict_rules(doc);
+  }
+
+  late final _ac_document_strict_rulesPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ac_document>)>>(
+        'ac_document_strict_rules',
+      );
+  late final _ac_document_strict_rules = _ac_document_strict_rulesPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>)>();
+
+  /// The constraints that fit a selection, best first, as text: a line per kind, holding the kind
+  /// and then the anchors (see ac_document_set_anchors) of each constraint to add, separated by
+  /// tabs. Constraints that exist already are left out. Empty if nothing fits. Strings per the usual
+  /// buffer protocol.
+  int ac_document_suggest_rules(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_document_suggest_rules(doc, ids, count, buf, capacity, out_len);
+  }
+
+  late final _ac_document_suggest_rulesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_suggest_rules');
+  late final _ac_document_suggest_rules = _ac_document_suggest_rulesPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   int ac_document_undo(ffi.Pointer<ac_document> doc) {
     return _ac_document_undo(doc);
   }
@@ -1397,6 +1719,192 @@ class AiocadCoreBindings {
         int Function(
           ffi.Pointer<ac_document>,
           ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// Write the result solved last into the document's open transaction. *out_changed (may be NULL):
+  /// how many entities changed. AC_ERR_STATE if the document has changed since ac_drag_begin.
+  int ac_drag_apply(
+    ffi.Pointer<ac_drag> drag,
+    ffi.Pointer<ffi.Size> out_changed,
+  ) {
+    return _ac_drag_apply(drag, out_changed);
+  }
+
+  late final _ac_drag_applyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_drag>, ffi.Pointer<ffi.Size>)
+        >
+      >('ac_drag_apply');
+  late final _ac_drag_apply = _ac_drag_applyPtr
+      .asFunction<int Function(ffi.Pointer<ac_drag>, ffi.Pointer<ffi.Size>)>();
+
+  /// Start dragging a grip of an entity: a point as in anchors ("start", "centre", "v3"; "" for a
+  /// point), where "mid" of a line and "centre" of a curve move all of it; or "radius" of a circle or
+  /// arc. Curves in the outline are drawn to `tolerance` (mm). Returns at once: a grip that can't be
+  /// dragged is reported by ac_drag_status.
+  int ac_drag_begin(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> grip,
+    double tolerance,
+    ac_drag_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_drag>> out,
+  ) {
+    return _ac_drag_begin(doc, id, grip, tolerance, cb, user_data, out);
+  }
+
+  late final _ac_drag_beginPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Double,
+            ac_drag_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_drag>>,
+          )
+        >
+      >('ac_drag_begin');
+  late final _ac_drag_begin = _ac_drag_beginPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          double,
+          ac_drag_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_drag>>,
+        )
+      >();
+
+  /// End the drag. No callback comes after this returns.
+  void ac_drag_end(ffi.Pointer<ac_drag> drag) {
+    return _ac_drag_end(drag);
+  }
+
+  late final _ac_drag_endPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ac_drag>)>>(
+        'ac_drag_end',
+      );
+  late final _ac_drag_end = _ac_drag_endPtr
+      .asFunction<void Function(ffi.Pointer<ac_drag>)>();
+
+  /// The pointer is at (x, y).
+  int ac_drag_move(
+    ffi.Pointer<ac_drag> drag,
+    double x,
+    double y,
+    ffi.Pointer<ffi.Uint64> out_seq,
+  ) {
+    return _ac_drag_move(drag, x, y, out_seq);
+  }
+
+  late final _ac_drag_movePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_drag>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_drag_move');
+  late final _ac_drag_move = _ac_drag_movePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_drag>,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// What moved, as solved last: polylines of x, y pairs, each ended by a pair of NaNs. Writes
+  /// min(count, capacity) doubles (may be NULL).
+  int ac_drag_outline(
+    ffi.Pointer<ac_drag> drag,
+    ffi.Pointer<ffi.Double> xy,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_drag_outline(drag, xy, capacity, out_count);
+  }
+
+  late final _ac_drag_outlinePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_drag>,
+            ffi.Pointer<ffi.Double>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_drag_outline');
+  late final _ac_drag_outline = _ac_drag_outlinePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_drag>,
+          ffi.Pointer<ffi.Double>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// AC_OK, or why the drag doesn't work (ac_last_error has the message).
+  int ac_drag_status(ffi.Pointer<ac_drag> drag) {
+    return _ac_drag_status(drag);
+  }
+
+  late final _ac_drag_statusPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ac_drag>)>>(
+        'ac_drag_status',
+      );
+  late final _ac_drag_status = _ac_drag_statusPtr
+      .asFunction<int Function(ffi.Pointer<ac_drag>)>();
+
+  /// Break polylines into lines and arcs, and block inserts into what their block holds. Writes
+  /// min(*out_count, capacity) ids of the new entities.
+  int ac_edit_explode(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    ffi.Pointer<ffi.Uint64> out_ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_edit_explode(doc, ids, count, out_ids, capacity, out_count);
+  }
+
+  late final _ac_edit_explodePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_edit_explode');
+  late final _ac_edit_explode = _ac_edit_explodePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Uint64>,
           int,
           ffi.Pointer<ffi.Size>,
         )
@@ -1450,7 +1958,9 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// Fillet two lines, arcs or circles (radius >= 0; 0 makes a sharp corner and *out_arc = 0).
+  /// Fillet two lines, arcs or circles (radius >= 0; 0 makes a sharp corner and *out_arc = 0). With
+  /// the same polyline twice: the corner between the two sides at the picks, which are next to each
+  /// other or have one side between them, which goes; *out_arc = 0.
   int ac_edit_fillet(
     ffi.Pointer<ac_document> doc,
     int a,
@@ -1621,7 +2131,42 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// A new entity offset from source by distance (> 0) towards the side point.
+  /// Split the polyline segment nearest the pick there; *out_index is the new vertex.
+  int ac_edit_insert_vertex(
+    ffi.Pointer<ac_document> doc,
+    int polyline,
+    double pick_x,
+    double pick_y,
+    ffi.Pointer<ffi.Size> out_index,
+  ) {
+    return _ac_edit_insert_vertex(doc, polyline, pick_x, pick_y, out_index);
+  }
+
+  late final _ac_edit_insert_vertexPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_edit_insert_vertex');
+  late final _ac_edit_insert_vertex = _ac_edit_insert_vertexPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// A new entity offset from source by distance (> 0) towards the side point. A polyline's offset
+  /// can come apart into several entities: *out_id is the first.
   int ac_edit_offset(
     ffi.Pointer<ac_document> doc,
     int source,
@@ -1657,6 +2202,51 @@ class AiocadCoreBindings {
           ffi.Pointer<ffi.Uint64>,
         )
       >();
+
+  /// Gives automatic dimension `index` the length `value` (mm), in the open transaction. The end
+  /// that moves is the right or upper one or, with move_from != 0, the left or lower one. Walls keep
+  /// their directions, and openings their distance from the nearer end of their wall. Fails with the
+  /// reason if that can't be done.
+  int ac_edit_plan_dimension(
+    ffi.Pointer<ac_document> doc,
+    int index,
+    double value,
+    int move_from,
+  ) {
+    return _ac_edit_plan_dimension(doc, index, value, move_from);
+  }
+
+  late final _ac_edit_plan_dimensionPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Int32,
+            ffi.Double,
+            ffi.Int32,
+          )
+        >
+      >('ac_edit_plan_dimension');
+  late final _ac_edit_plan_dimension = _ac_edit_plan_dimensionPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int, double, int)>();
+
+  /// Join the neighbours of a vertex with a straight segment.
+  int ac_edit_remove_vertex(
+    ffi.Pointer<ac_document> doc,
+    int polyline,
+    int index,
+  ) {
+    return _ac_edit_remove_vertex(doc, polyline, index);
+  }
+
+  late final _ac_edit_remove_vertexPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64, ffi.Size)
+        >
+      >('ac_edit_remove_vertex');
+  late final _ac_edit_remove_vertex = _ac_edit_remove_vertexPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int, int)>();
 
   /// Move, rotate, uniformly scale or mirror entities by x' = a·x + b·y + tx, y' = c·x + d·y + ty,
   /// which must be a similarity; or transformed copies when copy != 0. label (may be NULL) names the
@@ -1907,6 +2497,39 @@ class AiocadCoreBindings {
       );
   late final _ac_job_cancel = _ac_job_cancelPtr
       .asFunction<void Function(ffi.Pointer<ac_job>)>();
+
+  /// ac_document_commit as a job, for edits with a lot of constrained geometry. Until it finishes,
+  /// reads see the document as it was and edits fail with AC_ERR_STATE. Cancelling discards the
+  /// edit.
+  int ac_job_commit(
+    ffi.Pointer<ac_document> doc,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_commit(doc, cb, user_data, out);
+  }
+
+  late final _ac_job_commitPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_commit');
+  late final _ac_job_commit = _ac_job_commitPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
 
   /// Release the handle. A running job is cancelled; its callback still fires. [any thread]
   void ac_job_destroy(ffi.Pointer<ac_job> job) {
@@ -2204,6 +2827,65 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Find the constraints that geometry nearly keeps: ends within `distance` (mm) touch, directions
+  /// within `angle` degrees are the same, and so on. `skip`: constraint kinds not to look for,
+  /// separated by spaces (may be NULL). The result (ac_job_report) has lines like
+  /// ac_document_suggest_rules. They can all be added together; that moves geometry a little.
+  int ac_job_infer_rules(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    double distance,
+    double angle,
+    ffi.Pointer<ffi.Char> skip,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_infer_rules(
+      doc,
+      ids,
+      count,
+      distance,
+      angle,
+      skip,
+      cb,
+      user_data,
+      out,
+    );
+  }
+
+  late final _ac_job_infer_rulesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_infer_rules');
+  late final _ac_job_infer_rules = _ac_job_infer_rulesPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          double,
+          double,
+          ffi.Pointer<ffi.Char>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
   /// 1 once the job has finished and its callback has returned, else 0.
   int ac_job_is_finished(ffi.Pointer<ac_job> job) {
     return _ac_job_is_finished(job);
@@ -2360,6 +3042,42 @@ class AiocadCoreBindings {
           ffi.Pointer<ffi.Char>,
           int,
           ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// The state of the constraints. The report (ac_job_report) is JSON: "revision", "dof" (degrees of
+  /// freedom), "groups", "skipped" (groups too large to analyse), entity ids in "free", "full" (fully
+  /// constrained) and "conflict", constraint ids in "broken", "redundant" ([id, [ids that imply
+  /// it]]) and "glyphs" ([constraint, kind, x, y]; kind "driving" for a
+  /// driving dimension). Groups that haven't changed since the last call
+  /// aren't worked out again.
+  int ac_job_rule_state(
+    ffi.Pointer<ac_document> doc,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_rule_state(doc, cb, user_data, out);
+  }
+
+  late final _ac_job_rule_statePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_rule_state');
+  late final _ac_job_rule_state = _ac_job_rule_statePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
         )
       >();
 
@@ -2626,6 +3344,50 @@ class AiocadCoreBindings {
           ffi.Pointer<ac_document>,
           ffi.Pointer<ffi.Pointer<ac_document>>,
           ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// The automatic dimension drawn at (x, y), within `tolerance` mm of its line or text, as JSON;
+  /// empty text if there is none:
+  /// {"index":i,"value":mm,"text":s,"rotation":deg,"from":k,"to":k}
+  /// from, to: what typing a length changes when that end moves. 0: nothing, 1: a wall moves, 2: a
+  /// door or window moves, 3: its width, 4: a wall's thickness. Built from the committed state.
+  int ac_plan_dimension_at(
+    ffi.Pointer<ac_document> doc,
+    double x,
+    double y,
+    double tolerance,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_plan_dimension_at(doc, x, y, tolerance, buf, capacity, out_len);
+  }
+
+  late final _ac_plan_dimension_atPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_plan_dimension_at');
+  late final _ac_plan_dimension_at = _ac_plan_dimension_atPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
         )
       >();
 
@@ -3194,6 +3956,37 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ac_viewport>, ffi.Pointer<ffi.Uint64>, int)
       >();
 
+  /// Draw entities in other colours (0xRRGGBBAA; replaces the previous ones; count 0 clears).
+  int ac_viewport_set_tints(
+    ffi.Pointer<ac_viewport> vp,
+    ffi.Pointer<ffi.Uint64> ids,
+    ffi.Pointer<ffi.Uint32> colours,
+    int count,
+  ) {
+    return _ac_viewport_set_tints(vp, ids, colours, count);
+  }
+
+  late final _ac_viewport_set_tintsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Pointer<ffi.Uint32>,
+            ffi.Size,
+          )
+        >
+      >('ac_viewport_set_tints');
+  late final _ac_viewport_set_tints = _ac_viewport_set_tintsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_viewport>,
+          ffi.Pointer<ffi.Uint64>,
+          ffi.Pointer<ffi.Uint32>,
+          int,
+        )
+      >();
+
   /// 2D: show world point (cx, cy) at the frame's centre at mm_per_pixel.
   int ac_viewport_set_view_2d(
     ffi.Pointer<ac_viewport> vp,
@@ -3407,6 +4200,8 @@ const int AC_ENTITY_DOCUMENT = 1;
 
 const int AC_ERR_CANCELLED = -8;
 
+const int AC_ERR_CONFLICT = -9;
+
 const int AC_ERR_FORMAT = -7;
 
 const int AC_ERR_GEOMETRY = -2;
@@ -3418,6 +4213,8 @@ const int AC_ERR_INVALID_ARGUMENT = -1;
 const int AC_ERR_IO = -4;
 
 const int AC_ERR_NOT_FOUND = -5;
+
+const int AC_ERR_REDUNDANT = -10;
 
 const int AC_ERR_RENDER = -3;
 
@@ -3434,6 +4231,8 @@ const int AC_EXPECT_NUMBER = 1;
 const int AC_OK = 0;
 
 const int AC_SWAPCHAIN_APPLE_CVPIXELBUFFER = 1;
+
+const int AC_VALUE_ANCHORS = 9;
 
 const int AC_VALUE_BOOL = 2;
 
@@ -3469,6 +4268,20 @@ typedef ac_document_callbackFunction = ffi.Void Function(
 typedef Dartac_document_callbackFunction = void Function(
   ffi.Pointer<ffi.Void> user_data,
   int revision,
+);
+
+final class ac_drag extends ffi.Opaque {}
+
+/// A place was solved. Called on the drag's thread. `seq` is what ac_drag_move gave it.
+typedef ac_drag_callback =
+    ffi.Pointer<ffi.NativeFunction<ac_drag_callbackFunction>>;
+typedef ac_drag_callbackFunction = ffi.Void Function(
+  ffi.Pointer<ffi.Void> user_data,
+  ffi.Uint64 seq,
+);
+typedef Dartac_drag_callbackFunction = void Function(
+  ffi.Pointer<ffi.Void> user_data,
+  int seq,
 );
 
 /// Called on the engine's render thread after a new frame is available:
