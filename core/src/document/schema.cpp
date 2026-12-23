@@ -21,8 +21,19 @@ const char* kindName(ValueKind k) {
     case ValueKind::Points: return "points";
     case ValueKind::Numbers: return "numbers";
     case ValueKind::Anchors: return "anchors";
+    case ValueKind::Shapes: return "shapes";
   }
   return "?";
+}
+
+bool PropSpec::accepts(std::string_view type) const {
+  if (refType.empty()) return true;
+  for (size_t i = 0; i <= refType.size();) {
+    const size_t end = std::min(refType.find('|', i), refType.size());
+    if (std::string_view(refType).substr(i, end - i) == type) return true;
+    i = end + 1;
+  }
+  return false;
 }
 
 const PropSpec* TypeSpec::prop(std::string_view n) const {
@@ -95,6 +106,13 @@ PropSpec anchors(size_t max) {
   return p;
 }
 
+PropSpec shapes(std::string name, std::vector<std::string> kinds, size_t max = kMaxShapeRefs) {
+  PropSpec p{std::move(name), ValueKind::Shapes, Shapes{}};
+  p.choices = std::move(kinds);
+  p.maxItems = max;
+  return p;
+}
+
 PropSpec ref(std::string name, std::string type, bool nullable, EntityId def = kNoEntity) {
   PropSpec p{std::move(name), ValueKind::Ref, Ref{def}};
   p.refType = std::move(type);
@@ -109,7 +127,7 @@ TypeSpec drawable(std::string name, std::string display, std::vector<PropSpec> o
   own.push_back(string("linetype", "", {}, 64));  // "": by layer
   own.push_back(integer("lineweight", -1));      // 1/100 mm (DXF values); -1: by layer
   own.push_back(boolean("construction", false));
-  own.push_back(ref("owner", "block", true));  // the block it belongs to; 0: model space
+  own.push_back(ref("owner", "block|sketch", true));  // the block or sketch it is in; 0: model space
   TypeSpec t{std::move(name), std::move(display), false, std::move(own)};
   t.check = check;
   t.drawable2d = true;
@@ -124,6 +142,59 @@ TypeSpec planObject(std::string name, std::string display, std::vector<PropSpec>
   t.check = check;
   t.plan = true;
   return t;
+}
+
+// Steps of a part's history (ADR-021, schema 5). They run in the order of `order`, then of id.
+constexpr const char* kSteps = "sketch|extrude|revolve|fillet|chamfer|shell|combine";
+
+TypeSpec step(std::string name, std::string display, std::vector<PropSpec> own, void (*check)(const Entity&)) {
+  own.push_back(number("order", 0, -1e9, 1e9));
+  own.push_back(boolean("suppressed", false));
+  TypeSpec t{std::move(name), std::move(display), false, std::move(own)};
+  t.check = check;
+  t.step = true;
+  return t;
+}
+
+// What a new solid does to its body: starts it, joins it, is cut from it, or only the overlap stays.
+PropSpec result() { return string("result", "new", {"new", "add", "cut", "keep"}); }
+
+size_t shapeCount(const Entity& e, const char* prop) { return std::get<Shapes>(e.props.at(prop)).size(); }
+
+void checkSketch(const Entity& e) {
+  if (std::get<std::string>(e.props.at("plane")) == "face" && shapeCount(e, "face") != 1) {
+    bad("it needs the face it is drawn on");
+  }
+}
+
+void checkExtrude(const Entity& e) {
+  if (std::get<std::string>(e.props.at("extent")) == "to_face" && shapeCount(e, "target") != 1) {
+    bad("it needs the face it goes up to");
+  }
+}
+
+void checkRevolve(const Entity& e) {
+  if (std::get<std::string>(e.props.at("axis")) == "line" && std::get<Ref>(e.props.at("axis_line")).id == kNoEntity) {
+    bad("it needs the line it turns about");
+  }
+}
+
+void checkEdges(const Entity& e) {
+  if (shapeCount(e, "edges") == 0) bad("it needs at least one edge");
+}
+
+void checkShell(const Entity& e) {
+  if (shapeCount(e, "faces") == 0) bad("it needs at least one face to open");
+}
+
+void checkCombine(const Entity& e) {
+  if (std::get<Ref>(e.props.at("body")) == std::get<Ref>(e.props.at("tool"))) bad("it needs two different bodies");
+}
+
+void checkProjection(const Entity& e) {
+  if (std::get<Anchors>(e.props.at("anchors")).size() != 1 || shapeCount(e, "source") != 1) {
+    bad("it needs one curve and the edge it comes from");
+  }
 }
 
 void checkWall(const Entity& e) {
@@ -238,6 +309,8 @@ std::vector<TypeSpec> makeTypes() {
                    length("wall_thickness", 230, true),
                    nonNegativeLength("slab_thickness", 150),
                    boolean("auto_dimensions", true),
+                   // schema 5: the rollback bar (ADR-021): the first step that isn't built; 0: all are
+                   ref("rollback", kSteps, true),
                }});
   t.push_back({"layer",
                "Layer",
@@ -387,6 +460,50 @@ std::vector<TypeSpec> makeTypes() {
                            "tangent", "equal", "concentric", "symmetric", "midpoint", "fixed"}),
                    anchors(3),
                }});
+  // ---- schema 5: parts (ADR-021). Solids are derived, never stored.
+  t.push_back({"body",
+               "Body",
+               false,
+               {
+                   ref("layer", "layer", false),  // Ref{0}: the current layer, filled in on create
+                   colour("colour", 0),           // 0: by layer
+                   boolean("visible", true),
+               }});
+  // A plane with drawing entities on it (their owner). On a face, its origin is the point of the
+  // face's plane nearest the part's origin, moved by x and y.
+  t.push_back(step("sketch", "Sketch",
+                   {string("plane", "xy", {"xy", "xz", "yz", "face"}), shapes("face", {"face"}, 1),
+                    length("offset", 0), boolean("flip", false), length("x", 0), length("y", 0),
+                    boolean("visible", true)},
+                   checkSketch));
+  t.push_back(step("extrude", "Extrude",
+                   {ref("sketch", "sketch", false),
+                    shapes("areas", {"area"}),  // empty: every closed outline, with its holes
+                    result(), ref("body", "body", false),
+                    string("extent", "length", {"length", "symmetric", "through", "to_face"}),
+                    length("length", 10, true),  // symmetric: in total
+                    boolean("reverse", false), shapes("target", {"face"}, 1)},
+                   checkExtrude));
+  PropSpec turn = angle("angle", 360);
+  turn.minExclusive = 0.0;
+  turn.maxInclusive = 360.0;
+  t.push_back(step("revolve", "Revolve",
+                   {ref("sketch", "sketch", false), shapes("areas", {"area"}), result(), ref("body", "body", false),
+                    string("axis", "x", {"x", "y", "line"}), ref("axis_line", "line", true), turn,
+                    boolean("symmetric", false), boolean("reverse", false)},
+                   checkRevolve));
+  t.push_back(step("fillet", "Fillet",
+                   {ref("body", "body", false), shapes("edges", {"edge"}), length("radius", 2, true)}, checkEdges));
+  t.push_back(step("chamfer", "Chamfer",
+                   {ref("body", "body", false), shapes("edges", {"edge"}), length("distance", 1, true)}, checkEdges));
+  t.push_back(step("shell", "Shell",
+                   {ref("body", "body", false), shapes("faces", {"face"}), length("thickness", 2, true)}, checkShell));
+  t.push_back(step("combine", "Combine",
+                   {ref("body", "body", false), ref("tool", "body", false),
+                    string("result", "add", {"add", "cut", "keep"}), boolean("keep_tool", false)},
+                   checkCombine));
+  // A sketch curve that follows an edge of the solid.
+  t.push_back({"projection", "Projection", false, {anchors(1), shapes("source", {"edge"}, 1)}, checkProjection});
   // A named value for expressions (ADR-018). The entity name is the variable name.
   t.push_back({"variable",
                "Variable",

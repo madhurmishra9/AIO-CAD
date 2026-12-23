@@ -74,7 +74,7 @@ class RuleSketch {
     int a = -1, b = -1, centre = -1, focus = -1, mid = -1, curve = -1;
     std::map<size_t, int> vertices;                 // polyline vertex -> point
     struct Segment { int curve; int centre; bool reversed; };
-    std::map<size_t, Segment> segments;             // polyline segment -> curve
+    std::map<size_t, Segment> segments;             // polyline segment -> curve; a sketch's axes: 0, 1
   };
   const std::map<EntityId, Placed>& placed() const { return placed_; }
 
@@ -99,6 +99,7 @@ class RuleSketch {
   int curve(EntityId id, const Part& part);  // line, circle, arc, ellipse or segment
   int point(const Anchor& a);
   int curve(const Anchor& a);
+  int origin(EntityId sketch, size_t i);  // of a sketch: its origin (0), a point on its x (1) or y axis (2)
   int centreOf(const Anchor& curve);
   void rule(EntityId owner, solver::SketchRule r);
   void addRule(const Entity& e);

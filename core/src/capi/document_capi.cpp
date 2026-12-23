@@ -7,6 +7,7 @@
 #include "capi/handles.h"
 #include "document/anchors.h"
 #include "document/infer.h"
+#include "document/shapes.h"
 #include "document/suggest.h"
 #include "draw2d/dimension.h"
 #include "expr/expr.h"
@@ -333,6 +334,18 @@ int32_t ac_document_get_anchors(const ac_document* d, uint64_t id, const char* p
   return withDoc(d, [&] {
     const doc::Entity e = entity(d, id);
     copyOut(doc::anchorsText(std::get<doc::Anchors>(value(e, prop, doc::ValueKind::Anchors))), buf, capacity, out_len);
+  });
+}
+
+int32_t ac_document_set_shapes(ac_document* d, uint64_t id, const char* prop, const char* json) {
+  if (!prop || !json) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] { d->impl->set(id, prop, doc::parseShapes(json)); });
+}
+int32_t ac_document_get_shapes(const ac_document* d, uint64_t id, const char* prop, char* buf, size_t capacity,
+                               size_t* out_len) {
+  return withDoc(d, [&] {
+    const doc::Entity e = entity(d, id);
+    copyOut(doc::shapesText(std::get<doc::Shapes>(value(e, prop, doc::ValueKind::Shapes))), buf, capacity, out_len);
   });
 }
 

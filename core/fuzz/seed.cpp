@@ -105,8 +105,38 @@ int main(int argc, char** argv) {
   rules.set(fill, "loops", Numbers{2});
   rules.set(fill, "anchors", Anchors{{ring, ""}});
   rules.commit();
+  // Schema 5: a sketch, extruded and rounded, a projected line and a sketch on a face.
+  Document part;
+  part.begin("seed");
+  const EntityId sk = part.create("sketch");
+  const EntityId outline = part.create("polyline");
+  part.set(outline, "owner", Ref{sk});
+  part.set(outline, "vertices", Points{{0, 0, 0}, {40, 0, 0}, {40, 30, 0}, {0, 30, 0}});
+  part.set(outline, "closed", true);
+  const EntityId body = part.create("body");
+  const EntityId ex = part.create("extrude");
+  part.set(ex, "sketch", Ref{sk});
+  part.set(ex, "body", Ref{body});
+  part.set(ex, "areas", Shapes{{"area", sk, "4:s0+", "", {}}});
+  const EntityId fi = part.create("fillet");
+  part.set(fi, "body", Ref{body});
+  part.set(fi, "edges", Shapes{{"edge", body, "6/4:s0&6/4:s1", "6/end", {1, 40, 0, 5, 10, 0, 0, 1}}});
+  const EntityId on = part.create("sketch");
+  part.set(on, "plane", std::string("face"));
+  part.set(on, "face", Shapes{{"face", body, "6/end", "", {}}});
+  const EntityId copy = part.create("line");
+  part.set(copy, "owner", Ref{on});
+  const EntityId pr = part.create("projection");
+  part.set(pr, "anchors", Anchors{{copy, ""}});
+  part.set(pr, "source", Shapes{{"edge", body, "6/4:s0&6/end", "", {}}});
+  const EntityId at = part.create("constraint");
+  part.set(at, "anchors", Anchors{{outline, "v0"}, {sk, "origin"}});
+  double order = 0;
+  for (EntityId id : {sk, ex, fi, on}) part.set(id, "order", ++order);
+  part.set(kDocumentEntity, "rollback", Ref{on});
+  part.commit();
   int n = 0;
-  for (const Document* d : {&empty, &full, &drawing, &planDoc, &rules}) {
+  for (const Document* d : {&empty, &full, &drawing, &planDoc, &rules, &part}) {
     const auto snap = d->snapshotForSave();
     const auto bytes = aiocad::io::serialize(snap);
     write(dir + "/load/seed" + std::to_string(n) + ".aiocad", std::string(bytes.begin(), bytes.end()));

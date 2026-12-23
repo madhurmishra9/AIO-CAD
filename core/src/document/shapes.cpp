@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "document/shapes.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include <nlohmann/json.hpp>
+
+#include "error.h"
+
+namespace aiocad::doc {
+
+using nlohmann::json;
+
+namespace {
+[[noreturn]] void bad(const std::string& m) { throw Error(ErrorKind::InvalidArgument, m); }
+
+// Names are ASCII that AIO-CAD writes itself.
+bool plain(const std::string& s) {
+  return s.size() <= kMaxShapeName && std::all_of(s.begin(), s.end(), [](char c) { return c >= ' ' && c <= '~'; });
+}
+}  // namespace
+
+void checkShapes(const PropSpec& prop, const Shapes& shapes, const std::function<const Entity*(EntityId)>& find) {
+  if (shapes.size() > (prop.maxItems ? prop.maxItems : kMaxShapeRefs)) bad("'" + prop.name + "' has too many entries");
+  for (const ShapeRef& s : shapes) {
+    if (std::find(prop.choices.begin(), prop.choices.end(), s.kind) == prop.choices.end()) {
+      bad("'" + prop.name + "' can't refer to " + (plain(s.kind) ? "'" + s.kind + "'" : "that"));
+    }
+    const Entity* of = find(s.of);
+    if (!of || of->type != (s.kind == "area" ? "sketch" : "body")) {
+      bad("'" + prop.name + "' points to a missing " + (s.kind == "area" ? "sketch" : "body"));
+    }
+    if (s.name.empty() || !plain(s.name) || !plain(s.around)) bad("'" + prop.name + "' holds an invalid name");
+    if (!s.hint.empty() && s.hint.size() != kShapeHintSize) bad("'" + prop.name + "' holds an invalid shape");
+    for (double x : s.hint) {
+      if (!std::isfinite(x)) bad("'" + prop.name + "' holds an invalid shape");
+    }
+  }
+}
+
+std::string shapesText(const Shapes& shapes) {
+  json out = json::array();
+  for (const ShapeRef& s : shapes) {
+    out.push_back({{"kind", s.kind}, {"of", s.of}, {"name", s.name}, {"around", s.around}, {"hint", s.hint}});
+  }
+  return out.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+Shapes parseShapes(std::string_view text) {
+  const json j = json::parse(text.begin(), text.end(), nullptr, false);
+  if (!j.is_array()) bad("shapes must be a JSON list");
+  Shapes out;
+  for (const json& s : j) {
+    const auto str = [&](const char* key) {
+      if (!s.contains(key) || !s[key].is_string()) bad(std::string("a shape needs '") + key + "'");
+      return s[key].get<std::string>();
+    };
+    if (!s.is_object() || s.size() != 5 || !s.contains("of") || !s["of"].is_number_unsigned() || !s.contains("hint") ||
+        !s["hint"].is_array()) {
+      bad("a shape needs a kind, of, name, around and hint");
+    }
+    ShapeRef r{str("kind"), s["of"].get<EntityId>(), str("name"), str("around"), {}};
+    for (const json& x : s["hint"]) {
+      if (!x.is_number()) bad("a shape's hint holds numbers");
+      r.hint.push_back(x.get<double>());
+    }
+    out.push_back(std::move(r));
+  }
+  return out;
+}
+
+}  // namespace aiocad::doc

@@ -163,7 +163,7 @@ TEST(DocumentCApi, SaveLoadAndBytes) {
   EXPECT_EQ(ac_document_save(nullptr, path.c_str()), AC_ERR_INVALID_ARGUMENT);
   EXPECT_EQ(ac_document_save(d, (std::string(AIOCAD_TEST_OUTPUT_DIR) + "/no/such/dir/x.aiocad").c_str()),
             AC_ERR_IO);
-  EXPECT_EQ(ac_file_schema_version(), 4);
+  EXPECT_EQ(ac_file_schema_version(), 5);
 
   ac_document_destroy(fromBytes);
   ac_document_destroy(loaded);

@@ -98,7 +98,8 @@ enum {
   AC_VALUE_POINT = 6,  /* x, y in mm */
   AC_VALUE_POINTS = 7, /* (x, y, w) triples: w is a polyline bulge or a spline weight */
   AC_VALUE_NUMBERS = 8, /* doubles, e.g. spline knots */
-  AC_VALUE_ANCHORS = 9  /* references to parts of entities (ac_document_set_anchors) */
+  AC_VALUE_ANCHORS = 9, /* references to parts of entities (ac_document_set_anchors) */
+  AC_VALUE_SHAPES = 10  /* references to faces, edges and sketch areas (ac_document_set_shapes) */
 };
 
 /* Ids of the entities every document has. */
@@ -207,11 +208,19 @@ AC_API int32_t ac_document_get_numbers(const ac_document* doc, uint64_t id, cons
                                        size_t capacity, size_t* out_count);
 /**
  * References to parts of entities (ADR-020), as text: "<id>" or "<id>:<part>", separated by
- * spaces. Parts: start, end, centre, mid, v<n> (a polyline vertex) and s<n> (a polyline segment).
+ * spaces. Parts: start, end, centre, mid, v<n> (a polyline vertex) and s<n> (a polyline segment); of a sketch: origin, xaxis, yaxis.
  */
 AC_API int32_t ac_document_set_anchors(ac_document* doc, uint64_t id, const char* prop, const char* anchors);
 AC_API int32_t ac_document_get_anchors(const ac_document* doc, uint64_t id, const char* prop, char* buf,
                                        size_t capacity, size_t* out_len);
+/**
+ * References to faces, edges and sketch areas (ADR-012), as a JSON list of
+ * {"kind": "face" | "edge" | "area", "of": <body or sketch id>, "name", "around", "hint": [numbers]}.
+ * The texts and numbers come from the engine: store them as they are.
+ */
+AC_API int32_t ac_document_set_shapes(ac_document* doc, uint64_t id, const char* prop, const char* json);
+AC_API int32_t ac_document_get_shapes(const ac_document* doc, uint64_t id, const char* prop, char* buf,
+                                      size_t capacity, size_t* out_len);
 
 /**
  * Bind a number property to an expression (ADR-018), or unbind it with "". The value is computed on

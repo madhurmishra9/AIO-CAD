@@ -73,7 +73,8 @@ std::unique_ptr<Document> everything() {
 
 TEST(Drawing, EveryTypeIsValidByDefault) {
   for (const auto& t : allTypes()) {
-    if (t.singleton) continue;
+    // Features and projections refer to other objects: Schema5 tests them.
+    if (t.singleton || (t.step && t.name != "sketch") || t.name == "projection") continue;
     Document d;
     d.begin("create");
     // An insert needs a block, an opening a wall.

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 
 import 'aiocad_core_bindings.g.dart';
 import 'core.dart';
@@ -104,8 +106,46 @@ final class Anchor {
       ];
 }
 
+/// A reference to a face or edge of a body, or to an area of a sketch (`AC_VALUE_SHAPES` items,
+/// ADR-012). The engine makes them; [name], [around] and [hint] are its business.
+final class ShapeRef {
+  const ShapeRef({required this.kind, required this.of, required this.name, this.around = '', this.hint = const []});
+
+  factory ShapeRef.fromJson(Map<String, Object?> j) => ShapeRef(
+        kind: j['kind']! as String,
+        of: j['of']! as int,
+        name: j['name']! as String,
+        around: j['around']! as String,
+        hint: [for (final x in j['hint']! as List) (x as num).toDouble()],
+      );
+
+  /// `face`, `edge` or `area`.
+  final String kind;
+
+  /// The body, or the sketch of an area.
+  final int of;
+  final String name;
+  final String around;
+  final List<double> hint;
+
+  Map<String, Object?> toJson() => {'kind': kind, 'of': of, 'name': name, 'around': around, 'hint': hint};
+
+  @override
+  bool operator ==(Object other) =>
+      other is ShapeRef &&
+      other.kind == kind &&
+      other.of == of &&
+      other.name == name &&
+      other.around == around &&
+      listEquals(other.hint, hint);
+  @override
+  int get hashCode => Object.hash(kind, of, name, around);
+  @override
+  String toString() => '$kind of $of: $name';
+}
+
 /// Kinds of property values (`AC_VALUE_*`).
-enum ValueKind { number, integer, boolean, string, colour, ref, point, points, numbers, anchors }
+enum ValueKind { number, integer, boolean, string, colour, ref, point, points, numbers, anchors, shapes }
 
 /// The result of [AiocadDocument.serialize]: the file bytes and the token that marks the
 /// document saved once they are safely written ([AiocadDocument.markSaved]).
@@ -517,6 +557,12 @@ class AiocadDocument implements Finalizable {
         _core.check(_raw.ac_document_set_anchors(_p, id, p, t));
       });
 
+  void setShapes(int id, String prop, List<ShapeRef> v) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final t = jsonEncode(v).toNativeUtf8(allocator: arena).cast<Char>();
+        _core.check(_raw.ac_document_set_shapes(_p, id, p, t));
+      });
+
   /// Binds a number property to an expression such as `wall_t / 2` (ADR-018), or unbinds it
   /// with `''`. The value is computed on commit. Throws [AiocadCoreException] on a syntax error.
   void setExpression(int id, String prop, String text) => using((arena) {
@@ -554,6 +600,8 @@ class AiocadDocument implements Finalizable {
         setPoints(id, prop, v);
       case List<Anchor> v:
         setAnchors(id, prop, v);
+      case List<ShapeRef> v:
+        setShapes(id, prop, v);
       case List<double> v:
         setNumbers(id, prop, v);
       default:
@@ -655,8 +703,14 @@ class AiocadDocument implements Finalizable {
         return Anchor.parseList(_core.readString((b, c, l) => _raw.ac_document_get_anchors(_p, id, p, b, c, l)));
       });
 
+  List<ShapeRef> getShapes(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final t = _core.readString((b, c, l) => _raw.ac_document_get_shapes(_p, id, p, b, c, l));
+        return [for (final s in jsonDecode(t) as List) ShapeRef.fromJson(s as Map<String, Object?>)];
+      });
+
   /// The value of any property as double, int, bool, String, [RgbaColour], [EntityRef],
-  /// [Point2], `List<PointW>`, `List<double>` or `List<Anchor>`.
+  /// [Point2], `List<PointW>`, `List<double>`, `List<Anchor>` or `List<ShapeRef>`.
   Object getValue(int id, String prop) => switch (kindOf(id, prop)) {
         ValueKind.number => getNumber(id, prop),
         ValueKind.integer => getInt(id, prop),
@@ -668,6 +722,7 @@ class AiocadDocument implements Finalizable {
         ValueKind.points => getPoints(id, prop),
         ValueKind.numbers => getNumbers(id, prop),
         ValueKind.anchors => getAnchors(id, prop),
+        ValueKind.shapes => getShapes(id, prop),
       };
 
   // ------------------------------------------------------------------ undo

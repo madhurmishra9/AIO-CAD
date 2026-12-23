@@ -12,6 +12,7 @@
 #include <miniz.h>
 #include <nlohmann/json.hpp>
 
+#include "document/shapes.h"
 #include "error.h"
 #include "io/atomic_file.h"
 #include "io/thumbnail.h"
@@ -78,7 +79,10 @@ void upgrade2to3(json& d) { addDefaults(d, {"document", "dxf_raw", "block"}); }
 // 3 → 4 (M4, ADR-020): dimensions and hatches can be attached to geometry; old ones aren't.
 void upgrade3to4(json& d) { addDefaults(d, {"dimension", "hatch"}); }
 
-constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3, upgrade3to4};
+// 4 → 5 (M5, ADR-021): the document gained the rollback bar. New entity types need nothing.
+void upgrade4to5(json& d) { addDefaults(d, {"document"}); }
+
+constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5};
 static_assert(std::size(kUpgrades) == kSchemaVersion - 1);
 
 json encodeValue(const doc::Value& v) {
@@ -107,6 +111,11 @@ json encodeValue(const doc::Value& v) {
       json a = json::array();
       for (const auto& x : std::get<doc::Anchors>(v)) a.push_back({x.id, x.part});
       return {{"anchors", std::move(a)}};
+    }
+    case doc::ValueKind::Shapes: {
+      json a = json::array();
+      for (const auto& s : std::get<doc::Shapes>(v)) a.push_back({s.kind, s.of, s.name, s.around, s.hint});
+      return {{"shapes", std::move(a)}};
     }
   }
   return nullptr;
@@ -192,6 +201,22 @@ doc::Value decodeValue(const json& j, const std::string& where) {
         bad(where + ": an anchor is an entity id and a part");
       }
       out.push_back({a[0].get<uint64_t>(), a[1].get<std::string>()});
+    }
+    return out;
+  }
+  if (kind == "shapes") {
+    if (!v.is_array()) bad(where + ": 'shapes' must be an array");
+    if (v.size() > doc::kMaxShapeRefs) bad(where + ": too many shapes");
+    doc::Shapes out;
+    out.reserve(v.size());
+    for (const json& s : v) {
+      if (!s.is_array() || s.size() != 5 || !s[0].is_string() || !s[1].is_number_unsigned() || !s[2].is_string() ||
+          !s[3].is_string()) {
+        bad(where + ": a shape is a kind, an entity id, two names and numbers");
+      }
+      if (s[4].is_array() && s[4].size() > doc::kShapeHintSize) bad(where + ": a shape has too many numbers");
+      out.push_back({s[0].get<std::string>(), s[1].get<uint64_t>(), s[2].get<std::string>(), s[3].get<std::string>(),
+                     numbersOf(s[4], 0, "shapes")});
     }
     return out;
   }

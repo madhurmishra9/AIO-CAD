@@ -45,6 +45,7 @@ Shape shapeOf(const Anchor& a, const FindEntity& find) {
   const Entity* e = find(a.id);
   const auto part = parsePart(a.part);
   if (!e || !part || !anchorable(*e)) return Shape::None;
+  if (const Entity* in = find(spaceOf(*e)); in && in->type == "block") return Shape::None;
   if (anchorPoint(*e, *part)) return Shape::Point;
   if (const auto c = anchorCurve(*e, *part)) {
     if (std::holds_alternative<geom2d::Line>(*c)) return Shape::Line;
@@ -66,6 +67,9 @@ std::optional<Part> parsePart(std::string_view t) {
   if (t == "end") return Part{PartKind::End};
   if (t == "centre") return Part{PartKind::Centre};
   if (t == "mid") return Part{PartKind::Mid};
+  if (t == "origin") return Part{PartKind::Origin};
+  if (t == "xaxis") return Part{PartKind::XAxis};
+  if (t == "yaxis") return Part{PartKind::YAxis};
   if (t.size() < 2 || t.size() > 8 || (t[0] != 'v' && t[0] != 's')) return std::nullopt;
   if (t[1] == '0' && t.size() > 2) return std::nullopt;
   size_t n = 0;
@@ -83,6 +87,9 @@ std::string partName(const Part& p) {
     case PartKind::Mid: return "mid";
     case PartKind::Vertex: return "v" + std::to_string(p.index);
     case PartKind::Segment: return "s" + std::to_string(p.index);
+    case PartKind::Origin: return "origin";
+    case PartKind::XAxis: return "xaxis";
+    case PartKind::YAxis: return "yaxis";
   }
   return "";
 }
@@ -125,13 +132,22 @@ std::optional<Vec2> anchorPoint(const Entity& e, const Part& part) {
       if (!v || part.index >= v->size()) return std::nullopt;
       return Vec2{(*v)[part.index].x, (*v)[part.index].y};
     }
-    case PartKind::Segment: return std::nullopt;
+    case PartKind::Origin:
+      if (e.type == "sketch") return Vec2{0, 0};
+      return std::nullopt;
+    case PartKind::Segment:
+    case PartKind::XAxis:
+    case PartKind::YAxis: return std::nullopt;
   }
   return std::nullopt;
 }
 
 std::optional<geom2d::Curve> anchorCurve(const Entity& e, const Part& part, bool* reversed) {
   if (reversed) *reversed = false;
+  if (part.kind == PartKind::XAxis || part.kind == PartKind::YAxis) {
+    if (e.type != "sketch") return std::nullopt;
+    return geom2d::Line{{0, 0}, part.kind == PartKind::XAxis ? Vec2{100, 0} : Vec2{0, 100}};
+  }
   if (part.kind == PartKind::Whole) {
     if (e.type != "line" && e.type != "circle" && e.type != "arc" && e.type != "ellipse") return std::nullopt;
     return toCurve(e);
@@ -149,8 +165,13 @@ std::optional<geom2d::Curve> anchorCurve(const Entity& e, const Part& part, bool
 }
 
 bool anchorable(const Entity& e) {
-  if (e.type != "point" && !isCurveType(e.type)) return false;
-  return std::get<Ref>(e.props.at("owner")).id == kNoEntity;
+  return e.type == "sketch" || e.type == "point" || isCurveType(e.type);
+}
+
+EntityId spaceOf(const Entity& e) {
+  if (e.type == "sketch") return e.id;
+  const auto it = e.props.find("owner");
+  return it == e.props.end() ? kNoEntity : std::get<Ref>(it->second).id;
 }
 
 bool resolves(const Anchor& a, const FindEntity& find) { return shapeOf(a, find) != Shape::None; }
@@ -165,6 +186,14 @@ void checkAnchors(const Entity& e, const FindEntity& find) {
       const std::string part = as[i].part.empty() ? std::string() : "'" + as[i].part + "' of ";
       bad("it is attached to " + part + "#" + std::to_string(as[i].id) + ", which can't be attached to");
     }
+  }
+  for (size_t i = 1; i < as.size(); ++i) {
+    if (spaceOf(*find(as[i].id)) != spaceOf(*find(as[0].id))) bad("it joins objects of different sketches");
+  }
+  if (!as.empty() && (e.type == "dimension" || e.type == "hatch")) {
+    const EntityId at = spaceOf(e), of = spaceOf(*find(as[0].id));
+    const Entity* in = find(at);
+    if (at != of && (of != kNoEntity || (in && in->type == "sketch"))) bad("it is attached to objects of another sketch");
   }
   const auto is = [&](std::initializer_list<Shape> want) {
     return s.size() == want.size() && std::equal(s.begin(), s.end(), want.begin());
@@ -182,6 +211,11 @@ void checkAnchors(const Entity& e, const FindEntity& find) {
     for (size_t j = 0; j < i; ++j) {
       if (as[i] == as[j]) bad("it uses the same geometry twice");
     }
+  }
+  if (e.type == "projection") {
+    if (s.size() != 1 || !as[0].part.empty() || s[0] == Shape::WholePolyline) bad("it can't follow an edge");
+    if (spaceOf(*find(as[0].id)) == kNoEntity) bad("only curves in a sketch can follow an edge");
+    return;
   }
   const std::string& kind = std::get<std::string>(e.props.at("kind"));
   if (e.type == "dimension") {
@@ -232,7 +266,7 @@ void checkAnchors(const Entity& e, const FindEntity& find) {
   } else if (kind == "midpoint") {
     ok = is({Shape::Point, Shape::Line});
   } else if (kind == "fixed") {
-    ok = s.size() == 1 && s[0] != Shape::Spline;
+    ok = s.size() == 1 && s[0] != Shape::Spline && find(as[0].id)->type != "sketch";
   }
   if (!ok) bad("a '" + kind + "' constraint can't join what it is attached to");
 }

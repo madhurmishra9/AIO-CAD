@@ -10,7 +10,9 @@
 
 #include "document/anchors.h"
 #include "document/constraints.h"
+#include "document/geometry.h"
 #include "document/measure.h"
+#include "document/shapes.h"
 #include "error.h"
 #include "expr/expr.h"
 
@@ -299,7 +301,7 @@ EntityId Document::create(std::string_view type, std::string name) {
 
   std::shared_lock lock(mutex_);
   const EntityId id = nextId_;
-  if (name.empty() && !t->drawable2d && !t->plan && t->name != "constraint") {
+  if (name.empty() && !t->drawable2d && !t->plan && t->name != "constraint" && t->name != "projection") {
     // "Box 3": the first number not used by an entity of the same type. Drawing entities stay
     // unnamed, as in DXF (a drawing has tens of thousands; the UI labels them by type and id), and
     // so do plan objects (a room is named by the user).
@@ -536,7 +538,7 @@ void Document::dropLostAnchors(Pending& p) const {
     if (!drop) continue;
     const bool deleted = std::any_of(as->begin(), as->end(), [&](const Anchor& a) { return !find(a.id); });
     if (isRule(*e)) ++p.lost;
-    if (e->type == "constraint" || (e->type == "dimension" && deleted)) {
+    if (e->type == "constraint" || e->type == "projection" || (e->type == "dimension" && deleted)) {
       p.touched[id].reset();
       continue;
     }
@@ -604,7 +606,8 @@ void Document::keepRules(Pending& p, const std::function<bool()>& cancelled) con
     const Anchors* as = e ? anchorsOf(*e) : nullptr;
     if (!as) continue;
     const Entity* old = before.find(id);
-    if (isRule(*e) && (!old || !isRule(*old) || old->props.at("kind") != e->props.at("kind") || *anchorsOf(*old) != *as)) {
+    if (isRule(*e) && (!old || !isRule(*old) || old->type != e->type ||
+                        (e->type != "projection" && old->props.at("kind") != e->props.at("kind")) || *anchorsOf(*old) != *as)) {
       created.insert(id);
     }
   }
@@ -744,8 +747,13 @@ void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)
         if (ps.nullable && std::get<Ref>(v).id == kNoEntity) break;
         const Entity* target = find(std::get<Ref>(v).id);
         if (!target) invalid(describe(e) + ": '" + ps.name + "' points to a missing entity");
-        if (!ps.refType.empty() && target->type != ps.refType) {
-          invalid(describe(e) + ": '" + ps.name + "' must point to a " + ps.refType);
+        if (!ps.accepts(target->type)) {
+          std::string types = ps.refType;
+          for (size_t i; (i = types.find('|')) != std::string::npos;) types.replace(i, 1, " or ");
+          invalid(describe(e) + ": '" + ps.name + "' must point to a " + types);
+        }
+        if (ps.name == "owner" && target->type == "sketch" && !sketchable(e.type)) {
+          invalid(describe(e) + " can't be in a sketch");
         }
         break;
       }
@@ -754,6 +762,13 @@ void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)
         if (std::get<Anchors>(v).size() > limit) invalid(describe(e) + ": '" + ps.name + "' has too many entries");
         break;  // checkAnchors() below checks what they refer to
       }
+      case ValueKind::Shapes:
+        try {
+          checkShapes(ps, std::get<Shapes>(v), find);
+        } catch (const Error& err) {
+          invalid(describe(e) + ": " + err.what());
+        }
+        break;
       default: break;
     }
   }
@@ -831,6 +846,19 @@ void Document::validate(const Pending& p) const {
     validateEntity(e, find);
   }
 
+  size_t steps = 0;
+  bool stepsTouched = false;
+  const auto isStep = [](const Entity& e) {
+    const TypeSpec* t = findType(e.type);
+    return t && t->step;
+  };
+  for (const auto& [id, pe] : p.touched) stepsTouched = stepsTouched || (pe && isStep(*pe) && !entities_.count(id));
+  if (stepsTouched) {
+    for (const auto& [id, e] : entities_) steps += !p.touched.count(id) && isStep(e);
+    for (const auto& [id, e] : p.touched) steps += e && isStep(*e);
+    if (steps > kMaxSteps) invalid("a document can hold at most " + std::to_string(kMaxSteps) + " sketches and features");
+  }
+
   size_t rules = constraints_;
   for (const auto& [id, pe] : p.touched) {
     if (auto c = entities_.find(id); c != entities_.end() && isRule(c->second)) --rules;
@@ -861,9 +889,14 @@ void Document::validate(const Pending& p) const {
   if (removedAny) {
     // Nothing that remains may reference a removed entity.
     auto checkRefs = [&](const Entity& e) {
+      std::vector<EntityId> targets;
       for (const auto& [n, v] : e.props) {
-        if (kindOf(v) != ValueKind::Ref) continue;
-        const EntityId target = std::get<Ref>(v).id;
+        if (const Ref* r = std::get_if<Ref>(&v)) targets.push_back(r->id);
+        if (const Shapes* shapes = std::get_if<Shapes>(&v)) {
+          for (const ShapeRef& s : *shapes) targets.push_back(s.of);
+        }
+      }
+      for (const EntityId target : targets) {
         auto it = p.touched.find(target);
         if (it != p.touched.end() && !it->second) {
           const Entity* gone = nullptr;

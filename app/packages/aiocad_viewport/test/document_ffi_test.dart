@@ -139,7 +139,7 @@ void main() {
         throwsA(isA<AiocadCoreException>()
             .having((e) => e.status, 'status', anyOf(AC_ERR_CANCELLED, AC_ERR_FORMAT))),
       );
-      expect(core.fileSchemaVersion, 4);
+      expect(core.fileSchemaVersion, 5);
     });
 
     test('drawing values, variables and expressions', () {
@@ -355,6 +355,35 @@ void main() {
       expect(doc.exists(c), isFalse);
       doc.undo();
       expect(doc.exists(c), isTrue);
+    });
+
+    test('sketches, features and what they refer to', () {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      late int body, fillet;
+      late ShapeRef edge;
+      doc.edit('part', () {
+        final sketch = doc.createEntity('sketch');
+        final circle = doc.createEntity('circle');
+        doc.setRef(circle, 'owner', EntityRef(sketch));
+        body = doc.createEntity('body');
+        final extrude = doc.createEntity('extrude');
+        doc
+          ..setRef(extrude, 'sketch', EntityRef(sketch))
+          ..setRef(extrude, 'body', EntityRef(body));
+        edge = ShapeRef(kind: 'edge', of: body, name: '5/4&5/end', around: '', hint: const [1, 0, 0, 10, 5, 0, 0, 1]);
+        fillet = doc.createEntity('fillet');
+        doc
+          ..setRef(fillet, 'body', EntityRef(body))
+          ..setValue(fillet, 'edges', [edge]);
+      });
+      expect(doc.kindOf(fillet, 'edges'), ValueKind.shapes);
+      expect(doc.getValue(fillet, 'edges'), [edge]);
+      expect(
+        () => doc.edit('bad', () => doc.setShapes(fillet, 'edges', [ShapeRef(kind: 'face', of: body, name: 'x')])),
+        throwsA(isA<AiocadCoreException>()),
+      );
+      expect(doc.getShapes(fillet, 'edges'), [edge]);
     });
 
     test('2D edits', () {

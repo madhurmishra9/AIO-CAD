@@ -4,7 +4,7 @@
 //
 // Parts: "" the whole entity; "start", "end" (lines, arcs, elliptical arcs, open splines and
 // polylines); "centre" (circles, arcs, ellipses); "mid" (lines); "v<n>" a polyline vertex and
-// "s<n>" the polyline segment from vertex n to the next, both from 0.
+// "s<n>" the polyline segment from vertex n to the next, both from 0; "origin", "xaxis", "yaxis" (sketches).
 #pragma once
 
 #include <functional>
@@ -17,7 +17,7 @@
 
 namespace aiocad::doc {
 
-enum class PartKind { Whole, Start, End, Centre, Mid, Vertex, Segment };
+enum class PartKind { Whole, Start, End, Centre, Mid, Vertex, Segment, Origin, XAxis, YAxis };
 struct Part {
   PartKind kind = PartKind::Whole;
   size_t index = 0;  // Vertex, Segment
@@ -35,8 +35,12 @@ std::optional<geom2d::Curve> anchorCurve(const Entity& e, const Part& part, bool
 
 using FindEntity = std::function<const Entity*(EntityId)>;
 
-// Can geometry in `e` be anchored to at all? (Drawn in model space, with geometry of its own.)
+// Can geometry in `e` be anchored to at all? (Drawn in model space or a sketch, with geometry of its
+// own; or a sketch, for its origin and axes.)
 bool anchorable(const Entity& e);
+// Where it is drawn: its sketch, or kNoEntity for model space (ADR-021). What is attached together
+// must be in the same place.
+EntityId spaceOf(const Entity& e);
 // Does the anchor still name something?
 bool resolves(const Anchor& a, const FindEntity& find);
 

@@ -3,8 +3,8 @@
 //   manifest.json   {"format": "aiocad", "schema": 1, "app": "<version>"}
 //   document.json   {"next_id": N, "entities": [{"id", "type", "name", "props": {name: {kind: value}},
 //                                                  "exprs": {name: "expression"} (optional)}]}
-// Also thumb.png (io/thumbnail.h), which loading ignores. Reserved for later: shapes/ (OCCT
-// B-rep cache, M5).
+// Also thumb.png (io/thumbnail.h), which loading ignores. Solids aren't stored
+// (ADR-021).
 // Files are untrusted input: sizes are bounded, everything is validated, and unknown or newer
 // formats are rejected with a readable error.
 #pragma once
@@ -21,8 +21,8 @@
 
 namespace aiocad::io {
 
-// 2: M2 drawing entities; 3: M3 plan objects, hatches; 4: M4 constraints (ADR-013)
-constexpr int kSchemaVersion = 4;
+// 2: M2 drawing entities; 3: M3 plan objects, hatches; 4: M4 constraints; 5: M5 parts (ADR-013)
+constexpr int kSchemaVersion = 5;
 
 struct LoadLimits {
   size_t maxFileBytes = size_t(512) << 20;   // whole archive

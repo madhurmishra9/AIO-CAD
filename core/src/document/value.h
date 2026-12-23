@@ -50,9 +50,20 @@ struct Anchor {
   bool operator==(const Anchor&) const = default;
 };
 using Anchors = std::vector<Anchor>;
+// A face or edge of a solid, or an area of a sketch, as a feature remembers it (ADR-012): by what
+// made it, not by its number. `document/shapes.h` says what the texts mean.
+struct ShapeRef {
+  std::string kind;          // "face", "edge" or "area"
+  EntityId of = kNoEntity;   // the body, or the sketch of an area
+  std::string name;          // what made it
+  std::string around;        // what made its neighbours: tells pieces of one face apart
+  std::vector<double> hint;  // its rough shape, for pieces with the same neighbours; may be empty
+  bool operator==(const ShapeRef&) const = default;
+};
+using Shapes = std::vector<ShapeRef>;
 
 // Index order matches ValueKind (used by the C ABI and the file format).
-using Value = std::variant<double, int64_t, bool, std::string, Colour, Ref, Point, Points, Numbers, Anchors>;
+using Value = std::variant<double, int64_t, bool, std::string, Colour, Ref, Point, Points, Numbers, Anchors, Shapes>;
 enum class ValueKind : int {
   Number = 0,
   Int = 1,
@@ -64,6 +75,7 @@ enum class ValueKind : int {
   Points = 7,   // schema 2
   Numbers = 8,  // schema 2
   Anchors = 9,  // schema 4
+  Shapes = 10,  // schema 5
 };
 
 inline ValueKind kindOf(const Value& v) { return static_cast<ValueKind>(v.index()); }

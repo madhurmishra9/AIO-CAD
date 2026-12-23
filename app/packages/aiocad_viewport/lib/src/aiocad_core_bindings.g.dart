@@ -890,6 +890,42 @@ class AiocadCoreBindings {
         )
       >();
 
+  int ac_document_get_shapes(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_document_get_shapes(doc, id, prop, buf, capacity, out_len);
+  }
+
+  late final _ac_document_get_shapesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_get_shapes');
+  late final _ac_document_get_shapes = _ac_document_get_shapesPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   int ac_document_get_string(
     ffi.Pointer<ac_document> doc,
     int id,
@@ -1292,7 +1328,7 @@ class AiocadCoreBindings {
       >();
 
   /// References to parts of entities (ADR-020), as text: "<id>" or "<id>:<part>", separated by
-  /// spaces. Parts: start, end, centre, mid, v<n> (a polyline vertex) and s<n> (a polyline segment).
+  /// spaces. Parts: start, end, centre, mid, v<n> (a polyline vertex) and s<n> (a polyline segment); of a sketch: origin, xaxis, yaxis.
   int ac_document_set_anchors(
     ffi.Pointer<ac_document> doc,
     int id,
@@ -1598,6 +1634,39 @@ class AiocadCoreBindings {
   late final _ac_document_set_ref = _ac_document_set_refPtr
       .asFunction<
         int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Char>, int)
+      >();
+
+  /// References to faces, edges and sketch areas (ADR-012), as a JSON list of
+  /// {"kind": "face" | "edge" | "area", "of": <body or sketch id>, "name", "around", "hint": [numbers]}.
+  /// The texts and numbers come from the engine: store them as they are.
+  int ac_document_set_shapes(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Char> json,
+  ) {
+    return _ac_document_set_shapes(doc, id, prop, json);
+  }
+
+  late final _ac_document_set_shapesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('ac_document_set_shapes');
+  late final _ac_document_set_shapes = _ac_document_set_shapesPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+        )
       >();
 
   int ac_document_set_string(
@@ -4249,6 +4318,8 @@ const int AC_VALUE_POINT = 6;
 const int AC_VALUE_POINTS = 7;
 
 const int AC_VALUE_REF = 5;
+
+const int AC_VALUE_SHAPES = 10;
 
 const int AC_VALUE_STRING = 3;
 
