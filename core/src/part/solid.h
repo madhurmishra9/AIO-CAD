@@ -14,6 +14,7 @@
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS_Shape.hxx>
+#include <gp_Pnt.hxx>
 
 #include "document/value.h"
 
@@ -54,7 +55,7 @@ class Solid {
   size_t unnamed() const { return unnamed_; }
 
   // Its volume. Worked out per face when first asked for, so only by whoever may build solids (see
-  // above). Faces shared with `from` take their share from there.
+  // above). Faces shared with the first solid it is told of take their part from there.
   double volume() const;
   void learnVolume(const Solid& from) const;
 
@@ -84,8 +85,10 @@ class Solid {
   std::unordered_map<std::string, std::vector<int>> cut_;    // the edges with a shortened name
   std::vector<std::vector<int>> facesOf_, edgesOf_;          // of each edge, of each face
   mutable std::vector<double> volumes_;  // of each face, from 1: its part of the volume; NaN: not known yet
+  mutable gp_Pnt origin_;                // the point those are reckoned from; near the solid, or they are inexact
   size_t unnamed_ = 0;
   double size_ = 1;  // the diagonal of its bounds
+  gp_Pnt middle_;    // and their middle
 };
 
 using SolidPtr = std::shared_ptr<const Solid>;

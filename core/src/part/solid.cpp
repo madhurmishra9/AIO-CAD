@@ -154,22 +154,26 @@ Solid::Solid(TopoDS_Shape shape, const NamedFaces& faces, const std::string& res
   }
   Bnd_Box box;
   BRepBndLib::Add(shape_, box);
-  if (!box.IsVoid()) size_ = std::max(1e-6, std::sqrt(box.SquareExtent()));
+  if (box.IsVoid()) return;
+  size_ = std::max(1e-6, std::sqrt(box.SquareExtent()));
+  const gp_Pnt a = box.CornerMin(), b = box.CornerMax();
+  middle_ = gp_Pnt((a.X() + b.X()) / 2, (a.Y() + b.Y()) / 2, (a.Z() + b.Z()) / 2);
 }
 
 double Solid::volume() const {
+  if (volumes_.empty()) origin_ = middle_;
   volumes_.resize(size_t(faces_.Extent()) + 1, std::nan(""));
   double sum = 0;
   for (int i = 1; i <= faces_.Extent(); ++i) {
     double& v = volumes_[size_t(i)];
     if (std::isnan(v)) {
-      // As BRepGProp::VolumeProperties does, but that takes each shape's middle as the origin, so
-      // that the parts of its faces wouldn't add up.
+      // As BRepGProp::VolumeProperties does, but that reckons each face from its own middle, and
+      // then they wouldn't add up.
       const TopoDS_Face& f = TopoDS::Face(faces_(i));
       BRepGProp_Face on(f);
       BRepGProp_Domain within(f);
       BRepGProp_Vinert g;
-      g.SetLocation(gp_Pnt(0, 0, 0));
+      g.SetLocation(origin_);
       g.Perform(on, within);
       v = g.Mass();
     }
@@ -179,11 +183,12 @@ double Solid::volume() const {
 }
 
 void Solid::learnVolume(const Solid& from) const {
+  if (!volumes_.empty() || from.volumes_.empty()) return;
+  origin_ = from.origin_;
   volumes_.resize(size_t(faces_.Extent()) + 1, std::nan(""));
-  if (from.volumes_.empty()) return;
   for (int i = 1; i <= faces_.Extent(); ++i) {
     const int k = from.faces_.FindIndex(faces_(i));
-    if (k == 0 || !std::isnan(volumes_[size_t(i)])) continue;
+    if (k == 0) continue;
     const bool turned = from.faces_(k).Orientation() != faces_(i).Orientation();
     volumes_[size_t(i)] = turned ? -from.volumes_[size_t(k)] : from.volumes_[size_t(k)];
   }
