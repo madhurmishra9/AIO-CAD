@@ -19,6 +19,7 @@
 #include "document/features.h"
 #include "document/geometry.h"
 #include "document/schema.h"
+#include "geom/exchange.h"
 #include "part/project.h"
 
 namespace aiocad::part {
@@ -228,9 +229,18 @@ const StepState* PartState::step(EntityId id) const {
   return nullptr;
 }
 
+Placement placementOf(const doc::Entity& e) {
+  return {number(e, "x"), number(e, "y"), number(e, "z"), number(e, "rx"), number(e, "ry"), number(e, "rz"), number(e, "scale")};
+}
+decltype(doc::Entity::props) placeOf(const doc::Entity& e) {
+  decltype(doc::Entity::props) out;
+  for (const char* p : {"x", "y", "z", "rx", "ry", "rz", "scale"}) out.emplace(p, e.props.at(p));
+  return out;
+}
+
 bool concernsParts(const doc::Entity& e) {
   // What belongs to a block is redrawn with it, not built; its owner isn't known here.
-  return e.type == "body" || e.type == "document" || e.type == "projection" || isStep(e) || ref(e, "owner") != 0;
+  return e.type == "body" || e.type == "mesh" || e.type == "document" || e.type == "projection" || isStep(e) || ref(e, "owner") != 0;
 }
 
 template <class F>
@@ -501,7 +511,20 @@ PartPtr Builder::build(const std::vector<doc::Entity>& entities, Progress* progr
         }
         if (done.solid) tools[e.id] = std::move(made);
       } else if (e.type == "imported") {
-        bad("importing isn't built yet");
+        checkResult("new");
+        const std::string id = text(e, "media");
+        const auto file = files_ ? files_(id) : nullptr;
+        if (!file) bad("the file it was imported from is missing");
+        const bool iges = text(e, "format") == "iges";
+        const auto index = std::get<int64_t>(e.props.at("index"));
+        done = remember(e.id, 1, {{"index", index}, {"iges", iges}}, {file}, [&] {
+          const auto in = geom::readExchange(*file, iges, progress);
+          if (size_t(index) > in->solids.size()) bad("there is no such solid in its file");
+          const TopoDS_Shape& solid = in->solids[size_t(index - 1)].solid;
+          if (solid.IsNull()) bad("the solid is damaged in its file");
+          return imported(solid, e.id);
+        });
+        if (const SolidPtr from = done.solid) done = remember(e.id, 0, placeOf(e), {from}, [&] { return placed(*from, placementOf(e), e.id); });
       } else if (e.type == "combine") {
         const SolidPtr tool = solidOf(ref(e, "tool"));
         if (!st.before) bad("its body has no solid yet");

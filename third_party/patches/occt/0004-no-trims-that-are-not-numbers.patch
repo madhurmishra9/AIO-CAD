@@ -1,0 +1,28 @@
+diff --git a/src/Geom/Geom_TrimmedCurve.cxx b/src/Geom/Geom_TrimmedCurve.cxx
+index af1bb19d..f4cb4406 100644
+--- a/src/Geom/Geom_TrimmedCurve.cxx
++++ b/src/Geom/Geom_TrimmedCurve.cxx
+@@ -94,7 +94,8 @@ void Geom_TrimmedCurve::SetTrim(const Standard_Real    U1,
+                                 const Standard_Boolean theAdjustPeriodic)
+ {
+   Standard_Boolean sameSense = Standard_True;
+-  if (U1 == U2)
++  // Also when one isn't a number: Reverse() and this would call each other forever.
++  if (!(U1 < U2) && !(U2 < U1))
+     throw Standard_ConstructionError("Geom_TrimmedCurve::U1 == U2");
+ 
+   Standard_Real Udeb = basisCurve->FirstParameter();
+diff --git a/src/Geom2d/Geom2d_TrimmedCurve.cxx b/src/Geom2d/Geom2d_TrimmedCurve.cxx
+index ab926ef4..2c9c25be 100644
+--- a/src/Geom2d/Geom2d_TrimmedCurve.cxx
++++ b/src/Geom2d/Geom2d_TrimmedCurve.cxx
+@@ -95,7 +95,8 @@ void Geom2d_TrimmedCurve::SetTrim(const Standard_Real    U1,
+                                   const Standard_Boolean theAdjustPeriodic)
+ {
+   Standard_Boolean sameSense = Standard_True;
+-  if (U1 == U2)
++  // Also when one isn't a number: Reverse() and this would call each other forever.
++  if (!(U1 < U2) && !(U2 < U1))
+     throw Standard_ConstructionError("Geom2d_TrimmedCurve::U1 == U2");
+ 
+   Standard_Real Udeb = basisCurve->FirstParameter();

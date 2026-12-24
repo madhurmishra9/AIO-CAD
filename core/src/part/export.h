@@ -15,9 +15,10 @@ struct ExportBody {
   std::string name;
   uint32_t rgba = 0;  // what it is shown in: its own colour or its layer's
   SolidPtr solid;
+  FileMeshPtr mesh;  // instead of the solid: a mesh from a file. STEP files leave it out
 };
 
-// The bodies that show (they and their layers are visible), or only those listed, shown or not.
+// The bodies and meshes that show (they and their layers are visible), or only those listed, shown or not.
 std::vector<ExportBody> exportBodies(const std::vector<doc::Entity>& entities, const PartState& state,
                                      const std::vector<EntityId>& only = {});
 

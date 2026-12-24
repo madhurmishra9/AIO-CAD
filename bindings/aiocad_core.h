@@ -376,7 +376,7 @@ AC_API int32_t ac_sheet_fields(const ac_document* doc, uint64_t insert, char* bu
  * The last finished build, as JSON: {"revision": of the document, "steps": [{"id", "type", "body",
  * "status": "built" | "failed" | "suppressed" | "waiting" (after the rollback bar), "message",
  * "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid],
- * "triangles": how many they are shown with, "lost": [the dimensions, leaders and centre marks of the
+ * "meshes": [{"id", "message": why it can't be shown, or ""}], "triangles": how many they are shown with, "lost": [the dimensions, leaders and centre marks of the
  * shown sheet whose edge is gone, or can't be measured any more], "views": [{"id",
  * "message"} for its views that don't show everything]}.
  */
@@ -753,6 +753,37 @@ AC_API int32_t ac_job_import_dwg(const char* path, ac_job_callback cb, void* use
 /** As ac_job_import_dwg, from bytes (copied). */
 AC_API int32_t ac_job_import_dwg_bytes(const uint8_t* data, size_t size, ac_job_callback cb, void* user_data,
                                        ac_job** out);
+/* Another program's 3D file that was read (M7): what is in it, and putting that into documents. */
+typedef struct ac_model ac_model;
+/**
+ * Reads a STEP, IGES, STL or OBJ file; `format` is "step", "iges", "stl" or "obj". Give its `path`,
+ * or a NULL path and its bytes (copied). `name` is the file's name, kept to show. Take the result
+ * with ac_job_take_model; the report is ac_model_info's. AC_ERR_FORMAT, with a message to show, for a
+ * file that is damaged, too large or has nothing in it.
+ */
+AC_API int32_t ac_job_read_model(const char* path, const uint8_t* data, size_t size, const char* format,
+                                 const char* name, ac_job_callback cb, void* user_data, ac_job** out);
+/** A finished read job's model; ownership passes to the caller. Once only. */
+AC_API int32_t ac_job_take_model(ac_job* job, ac_model** out);
+AC_API void ac_model_destroy(ac_model* model);
+/**
+ * As JSON: {"format", "mesh": it is one, not solids, "closed", "loose": surfaces left out because they
+ * enclose nothing, "parts": [{"name", "colour": RRGGBBAA or 0, "damaged": it can't be used, "size":
+ * [x, y, z], "volume", "faces": of a mesh its triangles}]}, in mm as the file or, for a mesh, in its
+ * own unit.
+ */
+AC_API int32_t ac_model_info(const ac_model* model, char* buf, size_t capacity, size_t* out_len);
+/**
+ * Adds parts of a model as one edit: a body with an `imported` step for each solid, or a `mesh`. The
+ * file goes into the document. `options` is JSON, all optional: {"parts": [which, from 0; default: all
+ * that can be used], "scale": 1, "centre": over the origin, standing on the ground, "unnamed": "Part",
+ * to name parts without a name}. min(count, capacity) ids of the bodies or the mesh.
+ */
+AC_API int32_t ac_document_add_model(ac_document* doc, const ac_model* model, const char* options, const char* label,
+                                     uint64_t* ids, size_t capacity, size_t* out_count);
+/** A folder this process may write to, for files that exist only for a moment. Set it once, first. */
+AC_API int32_t ac_set_scratch_dir(const char* path);
+
 /**
  * Experimental: writes the committed state as DWG through libdxfrw's DWG writer, replacing
  * `path` atomically. `version` is "AC1032" (R2018), "AC1027" (R2013; NULL or "" means this),

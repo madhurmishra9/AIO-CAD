@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 
@@ -25,9 +26,15 @@ EntityId refOf(const doc::Entity& e, const char* prop) {
 
 BodyMesh ofSolid(const Solid& solid, EntityId body) {
   BodyMesh m;
-  m.mesh = geom::meshShape(solid.shape());
+  m.mesh = geom::meshShape(solid.shape(), geom::toLookAt(solid.shape()));
   std::tie(m.faces, m.edges) = solid.referAll(body);
   return m;
+}
+
+// Is there something to work out once this is in the document?
+bool wakes(const doc::Entity& e) {
+  const auto* t = doc::findType(e.type);
+  return e.type == "mesh" || (t && t->step);
 }
 
 BodyMesh ofSketch(const SketchState& s, EntityId id) {
@@ -37,7 +44,7 @@ BodyMesh ofSketch(const SketchState& s, EntityId id) {
     BRep_Builder b;
     b.MakeCompound(all);
     for (const auto& a : s.areas.areas) b.Add(all, a.face);
-    m.mesh = geom::meshShape(all);
+    m.mesh = geom::meshShape(all, geom::toLookAt(all));
     for (size_t i = 0; i < s.areas.areas.size(); ++i) m.faces.push_back(referTo(s.areas, i, id));
     m.mesh.edgePositions.clear();
     m.mesh.edgeEnds.clear();
@@ -67,11 +74,13 @@ BodyMesh ofSketch(const SketchState& s, EntityId id) {
 }  // namespace
 
 Engine::Engine(std::shared_ptr<doc::Document> document, Guard guard)
-    : document_(std::move(document)), guard_(std::move(guard)) {
+    : document_(std::move(document)),
+      guard_(std::move(guard)),
+      builder_([d = document_](const std::string& id) { return d->file(id); }) {
   token_ = document_->addListener([this](uint64_t, const std::vector<EntityId>& ids) { changed(ids); });
   std::vector<EntityId> all;
   for (const auto& t : doc::allTypes()) {
-    if (!t.step) continue;
+    if (!t.step && t.name != "mesh") continue;
     for (EntityId id : document_->list(t.name)) all.push_back(id);
   }
   if (!all.empty()) changed(all);
@@ -112,8 +121,7 @@ void Engine::changed(const std::vector<EntityId>& ids) {
     // Nothing to do until there is a step, which is always among the changes that add it.
     const bool steps = std::any_of(ids.begin(), ids.end(), [&](EntityId id) {
       const auto e = document_->get(id);
-      const auto* t = e ? doc::findType(e->type) : nullptr;
-      return t && t->step;
+      return e && wakes(*e);
     });
     if (!steps || stop_) return;
     thread_ = std::thread([this] { run(); });
@@ -236,6 +244,10 @@ void Engine::run() {
       for (const auto& [body, solid] : copy->bodies) {
         copy->meshes[body] = meshOf(body, solid, progress.get(), [&, body = body, solid = solid] { return ofSolid(*solid, body); });
       }
+      copy->files = filesOf(entities, progress.get());
+      for (const auto& [id, f] : copy->files) {
+        if (f->shown) copy->meshes[id] = f->shown;
+      }
       for (const StepState& st : copy->steps) {
         if (!st.sketch) continue;
         copy->sketches[st.id] = meshOf(st.id, st.sketch, progress.get(), [&] { return ofSketch(*st.sketch, st.id); });
@@ -244,6 +256,9 @@ void Engine::run() {
         copy->sketch = drawing;
         for (const auto& [body, solid] : st->bodies) {
           copy->behind[body] = meshOf(body, solid, progress.get(), [&, body = body, solid = solid] { return ofSolid(*solid, body); });
+        }
+        for (const auto& [id, f] : copy->files) {
+          if (f->shown) copy->behind[id] = f->shown;
         }
       }
       while (meshed_.size() > 2 * (copy->bodies.size() + copy->sketches.size() + copy->behind.size()) + 8) meshed_.pop_back();
@@ -298,6 +313,60 @@ void Engine::run() {
       wake_.wait_for(lock, std::chrono::milliseconds(50), [&] { return stop_; });
     }
   }
+}
+
+std::map<EntityId, FileMeshPtr> Engine::filesOf(const std::vector<doc::Entity>& entities, Progress* progress) {
+  std::map<EntityId, FileMeshPtr> out;
+  std::set<std::string> used;
+  for (const auto& e : entities) {
+    if (e.type != "mesh") continue;
+    const std::string& media = std::get<std::string>(e.props.at("media"));
+    const std::string& format = std::get<std::string>(e.props.at("format"));
+    const std::string key = format + media;
+    used.insert(key);
+    auto props = placeOf(e);
+    props.emplace("key", key);
+    auto& kept = placedFiles_[e.id];
+    if (kept.second && kept.first == props) {
+      out[e.id] = kept.second;
+      continue;
+    }
+    checkCancel(progress);
+    auto raw = raw_.find(key);
+    if (raw == raw_.end()) {
+      RawFile r;
+      try {
+        const media::FilePtr file = document_->file(media);
+        if (!file) throw Error(ErrorKind::NotFound, "the file it was imported from is missing");
+        r.triangles = std::make_shared<const geom::Triangles>(format == "obj" ? geom::readObj(file->bytes, progress)
+                                                                             : geom::readStl(file->bytes, progress));
+      } catch (const Error& err) {
+        if (err.kind() == ErrorKind::Cancelled) throw;
+        r.message = err.what();
+      }
+      raw = raw_.emplace(key, std::move(r)).first;
+    }
+    auto f = std::make_shared<FileMesh>();
+    f->message = raw->second.message;
+    if (raw->second.triangles) {
+      const gp_Trsf by = placementOf(e).transform();
+      geom::Matrix34 m{};
+      for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 4; ++c) m[size_t(4 * r + c)] = by.Value(r + 1, c + 1);
+      }
+      geom::ShownMesh shown = geom::toShow(*raw->second.triangles, m, progress);
+      f->area = shown.area, f->volume = shown.volume, f->closed = shown.closed;
+      auto body = std::make_shared<BodyMesh>();
+      body->mesh = std::move(shown.mesh);
+      body->faces = {{"body", e.id, "", "", {}}};
+      f->shown = std::move(body);
+    }
+    kept = {std::move(props), f};
+    out[e.id] = f;
+  }
+  std::erase_if(raw_, [&](const auto& r) { return !used.contains(r.first); });
+  std::erase_if(placedFiles_, [&](const auto& p) { return !out.contains(p.first); });
+  return out;
 }
 
 template <class F>

@@ -4,6 +4,10 @@
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 
+#include <gp.hxx>
+
+#include <numbers>
+
 #include "part/operate.h"
 
 namespace aiocad::part {
@@ -44,6 +48,39 @@ Solid combineAll(const Solid& body, const Solid& tools, Result result, EntityId 
       bad(result == Result::Cut ? "there is nothing to cut: no copy reaches the body" : "every copy lies inside the body");
     }
     return s;
+  });
+}
+
+Solid imported(const TopoDS_Shape& solid, EntityId id) {
+  const std::string step = std::to_string(id);
+  NamedFaces names;
+  const auto faces = subShapes(solid, TopAbs_FACE);
+  for (int i = 1; i <= faces.Extent(); ++i) names.push_back({faces(i), {step + "/f" + std::to_string(i)}});
+  return Solid(solid, names, step);
+}
+
+gp_Trsf Placement::transform() const {
+  gp_Trsf all, next;
+  all.SetScaleFactor(scale);
+  const gp_Dir axes[] = {gp::DX(), gp::DY(), gp::DZ()};
+  const double turns[] = {rx, ry, rz};
+  for (int k = 0; k < 3; ++k) {
+    next.SetRotation(gp_Ax1(gp::Origin(), axes[k]), turns[k] * std::numbers::pi / 180);
+    all.PreMultiply(next);
+  }
+  next.SetTranslation(gp_Vec(x, y, z));
+  all.PreMultiply(next);
+  return all;
+}
+
+Solid placed(const Solid& of, const Placement& by, EntityId id) {
+  return made("it can't be put there", {}, [&] {
+    BRepBuilderAPI_Transform op(of.shape(), by.transform(), true, false);  // with geometry of its own
+    if (!op.IsDone()) bad("it can't be put there");
+    const auto solids = subShapes(op.Shape(), TopAbs_SOLID);
+    NamedFaces names;
+    for (int i = 1; i <= of.faces().Extent(); ++i) names.push_back({op.ModifiedShape(of.faces()(i)), of.namesOf(of.faces()(i))});
+    return Solid(solids.Extent() == 1 ? solids(1) : op.Shape(), names, std::to_string(id));
   });
 }
 

@@ -13,7 +13,12 @@
 
 namespace aiocad::part {
 class Engine;
+struct Model;
 }
+
+struct ac_model {
+  std::shared_ptr<const aiocad::part::Model> impl;
+};
 
 struct ac_document {
   std::shared_ptr<aiocad::doc::Document> impl;
@@ -49,6 +54,7 @@ class Job;
 struct ac_job_state {
   std::shared_ptr<aiocad::doc::Document> document;  // load jobs
   std::unique_ptr<ac_bytes> bytes;                   // serialize jobs
+  std::shared_ptr<const aiocad::part::Model> model;  // jobs that read one
   uint64_t saveToken = 0;
   bool hasReport = false;  // DXF jobs
   std::string report;      // JSON, set on success

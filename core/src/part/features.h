@@ -102,6 +102,15 @@ Solid copies(const Solid& of, const std::vector<Copy>& to, EntityId step, Progre
 // combine() with a tool that is several solids, some of which may miss the body or each other.
 Solid combineAll(const Solid& body, const Solid& tools, Result result, EntityId step, Progress* progress = nullptr);
 
+// A solid from a file, as it is there. Its faces are "step/f1", "step/f2"... in OCCT's order.
+Solid imported(const TopoDS_Shape& solid, EntityId step);
+// Scaled, turned about X, then Y, then Z (degrees), and moved. The faces keep their names.
+struct Placement {
+  double x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, scale = 1;
+  gp_Trsf transform() const;
+};
+Solid placed(const Solid& of, const Placement& by, EntityId step);
+
 // A valid solid with a volume? (OCCT returns broken ones without an error.)
 bool sound(const TopoDS_Shape& s);
 double volumeOf(const TopoDS_Shape& s);

@@ -27,7 +27,11 @@ class AiocadCoreException implements Exception {
 
 /// Thin, synchronous wrapper over the engine's C ABI. Only cheap calls belong here (ADR-009).
 class AiocadCore {
-  AiocadCore._(this.library) : raw = AiocadCoreBindings(library);
+  AiocadCore._(this.library) : raw = AiocadCoreBindings(library) {
+    final path = Directory.systemTemp.path.toNativeUtf8();
+    raw.ac_set_scratch_dir(path.cast());
+    calloc.free(path);
+  }
 
   /// The loaded engine library (for native finalizers).
   final DynamicLibrary library;

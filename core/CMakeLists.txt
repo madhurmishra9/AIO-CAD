@@ -181,13 +181,18 @@ target_link_libraries(aiocad_pdf PUBLIC aiocad_document aiocad_geom2d PRIVATE ai
 target_include_directories(aiocad_pdf SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json"
                            "${CMAKE_CURRENT_LIST_DIR}/../third_party/miniz")
 
+# Other programs' 3D files, as far as they need no OCCT: meshes, and what STEP and IGES files may hold (M7).
+add_library(aiocad_files STATIC src/geom/exchange_check.cpp src/geom/mesh_file.cpp)
+target_include_directories(aiocad_files PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+target_include_directories(aiocad_files SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/earcut/include")
+
 add_library(aiocad_jobs STATIC src/jobs/job.cpp)
 target_include_directories(aiocad_jobs PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 find_package(Threads REQUIRED)
 target_link_libraries(aiocad_jobs PUBLIC Threads::Threads)
 
 set_target_properties(aiocad_expr aiocad_geom2d aiocad_media aiocad_document aiocad_draw2d aiocad_io aiocad_miniz aiocad_dxf aiocad_jobs
-  aiocad_clipper2 aiocad_plan aiocad_sheet aiocad_pdf PROPERTIES
+  aiocad_clipper2 aiocad_plan aiocad_sheet aiocad_pdf aiocad_files PROPERTIES
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON C_VISIBILITY_PRESET hidden)
 
 if(AIOCAD_MODEL_ONLY)
@@ -210,7 +215,7 @@ set(OpenCASCADE_DIR "${OCCT_PREFIX}/lib/cmake/opencascade")
 find_package(OpenCASCADE CONFIG REQUIRED NO_DEFAULT_PATH PATHS "${OpenCASCADE_DIR}" NO_CMAKE_FIND_ROOT_PATH)
 set(AIOCAD_OCCT_LIBS TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo TKPrim TKBO TKMesh
                       TKShHealing TKXSBase TKDE TKDESTEP TKBool TKFillet TKOffset
-                      TKXCAF TKLCAF TKCAF TKCDF)  # STEP with names and colours
+                      TKXCAF TKLCAF TKCAF TKCDF TKDEIGES)  # STEP and IGES with names and colours
 set(AIOCAD_OCCT_LIB_DIR "${OCCT_PREFIX}/lib" CACHE INTERNAL "")
 set(AIOCAD_OCCT_BIN_DIR "${OCCT_PREFIX}/bin" CACHE INTERNAL "")  # Windows DLLs
 
@@ -218,16 +223,17 @@ set(AIOCAD_OCCT_BIN_DIR "${OCCT_PREFIX}/bin" CACHE INTERNAL "")  # Windows DLLs
 add_library(aiocad_geom STATIC
   src/geom/mesh.cpp
   src/geom/step_io.cpp
+  src/geom/exchange.cpp
 )
 target_include_directories(aiocad_geom PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 target_include_directories(aiocad_geom SYSTEM PUBLIC "${OpenCASCADE_INCLUDE_DIR}")
-target_link_libraries(aiocad_geom PUBLIC ${AIOCAD_OCCT_LIBS})
+target_link_libraries(aiocad_geom PUBLIC ${AIOCAD_OCCT_LIBS} aiocad_files aiocad_media)
 set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
 # ---------------------------------------------------------------- parts: solids from sketches and features (ADR-021)
 add_library(aiocad_part STATIC src/part/solid.cpp src/part/sketch.cpp src/part/operate.cpp src/part/features.cpp src/part/forms.cpp src/part/repeat.cpp src/part/build.cpp
   src/part/engine.cpp src/part/pick.cpp src/part/describe.cpp
-  src/part/project.cpp src/part/export.cpp src/part/measure.cpp src/part/sample.cpp src/part/view.cpp)
+  src/part/project.cpp src/part/export.cpp src/part/measure.cpp src/part/sample.cpp src/part/view.cpp src/part/import.cpp)
 target_include_directories(aiocad_part SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 target_link_libraries(aiocad_part PUBLIC aiocad_geom aiocad_document Threads::Threads)
 set_target_properties(aiocad_part PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)

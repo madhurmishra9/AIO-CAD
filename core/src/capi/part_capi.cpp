@@ -86,7 +86,7 @@ void ac_document::setGuardFile(std::string path) {
 }
 
 std::shared_ptr<part::Engine> ac_document::partsIfAny() const {
-  return impl->list("body").empty() ? nullptr : parts();
+  return impl->list("body").empty() && impl->list("mesh").empty() ? nullptr : parts();
 }
 
 std::vector<aiocad::io::ShadedBody> thumbnailSolids(const std::shared_ptr<part::Engine>& parts,
@@ -179,9 +179,11 @@ int32_t ac_part_state(const ac_document* d, char* buf, size_t capacity, size_t* 
                        {"message", s.message}, {"property", s.property}, {"bad", s.bad}});
     }
     for (const auto& [id, _] : p->bodies) bodies.push_back(id);
+    json files = json::array();
+    for (const auto& [id, f] : p->files) files.push_back({{"id", id}, {"message", f->message}});
     size_t triangles = 0;
     for (const auto& [_, m] : p->meshes) triangles += m ? m->mesh.triangleCount() : 0;
-    const json j = {{"revision", p->revision}, {"steps", std::move(steps)}, {"bodies", std::move(bodies)},
+    const json j = {{"revision", p->revision}, {"steps", std::move(steps)}, {"bodies", std::move(bodies)}, {"meshes", std::move(files)},
                     {"triangles", triangles}, {"lost", lostOn(*d->impl, *p)}, {"views", problemsOn(*p)}};
     copyOut(j.dump(-1, ' ', false, json::error_handler_t::replace), buf, capacity, out_len);
   });

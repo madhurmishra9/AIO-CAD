@@ -6,10 +6,12 @@
 #include <limits>
 
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRep_Tool.hxx>
+#include <Bnd_Box.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
 #include <GProp_GProps.hxx>
 #include <IMeshTools_Parameters.hxx>
@@ -81,6 +83,14 @@ double volume(const TopoDS_Shape& shape) {
   GProp_GProps props;
   BRepGProp::VolumeProperties(shape, props);
   return props.Mass();
+}
+
+MeshParams toLookAt(const TopoDS_Shape& shape) {
+  MeshParams p;
+  Bnd_Box box;
+  BRepBndLib::Add(shape, box, Standard_False);
+  if (!box.IsVoid() && !box.IsOpen()) p.linearDeflection = std::max(p.linearDeflection, 1e-4 * std::sqrt(box.SquareExtent()));
+  return p;
 }
 
 Mesh meshShape(const TopoDS_Shape& shape, const MeshParams& params, Progress* progress) {

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "geom/mesh_data.h"
+#include "media/picture.h"
 #include "part/features.h"
 #include "part/sketch.h"
 #include "part/solid.h"
@@ -53,11 +55,23 @@ struct BodyMesh {
 };
 using BodyMeshPtr = std::shared_ptr<const BodyMesh>;
 
+// A mesh from a file (entity `mesh`), where it is placed. To pick it is to pick a "body" with its id.
+struct FileMesh {
+  BodyMeshPtr shown;    // null: it can't be read
+  std::string message;  // and why
+  double area = 0, volume = 0;  // volume: if it is closed
+  bool closed = false;
+};
+using FileMeshPtr = std::shared_ptr<const FileMesh>;
+// The document's files by their checksum; null: it isn't there.
+using Files = std::function<media::FilePtr(const std::string&)>;
+
 struct PartState {
   uint64_t revision = 0;         // of the document
   std::vector<StepState> steps;  // in their order
   std::map<EntityId, SolidPtr> bodies;
-  std::map<EntityId, BodyMeshPtr> meshes;    // of the bodies, from Engine
+  std::map<EntityId, BodyMeshPtr> meshes;    // of the bodies and the meshes from files, from Engine
+  std::map<EntityId, FileMeshPtr> files;     // the meshes from files, from Engine
   std::map<EntityId, BodyMeshPtr> sketches;  // of the sketches that are built
   // Curves that followed an edge they are projected from, and what followed them. The document has
   // them where they were until Engine stores this.
@@ -72,12 +86,17 @@ struct PartState {
 };
 using PartPtr = std::shared_ptr<const PartState>;
 
+// Where something from a file is put, and the properties that say so.
+Placement placementOf(const doc::Entity& e);
+decltype(doc::Entity::props) placeOf(const doc::Entity& e);
+
 // Does a document entity matter to its solids?
 bool concernsParts(const doc::Entity& e);
 
 // One thread at a time.
 class Builder {
  public:
+  explicit Builder(Files files = {}) : files_(std::move(files)) {}
   // `entities`: of the document (others than parts' are ignored). Throws Error(Cancelled); what was
   // built until then is kept for the next time.
   PartPtr build(const std::vector<doc::Entity>& entities, Progress* progress = nullptr);
@@ -105,6 +124,7 @@ class Builder {
   std::map<std::pair<EntityId, int>, std::deque<Memo>> memo_;
   std::map<EntityId, std::deque<SketchPtr>> sketches_;
   size_t ran_ = 0;
+  Files files_;
 };
 
 }  // namespace aiocad::part

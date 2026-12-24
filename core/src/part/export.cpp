@@ -28,6 +28,7 @@
 #include <XCAFDoc_ShapeTool.hxx>
 
 #include "error.h"
+#include "geom/exchange.h"
 #include "geom/mesh.h"
 
 namespace aiocad::part {
@@ -115,9 +116,12 @@ std::vector<ExportBody> exportBodies(const std::vector<doc::Entity>& entities, c
   }
   std::vector<ExportBody> out;
   for (const auto& e : entities) {
-    if (e.type != "body") continue;
     const auto solid = state.bodies.find(e.id);
-    if (solid == state.bodies.end() || !solid->second) continue;
+    const auto mesh = state.files.find(e.id);
+    if (e.type == "body" ? solid == state.bodies.end() || !solid->second
+                         : e.type != "mesh" || mesh == state.files.end() || !mesh->second->shown) {
+      continue;
+    }
     const auto on = layers.find(prop(e, "layer", doc::Ref{}).id);
     const doc::Entity* layer = on == layers.end() ? nullptr : on->second;
     if (only.empty() ? !prop(e, "visible", true) || (layer && !prop(*layer, "visible", true))
@@ -126,7 +130,8 @@ std::vector<ExportBody> exportBodies(const std::vector<doc::Entity>& entities, c
     }
     uint32_t rgba = prop(e, "colour", doc::Colour{}).rgba;
     if (rgba == 0 && layer) rgba = prop(*layer, "colour", doc::Colour{}).rgba;
-    out.push_back({e.id, e.name, rgba == 0 ? 0x808080FFu : rgba, solid->second});
+    out.push_back({e.id, e.name, rgba == 0 ? 0x808080FFu : rgba, e.type == "body" ? solid->second : nullptr,
+                   e.type == "mesh" ? mesh->second : nullptr});
   }
   return out;
 }
@@ -134,6 +139,7 @@ std::vector<ExportBody> exportBodies(const std::vector<doc::Entity>& entities, c
 std::vector<ExportBody> copies(std::vector<ExportBody> bodies) {
   try {
     for (auto& b : bodies) {
+      if (!b.solid) continue;
       b.solid = std::make_shared<Solid>(BRepBuilderAPI_Copy(b.solid->shape(), Standard_True, Standard_False).Shape(),
                                         NamedFaces{});
     }
@@ -155,7 +161,9 @@ StlResult toStl(const std::vector<ExportBody>& bodies, double deviation, double 
   put32(out.bytes, 0);
   for (const auto& b : bodies) {
     checkCancel(progress);
-    const geom::Mesh m = geom::meshShape(b.solid->shape(), {deviation, angle}, progress);
+    geom::Mesh made;
+    if (b.solid) made = geom::meshShape(b.solid->shape(), {deviation, angle}, progress);
+    const geom::Mesh& m = b.solid ? made : b.mesh->shown->mesh;
     double size = 0;
     for (int k = 0; k < 3; ++k) size = std::max({size, std::abs(double(m.boundsMin[k])), std::abs(double(m.boundsMax[k]))});
     // A few steps of the numbers in the file.
@@ -193,8 +201,7 @@ StlResult toStl(const std::vector<ExportBody>& bodies, double deviation, double 
 
 std::string toStep(const std::vector<ExportBody>& bodies, const std::string& title, Progress* progress) {
   // OCCT keeps STEP's settings and names in one place for the whole program.
-  static std::mutex one;
-  std::lock_guard lock(one);
+  std::lock_guard lock(geom::exchangeMutex());
   Message::DefaultMessenger()->ChangePrinters().Clear();  // it prints statistics
   try {
     Handle(TDocStd_Document) d = new TDocStd_Document("BinXCAF");
@@ -202,6 +209,7 @@ std::string toStep(const std::vector<ExportBody>& bodies, const std::string& tit
     const Handle(XCAFDoc_ShapeTool) shapes = XCAFDoc_DocumentTool::ShapeTool(d->Main());
     const Handle(XCAFDoc_ColorTool) colours = XCAFDoc_DocumentTool::ColorTool(d->Main());
     for (const auto& b : bodies) {
+      if (!b.solid) continue;
       const TDF_Label at = shapes->AddShape(b.solid->shape(), Standard_False);
       TDataStd_Name::Set(at, TCollection_ExtendedString(b.name.c_str(), Standard_True));
       const auto part = [&](int shift) { return double((b.rgba >> shift) & 0xFF) / 255; };

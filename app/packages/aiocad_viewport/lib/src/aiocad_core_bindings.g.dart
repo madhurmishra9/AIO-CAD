@@ -310,6 +310,57 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Adds parts of a model as one edit: a body with an `imported` step for each solid, or a `mesh`. The
+  /// file goes into the document. `options` is JSON, all optional: {"parts": [which, from 0; default: all
+  /// that can be used], "scale": 1, "centre": over the origin, standing on the ground, "unnamed": "Part",
+  /// to name parts without a name}. min(count, capacity) ids of the bodies or the mesh.
+  int ac_document_add_model(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ac_model> model,
+    ffi.Pointer<ffi.Char> options,
+    ffi.Pointer<ffi.Char> label,
+    ffi.Pointer<ffi.Uint64> ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_add_model(
+      doc,
+      model,
+      options,
+      label,
+      ids,
+      capacity,
+      out_count,
+    );
+  }
+
+  late final _ac_document_add_modelPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ac_model>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_add_model');
+  late final _ac_document_add_model = _ac_document_add_modelPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ac_model>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// Pictures (M6b). An `image` entity shows the picture its `media` names. Adding one is no edit and
   /// needs no transaction; a picture that no image shows is left out when saving. PNG or JPEG, at
   /// most 32 MB and 40 million pixels (AC_ERR_FORMAT). `id_buf` gets its name, 64 characters and a
@@ -3839,6 +3890,61 @@ class AiocadCoreBindings {
   late final _ac_job_progress = _ac_job_progressPtr
       .asFunction<double Function(ffi.Pointer<ac_job>)>();
 
+  /// Reads a STEP, IGES, STL or OBJ file; `format` is "step", "iges", "stl" or "obj". Give its `path`,
+  /// or a NULL path and its bytes (copied). `name` is the file's name, kept to show. Take the result
+  /// with ac_job_take_model; the report is ac_model_info's. AC_ERR_FORMAT, with a message to show, for a
+  /// file that is damaged, too large or has nothing in it.
+  int ac_job_read_model(
+    ffi.Pointer<ffi.Char> path,
+    ffi.Pointer<ffi.Uint8> data,
+    int size,
+    ffi.Pointer<ffi.Char> format,
+    ffi.Pointer<ffi.Char> name,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_read_model(
+      path,
+      data,
+      size,
+      format,
+      name,
+      cb,
+      user_data,
+      out,
+    );
+  }
+
+  late final _ac_job_read_modelPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Size,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_read_model');
+  late final _ac_job_read_model = _ac_job_read_modelPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint8>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
   /// A finished DXF, DWG or PDF job's report as JSON (see ac_job_import_dxf and ac_pdf_layout), per
   /// the string-out convention. AC_ERR_STATE while running or for other jobs; "" if the job failed.
   int ac_job_report(
@@ -4043,6 +4149,28 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ac_job>, ffi.Pointer<ffi.Pointer<ac_document>>)
       >();
 
+  /// A finished read job's model; ownership passes to the caller. Once only.
+  int ac_job_take_model(
+    ffi.Pointer<ac_job> job,
+    ffi.Pointer<ffi.Pointer<ac_model>> out,
+  ) {
+    return _ac_job_take_model(job, out);
+  }
+
+  late final _ac_job_take_modelPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_job>,
+            ffi.Pointer<ffi.Pointer<ac_model>>,
+          )
+        >
+      >('ac_job_take_model');
+  late final _ac_job_take_model = _ac_job_take_modelPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_job>, ffi.Pointer<ffi.Pointer<ac_model>>)
+      >();
+
   /// The 256 px PNG thumbnail saved in a .aiocad file, reading only that member (for file lists).
   /// Take it with ac_job_take_bytes (the save token is 0); it is empty if the file has none.
   int ac_job_thumbnail(
@@ -4098,6 +4226,51 @@ class AiocadCoreBindings {
       );
   late final _ac_last_error = _ac_last_errorPtr
       .asFunction<ffi.Pointer<ffi.Char> Function()>();
+
+  void ac_model_destroy(ffi.Pointer<ac_model> model) {
+    return _ac_model_destroy(model);
+  }
+
+  late final _ac_model_destroyPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ac_model>)>>(
+        'ac_model_destroy',
+      );
+  late final _ac_model_destroy = _ac_model_destroyPtr
+      .asFunction<void Function(ffi.Pointer<ac_model>)>();
+
+  /// As JSON: {"format", "mesh": it is one, not solids, "closed", "loose": surfaces left out because they
+  /// enclose nothing, "parts": [{"name", "colour": RRGGBBAA or 0, "damaged": it can't be used, "size":
+  /// [x, y, z], "volume", "faces": of a mesh its triangles}]}, in mm as the file or, for a mesh, in its
+  /// own unit.
+  int ac_model_info(
+    ffi.Pointer<ac_model> model,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_model_info(model, buf, capacity, out_len);
+  }
+
+  late final _ac_model_infoPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_model>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_model_info');
+  late final _ac_model_info = _ac_model_infoPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_model>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
 
   /// OCCT version string, e.g. "7.9.3". Static storage. [any thread]
   ffi.Pointer<ffi.Char> ac_occt_version() {
@@ -4276,7 +4449,7 @@ class AiocadCoreBindings {
   /// The last finished build, as JSON: {"revision": of the document, "steps": [{"id", "type", "body",
   /// "status": "built" | "failed" | "suppressed" | "waiting" (after the rollback bar), "message",
   /// "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid],
-  /// "triangles": how many they are shown with, "lost": [the dimensions, leaders and centre marks of the
+  /// "meshes": [{"id", "message": why it can't be shown, or ""}], "triangles": how many they are shown with, "lost": [the dimensions, leaders and centre marks of the
   /// shown sheet whose edge is gone, or can't be measured any more], "views": [{"id",
   /// "message"} for its views that don't show everything]}.
   int ac_part_state(
@@ -4750,6 +4923,18 @@ class AiocadCoreBindings {
       );
   late final _ac_renderer_version = _ac_renderer_versionPtr
       .asFunction<ffi.Pointer<ffi.Char> Function()>();
+
+  /// A folder this process may write to, for files that exist only for a moment. Set it once, first.
+  int ac_set_scratch_dir(ffi.Pointer<ffi.Char> path) {
+    return _ac_set_scratch_dir(path);
+  }
+
+  late final _ac_set_scratch_dirPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ffi.Char>)>>(
+        'ac_set_scratch_dir',
+      );
+  late final _ac_set_scratch_dir = _ac_set_scratch_dirPtr
+      .asFunction<int Function(ffi.Pointer<ffi.Char>)>();
 
   /// A new sheet, behind the others. `options`, JSON: {"name", "paper": "A3", "landscape": true,
   /// "projection": "first" | "third", "title": one of ac_sheet_info's title_blocks, "#<id>" for any
@@ -6374,6 +6559,8 @@ typedef Dartac_job_callbackFunction = void Function(
   ffi.Pointer<ffi.Void> user_data,
   int status,
 );
+
+final class ac_model extends ffi.Opaque {}
 
 final class ac_snap extends ffi.Struct {
   @ffi.Double()

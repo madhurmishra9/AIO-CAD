@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "document/document.h"
+#include "geom/mesh_file.h"
 #include "part/build.h"
 #include "part/view.h"
 
@@ -92,6 +93,14 @@ class Engine {
     BodyMeshPtr mesh;
   };
   std::deque<Meshed> meshed_;  // on the thread: the latest, newest first
+  // On the thread: the meshes from files, as they are in them and as they are placed.
+  struct RawFile {
+    std::shared_ptr<const geom::Triangles> triangles;  // null: it can't be read
+    std::string message;
+  };
+  std::map<std::string, RawFile> raw_;  // by checksum and format
+  std::map<EntityId, std::pair<decltype(doc::Entity::props), FileMeshPtr>> placedFiles_;
+  std::map<EntityId, FileMeshPtr> filesOf(const std::vector<doc::Entity>& entities, Progress* progress);
 
   std::mutex listenerMutex_;
   std::map<uint64_t, Listener> listeners_;

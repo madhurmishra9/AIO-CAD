@@ -17,6 +17,10 @@ struct MeshParams {
   double angularDeflection = 0.5;  // rad
 };
 
+// Fine enough to look at. A shape of more than a metre gets a deflection that grows with it, or a
+// ball of a kilometre would take millions of triangles.
+MeshParams toLookAt(const TopoDS_Shape& shape);
+
 // Triangulates every face and polygonises every edge of the shape. Reports progress and honours
 // cancellation (Error(Cancelled)) through `progress`, also inside OCCT's mesher.
 // Throws aiocad::Error on failure.

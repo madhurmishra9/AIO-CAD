@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // C ABI: background jobs (bindings/aiocad_core.h, "jobs"; ADR-009).
-#include <chrono>
 #include <algorithm>
 #include <chrono>
 #include <memory>
@@ -17,6 +16,7 @@
 #include "capi/handles.h"
 #include "document/infer.h"
 #include "document/shapes.h"
+#include "geom/exchange.h"
 #include "io/aiocad_file.h"
 #include "io/atomic_file.h"
 #include "io/dxf.h"
@@ -25,6 +25,7 @@
 #include "jobs/job.h"
 #include "part/engine.h"
 #include "part/export.h"
+#include "part/import.h"
 #include "part/measure.h"
 #include "part/sample.h"
 
@@ -420,6 +421,83 @@ int32_t ac_job_export_part(ac_document* d, const char* path, const char* options
         s.report = report.dump();
       },
       cb, user, out);
+}
+
+int32_t ac_job_read_model(const char* path, const uint8_t* data, size_t size, const char* format, const char* name,
+                          ac_job_callback cb, void* user, ac_job** out) {
+  if (path ? !*path : !data && size) return fail(AC_ERR_INVALID_ARGUMENT, "no file");
+  if (!format) return fail(AC_ERR_INVALID_ARGUMENT, "null format");
+  const auto copy = std::make_shared<std::string>();
+  if (!path) {
+    if (const int32_t st = guarded([&] { copy->assign(reinterpret_cast<const char*>(data), size); }); st != AC_OK) return st;
+  }
+  return startJob(
+      [p = std::string(path ? path : ""), copy, f = std::string(format),
+       n = std::string(name ? name : "")](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        if (!p.empty()) {
+          const std::vector<uint8_t> all = io::readFile(p, aiocad::media::kMaxFileBytes);
+          copy->assign(all.begin(), all.end());
+        }
+        auto m = std::make_shared<aiocad::part::Model>(aiocad::part::readModel(std::move(*copy), f, n, &progress));
+        s.report = aiocad::part::toJson(*m);
+        s.model = std::move(m);
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_take_model(ac_job* j, ac_model** out) {
+  if (!j || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  *out = nullptr;
+  if (!j->job->finished()) return fail(AC_ERR_STATE, "job still running");
+  if (!j->state->model) return fail(AC_ERR_STATE, "no model (not a job that read one, or already taken)");
+  return guarded([&] {
+    auto h = std::make_unique<ac_model>();
+    h->impl = std::move(j->state->model);
+    *out = h.release();
+  });
+}
+
+void ac_model_destroy(ac_model* m) { delete m; }
+
+int32_t ac_model_info(const ac_model* m, char* buf, size_t capacity, size_t* out_len) {
+  if (!m) return fail(AC_ERR_INVALID_ARGUMENT, "null model");
+  return guarded([&] { copyOut(aiocad::part::toJson(*m->impl), buf, capacity, out_len); });
+}
+
+int32_t ac_document_add_model(ac_document* d, const ac_model* m, const char* options, const char* label, uint64_t* ids,
+                              size_t capacity, size_t* out_count) {
+  if (!d || !m || !out_count) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return guarded([&] {
+    using nlohmann::json;
+    aiocad::part::ModelOptions o;
+    const auto bad = [](const char* why) { throw aiocad::Error(aiocad::ErrorKind::InvalidArgument, why); };
+    if (options && *options) {
+      const json j = json::parse(options, nullptr, false);
+      if (!j.is_object()) bad("import options must be a JSON object");
+      for (const auto& [key, v] : j.items()) {
+        if (key == "scale" && v.is_number()) o.scale = v.get<double>();
+        else if (key == "centre" && v.is_boolean()) o.centre = v.get<bool>();
+        else if (key == "unnamed" && v.is_string()) o.unnamed = v.get<std::string>();
+        else if (key == "parts" && v.is_array()) {
+          for (const json& i : v) {
+            if (!i.is_number_unsigned()) bad("parts must be numbers");
+            o.parts.push_back(i.get<size_t>());
+          }
+        } else {
+          bad("an import option that isn't known");
+        }
+      }
+    }
+    const auto made = aiocad::part::addModel(*d->impl, *m->impl, o, label && *label ? label : "Import");
+    *out_count = made.size();
+    for (size_t i = 0; ids && i < made.size() && i < capacity; ++i) ids[i] = made[i];
+  });
+}
+
+int32_t ac_set_scratch_dir(const char* path) {
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  return guarded([&] { aiocad::geom::setScratchFolder(path); });
 }
 
 int32_t ac_job_measure(ac_document* d, const char* shapes, ac_job_callback cb, void* user, ac_job** out) {

@@ -67,6 +67,7 @@ final class PartState {
     this.triangles = 0,
     this.lost = const {},
     this.viewProblems = const {},
+    this.meshProblems = const {},
   });
 
   factory PartState.fromJson(String text) {
@@ -88,6 +89,10 @@ final class PartState {
       bodies: (j['bodies'] as List).cast<int>().toSet(),
       triangles: j['triangles'] as int,
       lost: (j['lost'] as List).cast<int>().toSet(),
+      meshProblems: {
+        for (final m in (j['meshes'] as List).cast<Map<String, dynamic>>())
+          if (m['message'] != '') m['id'] as int: m['message'] as String,
+      },
       viewProblems: {
         for (final v in (j['views'] as List).cast<Map<String, dynamic>>()) v['id'] as int: v['message'] as String,
       },
@@ -111,6 +116,9 @@ final class PartState {
 
   /// Why a view of the shown sheet doesn't show everything.
   final Map<int, String> viewProblems;
+
+  /// Why imported meshes that can't be shown can't.
+  final Map<int, String> meshProblems;
 
   PartStep? step(int id) {
     for (final s in steps) {
