@@ -788,7 +788,7 @@ struct Viewport::Impl {
     }
     const mat4f sheet(toSheet());
     for (const auto& [k, it] : items) {
-      if (!it.hasBounds || !it.visible) continue;
+      if (!plane || !it.hasBounds || !it.visible) continue;  // solids show behind a sketch only
       const Box at = rigidTransform(Box(it.bounds), sheet);
       const float3 lo = at.getMin(), hi = at.getMax();
       b.add(geom2d::Vec2{lo.x, lo.y});
@@ -1065,7 +1065,11 @@ void Viewport::setMode2D(bool on) {
     for (auto& [k, l] : i.lines) i.placeLines(l);
     for (auto& [k, f] : i.fills) i.placeFills(f);
     if (!on) i.updateGrid();  // hides it
-    i.updateCamera();
+    if (on && i.framed) {
+      i.framed = i.fitAll2d();  // framed before what it shows in 2D was there
+    } else {
+      i.updateCamera();
+    }
     if (!on) i.owner->publishView(i);
   });
   requestFrame();

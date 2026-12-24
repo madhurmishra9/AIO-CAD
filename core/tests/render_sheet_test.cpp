@@ -2,6 +2,7 @@
 // Sheets in the viewport (ADR-022), through the C ABI: a part, a section and the drawing on paper.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -128,6 +129,9 @@ TEST_F(RenderSheet, PartSectionAndDrawing) {
   const std::string rim = shapes();
   ASSERT_NE(rim.find("\"edge\""), std::string::npos) << rim;
   EXPECT_NE(rim.find("{\"view\":" + std::to_string(top) + ","), std::string::npos) << rim;
+  EXPECT_NE(rim.find("\"target\":{\"kind\":\"circle\",\"a\":[60,40]"), std::string::npos) << rim;
+  EXPECT_NE(rim.find("\"radius\":15}"), std::string::npos) << rim;
+  EXPECT_EQ(rim.substr(rim.find("\"target\"")), shapeAt(60 + 60, 110 + 40).substr(shapeAt(120, 150).find("\"target\""))) << "by its centre";
   const size_t a = rim.find("\"ref\":") + 6, b = rim.find(",\"distance\"");
   const std::string ref = "[" + rim.substr(a, b - a) + "]";
   const uint64_t dim = make("dimension");
@@ -169,6 +173,30 @@ TEST_F(RenderSheet, PartSectionAndDrawing) {
   // The part's corner.
   EXPECT_NE(shapeAt(60.5, 110.5).find("\"vertex\""), std::string::npos) << shapeAt(60.5, 110.5);
 
+  // Moving the dimension moves its text; what it is on stays.
+  const auto drawnPoints = [&](uint64_t id) {
+    std::vector<double> xy(8);
+    size_t n = 0;
+    EXPECT_EQ(ac_viewport_drawn_points(vp, id, xy.data(), 4, &n), AC_OK) << ac_last_error();
+    xy.resize(2 * n);
+    return xy;
+  };
+  const auto before = drawnPoints(dim);
+  ASSERT_EQ(before.size(), 6u);
+  EXPECT_NEAR((before[0] + before[2]) / 2, 120, 1e-9);  // the hole's middle on paper
+  uint64_t moved = 0;
+  size_t n = 0;
+  ASSERT_EQ(ac_document_begin(doc, "move"), AC_OK);
+  ASSERT_EQ(ac_edit_transform(doc, &dim, 1, 1, 0, 0, 1, 5, 7, 0, nullptr, &moved, 1, &n), AC_OK) << ac_last_error();
+  commit();
+  frame();
+  const auto after = drawnPoints(dim);
+  ASSERT_EQ(after.size(), 6u);
+  EXPECT_NEAR((after[0] + after[2]) / 2, 120, 1e-9);
+  EXPECT_NEAR(after[4] - before[4], 5, 1e-9);
+  EXPECT_NEAR(after[5] - before[5], 7, 1e-9);
+  EXPECT_TRUE(drawnPoints(12345).empty());
+
   // The hole grows: the view and its dimension follow.
   ASSERT_EQ(ac_document_begin(doc, "bigger"), AC_OK);
   ASSERT_EQ(ac_document_set_number(doc, circle, "radius", 25), AC_OK);
@@ -178,10 +206,53 @@ TEST_F(RenderSheet, PartSectionAndDrawing) {
   for (int i = 0; i < 10; ++i) inside += ink(98 + 1 * i, 60, true);
   EXPECT_LT(inside, 0.1);
   EXPECT_NE(shapeAt(120, 125).find("\"edge\""), std::string::npos);
+  char said[64];
+  size_t len = 0;
+  double size = 0;
+  ASSERT_EQ(ac_dimension_text(doc, dim, said, sizeof said, &len, &size), AC_OK);
+  EXPECT_NEAR(size, 50, 1e-9);
 
   // Back to the drawing.
   ASSERT_EQ(ac_viewport_set_sheet(vp, 0), AC_OK);
   frame("sheet_left");
   ASSERT_EQ(ac_viewport_pick(vp, 500, 0, 5, &hit), AC_OK);
   EXPECT_EQ(hit, line);
+}
+
+// The app names the sheet before it turns to 2D: what was framed in between must not stay.
+TEST_F(RenderSheet, FramedWhicheverComesFirst) {
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 0), AC_OK);
+  ASSERT_EQ(ac_document_begin(doc, "part"), AC_OK);
+  uint64_t body = 0;
+  ASSERT_EQ(ac_document_add_box(doc, 0, 0, 0, 5000, 80, 40, nullptr, &body), AC_OK);
+  const uint64_t sheet = make("sheet");
+  ASSERT_EQ(ac_document_set_string(doc, sheet, "paper", "A4"), AC_OK);
+  commit();
+  frame();
+  const auto framed = [&] {
+    ac_view_2d v{};
+    EXPECT_EQ(ac_viewport_get_view_2d(vp, &v), AC_OK);
+    EXPECT_NEAR(v.cx, 148.5, 1);
+    EXPECT_NEAR(v.cy, 105, 1);
+    EXPECT_NEAR(v.mm_per_pixel, 297 / (W * 0.9), 0.02);
+  };
+  ASSERT_EQ(ac_viewport_set_sheet(vp, sheet), AC_OK);
+  frame();  // all of it is drawn while still in 3D
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  frame();
+  framed();
+  // Away and back: as it was left.
+  ASSERT_EQ(ac_viewport_set_view_2d(vp, 50, 50, 0.1), AC_OK);
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 0), AC_OK);
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  frame();
+  ac_view_2d v{};
+  ASSERT_EQ(ac_viewport_get_view_2d(vp, &v), AC_OK);
+  EXPECT_NEAR(v.cx, 50, 1e-6);
+  // The other way round.
+  ASSERT_EQ(ac_viewport_set_sheet(vp, 0), AC_OK);
+  frame();
+  ASSERT_EQ(ac_viewport_set_sheet(vp, sheet), AC_OK);
+  frame();
+  framed();
 }
