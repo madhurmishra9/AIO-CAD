@@ -193,7 +193,7 @@ void checkAnchors(const Entity& e, const FindEntity& find) {
   if (!as.empty() && (e.type == "dimension" || e.type == "hatch")) {
     const EntityId at = spaceOf(e), of = spaceOf(*find(as[0].id));
     const Entity* in = find(at);
-    if (at != of && (of != kNoEntity || (in && in->type == "sketch"))) bad("it is attached to objects of another sketch");
+    if (at != of && (of != kNoEntity || (in && (in->type == "sketch" || in->type == "level")))) bad("it is attached to objects of another sketch");
   }
   const auto is = [&](std::initializer_list<Shape> want) {
     return s.size() == want.size() && std::equal(s.begin(), s.end(), want.begin());

@@ -467,6 +467,26 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 
 ---
 
+## ADR-023 — Buildings: floors and what stands on them
+
+**Status:** Accepted (M6b, 2026-12-24). The owner approved the milestone with the M6 plan, and the work without further plan approvals on 2026-12-24.
+
+**Decision.**
+- **A floor is a `level`, which owns what is on it,** as sheets and sketches do. Every tool, snap and undo step then works on it as it is.
+- **The ground floor is the drawing itself** (owner 0). Older files need no conversion beyond a name and a storey height for it.
+- **Where a floor lies is derived** from the storeys between it and the ground floor. A changed storey height moves everything above.
+- **Walls and columns of height 0 reach the floor above.** Stairs do so unless they have a height.
+- **Geometry is derived** (ADR-019): steps, the opening above a stair, roof planes and the 3D view are never in the file.
+- **Roofs** are found by moving the outline's edges inwards, each at its own speed: slopes at 1, gables at 0.
+- **Pictures** are stored once each in the file, as they came, under their SHA-256 checksum.
+- **A linked drawing** is a block whose source is a file.
+
+**Alternatives.** A height and a floor number on every object would have needed filters in every tool, and moving a floor would have meant editing all of it. One document per floor would have kept rooms, layers and undo apart.
+
+**Consequences.** Something on two floors, such as a double-height room, is drawn on the lower one with a taller wall, and an opening in the slab above.
+
+---
+
 ## Open decisions (recorded, not yet made)
 
 - **ADR-012** is decided, above.
@@ -499,5 +519,9 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
     - It adds the types `sheet`, `view`, `field`, `leader`, `centre_mark` and `table` (ADR-022), and the value kinds `strings` (a list of texts) and `refs` (a list of entity ids). A drawing entity's `owner` may be a sheet.
     - Dimensions gain `view`, `shapes`, `lost` and the kind `ordinate`; inserts gain `fields`. A shape may be a `vertex`, named after the faces that meet there.
     - `upgrade(5 → 6)` adds the new properties, empty.
+  - **Schema 7 (M6b, 2026-12-24, under the owner's approval of the work up to the release):**
+    - It adds the types `level`, `stair`, `beam`, `slab`, `roof` and `image` (ADR-023). Plan objects gain `owner` (a floor), drawing views `floor`, blocks `stamp`, and the document `ground_name` and `storey_height`. Walls and columns may have height 0.
+    - Pictures are members `media/<checksum>`.
+    - `upgrade(6 → 7)` puts everything on the ground floor, whose storey is as high as the default wall and slab together.
   - **Saving:** crash-safe. Write `<file>.tmp`, flush it (`F_FULLFSYNC` on Apple), rename it over the file, then flush the directory. On Windows: `FlushFileBuffers` + `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`. Destinations that aren't paths (SAF, iOS document URIs) use `ac_document_serialize` and then confirm with a save token.
   - **Crash recovery:** a 30 s autosave snapshot to app-private storage (M1 step 7). The append-only command journal is deferred to M5 (G17).

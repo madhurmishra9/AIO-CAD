@@ -12,6 +12,7 @@
 #include "document/constraints.h"
 #include "document/geometry.h"
 #include "document/measure.h"
+#include "document/building.h"
 #include "document/shapes.h"
 #include "document/sheets.h"
 #include "error.h"
@@ -679,7 +680,7 @@ void Document::followSheets(Pending& p) const {
       views = views || e->type == "view";
     } else if (const auto c = entities_.find(id); c != entities_.end()) {
       const std::string& t = c->second.type;
-      if (t == "sheet" || t == "view" || t == "layer" || t == "body") gone.insert(id);
+      if (t == "sheet" || t == "view" || t == "layer" || t == "body" || t == "level") gone.insert(id);
     }
   }
   if (gone.empty() && !views) return;
@@ -693,8 +694,8 @@ void Document::followSheets(Pending& p) const {
   for (const auto& [id, e] : entities_) all.insert(id);
   for (const auto& [id, e] : p.touched) all.insert(id);
   if (!gone.empty()) {
-    // First what is on a sheet that is gone, then what is on a view that is.
-    for (const char* on : {"owner", "view"}) {
+    // First what is on a sheet or floor that is gone, then views of a floor, then what is on a view.
+    for (const char* on : {"owner", "floor", "view"}) {
       for (EntityId id : all) {
         const Entity* e = find(id);
         const auto r = e ? e->props.find(std::string_view(on)) : decltype(e->props.end()){};
@@ -951,6 +952,13 @@ void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)
       invalid(describe(e) + ": " + err.what());
     }
   }
+  if (e.type == "opening") {
+    try {
+      checkOnFloor(e, find);
+    } catch (const Error& err) {
+      invalid(describe(e) + ": " + err.what());
+    }
+  }
   if (t->prop("anchors")) {
     try {
       checkAnchors(e, find);
@@ -1018,7 +1026,7 @@ void Document::validate(const Pending& p) const {
     if (steps > kMaxSteps) invalid("a document can hold at most " + std::to_string(kMaxSteps) + " sketches and features");
   }
 
-  for (const auto& [type, most] : {std::pair{"sheet", kMaxSheets}, std::pair{"view", kMaxViews}}) {
+  for (const auto& [type, most] : {std::pair{"sheet", kMaxSheets}, std::pair{"view", kMaxViews}, std::pair{"level", kMaxLevels}}) {
     if (std::none_of(p.touched.begin(), p.touched.end(), [&, t = type](const auto& x) {
           return x.second && x.second->type == t && !entities_.count(x.first);
         })) {

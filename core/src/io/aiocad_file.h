@@ -22,8 +22,9 @@
 
 namespace aiocad::io {
 
-// 2: M2 drawing entities; 3: M3 plan objects, hatches; 4: M4 constraints; 5: M5 parts (ADR-013)
-constexpr int kSchemaVersion = 6;
+// 2: M2 drawing entities; 3: M3 plan objects, hatches; 4: M4 constraints; 5: M5 parts;
+// 6: M6 sheets; 7: M6b buildings (ADR-013)
+constexpr int kSchemaVersion = 7;
 
 struct LoadLimits {
   size_t maxFileBytes = size_t(512) << 20;   // whole archive

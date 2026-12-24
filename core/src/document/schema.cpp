@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "document/building.h"
 #include "document/geometry.h"
 #include "document/sheets.h"
 #include "error.h"
@@ -143,7 +144,8 @@ TypeSpec drawable(std::string name, std::string display, std::vector<PropSpec> o
   own.push_back(string("linetype", "", {}, 64));  // "": by layer
   own.push_back(integer("lineweight", -1));      // 1/100 mm (DXF values); -1: by layer
   own.push_back(boolean("construction", false));
-  own.push_back(ref("owner", "block|sketch|sheet", true));  // the block, sketch or sheet it is in; 0: model space
+  // the block, sketch, sheet or floor it is in; 0: the drawing itself, or the ground floor
+  own.push_back(ref("owner", "block|sketch|sheet|level", true));
   TypeSpec t{std::move(name), std::move(display), false, std::move(own)};
   t.check = check;
   t.drawable2d = true;
@@ -154,6 +156,7 @@ TypeSpec drawable(std::string name, std::string display, std::vector<PropSpec> o
 TypeSpec planObject(std::string name, std::string display, std::vector<PropSpec> own, void (*check)(const Entity&)) {
   own.push_back(ref("layer", "layer", false));  // Ref{0}: the current layer, filled in on create
   own.push_back(colour("colour", 0));           // 0: by layer
+  own.push_back(ref("owner", "level", true));   // schema 7: the floor it is on; 0: the ground floor
   TypeSpec t{std::move(name), std::move(display), false, std::move(own)};
   t.check = check;
   t.plan = true;
@@ -355,6 +358,8 @@ std::vector<TypeSpec> makeTypes() {
                    boolean("auto_dimensions", true),
                    // schema 5: the rollback bar (ADR-021): the first step that isn't built; 0: all are
                    ref("rollback", kSteps, true),
+                   // schema 7: the ground floor (ADR-023)
+                   string("ground_name", "Ground floor", {}, 255), length("storey_height", 3150, true),
                }});
   t.push_back({"layer",
                "Layer",
@@ -419,8 +424,9 @@ std::vector<TypeSpec> makeTypes() {
                "Block",
                false,
                {point("base", {0, 0}),
-                string("source", "", {}, 128),  // schema 3: "library:<id>" for library blocks
-                nonNegativeLength("height", 0)}});  // schema 3: the 3D preview's height; 0: none
+                string("source", "", {}, 4096),  // schema 3: "library:<id>"; schema 7: "link:<path>", another file
+                nonNegativeLength("height", 0),   // schema 3: the 3D preview's height; 0: none
+                string("stamp", "", {}, 64)}});   // schema 7: the checksum of the linked file as read
   // DXF content AIO-CAD doesn't model, kept verbatim for export (ADR-016).
   t.push_back({"dxf_raw",
                "DXF data",
@@ -456,7 +462,8 @@ std::vector<TypeSpec> makeTypes() {
                        checkHatch));
   t.push_back(planObject("wall", "Wall",
                          {point("start", {0, 0}), point("end", {3000, 0}), length("thickness", 230, true),
-                          length("height", 3000, true), string("justification", "centre", {"centre", "left", "right"}),
+                          nonNegativeLength("height", 3000),  // schema 7: 0 reaches the floor above
+                          string("justification", "centre", {"centre", "left", "right"}),
                           string("fill", "solid", {}, 64),  // "none", "solid" or a hatch pattern name
                           number("fill_scale", 1, 1e-3, 1e6)},  // the pattern's scale
                          checkWall));
@@ -477,7 +484,7 @@ std::vector<TypeSpec> makeTypes() {
   t.push_back(planObject("column", "Column",
                          {point("centre", {0, 0}), string("shape", "rectangle", {"rectangle", "round"}),
                           length("width", 300, true), length("depth", 300, true), angle("rotation", 0),
-                          length("height", 3000, true)},
+                          nonNegativeLength("height", 3000)},  // schema 7: 0 reaches the floor above
                          nullptr));
   t.push_back(planObject("plot", "Plot",
                          {points("vertices", {{0, 0, 0}, {10000, 0, 0}, {10000, 15000, 0}, {0, 15000, 0}}),
@@ -485,6 +492,52 @@ std::vector<TypeSpec> makeTypes() {
                          checkPlot));
   t.push_back(planObject("north_arrow", "North arrow", {point("position", {0, 0}), length("size", 1000, true)},
                          nullptr));
+  // ---- schema 7: buildings (ADR-023). A floor above or below the ground floor, which is the drawing
+  // itself. It owns what is on it.
+  t.push_back({"level",
+               "Floor",
+               false,
+               {integer("order", 1, -1000, 1000), length("height", 3150, true), nonNegativeLength("slab_thickness", 150),
+                boolean("below", true)},  // show the floor below it, faintly
+               checkLevel});
+  // A stair starts at `position`, the middle of its first step's edge, and goes up along `rotation`.
+  t.push_back(planObject("stair", "Stair",
+                         {string("kind", "straight", {"straight", "l", "u"}), point("position", {0, 0}), angle("rotation", 0),
+                          length("width", 900, true), length("going", 250, true),
+                          integer("steps", 0, 0, 200),  // 0: as many as are comfortable
+                          integer("first", 0, 0, 199),  // how many before the turn; 0: half
+                          string("turn", "left", {"left", "right"}), nonNegativeLength("gap", 100),  // between a U's flights
+                          nonNegativeLength("height", 0)},  // 0: up to the floor above
+                         checkStair));
+  t.push_back(planObject("beam", "Beam",
+                         {point("start", {0, 0}), point("end", {3000, 0}), length("width", 230, true), length("depth", 450, true),
+                          nonNegativeLength("drop", 0)},  // of its top below the slab above
+                         checkBeam));
+  t.push_back(planObject("slab", "Slab",
+                         {points("vertices", {{0, 0, 0}, {3000, 0, 0}, {3000, 1500, 0}, {0, 1500, 0}}),
+                          length("thickness", 150, true), length("top", 0),  // above the floor
+                          boolean("opening", false)},  // a hole in the floor instead
+                         checkSlab));
+  t.push_back(planObject("roof", "Roof",
+                         {string("kind", "hip", {"flat", "shed", "gable", "hip"}),
+                          points("vertices", {}),  // empty: the outside of the walls below it
+                          [] {
+                            PropSpec p = angle("pitch", 30);
+                            p.minExclusive = 0.0;
+                            p.maxInclusive = 80.0;
+                            return p;
+                          }(),
+                          angle("fall", 270),  // of a shed: the way its water runs
+                          nonNegativeLength("overhang", 600), length("thickness", 150, true),
+                          numbers("gables", {}),       // of a gable roof: the edges with one; empty: chosen
+                          nonNegativeLength("base", 0)},  // above the floor; 0: on the walls
+                         checkRoof));
+  // A picture to trace, or on a sheet: its lower left corner, and its size here.
+  PropSpec opacity = number("opacity", 0.5, 0, 1);
+  t.push_back(drawable("image", "Picture",
+                       {string("media", "", {}, 64), point("position", {0, 0}), length("width", 1000, true),
+                        length("height", 1000, true), angle("rotation", 0), std::move(opacity)},
+                       checkImage));
   // ---- schema 4: a geometric rule (ADR-020). Rules with a number are driving dimensions.
   t.push_back({"constraint",
                "Constraint",
@@ -564,6 +617,7 @@ std::vector<TypeSpec> makeTypes() {
                    number("scale", 1, 1e-6, 1e6),  // 1:scale
                    nonNegativeLength("width", 0), nonNegativeLength("height", 0),  // on paper; 0: all of a part
                    refs("hidden", "layer|body", 10000),
+                   ref("floor", "level", true),  // schema 7: of a drawing view; 0: the ground floor
                    boolean("caption", false),  // its name and scale below it
                    // of a part: where the sheet's right and up point in space
                    numbers("axes", {1, 0, 0, 0, 0, 1}), string("hidden_lines", "dashed", {"dashed", "none"}),

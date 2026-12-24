@@ -145,7 +145,26 @@ void upgrade4to5(json& d) {
 // and don't.
 void upgrade5to6(json& d) { addDefaults(d, {"dimension", "insert"}); }
 
-constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5, upgrade5to6};
+// 6 → 7 (M6b, ADR-023): the drawing became the ground floor. A floor above it would lie on its walls.
+void upgrade6to7(json& d) {
+  addDefaults(d, {"block", "view", "wall", "opening", "room", "column", "plot", "north_arrow"});
+  if (d.is_object() && d.contains("entities") && d["entities"].is_array()) {
+    for (json& e : d["entities"]) {
+      if (!e.is_object() || !e.contains("type") || e["type"] != "document" || !e.contains("props") || !e["props"].is_object()) continue;
+      json& p = e["props"];
+      double height = 0;
+      for (const char* part : {"wall_height", "slab_thickness"}) {
+        if (p.contains(part) && p[part].is_object() && p[part].contains("number") && p[part]["number"].is_number()) {
+          height += p[part]["number"].get<double>();
+        }
+      }
+      if (height > 0 && height <= doc::kMaxLength && !p.contains("storey_height")) p["storey_height"] = encodeValue(height);
+    }
+  }
+  addDefaults(d, {"document"});
+}
+
+constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5, upgrade5to6, upgrade6to7};
 static_assert(std::size(kUpgrades) == kSchemaVersion - 1);
 
 json encodeValue(const doc::Value& v) {
