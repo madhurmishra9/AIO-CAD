@@ -6,7 +6,7 @@ if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   message(FATAL_ERROR "AIOCAD_FUZZ needs clang (libFuzzer)")
 endif()
 
-foreach(_t load json rules)
+foreach(_t load json rules picture)
   add_executable(aiocad_${_t}_fuzz ${_t}_fuzz.cpp)
   target_link_libraries(aiocad_${_t}_fuzz PRIVATE aiocad_io aiocad_document)
   target_include_directories(aiocad_${_t}_fuzz PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src")

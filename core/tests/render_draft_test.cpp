@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -95,6 +97,54 @@ class RenderDraft : public ::testing::Test {
 };
 
 }  // namespace
+
+// Pictures lie under what is drawn, the right way up, and fade towards the paper.
+TEST_F(RenderDraft, Pictures) {
+  std::ifstream in(std::string(AIOCAD_FIXTURES_DIR) + "/pictures/turned6.jpg", std::ios::binary);
+  const std::vector<char> bytes{std::istreambuf_iterator<char>(in), {}};
+  char id[65];
+  int32_t w = 0, h = 0;
+  ASSERT_EQ(ac_document_add_picture(doc, reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), id, sizeof id, &w, &h), AC_OK)
+      << ac_last_error();
+  EXPECT_EQ(w, 48);
+  EXPECT_EQ(h, 32);
+  EXPECT_EQ(ac_document_picture_size(doc, id, &w, &h), AC_OK);
+  EXPECT_EQ(ac_document_picture_size(doc, "nothing", &w, &h), AC_ERR_NOT_FOUND);
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  ASSERT_EQ(ac_viewport_set_grid(vp, 0), AC_OK);
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_begin(doc, "picture"), AC_OK);
+  const uint64_t over = line(0, 160, 480, 160);  // drawn first
+  ASSERT_EQ(ac_document_set_colour(doc, over, "colour", 0x000000FF), AC_OK);
+  uint64_t image = 0;
+  ASSERT_EQ(ac_document_create_entity(doc, "image", nullptr, &image), AC_OK);
+  ASSERT_EQ(ac_document_set_string(doc, image, "media", id), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, image, "width", 480), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, image, "height", 320), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, image, "opacity", 1), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  frame("draft_picture");
+  const Rgb r = at(100, 240), g = at(380, 240), b = at(100, 80), y = at(380, 80);
+  EXPECT_NEAR(r.r, 230, 12);
+  EXPECT_NEAR(r.g, 20, 12);
+  EXPECT_NEAR(g.g, 180, 12);
+  EXPECT_NEAR(b.b, 220, 12);
+  EXPECT_NEAR(y.r, 240, 12);
+  EXPECT_NEAR(y.g, 220, 12);
+  EXPECT_GT(around(100, 160, 2, dark), 3);
+  ASSERT_EQ(ac_document_begin(doc, "fade"), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, image, "opacity", 0.2), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK);
+  frame();
+  EXPECT_GT(at(100, 80).r, 170);
+  ASSERT_EQ(ac_document_undo(doc), AC_OK);
+  ASSERT_EQ(ac_document_undo(doc), AC_OK);  // gone
+  frame();
+  EXPECT_TRUE(paper(at(100, 80)));
+  ASSERT_EQ(ac_document_redo(doc), AC_OK);
+  frame();
+  EXPECT_NEAR(at(100, 80).b, 220, 12);
+}
 
 // A building's dashes, millimetres long, still show when the whole of it is in view.
 TEST_F(RenderDraft, FineDashesAreDrawnCoarser) {

@@ -35,6 +35,18 @@ struct Shown {
   ItemStyle style;
 };
 
+PictureMesh meshOf(const draw2d::Placed& p) {
+  PictureMesh m;
+  for (const geom2d::Vec2 q : p.outline) m.bounds.add(q);
+  m.origin = {std::round(m.bounds.centre().x), std::round(m.bounds.centre().y)};
+  for (const geom2d::Vec2 q : p.outline) {
+    const geom2d::Vec2 at = q - m.origin, uv = p.uv(q);
+    m.corners.insert(m.corners.end(), {float(at.x), float(at.y), float(uv.x), float(1 - uv.y)});
+  }
+  for (uint32_t i = 2; i < p.outline.size(); ++i) m.indices.insert(m.indices.end(), {0, i - 1, i});
+  return m;
+}
+
 double number(const doc::Entity& e, const char* prop) {
   auto it = e.props.find(std::string_view(prop));
   return it != e.props.end() && std::holds_alternative<double>(it->second) ? std::get<double>(it->second) : 0.0;
@@ -62,7 +74,7 @@ bool boolOf(const doc::Entity& e, const char* prop, bool fallback) {
 
 // Entities drawn on their own (block members are drawn through their inserts).
 bool drawnType(std::string_view type) {
-  return doc::isCurveType(type) || type == "point" || type == "text" || type == "insert" || type == "dimension" ||
+  return doc::isCurveType(type) || type == "point" || type == "text" || type == "image" || type == "insert" || type == "dimension" ||
          type == "hatch";
 }
 // Plan objects (ADR-019) are drawn together: a wall's drawing depends on the walls it joins.
@@ -70,7 +82,11 @@ bool planType(std::string_view type) {
   const doc::TypeSpec* t = doc::findType(type);
   return t && t->plan;
 }
-bool straight(std::string_view type) { return type == "line" || type == "point"; }
+bool straight(std::string_view type) { return type == "line" || type == "point" || type == "image"; }
+
+// What pictures may take on the graphics card: a side at most, and pixels of all together.
+constexpr int kPictureSide = 4096;
+constexpr int64_t kPicturePixels = 64'000'000;
 
 struct Drawn {
   draw2d::Item item;
@@ -190,6 +206,8 @@ struct DocumentView::State {
   std::map<draw2d::BatchKey, std::set<doc::EntityId>> batchMembers;
   std::map<draw2d::BatchKey, uint64_t> batchHandles;
   uint64_t nextHandle = 1;
+  std::map<doc::EntityId, std::vector<uint64_t>> pictureHandles;  // as many as the drawn item has
+  std::map<std::string, int64_t> pixels;  // pictures the viewport has, and how many pixels of them
   std::unordered_map<doc::EntityId, LayerState> layerStates;
   mutable draw2d::Index index;
   mutable bool indexDirty = true;
@@ -242,6 +260,7 @@ struct DocumentView::State {
     std::optional<plan::Walkway> way;  // with the model
     plan::Walker walkStart;
     std::optional<geom2d::Vec2> paper;  // a sheet of this size is shown
+    std::vector<std::pair<std::string, media::Pixels>> pixels;  // of pictures not shown before
     bool any() const { return full || restyle || !removed.empty() || !items.empty(); }
   };
 
@@ -471,6 +490,29 @@ struct DocumentView::State {
         }
       }
     }
+    for (const auto& [id, d] : u.items) {
+      for (const draw2d::Placed& p : d.item.pictures) {
+        if (s.pixels.count(p.media)) continue;
+        const media::PicturePtr picture = s.doc->picture(p.media);
+        if (!picture) continue;
+        int64_t used = 0;
+        for (const auto& [_, n] : s.pixels) used += n;
+        const auto needs = [&](int side) {
+          const double k = std::min(1.0, double(side) / std::max(picture->width, picture->height));
+          return int64_t(k * picture->width * k * picture->height);
+        };
+        int side = kPictureSide;
+        while (side > 256 && used + needs(side) > kPicturePixels) side /= 2;
+        media::Pixels pixels;
+        try {
+          pixels = media::decode(*picture, side);
+          media::multiplyAlpha(pixels);
+        } catch (const Error&) {  // damaged: only its frame shows
+        }
+        s.pixels[p.media] = int64_t(pixels.width) * pixels.height;
+        u.pixels.emplace_back(p.media, std::move(pixels));
+      }
+    }
     s.drawnLevel = drawLevel;
     s.first2d = false;
     s.synced2d = revision;
@@ -480,6 +522,15 @@ struct DocumentView::State {
   // Under the lock: brings drawn items, batches and highlights in line with `u`.
   static void apply2d(State& s, Update2D&& u) {
     std::set<draw2d::BatchKey> dirty;
+    bool pictures = false;
+    auto forgetPictures = [&](doc::EntityId id) {
+      const auto it = s.pictureHandles.find(id);
+      if (it == s.pictureHandles.end()) return;
+      for (const uint64_t handle : it->second) s.viewport->removePicture(handle);
+      s.pictureHandles.erase(it);
+      pictures = true;
+    };
+    for (auto& [name, pixels] : u.pixels) s.viewport->setPixels(name, std::move(pixels));
     auto forget = [&](doc::EntityId id) {
       auto it = s.drawn.find(id);
       if (it == s.drawn.end()) return;
@@ -488,11 +539,13 @@ struct DocumentView::State {
         s.batchMembers[key].erase(id);
         dirty.insert(key);
       }
+      forgetPictures(id);
       s.drawn.erase(it);
     };
     if (u.full) {
       for (auto& [key, members] : s.batchMembers) dirty.insert(key);
       s.batchMembers.clear();
+      while (!s.pictureHandles.empty()) forgetPictures(s.pictureHandles.begin()->first);
       s.drawn.clear();
     }
     if (u.paper) {
@@ -527,13 +580,18 @@ struct DocumentView::State {
     for (auto& [id, d] : u.items) {
       forget(id);
       touchesHighlight(id);
-      if (d.item.parts.empty()) continue;
+      if (d.item.parts.empty() && d.item.pictures.empty()) continue;
       const auto tint = s.tints.find(id);
       d.tint = tint == s.tints.end() ? 0 : tint->second;
       for (const auto& part : d.item.parts) {
         const draw2d::BatchKey key = d.batch(part);
         s.batchMembers[key].insert(id);
         dirty.insert(key);
+      }
+      for (const draw2d::Placed& p : d.item.pictures) {
+        s.pictureHandles[id].push_back(s.nextHandle);
+        s.viewport->setPicture(s.nextHandle++, meshOf(p), p.media, {});
+        pictures = true;
       }
       s.drawn.emplace(id, std::move(d));
     }
@@ -546,6 +604,28 @@ struct DocumentView::State {
                                });
     s.layerStates = std::move(u.layers);
     if (!u.items.empty() || !u.removed.empty() || u.full) s.indexDirty = true;
+    if (pictures) {
+      std::set<std::string> shown;
+      for (const auto& [id, handles] : s.pictureHandles) {
+        for (const draw2d::Placed& p : s.drawn.at(id).item.pictures) shown.insert(p.media);
+      }
+      std::erase_if(s.pixels, [&](const auto& p) {
+        if (shown.count(p.first)) return false;
+        s.viewport->removePixels(p.first);
+        return true;
+      });
+    }
+    if (pictures || layersChanged || u.restyle) {
+      uint16_t order = 0;
+      for (const auto& [id, handles] : s.pictureHandles) {
+        const draw2d::Item& item = s.drawn.at(id).item;
+        for (size_t k = 0; k < handles.size(); ++k) {
+          const draw2d::Placed& p = item.pictures[k];
+          s.viewport->setPictureStyle(handles[k], {p.opacity, s.layerVisible(p.layer), order});
+          if (order < 20000) ++order;
+        }
+      }
+    }
 
     for (const auto& key : dirty) {
       auto members = s.batchMembers.find(key);

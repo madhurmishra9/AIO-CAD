@@ -3,6 +3,7 @@
 //   manifest.json   {"format": "aiocad", "schema": 1, "app": "<version>"}
 //   document.json   {"next_id": N, "entities": [{"id", "type", "name", "props": {name: {kind: value}},
 //                                                  "exprs": {name: "expression"} (optional)}]}
+//   media/<id>      the pictures as they are (PNG, JPEG), named by their SHA-256 (schema 7)
 // Also thumb.png (io/thumbnail.h), which loading ignores. Solids aren't stored
 // (ADR-021).
 // Files are untrusted input: sizes are bounded, everything is validated, and unknown or newer
@@ -29,7 +30,8 @@ constexpr int kSchemaVersion = 7;
 struct LoadLimits {
   size_t maxFileBytes = size_t(512) << 20;   // whole archive
   size_t maxEntryBytes = size_t(512) << 20;  // any one uncompressed member
-  size_t maxEntries = 256;                   // zip members
+  size_t maxEntries = 10'000;                // zip members
+  size_t maxPictureBytes = size_t(1) << 30;  // all pictures together; one more is left out
   size_t maxEntities = 5'000'000;
   int maxJsonDepth = 32;
 };

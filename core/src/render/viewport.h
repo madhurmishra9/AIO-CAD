@@ -17,6 +17,7 @@
 
 #include "draw2d/drawing.h"
 #include "geom/mesh.h"
+#include "media/picture.h"
 #include "part/camera.h"
 
 namespace aiocad::render {
@@ -57,6 +58,21 @@ struct FillStyle {
   bool visible = true;
   uint8_t priority = 2;  // under highlights (3) and lines (4)
   bool operator==(const FillStyle&) const = default;
+};
+
+// Part of a picture, as triangles: x, y (mm from the origin) and its place in the picture, from the
+// left and from the top (0-1), for each corner.
+struct PictureMesh {
+  geom2d::Vec2 origin;
+  std::vector<float> corners;
+  std::vector<uint32_t> indices;
+  geom2d::Box2 bounds;  // world
+};
+struct PictureStyle {
+  float opacity = 1;
+  bool visible = true;
+  uint16_t order = 0;  // among pictures: later ones cover earlier ones
+  bool operator==(const PictureStyle&) const = default;
 };
 
 // The plan view (Draft mode): world point (cx, cy) at the centre of the frame.
@@ -106,6 +122,13 @@ class Viewport {
   void setFills(uint64_t key, draw2d::FillMesh mesh, const FillStyle& style);
   void setFillStyle(uint64_t key, const FillStyle& style);
   void removeFills(uint64_t key);
+  // Pictures lie under the fills and lines. Their pixels are given once, by name, with the colours
+  // multiplied by alpha (in linear light); clearItems() leaves those.
+  void setPixels(const std::string& name, media::Pixels pixels);
+  void removePixels(const std::string& name);  // after the pictures that show them
+  void setPicture(uint64_t key, PictureMesh mesh, const std::string& pixels, const PictureStyle& style);
+  void setPictureStyle(uint64_t key, const PictureStyle& style);
+  void removePicture(uint64_t key);
 
   // Where the 2D view's sheet lies in space, for sketches: origin, X and Y (unit, square to each
   // other). Solids then show behind the drawing, faded, and camera() is square to the sheet. None:

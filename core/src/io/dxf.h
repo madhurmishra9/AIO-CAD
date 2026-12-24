@@ -35,7 +35,9 @@ struct DxfImport {
 
 // Throws Error(Format) if the bytes aren't a DXF file libdxfrw can read.
 DxfImport importDxf(std::string_view bytes);
-DxfImport importDxfFile(const std::string& path);  // UTF-8 path
+// UTF-8 path. If all pictures the drawing shows are in its folder (PNG or JPEG), they are read too;
+// else they stay kept data.
+DxfImport importDxfFile(const std::string& path);
 // DWG R13-R2018 (and the older formats libdxfrw reads) through libdxfrw's DWG reader (ADR-005):
 // the same entities as DXF. What it doesn't model (entities, objects and data sections) is left
 // out, and the report lists it: DWG keeps no raw data (dwg_raw is reserved).
@@ -47,6 +49,9 @@ DxfImport importDwgFile(const std::string& path);
 struct SheetExport {
   sheet::PartViewsPtr parts;  // null: views of parts are written empty
   std::string title;          // what "{document}" in a title block stands for
+  // Pictures are files of their own in DXF: written beside it, named by their contents. Else, or in
+  // R12, they are left out.
+  bool pictures = false;
 };
 
 // "AC1032" (R2018), "AC1027" (R2013, the default), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).

@@ -25,6 +25,7 @@
 
 #include "document/schema.h"
 #include "document/value.h"
+#include "media/picture.h"
 
 namespace aiocad::doc {
 
@@ -50,12 +51,15 @@ struct SaveSnapshot {
   std::vector<Entity> entities;  // ascending ids
   EntityId nextId = 1;
   uint64_t seq = 0;  // pass to markSavedAt() once the file is safely written
+  std::vector<media::PicturePtr> pictures;  // those its images show
 };
 
 // Checks one entity against its type: properties, ranges, UTF-8, expressions and references,
 // which `find` resolves (nullptr: missing). Throws Error(InvalidArgument). Document runs it on
 // every entity a transaction touches; importers use it to keep what can't be represented raw.
 void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)>& find);
+
+constexpr size_t kMaxPictures = 5000;
 
 class Document {
  public:
@@ -89,6 +93,11 @@ class Document {
   // The state of `snap` is on disk; the document stays dirty if it changed since.
   void markSavedAt(uint64_t seq);
   void markDirty();  // e.g. restored from a recovery file
+  // Pictures, by their checksum. They are no part of an edit: one that no image shows any more stays
+  // for undo, and is left out when saving. From any thread. Throws Error(State) if there are too many.
+  std::string addPicture(media::PicturePtr picture);
+  media::PicturePtr picture(const std::string& id) const;  // null: it was missing or damaged in the file
+  void takePictures(const Document& from);
 
   // --- editing (one thread at a time)
   void begin(std::string label);
@@ -194,6 +203,7 @@ class Document {
   size_t constraints_ = 0;                          // how many constraints and driving dimensions
   EntityId nextId_ = 1;
   uint64_t revision_ = 0;
+  std::map<std::string, media::PicturePtr> pictures_;
   static void merge(Transaction& into, std::vector<Change> later);
   void undoLast(uint64_t edit, bool forGood);
   std::vector<Transaction> undo_;

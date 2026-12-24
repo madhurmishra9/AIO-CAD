@@ -169,6 +169,17 @@ AC_API void ac_document_abort(ac_document* doc);
 /** Create an entity with default properties. name may be NULL or "" for an automatic name ("Layer 3"). */
 AC_API int32_t ac_document_create_entity(ac_document* doc, const char* type, const char* name, uint64_t* out_id);
 AC_API int32_t ac_document_remove_entity(ac_document* doc, uint64_t id);
+
+/**
+ * Pictures (M6b). An `image` entity shows the picture its `media` names. Adding one is no edit and
+ * needs no transaction; a picture that no image shows is left out when saving. PNG or JPEG, at
+ * most 32 MB and 40 million pixels (AC_ERR_FORMAT). `id_buf` gets its name, 64 characters and a
+ * null. The size is that of the picture the right way up (photos say how they are turned).
+ */
+AC_API int32_t ac_document_add_picture(ac_document* doc, const uint8_t* bytes, size_t size, char* id_buf, size_t capacity,
+                                       int32_t* out_width, int32_t* out_height);
+/** AC_ERR_NOT_FOUND if the document doesn't have it: it was missing or damaged in the file. */
+AC_API int32_t ac_document_picture_size(const ac_document* doc, const char* id, int32_t* out_width, int32_t* out_height);
 AC_API int32_t ac_document_rename_entity(ac_document* doc, uint64_t id, const char* name);
 
 AC_API int32_t ac_document_set_number(ac_document* doc, uint64_t id, const char* prop, double value);
@@ -714,10 +725,11 @@ AC_API int32_t ac_job_import_dxf_bytes(const uint8_t* data, size_t size, ac_job_
  * (R2018), "AC1027" (R2013; NULL or "" means this), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
  * Doesn't change the dirty state. The report (ac_job_report) says what was written and left out.
  * Sheets become layouts (R2000 or later). `title` is what "{document}" in a title block stands
- * for; NULL: "".
+ * for; NULL: "". With `pictures`, those the drawing shows are written beside `path` as files
+ * named picture-<...>.png or .jpg; else they are left out.
  */
 AC_API int32_t ac_job_export_dxf(ac_document* doc, const char* path, const char* version, const char* title,
-                                 ac_job_callback cb, void* user_data, ac_job** out);
+                                 int32_t pictures, ac_job_callback cb, void* user_data, ac_job** out);
 /**
  * DWG import through libdxfrw's DWG reader (ADR-005): R13-R2018 and the older formats it reads.
  * As ac_job_import_dxf, with the same report, except that nothing is kept unshown: what

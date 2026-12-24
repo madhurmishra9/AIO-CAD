@@ -44,11 +44,19 @@ struct PagePath {
   std::vector<double> dash;  // on, off, ... (mm)
   bool clipped = false;      // inside the drawing area
 };
+// Under all paths, inside the drawing area.
+struct PagePicture {
+  media::PicturePtr picture;
+  double opacity = 1;
+  Vec2 at, along, up;  // its lower left corner, and its bottom and left edges
+  Path outline;        // what shows of it
+};
 struct Page {
   doc::EntityId sheet = 0;
   std::string name;
   PdfLayout layout;
   std::vector<PagePath> paths;
+  std::vector<PagePicture> pictures;
 };
 
 double luminance(uint32_t rgb) {
@@ -100,7 +108,7 @@ std::vector<draw2d::Stroke> text(const std::string& s, Vec2 at, double h, const 
 
 // The drawing: model-space entities on visible layers, construction geometry left out.
 struct Drawing {
-  std::vector<draw2d::Item> items;
+  std::vector<draw2d::Item> items;  // on layers that show
   Box2 extents;
   double ltscale = 1;
   bool plan = false;
@@ -135,7 +143,11 @@ std::vector<draw2d::Item> drawItems(const std::vector<doc::Entity>& all, double 
       auto v = visible.find(p.layer);
       return (v != visible.end() && !v->second) || p.style.lineType == construction;
     });
-    if (!item.parts.empty()) out.push_back(std::move(item));
+    std::erase_if(item.pictures, [&](const draw2d::Placed& p) {
+      const auto v = visible.find(p.layer);
+      return v != visible.end() && !v->second;
+    });
+    if (!item.parts.empty() || !item.pictures.empty()) out.push_back(std::move(item));
   }
   return out;
 }
@@ -274,9 +286,18 @@ uint32_t lineColour(uint32_t rgba, bool monochrome) {
 
 // One entity's lines and areas; `map` takes a point to the paper.
 template <class Map>
-void addItem(Page& pg, const draw2d::Item& item, bool monochrome, bool clipped, double dashScale, double leastRepeat,
-             const Map& map) {
+void addItem(Page& pg, const doc::Document& d, const draw2d::Item& item, bool monochrome, bool clipped, double dashScale,
+             double leastRepeat, const Map& map) {
+  for (const auto& p : item.pictures) {
+    PagePicture out{d.picture(p.media), p.opacity, map(p.at), {}, {}, {}};
+    if (!out.picture) continue;
+    out.along = map(p.at + p.along) - out.at;
+    out.up = map(p.at + p.up) - out.at;
+    for (Vec2 v : p.outline) out.outline.push_back(map(v));
+    pg.pictures.push_back(std::move(out));
+  }
   for (const auto& part : item.parts) {
+    if (part.frame) continue;
     if (!part.fills.empty()) {
       PagePath fp;
       fp.fill = true;
@@ -310,10 +331,10 @@ void addItem(Page& pg, const draw2d::Item& item, bool monochrome, bool clipped, 
   }
 }
 
-void addDrawing(Page& pg, const Drawing& dr, const PdfOptions& o) {
+void addDrawing(Page& pg, const doc::Document& d, const Drawing& dr, const PdfOptions& o) {
   const Mapper map{pg.layout};
   for (const auto& item : dr.items) {
-    addItem(pg, item, o.monochrome, true, dr.ltscale / pg.layout.scale, kMinDashRepeat, map);
+    addItem(pg, d, item, o.monochrome, true, dr.ltscale / pg.layout.scale, kMinDashRepeat, map);
   }
 }
 
@@ -455,7 +476,7 @@ Page buildPage(const doc::Document& d, const PdfOptions& o) {
   if (!pg.layout.empty) {
     const double tol = std::max(0.01 * pg.layout.scale, 1e-4);
     dr.items = tol == 1.0 ? std::move(coarse) : drawItems(all, tol, dr.ltscale);
-    addDrawing(pg, dr, o);
+    addDrawing(pg, d, dr, o);
   }
   addSheet(pg, dr, o);
   return pg;
@@ -483,7 +504,7 @@ std::vector<Page> buildSheets(const doc::Document& d, const sheet::PartViewsPtr&
     pg.layout.area = pg.layout.clip = {{0, 0}, size};
     pg.layout.empty = false;
     for (const auto& shown : drawer.draw(scene, id, opt)) {
-      addItem(pg, shown->item, o.monochrome, false, sheet::kPatternScale, 0, [](Vec2 p) { return p; });
+      addItem(pg, d, shown->item, o.monochrome, false, sheet::kPatternScale, 0, [](Vec2 p) { return p; });
     }
   }
   if (out.empty()) throw Error(ErrorKind::InvalidArgument, "there are no sheets to print");
@@ -525,7 +546,13 @@ std::string pdfString(const std::string& utf8) {
   return out + ">";
 }
 
-std::string contents(const Page& pg) {
+// A picture as the file holds it.
+struct Drawable {
+  size_t object = 0;  // 0: none, it is damaged
+  int turn = 1;       // as stored there
+};
+
+std::string contents(const Page& pg, const std::vector<Drawable>& images) {
   std::string s;
   s.reserve(1 << 16);
   s += "2.834645669 0 0 2.834645669 0 0 cm 1 J 1 j\n";
@@ -550,6 +577,20 @@ std::string contents(const Page& pg) {
   const Box2& a = pg.layout.empty ? pg.layout.area : pg.layout.clip;
   s += "q " + num(a.min.x) + " " + num(a.min.y) + " " + num(a.max.x - a.min.x) + " " + num(a.max.y - a.min.y) +
        " re W n\n";
+  for (size_t i = 0; i < pg.pictures.size(); ++i) {
+    const PagePicture& p = pg.pictures[i];
+    if (!images[i].object) continue;  // damaged
+    s += "q";
+    for (size_t k = 0; k < p.outline.size(); ++k) s += " " + num(p.outline[k].x) + " " + num(p.outline[k].y) + (k ? " l" : " m");
+    // The matrix takes the unit square, the stored picture's lower left corner at 0, to the page.
+    const auto place = [&](double x, double y) {
+      const media::Spot u = media::seenAt(images[i].turn, {x, 1 - y});
+      return p.at + p.along * u.x + p.up * (1 - u.y);
+    };
+    const Vec2 o = place(0, 0), u = place(1, 0) - o, v = place(0, 1) - o;
+    s += " h W n /G" + std::to_string(i) + " gs " + num(u.x) + " " + num(u.y) + " " + num(v.x) + " " + num(v.y) + " " + num(o.x) + " " +
+         num(o.y) + " cm /I" + std::to_string(images[i].object) + " Do Q\n";
+  }
   for (const auto& p : pg.paths) {
     if (p.clipped) emit(p);
   }
@@ -572,9 +613,79 @@ std::string deflated(const std::string& content) {
   return z;
 }
 
+// Rows of samples, compressed: each row as it is, or as what changes from the one to its left or
+// above, whichever is smaller (PNG's filters).
+std::string imageData(const std::vector<uint8_t>& px, int w, int h, int n) {
+  const size_t row = size_t(w) * size_t(n);
+  std::string all;
+  all.reserve((row + 1) * size_t(h));
+  std::string best, next(row, '\0');
+  for (int y = 0; y < h; ++y) {
+    const uint8_t* here = px.data() + size_t(y) * row;
+    uint64_t least = ~uint64_t(0);
+    char filter = 0;
+    for (const char f : {0, 1, 2}) {
+      uint64_t sum = 0;
+      for (size_t i = 0; i < row; ++i) {
+        const uint8_t before = f == 1 ? (i >= size_t(n) ? here[i - size_t(n)] : 0) : f == 2 && y ? here[i - row] : 0;
+        const auto v = uint8_t(here[i] - before);
+        next[i] = char(v);
+        sum += v < 128 ? v : 256 - v;
+      }
+      if (sum < least) least = sum, filter = f, best = next;
+    }
+    all += filter;
+    all += best;
+  }
+  return deflated(all);
+}
+
+// A picture's objects, the first being the picture: a photo as it is where possible, else its
+// samples. `most`: pixels along its longer side beyond which paper shows no more. `next`: the
+// number of the object after the first.
+std::vector<std::string> imageObjects(const media::Picture& p, bool monochrome, int most, size_t next, int* turn) {
+  const auto size = [](int w, int h) { return " /Width " + std::to_string(w) + " /Height " + std::to_string(h) + " /BitsPerComponent 8"; };
+  const std::string kind = "<< /Type /XObject /Subtype /Image";
+  if (p.jpeg && (p.components == 1 || (p.components == 3 && !monochrome))) {
+    *turn = p.turn;
+    const bool swapped = p.turn >= 5;
+    return {kind + size(swapped ? p.height : p.width, swapped ? p.width : p.height) +
+            (p.components == 1 ? " /ColorSpace /DeviceGray" : " /ColorSpace /DeviceRGB") + " /Filter /DCTDecode /Length " +
+            std::to_string(p.bytes.size()) + " >>\nstream\n" + std::string(p.bytes.begin(), p.bytes.end()) + "\nendstream"};
+  }
+  *turn = 1;
+  const media::Pixels px = media::decode(p, most);
+  bool greys = true, opaque = true;
+  for (size_t i = 0; i < px.rgba.size(); i += 4) {
+    greys = greys && px.rgba[i] == px.rgba[i + 1] && px.rgba[i] == px.rgba[i + 2];
+    opaque = opaque && px.rgba[i + 3] == 255;
+  }
+  const int n = greys || monochrome ? 1 : 3;
+  std::vector<uint8_t> colour, mask;
+  colour.reserve(px.rgba.size() / 4 * size_t(n));
+  for (size_t i = 0; i < px.rgba.size(); i += 4) {
+    const uint8_t* c = &px.rgba[i];
+    if (n == 3) {
+      colour.insert(colour.end(), c, c + 3);
+    } else {
+      colour.push_back(greys ? c[0] : uint8_t((c[0] * 299 + c[1] * 587 + c[2] * 114 + 500) / 1000));
+    }
+    if (!opaque) mask.push_back(c[3]);
+  }
+  const auto object = [&](const std::vector<uint8_t>& samples, int k, const std::string& more) {
+    const std::string z = imageData(samples, px.width, px.height, k);
+    return kind + size(px.width, px.height) + (k == 1 ? " /ColorSpace /DeviceGray" : " /ColorSpace /DeviceRGB") + more +
+           " /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors " + std::to_string(k) + " /Columns " + std::to_string(px.width) +
+           " >> /Length " + std::to_string(z.size()) + " >>\nstream\n" + z + "\nendstream";
+  };
+  std::vector<std::string> out{object(colour, n, opaque ? "" : " /SMask " + std::to_string(next) + " 0 R")};
+  if (!opaque) out.push_back(object(mask, 1, ""));
+  return out;
+}
+
 // Objects: 1 the catalogue, 2 the pages, 3 the title; then a page and what is on it, for each; then
-// the outline with the pages' names, if there are several.
-std::vector<uint8_t> writePdf(const std::vector<Page>& pages, const std::string& title) {
+// the outline with the pages' names, if there are several; then the pictures, each once.
+std::vector<uint8_t> writePdf(const std::vector<Page>& pages, const std::string& title, bool monochrome) {
   std::string out = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
   std::vector<size_t> offsets;
   auto obj = [&](const std::string& body) {
@@ -591,11 +702,48 @@ std::vector<uint8_t> writePdf(const std::vector<Page>& pages, const std::string&
   obj("<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(count) + " >>");
   obj("<< /Title " + pdfString(title.empty() ? std::string("Untitled") : title) + " /Producer " + pdfString("AIO-CAD") +
       " /Creator " + pdfString("AIO-CAD") + " >>");
+  std::map<std::string, double> longest;  // of its copies, mm on paper
+  for (const Page& pg : pages) {
+    for (const PagePicture& p : pg.pictures) {
+      double& mm = longest[p.picture->id];
+      mm = std::max({mm, geom2d::norm(p.along), geom2d::norm(p.up)});
+    }
+  }
+  std::vector<std::string> images;
+  std::map<std::string, Drawable> drawable;
+  for (const Page& pg : pages) {
+    for (const PagePicture& p : pg.pictures) {
+      if (drawable.count(p.picture->id)) continue;
+      Drawable& d = drawable[p.picture->id];
+      const size_t object = outline + (named ? 1 + count : 0) + images.size();
+      try {
+        // At least 300 pixels per inch are kept: whole numbers of pixels are joined.
+        const int most = int(std::clamp(longest.at(p.picture->id) / 25.4 * 600, 256.0, 65500.0));
+        for (std::string& o : imageObjects(*p.picture, monochrome, most, object + 1, &d.turn)) images.push_back(std::move(o));
+        d.object = object;
+      } catch (const Error&) {  // damaged: left out, as on the screen
+      }
+    }
+  }
   for (size_t i = 0; i < count; ++i) {
     const Page& pg = pages[i];
+    std::vector<Drawable> shown;
+    std::map<size_t, std::string> used;
+    std::string fades;
+    for (const PagePicture& p : pg.pictures) {
+      shown.push_back(drawable.at(p.picture->id));
+      fades += " /G" + std::to_string(shown.size() - 1) + " << /ca " + num(p.opacity) + " >>";
+      if (const size_t o = shown.back().object) used[o] = " /I" + std::to_string(o) + " " + ref(o);
+    }
+    std::string resources;
+    if (!used.empty()) {
+      resources = " /ExtGState <<" + fades + " >> /XObject <<";
+      for (const auto& [_, name] : used) resources += name;
+      resources += " >>";
+    }
     obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + num(pg.layout.width * pt) + " " + num(pg.layout.height * pt) +
-        "] /Resources << >> /Contents " + ref(first + 2 * i + 1) + " >>");
-    const std::string z = deflated(contents(pg));
+        "] /Resources <<" + resources + " >> /Contents " + ref(first + 2 * i + 1) + " >>");
+    const std::string z = deflated(contents(pg, shown));
     obj("<< /Length " + std::to_string(z.size()) + " /Filter /FlateDecode >>\nstream\n" + z + "\nendstream");
   }
   if (named) {
@@ -606,6 +754,7 @@ std::vector<uint8_t> writePdf(const std::vector<Page>& pages, const std::string&
           (i ? " /Prev " + ref(outline + i) : "") + (i + 1 < count ? " /Next " + ref(outline + i + 2) : "") + " >>");
     }
   }
+  for (const std::string& o : images) obj(o);
   const size_t xref = out.size();
   out += "xref\n0 " + std::to_string(offsets.size() + 1) + "\n0000000000 65535 f \n";
   char buf[32];
@@ -665,6 +814,33 @@ class Raster {
         for (int x = xa; x <= xb; ++x) {
           if (!clip || inside(*clip, {x + 0.5, cy})) plot(x, y, 1, c);
         }
+      }
+    }
+  }
+  void picture(const media::Pixels& px, const PagePicture& p, bool monochrome, const Box2* clip) {
+    const double det = geom2d::cross(p.along, p.up);
+    if (det == 0) return;
+    Box2 b;
+    for (Vec2 v : p.outline) b.add(at(v));
+    const int y0 = std::max(0, int(std::floor(b.min.y))), y1 = std::min(h_ - 1, int(std::ceil(b.max.y)));
+    const int x0 = std::max(0, int(std::floor(b.min.x))), x1 = std::min(w_ - 1, int(std::ceil(b.max.x)));
+    for (int y = y0; y <= y1; ++y) {
+      for (int x = x0; x <= x1; ++x) {
+        const Vec2 here{x + 0.5, y + 0.5}, mm{here.x / k_, pageH_ - here.y / k_};
+        if (clip && !inside(*clip, here)) continue;
+        bool within = false;
+        for (size_t i = 0, n = p.outline.size(); i < n; ++i) {
+          const Vec2 a = p.outline[i], c = p.outline[(i + 1) % n];
+          if ((a.y <= mm.y) != (c.y <= mm.y) && mm.x < a.x + (mm.y - a.y) / (c.y - a.y) * (c.x - a.x)) within = !within;
+        }
+        if (!within) continue;
+        const Vec2 d = mm - p.at;
+        const int sx = std::clamp(int(geom2d::cross(d, p.up) / det * px.width), 0, px.width - 1);
+        const int sy = std::clamp(int((1 - geom2d::cross(p.along, d) / det) * px.height), 0, px.height - 1);
+        const uint8_t* s = &px.rgba[(size_t(sy) * size_t(px.width) + size_t(sx)) * 4];
+        float c[3] = {float(s[0]) / 255, float(s[1]) / 255, float(s[2]) / 255};
+        if (monochrome) c[0] = c[1] = c[2] = c[0] * 0.299f + c[1] * 0.587f + c[2] * 0.114f;
+        plot(x, y, p.opacity * s[3] / 255, c);
       }
     }
   }
@@ -731,12 +907,19 @@ std::vector<Path> dashes(const Path& p, const std::vector<double>& dash) {
   return out;
 }
 
-std::vector<uint8_t> rasterize(const Page& pg, int widthPx) {
+std::vector<uint8_t> rasterize(const Page& pg, int widthPx, bool monochrome) {
   const double k = widthPx / pg.layout.width;
   const int h = std::max(1, int(std::lround(pg.layout.height * k)));
   Raster r(widthPx, h, k, pg.layout.height);
   const Box2& a = pg.layout.empty ? pg.layout.area : pg.layout.clip;
   const Box2 clip{r.at({a.min.x, a.max.y}), r.at({a.max.x, a.min.y})};
+  for (const PagePicture& p : pg.pictures) {
+    try {
+      const int most = int(std::clamp(2 * k * std::max(geom2d::norm(p.along), geom2d::norm(p.up)), 16.0, 65500.0));
+      r.picture(media::decode(*p.picture, most), p, monochrome, &clip);
+    } catch (const Error&) {  // damaged
+    }
+  }
   for (const auto& p : pg.paths) {
     const float c[3] = {((p.rgb >> 16) & 0xFF) / 255.0f, ((p.rgb >> 8) & 0xFF) / 255.0f, (p.rgb & 0xFF) / 255.0f};
     const Box2* cl = p.clipped ? &clip : nullptr;
@@ -782,7 +965,7 @@ std::vector<uint8_t> pdfBytes(const doc::Document& d, const PdfOptions& o, PdfLa
   std::vector<Page> pages;
   pages.push_back(buildPage(d, o));
   if (layout) *layout = pages[0].layout;
-  return writePdf(pages, o.title);
+  return writePdf(pages, o.title, o.monochrome);
 }
 
 PdfLayout exportPdf(const doc::Document& d, const std::string& path, const PdfOptions& o) {
@@ -795,7 +978,7 @@ std::vector<uint8_t> pdfPreviewPng(const doc::Document& d, const PdfOptions& o, 
   if (widthPx < 64 || widthPx > 4096) throw Error(ErrorKind::InvalidArgument, "preview width out of range");
   const Page pg = buildPage(d, o);
   if (layout) *layout = pg.layout;
-  return rasterize(pg, widthPx);
+  return rasterize(pg, widthPx, o.monochrome);
 }
 
 std::vector<uint8_t> sheetsPdfBytes(const doc::Document& d, const sheet::PartViewsPtr& parts, const PdfSheetOptions& o,
@@ -806,7 +989,7 @@ std::vector<uint8_t> sheetsPdfBytes(const doc::Document& d, const sheet::PartVie
     for (const Page& pg : all) pages->push_back({pg.sheet, pg.name, pg.layout.width, pg.layout.height});
   }
   const auto document = d.get(doc::kDocumentEntity);
-  return writePdf(all, o.title.empty() && document ? document->name : o.title);
+  return writePdf(all, o.title.empty() && document ? document->name : o.title, o.monochrome);
 }
 
 std::vector<PdfPage> exportSheetsPdf(const doc::Document& d, const sheet::PartViewsPtr& parts, const std::string& path,

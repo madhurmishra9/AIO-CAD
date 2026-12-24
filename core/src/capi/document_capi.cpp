@@ -14,6 +14,7 @@
 #include "draw2d/dimension.h"
 #include "expr/expr.h"
 #include "io/aiocad_file.h"
+#include "media/picture.h"
 #include "part/engine.h"
 #include "sheet/attach.h"
 
@@ -180,6 +181,28 @@ void ac_document_abort(ac_document* d) {
 int32_t ac_document_create_entity(ac_document* d, const char* type, const char* name, uint64_t* out_id) {
   if (!type || !out_id) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
   return withDoc(d, [&] { *out_id = d->impl->create(type, str(name)); });
+}
+
+int32_t ac_document_add_picture(ac_document* d, const uint8_t* bytes, size_t size, char* id_buf, size_t capacity, int32_t* out_width,
+                                int32_t* out_height) {
+  if (!bytes || !id_buf || capacity < 65) return fail(AC_ERR_INVALID_ARGUMENT, "null argument, or no room for the name");
+  return withDoc(d, [&] {
+    if (size > aiocad::media::kMaxPictureBytes) throw aiocad::Error(aiocad::ErrorKind::Format, "the picture is too large: at most 32 MB");
+    const auto p = aiocad::media::readPicture({bytes, bytes + size});
+    copyOut(d->impl->addPicture(p), id_buf, capacity, nullptr);
+    if (out_width) *out_width = p->width;
+    if (out_height) *out_height = p->height;
+  });
+}
+
+int32_t ac_document_picture_size(const ac_document* d, const char* id, int32_t* out_width, int32_t* out_height) {
+  if (!d || !id) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return guarded([&] {
+    const auto p = d->impl->picture(id);
+    if (!p) throw aiocad::Error(aiocad::ErrorKind::NotFound, "the picture isn't in this file");
+    if (out_width) *out_width = p->width;
+    if (out_height) *out_height = p->height;
+  });
 }
 
 int32_t ac_document_remove_entity(ac_document* d, uint64_t id) {

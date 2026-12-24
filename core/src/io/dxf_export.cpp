@@ -29,6 +29,7 @@
 #include "io/dxf_colours.h"
 #include "io/dxf_common.h"
 #include "io/dxf_tokens.h"
+#include "media/picture.h"
 #include "libdwgr.h"
 #include "libdxfrw.h"
 #include "sheet/to_drawing.h"
@@ -122,8 +123,8 @@ class Writer final : public DRW_Interface {
   };
 
   Writer(const doc::Document& d, DRW::Version v, const std::string& vname, DxfReport& rep,
-         const std::set<EntityId>& exclude, const std::vector<sheet::SheetDrawing>& sheets)
-      : version_(v), vname_(vname), r12_(v <= DRW::AC1009), rep_(rep) {
+         const std::set<EntityId>& exclude, const std::vector<sheet::SheetDrawing>& sheets, const std::filesystem::path* pictures)
+      : doc_(d), pictures_(pictures), version_(v), vname_(vname), r12_(v <= DRW::AC1009), rep_(rep) {
     for (const auto& s : sheets) {
       for (const auto& e : s.entities) ents_.emplace(e.id, e);
     }
@@ -137,6 +138,7 @@ class Writer final : public DRW_Interface {
         rep_.leftOut[str(e, "record")]++;
         continue;
       }
+      keptPictures_ = keptPictures_ || (e.type == "dxf_raw" && str(e, "record") == "IMAGEDEF");
       ents_.emplace(e.id, std::move(e));
     }
     const Entity& de = ents_.at(doc::kDocumentEntity);
@@ -972,6 +974,7 @@ class Writer final : public DRW_Interface {
   void addComment(const char*) override {}
   void addPlotSettings(const DRW_PlotSettings*) override {}
 
+  size_t pictures() const { return saved_.size(); }
   size_t written = 0, construction = 0, incompatible = 0;
   size_t unwrittenObjects = 0;  // kept OBJECTS records this version can't hold
   size_t cleared = 0;                  // references whose target isn't written
@@ -1184,9 +1187,59 @@ class Writer final : public DRW_Interface {
       in.angle = num(e, "rotation") * kDegToRad;
       return writeFields(e, b->second, c, in) && noted(w->writeInsert(&in), in);
     }
+    if (t == "image") return writePicture(e, c);
     if (t == "dimension") return writeDimension(e, c);
     if (t == "hatch" && !r12_) return writeHatch(e, c);  // R12 has no HATCH
     return false;
+  }
+
+  bool writePicture(const Entity& e, const Common& c) {
+    if constexpr (kDwg) {
+      return false;
+    } else {
+      const auto p = doc_.picture(str(e, "media"));
+      // Pictures kept from an imported file have the one dictionary there can be.
+      if (!pictures_ || !p || r12_ || keptPictures_) return false;
+      const std::string file = "picture-" + p->id.substr(0, 16) + (p->jpeg ? ".jpg" : ".png");
+      if (!saved_.count(file)) {
+        try {
+          const std::u8string to = (*pictures_ / dxf::pathOf(file)).u8string();
+          writeFileAtomically({to.begin(), to.end()}, p->bytes);
+        } catch (const Error&) {
+          return false;
+        }
+        saved_.insert(file);
+      }
+      // Other programs show a photo as it is stored, so it is placed turned.
+      const doc::Point at = *prop<Point>(e, "position");
+      const double turn = num(e, "rotation") * kDegToRad, width = num(e, "width"), height = num(e, "height");
+      const auto place = [&](double x, double y) {
+        const media::Spot s = media::seenAt(p->turn, {x, y});
+        const double u = s.x * width, v = (1 - s.y) * height;
+        return Point{at.x + u * std::cos(turn) - v * std::sin(turn), at.y + u * std::sin(turn) + v * std::cos(turn)};
+      };
+      const bool swapped = p->turn >= 5;
+      const double across = swapped ? p->height : p->width, down = swapped ? p->width : p->height;
+      const Point o = place(0, 1), u = place(1, 1), v = place(0, 0);
+      DRW_Image i;
+      copyCommon(c, i);
+      i.basePoint = coord(o);
+      i.secPoint = DRW_Coord((u.x - o.x) * s_ / across, (u.y - o.y) * s_ / across, 0);
+      i.vVector = DRW_Coord((v.x - o.x) * s_ / down, (v.y - o.y) * s_ / down, 0);
+      i.sizeu = across;
+      i.sizev = down;
+      i.m_displayProps = 1 | 2 | 8;  // shown, turned too, and transparent where it is
+      i.fade = int(std::lround(100 * (1 - num(e, "opacity", 1))));
+      DRW_ImageDef* def = w->writeImage(&i, file);
+      if (!def) return false;
+      def->u = across;
+      def->v = down;
+      def->up = 1 / across;
+      def->vp = 1 / down;
+      def->loaded = 1;
+      def->resolution = 0;
+      return noted(true, i);
+    }
   }
 
   // ---- fields: attributes of blocks
@@ -1606,6 +1659,10 @@ class Writer final : public DRW_Interface {
     }
   }
 
+  const doc::Document& doc_;
+  const std::filesystem::path* pictures_;  // the folder they go to, or null
+  std::set<std::string> saved_;            // of them
+  bool keptPictures_ = false;              // an imported file's
   std::map<EntityId, Entity> ents_;
   DRW::Version version_;
   std::string vname_;
@@ -1644,9 +1701,6 @@ class Writer final : public DRW_Interface {
   std::string owner_;  // the block being written, "" for model space
 };
 
-std::filesystem::path pathOf(const std::string& utf8) {
-  return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
-}
 
 }  // namespace
 
@@ -1718,7 +1772,7 @@ void linkLayouts(std::vector<uint8_t>& bytes, const std::map<std::string, std::s
 // Writes with libdxfrw's DXF writer (dxfRW) or DWG writer (dwgRW).
 template <class W>
 DxfReport exportWith(const doc::Document& d, const std::string& path, const std::string& version,
-                     const std::vector<sheet::SheetDrawing>& sheets) {
+                     const std::vector<sheet::SheetDrawing>& sheets, bool pictures) {
   constexpr bool kDwg = std::is_same_v<W, dwgRW>;
   const char* kind = kDwg ? "DWG" : "DXF";
   const DRW::Version v = kDwg ? dwgVersionOf(version) : versionOf(version);
@@ -1733,7 +1787,8 @@ DxfReport exportWith(const doc::Document& d, const std::string& path, const std:
         if (f != x.floors.end()) w.centre = w.centre + f->second;
       }
     }
-    DxfReport rep = exportWith<W>(*x.document, path, version, moved);
+    x.document->takePictures(d);
+    DxfReport rep = exportWith<W>(*x.document, path, version, moved, pictures);
     if (!x.floors.empty()) {
       rep.notes.insert(rep.notes.begin(), dxf::counted(x.floors.size(), "floor above or below the ground floor was", "floors above or below the ground floor were") +
                                               " written as a block beside it.");
@@ -1747,8 +1802,9 @@ DxfReport exportWith(const doc::Document& d, const std::string& path, const std:
 
   // libdxfrw opens a narrow path, which Windows reads in the ANSI code page. So write a temporary
   // file in a folder whose path is ASCII, then publish its bytes to the UTF-8 path atomically.
-  std::filesystem::path dir = pathOf(path).parent_path();
+  std::filesystem::path dir = dxf::pathOf(path).parent_path();
   if (dir.empty()) dir = ".";
+  const std::filesystem::path folder = dir;
 #if defined(_WIN32)
   dir = asciiFolder(dir);
 #endif
@@ -1769,7 +1825,7 @@ DxfReport exportWith(const doc::Document& d, const std::string& path, const std:
   for (;;) {
     DxfReport rep;
     rep.version = version;
-    Writer<W> wr(d, v, version, rep, exclude, sheets);
+    Writer<W> wr(d, v, version, rep, exclude, sheets, pictures ? &folder : nullptr);
     bool ok;
     DRW::error error;
     {
@@ -1808,6 +1864,10 @@ DxfReport exportWith(const doc::Document& d, const std::string& path, const std:
       rep.notes.push_back(dxf::counted(wr.cleared, "reference in kept DXF data names something",
                                        "references in kept DXF data name things") +
                           " no longer in the drawing (or not written): written as none.");
+    }
+    if (wr.pictures()) {
+      rep.notes.push_back(dxf::counted(wr.pictures(), "picture is a file of its own", "pictures are files of their own") +
+                          " beside the DXF file: keep them together.");
     }
     if (wr.construction) {
       rep.notes.push_back(dxf::counted(wr.construction, "construction entity was", "construction entities were") +
@@ -1869,7 +1929,7 @@ DxfReport exportAll(const doc::Document& d, const std::string& path, const std::
   std::vector<Entity> all = d.snapshot();
   const size_t count = std::count_if(all.begin(), all.end(), isSheet);
   if (!count) {
-    DxfReport rep = noteRules(d, exportWith<W>(d, path, version, {}));
+    DxfReport rep = noteRules(d, exportWith<W>(d, path, version, {}, with.pictures));
     if (std::any_of(all.begin(), all.end(), [](const Entity& e) { return e.type == "body"; })) {
       rep.notes.push_back("Parts aren't written: put their views on a sheet, or export them as STEP or STL.");
     }
@@ -1897,7 +1957,8 @@ DxfReport exportAll(const doc::Document& d, const std::string& path, const std::
   // The drawing without them.
   std::erase_if(all, [&](const Entity& e) { return ids.count(e.id) || ids.count(refOf(e, "owner")); });
   const auto rest = doc::Document::fromEntities(std::move(all), nextId);
-  DxfReport rep = noteRules(*rest, exportWith<W>(*rest, path, version, sheets));
+  rest->takePictures(d);
+  DxfReport rep = noteRules(*rest, exportWith<W>(*rest, path, version, sheets, with.pictures));
   if (sheets.empty()) {
     rep.leftOut["sheet"] += count;
     rep.notes.push_back(dxf::counted(count, "sheet wasn't", "sheets weren't") + " written: " +

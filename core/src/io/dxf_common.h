@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -54,6 +55,9 @@ uint64_t entityOfRef(std::string_view v);
 std::string hexHandle(uint32_t h);  // "1A2F"
 
 // "1 item" / "3 items".
+// A path or name in UTF-8.
+inline std::filesystem::path pathOf(const std::string& utf8) { return std::filesystem::path(std::u8string(utf8.begin(), utf8.end())); }
+
 inline std::string counted(size_t n, const char* one, const char* many) {
   return std::to_string(n) + " " + (n == 1 ? one : many);
 }

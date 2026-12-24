@@ -9,6 +9,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <iterator>
+#include <set>
 #include <string_view>
 
 #include <miniz.h>
@@ -29,6 +30,7 @@ namespace {
 constexpr const char* kManifest = "manifest.json";
 constexpr const char* kDocument = "document.json";
 constexpr const char* kThumbnail = "thumb.png";
+const std::string kMedia = "media/";
 constexpr const char* kFormatName = "aiocad";
 // Fixed member timestamps keep saved files byte-identical for identical documents.
 constexpr MZ_TIME_T kMemberTime = 1577836800;  // 2020-01-01
@@ -387,11 +389,31 @@ struct ZipReader {
   }
 };
 
-void addMember(mz_zip_archive& zip, const char* name, const std::string& data) {
+void addMember(mz_zip_archive& zip, const char* name, const void* data, size_t size, mz_uint level = MZ_DEFAULT_LEVEL) {
   MZ_TIME_T t = kMemberTime;
-  if (!mz_zip_writer_add_mem_ex_v2(&zip, name, data.data(), data.size(), nullptr, 0, MZ_DEFAULT_LEVEL, 0, 0, &t,
+  if (!mz_zip_writer_add_mem_ex_v2(&zip, name, data, size, nullptr, 0, level, 0, 0, &t,
                                    nullptr, 0, nullptr, 0)) {
     throw Error(ErrorKind::Internal, std::string("zip: can't add ") + name);
+  }
+}
+
+void addMember(mz_zip_archive& zip, const char* name, const std::string& data) { addMember(zip, name, data.data(), data.size()); }
+
+// The pictures its images show. One that is missing or damaged doesn't keep the drawing from opening.
+void readPictures(ZipReader& zip, doc::Document& d, const LoadLimits& limits) {
+  std::set<std::string> wanted;
+  for (const doc::EntityId id : d.list("image")) {
+    if (const auto e = d.get(id)) wanted.insert(std::get<std::string>(e->props.at("media")));
+  }
+  size_t total = 0;
+  for (const std::string& id : wanted) {
+    if (id.empty()) continue;
+    try {
+      const std::string bytes = zip.read((kMedia + id).c_str(), std::min(media::kMaxPictureBytes, limits.maxPictureBytes - total), true);
+      total += bytes.size();
+      if (auto picture = media::readPicture({bytes.begin(), bytes.end()}); picture->id == id) d.addPicture(std::move(picture));
+    } catch (const Error&) {
+    }
   }
 }
 
@@ -489,6 +511,10 @@ std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress
   try {
     addMember(zip, kManifest, manifest);
     addMember(zip, kDocument, document);
+    for (const auto& p : snap.pictures) {  // compressed as they are
+      addMember(zip, (kMedia + p->id).c_str(), p->bytes.data(), p->bytes.size(), MZ_NO_COMPRESSION);
+      checkCancel(progress);
+    }
     checkCancel(progress);
     // The thumbnail is a convenience: a drawing it can't render still saves.
     std::vector<uint8_t> thumb;
@@ -532,7 +558,9 @@ std::unique_ptr<doc::Document> deserialize(const uint8_t* data, size_t size, con
   const std::string document = zip.read(kDocument, limits.maxEntryBytes, true);
   checkCancel(progress);
   report(progress, 0.3);
-  return documentFromJson(document, int(schema), limits, progress);
+  auto out = documentFromJson(document, int(schema), limits, progress);
+  readPictures(zip, *out, limits);
+  return out;
 }
 
 void saveFile(doc::Document& d, const std::string& path, Progress* progress,

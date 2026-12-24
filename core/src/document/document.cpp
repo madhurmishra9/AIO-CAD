@@ -244,10 +244,41 @@ SaveSnapshot Document::snapshotForSave() const {
   std::shared_lock lock(mutex_);
   SaveSnapshot snap;
   snap.entities.reserve(entities_.size());
-  for (const auto& [id, e] : entities_) snap.entities.push_back(e);
+  std::set<std::string> shown;
+  for (const auto& [id, e] : entities_) {
+    snap.entities.push_back(e);
+    if (e.type == "image") shown.insert(std::get<std::string>(e.props.at("media")));
+  }
+  for (const auto& [id, picture] : pictures_) {
+    if (shown.count(id)) snap.pictures.push_back(picture);
+  }
   snap.nextId = nextId_;
   snap.seq = currentSeq();
   return snap;
+}
+
+std::string Document::addPicture(media::PicturePtr picture) {
+  std::unique_lock lock(mutex_);
+  const std::string id = picture->id;
+  if (!pictures_.count(id) && pictures_.size() >= kMaxPictures) throw Error(ErrorKind::State, "there are too many pictures in this drawing");
+  pictures_.emplace(id, std::move(picture));
+  return id;
+}
+
+media::PicturePtr Document::picture(const std::string& id) const {
+  std::shared_lock lock(mutex_);
+  const auto it = pictures_.find(id);
+  return it == pictures_.end() ? nullptr : it->second;
+}
+
+void Document::takePictures(const Document& from) {
+  std::map<std::string, media::PicturePtr> all;
+  {
+    std::shared_lock lock(from.mutex_);
+    all = from.pictures_;
+  }
+  std::unique_lock lock(mutex_);
+  pictures_.merge(all);
 }
 
 void Document::markSavedAt(uint64_t seq) {

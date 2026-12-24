@@ -3,7 +3,7 @@
 // is the same draw2d geometry the screen shows (a plan goes through Plan to Draft first), in a
 // frame with a title strip (title, scale, scale bar, date, north for plans, "AIO-CAD") and, for
 // a plan with rooms, the room schedule beside it. Our own small PDF 1.4 writer: paths, fills,
-// line widths in mm, dashes, Flate compression; no fonts (text is stroked, G22) or images.
+// line widths in mm, dashes, pictures, Flate compression; no fonts (text is stroked, G22).
 //
 // The page is built once, in paper mm, and either written as PDF or rasterized for the
 // preview, so the preview shows what the file holds.

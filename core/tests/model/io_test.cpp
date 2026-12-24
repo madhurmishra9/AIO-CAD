@@ -272,7 +272,7 @@ TEST(AiocadFile, Limits) {
   EXPECT_EQ(errorOf([&] { io::deserialize(snapBytes.data(), snapBytes.size(), smallMembers); }), ErrorKind::Format);
 
   std::vector<std::pair<std::string, std::string>> many{{"manifest.json", kManifest}, {"document.json", validDocumentJson()}};
-  for (int i = 0; i < 300; ++i) many.emplace_back("extra" + std::to_string(i), "x");
+  for (size_t i = 0; i < io::LoadLimits{}.maxEntries; ++i) many.emplace_back("extra" + std::to_string(i), "x");
   std::string msg;
   EXPECT_EQ(loadError(many, &msg), ErrorKind::Format);
   EXPECT_NE(msg.find("too many members"), std::string::npos);

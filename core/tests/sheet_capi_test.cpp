@@ -338,7 +338,7 @@ TEST(SheetCApi, ExportsDxfAndPdf) {
   ASSERT_EQ(ac_sheet_auto_dimensions(t.d, views[2], &n), AC_OK) << ac_last_error();
   const std::string out = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/part_sheet";
   const json dxf = t.exported([&](ac_job** job) {
-    return ac_job_export_dxf(t.d, (out + ".dxf").c_str(), nullptr, "Bracket", nullptr, nullptr, job);
+    return ac_job_export_dxf(t.d, (out + ".dxf").c_str(), nullptr, "Bracket", 0, nullptr, nullptr, job);
   });
   EXPECT_TRUE(dxf["left_out"].empty()) << dxf;
   EXPECT_NE(dxf["notes"].dump().find("1 sheet was written as a layout"), std::string::npos) << dxf;

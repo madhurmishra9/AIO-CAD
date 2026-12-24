@@ -191,7 +191,7 @@ Model modelOf(const Scene& scene, double scale, double tolerance, EntityId floor
   // Construction geometry isn't printed.
   const uint8_t construction = draw2d::constructionLineType();
   for (auto& m : out) std::erase_if(m.item.parts, [&](const Part& p) { return p.style.lineType == construction; });
-  std::erase_if(out, [](const ModelItem& m) { return m.item.parts.empty(); });
+  std::erase_if(out, [](const ModelItem& m) { return m.item.parts.empty() && m.item.pictures.empty(); });
   return out;
 }
 
@@ -236,6 +236,7 @@ void drawModel(const Scene& scene, const doc::Entity& view, const Model& model, 
     for (const Part& p : item.item.parts) {
       if (!visible(p.layer)) continue;
       any = true;
+      if (p.frame) continue;
       Style style = p.style;
       style.rgba = onPaper(style.rgba);
       if (p.wide) style.lineType = 0;  // its dashes are areas
@@ -262,6 +263,24 @@ void drawModel(const Scene& scene, const doc::Entity& view, const Model& model, 
         } else {
           to.fills.push_back(std::move(on));
         }
+      }
+    }
+    for (draw2d::Placed p : item.item.pictures) {
+      if (!visible(p.layer)) continue;
+      p.layer = refOf(view, "layer");
+      p.at = m.apply(p.at);
+      p.along = m.applyVector(p.along);
+      p.up = m.applyVector(p.up);
+      for (Vec2& q : p.outline) q = m.apply(q);
+      if (!window) {
+        out.item.pictures.push_back(std::move(p));
+        continue;
+      }
+      std::vector<Polygon> left;
+      clipFill({p.outline}, *window, left);
+      for (const Polygon& f : left) {
+        p.outline = f[0];
+        out.item.pictures.push_back(p);
       }
     }
     if (any) addSnap(out, item.id, item.snap, m, window);
@@ -666,6 +685,11 @@ struct Drawer::Impl {
       p.style.rgba = lost ? plan::kProblemColour : onPaper(p.style.rgba);
       if (thin) p.style.weight = kThin;
       out->item.parts.push_back(std::move(p));
+    }
+    for (draw2d::Placed& p : item.pictures) {
+      if (!layerShows(scene, p.layer)) continue;
+      p.layer = 0;
+      out->item.pictures.push_back(std::move(p));
     }
     out->item.bounds = item.bounds;
     Shown::Snap s{given.id, draw2d::snapGeometry(scene, *e), item.bounds};

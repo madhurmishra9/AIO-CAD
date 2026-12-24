@@ -6,6 +6,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <map>
 #include <set>
 #include <unordered_map>
@@ -19,6 +21,7 @@
 #include "io/dxf_colours.h"
 #include "io/dxf_common.h"
 #include "io/dxf_tokens.h"
+#include "media/picture.h"
 #include "libdwgr.h"
 #include "libdxfrw.h"
 
@@ -1066,7 +1069,58 @@ std::string versionName(DRW::Version v) {
   }
 }
 
-DxfImport importDrawing(std::string_view bytes, bool dwg) {
+// The pictures of the drawing by their definition's handle, if all of them are in this folder and can
+// be read; else none: images are kept as they are then, with all they need.
+std::map<uint32_t, media::PicturePtr> picturesOf(const std::vector<dxf::Record>& records, const std::filesystem::path& folder) {
+  std::set<uint32_t> wanted;
+  std::map<uint32_t, media::PicturePtr> out;
+  for (const auto& r : records) {
+    if (r.type == "IMAGE" && (r.section == "ENTITIES" || r.section == "BLOCKS")) wanted.insert(dxf::parseHandle(dxf::trimmed(groupValue(r, 340))));
+  }
+  for (const auto& r : records) {
+    if (r.section != "OBJECTS" || r.type != "IMAGEDEF" || !wanted.count(r.handle)) continue;
+    // Paths in the file are another computer's: only the name counts.
+    std::string name = groupValue(r, 1);
+    name = name.substr(name.find_last_of("/\\") + 1);
+    if (name.empty() || name == "." || name == "..") return {};
+    try {
+      const std::u8string at = (folder / dxf::pathOf(name)).u8string();
+      out[r.handle] = media::readPicture(readFile({at.begin(), at.end()}, media::kMaxPictureBytes));
+    } catch (const std::exception&) {
+      return {};
+    }
+  }
+  return out.size() == wanted.size() ? out : std::map<uint32_t, media::PicturePtr>();
+}
+
+// Where an IMAGE shows its picture. False if it has no size. A mirrored one is shown unmirrored.
+bool placePicture(const dxf::Record& r, const media::Picture& p, double f, Entity& e) {
+  const auto n = [&](int code) { return std::strtod(groupValue(r, code).c_str(), nullptr) * f; };
+  const auto across = n(13) / f, down = n(23) / f;
+  const geom2d::Vec2 o{n(10), n(20)}, u = geom2d::Vec2{n(11), n(21)} * across, v = geom2d::Vec2{n(12), n(22)} * down;
+  // Others show a photo as it is stored, ours is upright.
+  const auto place = [&](double x, double y) {
+    const media::Spot s = media::storedAt(p.turn, {x, y});
+    return o + u * s.x + v * (1 - s.y);
+  };
+  geom2d::Vec2 at = place(0, 1), along = place(1, 1) - at;
+  const geom2d::Vec2 up = place(0, 0) - at;
+  if (geom2d::cross(along, up) < 0) {
+    at = place(1, 1);
+    along = along * -1;
+  }
+  const double w = geom2d::norm(along), h = geom2d::norm(up);
+  if (!(w > 1e-6 && h > 1e-6 && w < doc::kMaxLength && h < doc::kMaxLength && std::abs(at.x) < doc::kMaxLength && std::abs(at.y) < doc::kMaxLength)) return false;
+  e.props["media"] = p.id;
+  e.props["position"] = Point{at.x, at.y};
+  e.props["width"] = w;
+  e.props["height"] = h;
+  e.props["rotation"] = geom2d::angleOf(along) / doc::kDegToRad;
+  e.props["opacity"] = 1 - std::clamp(std::strtod(groupValue(r, 283).c_str(), nullptr), 0.0, 100.0) / 100;
+  return true;
+}
+
+DxfImport importDrawing(std::string_view bytes, bool dwg, const std::filesystem::path* folder = nullptr) {
   if (bytes.size() > kMaxDxfBytes) {
     throw Error(ErrorKind::Format, dwg ? "the DWG file is too large" : "the DXF file is too large");
   }
@@ -1253,6 +1307,7 @@ DxfImport importDrawing(std::string_view bytes, bool dwg) {
     items.push_back({p.order, p.seq, std::move(e), p.handle, nullptr});
   }
 
+  const auto pictures = folder && !r12 ? picturesOf(tokens.records, *folder) : std::map<uint32_t, media::PicturePtr>();
   const dxf::RawOrigin origin{rep.version, rd.f};
   const std::string rawHead = "999\n" + dxf::rawHeader(origin) + "\n";
   std::set<uint32_t> keptRaw;  // handles of kept records that references can point to
@@ -1277,6 +1332,16 @@ DxfImport importDrawing(std::string_view bytes, bool dwg) {
       continue;
     }
     if (!r.block.empty() && !blockIds.count(r.block)) {
+      rep.leftOut[r.type]++;
+      continue;
+    }
+    if (r.type == "IMAGE" && !pictures.empty()) {
+      if (Entity e = blank("image"); placePicture(r, *pictures.at(dxf::parseHandle(dxf::trimmed(groupValue(r, 340)))), rd.f, e)) {
+        e.props["layer"] = Ref{layerOf(groupValue(r, 8))};
+        e.props["owner"] = Ref{!r.block.empty() ? blockIds.at(r.block) : isPaperSpace(r) ? paperId : doc::kNoEntity};
+        items.push_back({i, SIZE_MAX / 2 + rawSeq++, std::move(e), r.handle, nullptr});
+        continue;
+      }
       rep.leftOut[r.type]++;
       continue;
     }
@@ -1318,7 +1383,7 @@ DxfImport importDrawing(std::string_view bytes, bool dwg) {
   entries(root, [&](const std::string& name, uint32_t h) {
     if (name == "ACAD_GROUP") {
       groupDict = h;
-    } else {
+    } else if (name != "ACAD_IMAGE_DICT" || pictures.empty()) {
       queue.push_back(h);
     }
   });
@@ -1479,6 +1544,7 @@ DxfImport importDrawing(std::string_view bytes, bool dwg) {
   for (auto& e : itemEnts) ents.push_back(std::move(e));
   for (auto& e : objectEnts) ents.push_back(std::move(e));
   out.document = doc::Document::fromEntities(std::move(ents), next);
+  for (const auto& [_, picture] : pictures) out.document->addPicture(picture);
   return out;
 }
 
@@ -1489,7 +1555,8 @@ DxfImport importDwg(std::string_view bytes) { return importDrawing(bytes, true);
 
 DxfImport importDxfFile(const std::string& path) {
   const std::vector<uint8_t> bytes = readFile(path, kMaxDxfBytes);
-  return importDxf(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+  const std::filesystem::path folder = dxf::pathOf(path).parent_path();
+  return importDrawing(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), false, &folder);
 }
 
 DxfImport importDwgFile(const std::string& path) {

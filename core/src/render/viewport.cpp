@@ -41,6 +41,8 @@
 #include <filament/Renderer.h>
 #include <filament/Scene.h>
 #include <filament/SwapChain.h>
+#include <filament/Texture.h>
+#include <filament/TextureSampler.h>
 #include <filament/TransformManager.h>
 #include <filament/VertexBuffer.h>
 #include <filament/View.h>
@@ -139,6 +141,9 @@ Engine::Backend debugBackend(Engine::Backend fallback) {
   return fallback;
 }
 
+// Fills and pictures have one place in the drawing order; among them, pictures come first.
+constexpr uint16_t kFillOrder = 30000;
+
 template <typename T>
 void freeVector(void*, size_t, void* user) {
   delete static_cast<std::vector<T>*>(user);
@@ -177,6 +182,7 @@ struct Viewport::Impl {
   Viewport* owner = nullptr;
   Material* lineMat = nullptr;
   Material* fillMat = nullptr;
+  Material* imageMat = nullptr;
   Material* glassMat = nullptr;  // null on GLES: glass drawn opaque
   Material* edge3Mat = nullptr;
   Material* tintMat = nullptr;
@@ -216,6 +222,12 @@ struct Viewport::Impl {
     bool inScene = false;
   };
   std::map<uint64_t, Fills> fills;
+  struct Shown {  // a picture
+    Fills quad;
+    PictureStyle style;
+  };
+  std::map<uint64_t, Shown> pictures;
+  std::map<std::string, Texture*> pixels;
 
   struct Item {
     utils::Entity part, edges;
@@ -546,6 +558,8 @@ struct Viewport::Impl {
     lines.clear();
     for (auto& [k, f] : fills) destroyFills(f);
     fills.clear();
+    for (auto& [k, p] : pictures) destroyFills(p.quad);
+    pictures.clear();
   }
 
   // ------------------------------------------------------------- 2D fills
@@ -607,12 +621,91 @@ struct Viewport::Impl {
         .castShadows(false)
         .receiveShadows(false)
         .priority(std::min<uint8_t>(st.priority, 7))
+        .blendOrder(0, kFillOrder)
+        .globalBlendOrderEnabled(0, true)
         .build(*engine, f.entity);
     auto& tcm = engine->getTransformManager();
     tcm.create(f.entity);
     tcm.setTransform(tcm.getInstance(f.entity), mat4::translation(double3{m.origin.x, m.origin.y, 0.0}));
     f.bounds = m.bounds;
     applyFillStyle(f, st);
+  }
+
+  // ------------------------------------------------------------- pictures
+  void applyPictureStyle(Shown& p, const PictureStyle& st) {
+    p.style = st;
+    if (!p.quad.mi) return;
+    p.quad.mi->setParameter("opacity", std::clamp(st.opacity, 0.f, 1.f));
+    auto& rm = engine->getRenderableManager();
+    rm.setBlendOrderAt(rm.getInstance(p.quad.entity), 0, std::min<uint16_t>(st.order, kFillOrder - 1));
+    p.quad.style.visible = st.visible;
+    placeFills(p.quad);
+  }
+
+  void buildPicture(Shown& p, PictureMesh&& m, const std::string& name, const PictureStyle& st) {
+    Fills& q = p.quad;
+    destroyFills(q);
+    p.style = st;
+    const auto image = pixels.find(name);
+    if (m.indices.empty() || image == pixels.end()) return;
+    const size_t nv = m.corners.size() / 4, ni = m.indices.size();
+    auto* verts = new std::vector<float>(std::move(m.corners));
+    auto* idx = new std::vector<uint32_t>(std::move(m.indices));
+    q.vb = VertexBuffer::Builder()
+               .vertexCount(uint32_t(nv))
+               .bufferCount(1)
+               .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT2, 0, 16)
+               .attribute(VertexAttribute::CUSTOM0, 0, VertexBuffer::AttributeType::FLOAT2, 8, 16)
+               .build(*engine);
+    q.vb->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(verts->data(), nv * 16, freeVector<float>, verts));
+    q.ib = IndexBuffer::Builder().indexCount(uint32_t(ni)).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
+    q.ib->setBuffer(*engine, IndexBuffer::BufferDescriptor(idx->data(), ni * sizeof(uint32_t), freeVector<uint32_t>, idx));
+    q.mi = imageMat->createInstance();
+    q.mi->setParameter("image", image->second,
+                       TextureSampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR, TextureSampler::MagFilter::LINEAR));
+    q.entity = utils::EntityManager::get().create();
+    const float3 lo{float(m.bounds.min.x - m.origin.x), float(m.bounds.min.y - m.origin.y), -1.f};
+    const float3 hi{float(m.bounds.max.x - m.origin.x), float(m.bounds.max.y - m.origin.y), 1.f};
+    RenderableManager::Builder(1)
+        .boundingBox(Box().set(lo, hi))
+        .material(0, q.mi)
+        .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, q.vb, q.ib, 0, ni)
+        .culling(false)
+        .castShadows(false)
+        .receiveShadows(false)
+        .priority(FillStyle{}.priority)
+        .globalBlendOrderEnabled(0, true)
+        .build(*engine, q.entity);
+    auto& tcm = engine->getTransformManager();
+    tcm.create(q.entity);
+    tcm.setTransform(tcm.getInstance(q.entity), mat4::translation(double3{m.origin.x, m.origin.y, 0.0}));
+    q.bounds = m.bounds;
+    applyPictureStyle(p, st);
+  }
+
+  void setPixels(const std::string& name, media::Pixels&& from) {
+    removePixels(name);
+    if (from.rgba.empty()) return;
+    auto* kept = new std::vector<uint8_t>(std::move(from.rgba));
+    Texture* t = Texture::Builder()
+                     .width(uint32_t(from.width))
+                     .height(uint32_t(from.height))
+                     .levels(0xFF)
+                     .sampler(Texture::Sampler::SAMPLER_2D)
+                     .format(Texture::InternalFormat::SRGB8_A8)
+                     .usage(Texture::Usage::DEFAULT | Texture::Usage::GEN_MIPMAPPABLE)
+                     .build(*engine);
+    t->setImage(*engine, 0, Texture::PixelBufferDescriptor(kept->data(), kept->size(), Texture::Format::RGBA, Texture::Type::UBYTE,
+                                                           freeVector<uint8_t>, kept));
+    t->generateMipmaps(*engine);
+    pixels[name] = t;
+  }
+
+  void removePixels(const std::string& name) {
+    const auto it = pixels.find(name);
+    if (it == pixels.end()) return;
+    engine->destroy(it->second);
+    pixels.erase(it);
   }
 
   // The grid of the plan view: minor lines at least 8 logical pixels apart (a power of ten mm),
@@ -1058,6 +1151,39 @@ void Viewport::removeFills(uint64_t key) {
   requestFrame();
 }
 
+void Viewport::setPixels(const std::string& name, media::Pixels pixels) {
+  auto shared = std::make_shared<media::Pixels>(std::move(pixels));
+  post([name, shared](Impl& i) { i.setPixels(name, std::move(*shared)); });
+}
+
+void Viewport::removePixels(const std::string& name) {
+  post([name](Impl& i) { i.removePixels(name); });
+}
+
+void Viewport::setPicture(uint64_t key, PictureMesh mesh, const std::string& pixels, const PictureStyle& style) {
+  auto shared = std::make_shared<PictureMesh>(std::move(mesh));
+  post([key, shared, pixels, style](Impl& i) { i.buildPicture(i.pictures[key], std::move(*shared), pixels, style); });
+  requestFrame();
+}
+
+void Viewport::setPictureStyle(uint64_t key, const PictureStyle& style) {
+  post([key, style](Impl& i) {
+    const auto found = i.pictures.find(key);
+    if (found != i.pictures.end()) i.applyPictureStyle(found->second, style);
+  });
+  requestFrame();
+}
+
+void Viewport::removePicture(uint64_t key) {
+  post([key](Impl& i) {
+    const auto found = i.pictures.find(key);
+    if (found == i.pictures.end()) return;
+    i.destroyFills(found->second.quad);
+    i.pictures.erase(found);
+  });
+  requestFrame();
+}
+
 void Viewport::setMode2D(bool on) {
   post([on](Impl& i) {
     if (i.mode2d == on) return;
@@ -1065,6 +1191,7 @@ void Viewport::setMode2D(bool on) {
     i.placeItems();
     for (auto& [k, l] : i.lines) i.placeLines(l);
     for (auto& [k, f] : i.fills) i.placeFills(f);
+    for (auto& [k, p] : i.pictures) i.placeFills(p.quad);
     if (!on) i.updateGrid();  // hides it
     if (on && i.framed) {
       i.framed = i.fitAll2d();  // framed before what it shows in 2D was there
@@ -1489,12 +1616,13 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
     i.fillMat = Material::Builder().package(AIOCAD_MAT_CAD_FILL, AIOCAD_MAT_CAD_FILL_SIZE).build(*i.engine);
     i.edge3Mat = Material::Builder().package(AIOCAD_MAT_CAD_EDGE3, AIOCAD_MAT_CAD_EDGE3_SIZE).build(*i.engine);
     i.tintMat = Material::Builder().package(AIOCAD_MAT_CAD_TINT, AIOCAD_MAT_CAD_TINT_SIZE).build(*i.engine);
+    i.imageMat = Material::Builder().package(AIOCAD_MAT_CAD_IMAGE, AIOCAD_MAT_CAD_IMAGE_SIZE).build(*i.engine);
     if (i.engine->getBackend() != Engine::Backend::OPENGL) {
       i.glassMat = Material::Builder().package(AIOCAD_MAT_CAD_GLASS, AIOCAD_MAT_CAD_GLASS_SIZE).build(*i.engine);
     }
     // Drawings far from the origin (site coordinates): batch origins in double precision.
     i.engine->getTransformManager().setAccurateTranslationsEnabled(true);
-    if (!i.litMat || !i.edgeMat || !i.lineMat || !i.fillMat || !i.edge3Mat || !i.tintMat) throw Error(ErrorKind::Render, "material package rejected (version mismatch?)");
+    if (!i.litMat || !i.edgeMat || !i.lineMat || !i.fillMat || !i.edge3Mat || !i.tintMat || !i.imageMat) throw Error(ErrorKind::Render, "material package rejected (version mismatch?)");
 #if defined(__ANDROID__)
     if (!debugSwitch("debug.aiocad.lit")) {
       i.unlitMi = i.edgeMat->createInstance();  // marker: items use the unlit material
@@ -1593,6 +1721,8 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
   e->destroy(i.edge3Mat);
   e->destroy(i.tintMat);
   e->destroy(i.fillMat);
+  for (auto& [name, t] : i.pixels) e->destroy(t);
+  e->destroy(i.imageMat);
   if (i.glassMat) e->destroy(i.glassMat);
   e->destroy(i.ibl);
   if (i.grading) e->destroy(i.grading);

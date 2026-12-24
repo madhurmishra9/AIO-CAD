@@ -237,14 +237,14 @@ jobs:
             -DAIOCAD_SANITIZE=thread
           cmake --build build/tsan
           ctest --test-dir build/tsan --output-on-failure
-      - name: Fuzz the .aiocad loader, JSON, expressions, DXF import and its references, DWG import, the plan engine, buildings, hatch regions and constraints (1 min each)
+      - name: Fuzz the .aiocad loader, JSON, pictures, expressions, DXF import and its references, DWG import, the plan engine, buildings, hatch regions and constraints (1 min each)
         env: { CC: clang, CXX: clang++ }
         run: |
           cmake -S core -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DAIOCAD_MODEL_ONLY=ON \
             -DAIOCAD_BUILD_TESTS=OFF -DAIOCAD_FUZZ=ON -DAIOCAD_SANITIZE=address,undefined
           cmake --build build/fuzz
           mkdir -p fuzz-out
-          for t in load json expr dxf dxf_refs dwg plan building region rules; do
+          for t in load json picture expr dxf dxf_refs dwg plan building region rules; do
             mkdir -p "fuzz-work/$t"
             seeds="core/fuzz/corpus/$t"; len=65536
             case "$t" in dxf*) seeds=tests/fixtures/dxf; len=262144 ;; dwg) seeds=tests/fixtures/dwg; len=262144 ;; esac

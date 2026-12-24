@@ -226,6 +226,37 @@ void material(inout MaterialInputs material) {
     }
   }
 
+  {  // Pictures in the drawing (M6b), under its fills. The texture's colours are multiplied by their
+     // alpha already, so that what lies under transparent pixels doesn't bleed into the smaller levels.
+    MaterialBuilder b;
+    b.name("cad_image")
+        .shading(MaterialBuilder::Shading::UNLIT)
+        .blending(MaterialBuilder::BlendingMode::TRANSPARENT)
+        .depthWrite(false)
+        .depthCulling(false)
+        .doubleSided(true)
+        .require(MaterialBuilder::VertexAttribute::CUSTOM0)
+        .variable(MaterialBuilder::Variable::CUSTOM0, "place")
+        .parameter("image", MaterialBuilder::SamplerType::SAMPLER_2D)
+        .parameter("opacity", MaterialBuilder::UniformType::FLOAT)
+        .materialVertex(R"GLSL(
+void materialVertex(inout MaterialVertexInputs material) {
+    material.place = vec4(mesh_custom0.xy, 0.0, 0.0);
+}
+)GLSL")
+        .material(R"GLSL(
+void material(inout MaterialInputs material) {
+    prepareMaterial(material);
+    material.baseColor = texture(materialParams_image, variable_place.xy) * materialParams.opacity;
+}
+)GLSL");
+    filamat::Package pkg = common(b).build(js);
+    if (!pkg.isValid() || !write(out + "/cad_image.filamat", pkg)) {
+      std::fprintf(stderr, "matgen: cad_image failed\n");
+      rc = 1;
+    }
+  }
+
   {  // Edges in 3D: lines a constant number of pixels wide, facing the camera.
     // Each segment is a quad of four vertices at its two endpoints: mesh_custom0 holds the other
     // endpoint and the side. Lines come a few pixels nearer to the eye along the line of sight, so

@@ -340,6 +340,24 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
       for (Vec2 q : f[0]) out.bounds.add(q);
     }
     if (!marks.fills.empty()) addPart(out, layer, style, {}, std::move(marks.fills));
+  } else if (e.type == "image") {
+    const Affine own = Affine::rotate(num(e, "rotation") * doc::kDegToRad).then(Affine::translate(doc::vec(*prop<doc::Point>(e, "position")))).then(m);
+    const double w = num(e, "width"), h = num(e, "height");
+    Placed p;
+    p.media = *prop<std::string>(e, "media");
+    p.layer = layer;
+    p.opacity = float(num(e, "opacity"));
+    p.at = own.apply({0, 0});
+    p.along = own.applyVector({w, 0});
+    p.up = own.applyVector({0, h});
+    p.outline = {p.at, p.at + p.along, p.at + p.along + p.up, p.at + p.up};
+    for (Vec2 q : p.outline) out.bounds.add(q);
+    Part frame{layer, style, {p.outline}, {}, false, true};
+    frame.strokes[0].push_back(p.at);
+    frame.style.weight = 0;
+    out.parts.push_back(std::move(frame));
+    if (!p.media.empty()) out.pictures.push_back(std::move(p));
+    return;
   } else if (e.type == "hatch") {
     std::vector<Stroke> loops = hatchLoops(e, tol);
     transformStrokes(loops, m);
@@ -427,7 +445,7 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
 void addPart(Item& out, EntityId layer, const Style& style, std::vector<Stroke> strokes, std::vector<Polygon> fills,
              bool wide) {
   for (auto& part : out.parts) {
-    if (part.layer == layer && part.style == style && part.wide == wide) {
+    if (part.layer == layer && part.style == style && part.wide == wide && !part.frame) {
       for (auto& st : strokes) part.strokes.push_back(std::move(st));
       for (auto& f : fills) part.fills.push_back(std::move(f));
       return;
@@ -437,6 +455,13 @@ void addPart(Item& out, EntityId layer, const Style& style, std::vector<Stroke> 
 }
 
 }  // namespace
+
+Vec2 Placed::uv(Vec2 p) const {
+  const Vec2 d = p - at;
+  const double det = geom2d::cross(along, up);
+  if (det == 0) return {};
+  return {geom2d::cross(d, up) / det, geom2d::cross(along, d) / det};
+}
 
 Item draw(const Scene& scene, const doc::Entity& e, const DrawOptions& opt) {
   Item out;

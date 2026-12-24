@@ -198,7 +198,7 @@ TEST(JobCApi, DxfImportExport) {
   EXPECT_EQ(ac_document_is_dirty(d), 0);
 
   const std::string out = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/capi_export_r12.dxf";
-  ASSERT_EQ(ac_job_export_dxf(d, out.c_str(), "AC1009", nullptr, nullptr, nullptr, &job), AC_OK);
+  ASSERT_EQ(ac_job_export_dxf(d, out.c_str(), "AC1009", nullptr, 0, nullptr, nullptr, &job), AC_OK);
   finish(job, &report, false);
   EXPECT_NE(report.find("\"version\":\"AC1009\""), std::string::npos) << report;
   ac_document_destroy(d);
@@ -224,9 +224,9 @@ TEST(JobCApi, DxfRejectsGarbageAndOtherJobs) {
   ac_job_destroy(job);
 
   ac_document* d = sampleDoc();
-  EXPECT_EQ(ac_job_export_dxf(d, "", nullptr, nullptr, nullptr, nullptr, &job), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_job_export_dxf(d, "", nullptr, nullptr, 0, nullptr, nullptr, &job), AC_ERR_INVALID_ARGUMENT);
   const std::string out = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/capi_bad_version.dxf";
-  ASSERT_EQ(ac_job_export_dxf(d, out.c_str(), "AC1036", nullptr, nullptr, nullptr, &job), AC_OK);
+  ASSERT_EQ(ac_job_export_dxf(d, out.c_str(), "AC1036", nullptr, 0, nullptr, nullptr, &job), AC_OK);
   ASSERT_EQ(ac_job_wait(job, 30000), AC_OK);
   EXPECT_EQ(ac_job_status(job, &status), AC_OK);
   EXPECT_EQ(status, AC_ERR_INVALID_ARGUMENT);

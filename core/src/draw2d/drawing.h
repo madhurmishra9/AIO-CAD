@@ -61,11 +61,25 @@ struct Part {
   std::vector<Stroke> strokes;  // world mm
   std::vector<Polygon> fills;   // world mm, filled in the style's colour under the strokes
   bool wide = false;            // the fills are lines with a real width, along the strokes
+  bool frame = false;           // around a picture: to see and pick it on the screen, not printed
+};
+
+// A placed picture (doc::Document::picture), under the lines and fills.
+struct Placed {
+  std::string media;
+  EntityId layer = 0;
+  float opacity = 1;
+  geom2d::Vec2 at, along, up;  // its lower left corner, and its bottom and left edges
+  Stroke outline;              // what shows of it: all, or a view's part (convex, anticlockwise or not)
+  // A point's place in the picture: (0, 0) the lower left corner, (1, 1) the upper right.
+  geom2d::Vec2 uv(geom2d::Vec2 p) const;
+  bool operator==(const Placed&) const = default;
 };
 
 struct Item {
   EntityId id = 0;
   std::vector<Part> parts;
+  std::vector<Placed> pictures;
   geom2d::Box2 bounds;
   bool simplified = false;  // a hatch pattern too fine for its area, shown as a tint
 };
