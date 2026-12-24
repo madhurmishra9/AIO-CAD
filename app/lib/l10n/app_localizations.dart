@@ -4128,6 +4128,276 @@ abstract class AppLocalizations {
   /// **'Combine'**
   String get typeCombine;
 
+  /// No description provided for @typeHole.
+  ///
+  /// In en, this message translates to:
+  /// **'Hole'**
+  String get typeHole;
+
+  /// No description provided for @typeSweep.
+  ///
+  /// In en, this message translates to:
+  /// **'Sweep'**
+  String get typeSweep;
+
+  /// No description provided for @typeLoft.
+  ///
+  /// In en, this message translates to:
+  /// **'Loft'**
+  String get typeLoft;
+
+  /// No description provided for @typeDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Draft'**
+  String get typeDraft;
+
+  /// No description provided for @typePattern.
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern'**
+  String get typePattern;
+
+  /// No description provided for @typeImported.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported part'**
+  String get typeImported;
+
+  /// No description provided for @propPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Path'**
+  String get propPath;
+
+  /// No description provided for @propPlane.
+  ///
+  /// In en, this message translates to:
+  /// **'Plane'**
+  String get propPlane;
+
+  /// No description provided for @planeFace.
+  ///
+  /// In en, this message translates to:
+  /// **'A flat face'**
+  String get planeFace;
+
+  /// No description provided for @featureSwapPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Swap outline and path'**
+  String get featureSwapPath;
+
+  /// No description provided for @propRuled.
+  ///
+  /// In en, this message translates to:
+  /// **'Straight between outlines'**
+  String get propRuled;
+
+  /// No description provided for @featureWholeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Whole body'**
+  String get featureWholeBody;
+
+  /// No description provided for @axisByShape.
+  ///
+  /// In en, this message translates to:
+  /// **'By an edge or face'**
+  String get axisByShape;
+
+  /// No description provided for @patternLinear.
+  ///
+  /// In en, this message translates to:
+  /// **'In rows'**
+  String get patternLinear;
+
+  /// No description provided for @patternCircular.
+  ///
+  /// In en, this message translates to:
+  /// **'Around an axis'**
+  String get patternCircular;
+
+  /// No description provided for @propDirection.
+  ///
+  /// In en, this message translates to:
+  /// **'Direction'**
+  String get propDirection;
+
+  /// No description provided for @propCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Count'**
+  String get propCount;
+
+  /// No description provided for @propRows.
+  ///
+  /// In en, this message translates to:
+  /// **'Rows'**
+  String get propRows;
+
+  /// No description provided for @propDirection2.
+  ///
+  /// In en, this message translates to:
+  /// **'Direction of rows'**
+  String get propDirection2;
+
+  /// No description provided for @propDistance2.
+  ///
+  /// In en, this message translates to:
+  /// **'Between rows'**
+  String get propDistance2;
+
+  /// No description provided for @propReverse2.
+  ///
+  /// In en, this message translates to:
+  /// **'Rows the other way'**
+  String get propReverse2;
+
+  /// No description provided for @featurePickAxis.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a straight or round edge, or a face'**
+  String get featurePickAxis;
+
+  /// No description provided for @featurePickMirrorFace.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the flat face to mirror in'**
+  String get featurePickMirrorFace;
+
+  /// No description provided for @featurePickNeutral.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the flat face that stays as it is'**
+  String get featurePickNeutral;
+
+  /// No description provided for @featurePickSlanted.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap faces to slant them too'**
+  String get featurePickSlanted;
+
+  /// No description provided for @propHoleSize.
+  ///
+  /// In en, this message translates to:
+  /// **'For screw'**
+  String get propHoleSize;
+
+  /// No description provided for @holeCustom.
+  ///
+  /// In en, this message translates to:
+  /// **'Other size'**
+  String get holeCustom;
+
+  /// No description provided for @propHoleFit.
+  ///
+  /// In en, this message translates to:
+  /// **'Fit'**
+  String get propHoleFit;
+
+  /// No description provided for @fitClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get fitClose;
+
+  /// No description provided for @fitNormal.
+  ///
+  /// In en, this message translates to:
+  /// **'Normal'**
+  String get fitNormal;
+
+  /// No description provided for @fitLoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Loose'**
+  String get fitLoose;
+
+  /// No description provided for @fitThread.
+  ///
+  /// In en, this message translates to:
+  /// **'Threaded'**
+  String get fitThread;
+
+  /// No description provided for @holePlain.
+  ///
+  /// In en, this message translates to:
+  /// **'Plain'**
+  String get holePlain;
+
+  /// No description provided for @holeCounterbore.
+  ///
+  /// In en, this message translates to:
+  /// **'Counterbore'**
+  String get holeCounterbore;
+
+  /// No description provided for @holeCountersink.
+  ///
+  /// In en, this message translates to:
+  /// **'Countersink'**
+  String get holeCountersink;
+
+  /// No description provided for @propHeadDiameter.
+  ///
+  /// In en, this message translates to:
+  /// **'Head diameter'**
+  String get propHeadDiameter;
+
+  /// No description provided for @propHeadDepth.
+  ///
+  /// In en, this message translates to:
+  /// **'Head depth'**
+  String get propHeadDepth;
+
+  /// No description provided for @propHeadAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'Head angle'**
+  String get propHeadAngle;
+
+  /// No description provided for @propTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Tip angle'**
+  String get propTip;
+
+  /// No description provided for @propThreadDepth.
+  ///
+  /// In en, this message translates to:
+  /// **'Thread depth (0: all)'**
+  String get propThreadDepth;
+
+  /// No description provided for @propTurnX.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn about X'**
+  String get propTurnX;
+
+  /// No description provided for @propTurnY.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn about Y'**
+  String get propTurnY;
+
+  /// No description provided for @propTurnZ.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn about Z'**
+  String get propTurnZ;
+
+  /// No description provided for @propScaleFactor.
+  ///
+  /// In en, this message translates to:
+  /// **'Scale'**
+  String get propScaleFactor;
+
+  /// No description provided for @holePointsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Place a point where each hole goes, then Finish'**
+  String get holePointsHint;
+
   /// No description provided for @propPlaneOffset.
   ///
   /// In en, this message translates to:

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Part mode in the shell: sketches (M5). As widget_test.dart, it needs the engine and has no native
 // viewport, so nothing can be picked on the screen here (integration_test/ does that).
+import 'dart:math' as math;
 import 'dart:io';
 
 import 'package:aio_cad/main.dart';
@@ -345,8 +346,8 @@ void main() {
     // What fits what.
     List<String> kinds(List<int> ids, List<ShapeRef> shapes) =>
         [for (final o in featureOffers(doc, ids, shapes)) o.kind.name];
-    expect(kinds([box], []), isEmpty);
-    expect(kinds([box], [face('end')]), ['shell']);
+    expect(kinds([box], []), ['pattern', 'mirror']);
+    expect(kinds([box], [face('end')]), ['hole', 'shell', 'draft']);
     expect(kinds([box], [edge('end', '$outline:s1')]), ['fillet', 'chamfer']);
     expect(kinds([box], [face('end'), edge('end', '$outline:s1')]), isEmpty);
 
@@ -394,7 +395,7 @@ void main() {
     await built();
     expect(status(boss), StepStatus.built);
     await choose(tester, 'extent', 'to_face');
-    expect(editor.wantsTarget, isTrue);
+    expect(editor.wanting, 'target');
     expect(doc.getString(boss, 'extent'), 'length');
     hit(face('start'));
     await built();
@@ -408,6 +409,164 @@ void main() {
     expect(editor.active, isFalse);
     expect(doc.getBool(sketch, 'visible'), isFalse);
     expect(doc.undoLabel, 'Add Extrude');
+  }, skip: engineSkip);
+
+  testWidgets('holes, patterns, mirror, sweep, loft and slanted faces', (tester) async {
+    final s = await start(tester, size: const Size(1280, 1000));
+    final doc = s.document;
+    final box = s.addBox('Box'); // 120 x 80 x 40
+    final extrude = doc.steps.last;
+    Future<void> built() async {
+      await settleUntil(tester, () => !doc.partBusy, 'the solids');
+      await settle(tester);
+    }
+
+    await built();
+    final part = partOf(tester), editor = part.editor;
+    ShapeRef face(String name) => ShapeRef(kind: 'face', of: box, name: '$extrude/$name');
+    final outline = doc.listIn('polyline', doc.steps.first).single;
+    void hit(ShapeRef r, [int? owner]) => part.grab!([ShapeHit(r, owner ?? r.of, (x: 0, y: 0, z: 0), 0)]);
+    Future<void> isBuilt(int step) async {
+      await built();
+      final state = doc.partState.step(step)!;
+      expect(state.message, isEmpty);
+      expect(state.status, StepStatus.built);
+    }
+
+    Future<double> volume() async => (await tester.runAsync(() => doc.measure([PartController.bodyRef(box)]).result))!.volume!;
+
+    // On a face: first its points are drawn, then Hole.
+    part.select([face('end')], [box]);
+    await settle(tester);
+    await tap(tester, 'offer-hole');
+    final d = draftOf(tester);
+    expect(s.sketch, isNot(0));
+    expect(d.tool!.kind, DraftToolKind.point);
+    d
+      ..submit('20,20')
+      ..escape();
+    final points = s.sketch;
+    await tap(tester, 'finishSketch');
+    await built();
+    expect(find.byKey(const Key('offer-extrude')), findsNothing);
+    await tap(tester, 'offer-hole');
+    final hole = doc.steps.last;
+    await isBuilt(hole);
+    expect(await volume(), closeTo(120 * 80 * 40 - math.pi * 2.75 * 2.75 * 40, 1e-3)); // M5, normal
+    await choose(tester, 'size', 'M6');
+    expect(doc.getNumber(hole, 'diameter'), 6.6);
+    await choose(tester, 'kind', 'counterbore');
+    expect(doc.getNumber(hole, 'head_diameter'), 11);
+    await choose(tester, 'fit', 'thread');
+    expect(doc.getNumber(hole, 'diameter'), 5);
+    expect(doc.getString(hole, 'thread'), 'M6');
+    await choose(tester, 'extent', 'depth');
+    await isBuilt(hole);
+    expect(editor.handle!.property, 'depth');
+    await choose(tester, 'kind', 'countersink');
+    expect(doc.getNumber(hole, 'head_diameter'), 13.44);
+    await choose(tester, 'kind', 'plain');
+    await isBuilt(hole);
+    expect(tester.takeException(), isNull);
+    await tap(tester, 'featureDone');
+    expect(doc.getBool(points, 'visible'), isFalse);
+    expect(doc.undoLabel, 'Add Hole');
+
+    // Chosen in the tree, it can be repeated.
+    s.selected = hole;
+    await settle(tester);
+    await tap(tester, 'offer-pattern');
+    final row = doc.steps.last;
+    await isBuilt(row);
+    expect(doc.getRefs(row, 'steps'), [hole]);
+    await tester.enterText(find.byKey(Key('prop-count-$row')), '4');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.enterText(find.byKey(Key('prop-count2-$row')), '2');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await isBuilt(row);
+    await choose(tester, 'along2', 'shape');
+    expect(editor.wanting, 'along2');
+    expect(find.text('Tap a straight or round edge, or a face'), findsOneWidget);
+    hit(face('$outline:s0')); // the front: its normal
+    expect(doc.getString(row, 'axis2'), 'shape');
+    await tap(tester, 'feature-reverse2');
+    await isBuilt(row);
+    await choose(tester, 'kind', 'circular');
+    expect(doc.getString(row, 'axis'), 'z');
+    await tester.tap(find.byKey(const Key('feature-wholeBody')));
+    await built();
+    expect(doc.getRefs(row, 'steps'), isEmpty);
+    await tap(tester, 'featureCancel');
+    expect(doc.exists(row), isFalse);
+
+    // The whole box, mirrored in its own side.
+    await built();
+    final was = await volume();
+    part.select(const [], [box]);
+    await settle(tester);
+    await tap(tester, 'offer-mirror');
+    final mirror = doc.steps.last;
+    hit(face('$outline:s1'));
+    await isBuilt(mirror);
+    expect(await volume(), closeTo(2 * was, 1e-3));
+    await tap(tester, 'featureDone');
+
+    // Slanted sides, their foot as it is.
+    part.select([face('$outline:s0')], [box]);
+    await settle(tester);
+    await tap(tester, 'offer-draft');
+    final draft = doc.steps.last;
+    await isBuilt(draft);
+    await choose(tester, 'plane', 'face');
+    hit(face('end'));
+    await isBuilt(draft);
+    await tap(tester, 'featureDone');
+
+    // A ring's outline along a path, and one through two outlines.
+    int drawn(String type, void Function(int id) set, {String plane = 'xy', String offset = ''}) {
+      final sketch = s.addSketch('Sketch', plane: plane, offset: offset);
+      s.edit('Curve', () {
+        final id = doc.createEntity(type);
+        doc.setRef(id, 'owner', EntityRef(sketch));
+        set(id);
+      });
+      s.finishSketch();
+      return sketch;
+    }
+
+    final path = drawn('line', (id) => doc.setPoint(id, 'end', const Point2(0, 60)), plane: 'xz');
+    final ring = drawn('circle', (id) => doc.setNumber(id, 'radius', 4));
+    await built();
+    await tap(tester, 'offer-sweep');
+    final sweep = doc.steps.last;
+    expect(doc.getRef(sweep, 'path').id, path);
+    expect(doc.getRef(sweep, 'sketch').id, ring);
+    await isBuilt(sweep);
+    await tap(tester, 'featureDone');
+    expect(doc.getBool(path, 'visible'), isFalse);
+
+    final low = drawn('circle', (id) => doc.setNumber(id, 'radius', 30), offset: '100');
+    final high = drawn('circle', (id) => doc.setNumber(id, 'radius', 10), offset: '150');
+    final top = drawn('circle', (id) => doc.setNumber(id, 'radius', 10), offset: '180');
+    await built();
+    part.select(const [], [low, high]);
+    await settle(tester);
+    await tap(tester, 'offer-loft');
+    final loft = doc.steps.last;
+    await isBuilt(loft);
+    hit(ShapeRef(kind: 'area', of: top, name: ''), top);
+    expect(doc.getRefs(loft, 'sections'), [low, high, top]);
+    await tap(tester, 'feature-ruled');
+    await isBuilt(loft);
+    await tap(tester, 'featureDone');
+    expect(s.bodies, hasLength(3));
+
+    // The tree shows them all, and their numbers are among the properties.
+    await tap(tester, 'objectsTab');
+    expect(find.byKey(Key('step-row-$mirror')), findsOneWidget);
+    s.selected = draft;
+    await settle(tester);
+    expect(tester.takeException(), isNull);
   }, skip: engineSkip);
 
   /// A box with its top edge rounded and a boss: sketch, extrude, fillet, sketch, extrude.

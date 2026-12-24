@@ -13,7 +13,13 @@ import 'document.dart';
 import 'job.dart';
 
 /// Types of steps, in the order they are offered.
-const stepTypes = ['sketch', 'extrude', 'revolve', 'fillet', 'chamfer', 'shell', 'combine'];
+const stepTypes = [
+  'sketch', 'extrude', 'revolve', 'hole', 'sweep', 'loft', 'fillet', 'chamfer', 'shell', 'draft', 'pattern', //
+  'mirror', 'combine', 'imported',
+];
+
+/// Steps whose work a pattern or a mirror can repeat.
+const repeatableTypes = ['extrude', 'revolve', 'hole', 'sweep', 'loft'];
 
 /// A point in space, mm.
 typedef Point3 = ({double x, double y, double z});
@@ -446,6 +452,14 @@ extension DocumentParts on AiocadDocument {
         core.check(core.raw.ac_document_project(handle, sketch, text, ids, room, count));
         return List<int>.generate(count.value < room ? count.value : room, (i) => ids[i]);
       });
+
+  /// The sketches a step is made of.
+  List<int> sketchesOf(int step) => switch (entityType(step)) {
+        'extrude' || 'revolve' || 'hole' => [getRef(step, 'sketch').id],
+        'sweep' => [getRef(step, 'sketch').id, getRef(step, 'path').id],
+        'loft' => getRefs(step, 'sections'),
+        _ => const [],
+      };
 
   /// What a face or edge of the solids is. Throws if they don't have it.
   ShapeInfo describeShape(ShapeRef ref) => using((arena) {

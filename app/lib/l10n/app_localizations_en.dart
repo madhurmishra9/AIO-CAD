@@ -2260,6 +2260,141 @@ class AppLocalizationsEn extends AppLocalizations {
   String get typeCombine => 'Combine';
 
   @override
+  String get typeHole => 'Hole';
+
+  @override
+  String get typeSweep => 'Sweep';
+
+  @override
+  String get typeLoft => 'Loft';
+
+  @override
+  String get typeDraft => 'Draft';
+
+  @override
+  String get typePattern => 'Pattern';
+
+  @override
+  String get typeImported => 'Imported part';
+
+  @override
+  String get propPath => 'Path';
+
+  @override
+  String get propPlane => 'Plane';
+
+  @override
+  String get planeFace => 'A flat face';
+
+  @override
+  String get featureSwapPath => 'Swap outline and path';
+
+  @override
+  String get propRuled => 'Straight between outlines';
+
+  @override
+  String get featureWholeBody => 'Whole body';
+
+  @override
+  String get axisByShape => 'By an edge or face';
+
+  @override
+  String get patternLinear => 'In rows';
+
+  @override
+  String get patternCircular => 'Around an axis';
+
+  @override
+  String get propDirection => 'Direction';
+
+  @override
+  String get propCount => 'Count';
+
+  @override
+  String get propRows => 'Rows';
+
+  @override
+  String get propDirection2 => 'Direction of rows';
+
+  @override
+  String get propDistance2 => 'Between rows';
+
+  @override
+  String get propReverse2 => 'Rows the other way';
+
+  @override
+  String get featurePickAxis => 'Tap a straight or round edge, or a face';
+
+  @override
+  String get featurePickMirrorFace => 'Tap the flat face to mirror in';
+
+  @override
+  String get featurePickNeutral => 'Tap the flat face that stays as it is';
+
+  @override
+  String get featurePickSlanted => 'Tap faces to slant them too';
+
+  @override
+  String get propHoleSize => 'For screw';
+
+  @override
+  String get holeCustom => 'Other size';
+
+  @override
+  String get propHoleFit => 'Fit';
+
+  @override
+  String get fitClose => 'Close';
+
+  @override
+  String get fitNormal => 'Normal';
+
+  @override
+  String get fitLoose => 'Loose';
+
+  @override
+  String get fitThread => 'Threaded';
+
+  @override
+  String get holePlain => 'Plain';
+
+  @override
+  String get holeCounterbore => 'Counterbore';
+
+  @override
+  String get holeCountersink => 'Countersink';
+
+  @override
+  String get propHeadDiameter => 'Head diameter';
+
+  @override
+  String get propHeadDepth => 'Head depth';
+
+  @override
+  String get propHeadAngle => 'Head angle';
+
+  @override
+  String get propTip => 'Tip angle';
+
+  @override
+  String get propThreadDepth => 'Thread depth (0: all)';
+
+  @override
+  String get propTurnX => 'Turn about X';
+
+  @override
+  String get propTurnY => 'Turn about Y';
+
+  @override
+  String get propTurnZ => 'Turn about Z';
+
+  @override
+  String get propScaleFactor => 'Scale';
+
+  @override
+  String get holePointsHint => 'Place a point where each hole goes, then Finish';
+
+  @override
   String get propPlaneOffset => 'Distance from its plane';
 
   @override

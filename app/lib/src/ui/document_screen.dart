@@ -341,6 +341,14 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     }
   }
 
+  /// A sketch on a face for the points of holes.
+  void _startHoles(ShapeRef face) {
+    final l = AppLocalizations.of(context);
+    s.addSketch(l.opAddSketch, face: face);
+    _startTool(DraftToolKind.point);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.holePointsHint)));
+  }
+
   void _startSketch() {
     _part.editor.done();
     unawaited(startSketch(context, s, _part));
@@ -542,7 +550,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                                     crossAxisAlignment: CrossAxisAlignment.stretch,
                                     children: [
                                       Expanded(
-                                        child: _PartPane(controller: _viewport, session: s, part: _part, onProblem: _showProblem),
+                                        child: _PartPane(controller: _viewport, session: s, part: _part, onProblem: _showProblem, onHolePoints: _startHoles),
                                       ),
                                       // A keyboard may leave little: some of it stays for the part.
                                       FeatureBar(part: _part, maxHeight: space.maxHeight * 0.65),
@@ -1080,12 +1088,13 @@ class _PhoneBar extends StatelessWidget {
 
 /// The 3D view of Part mode: tap to select, and a bar while the part is being rebuilt.
 class _PartPane extends StatelessWidget {
-  const _PartPane({required this.controller, required this.session, required this.part, required this.onProblem});
+  const _PartPane({required this.controller, required this.session, required this.part, required this.onProblem, required this.onHolePoints});
 
   final AiocadViewportController controller;
   final DocumentSession session;
   final PartController part;
   final ValueChanged<int> onProblem;
+  final ValueChanged<ShapeRef> onHolePoints;
 
   /// The directions of the view menu: yaw and pitch.
   static const _views = {
@@ -1171,7 +1180,7 @@ class _PartPane extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               MeasureReadout(part: part),
-              FeatureOffers(part: part),
+              FeatureOffers(part: part, onHolePoints: onHolePoints),
             ],
           ),
         ),

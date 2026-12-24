@@ -294,8 +294,7 @@ class DocumentSession extends ChangeNotifier {
 
   /// Sketches that features are made of.
   Set<int> _sketchesUsed() => {
-    for (final step in document.steps)
-      if (const ['extrude', 'revolve'].contains(document.entityType(step))) document.getRef(step, 'sketch').id,
+    for (final step in document.steps) ...document.sketchesOf(step),
   };
 
   /// Erases entities in one transaction. A wall's openings go with it.

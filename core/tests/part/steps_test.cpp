@@ -8,6 +8,7 @@
 #include "document/document.h"
 #include "document/steps.h"
 #include "part/build.h"
+#include "part/describe.h"
 #include "part_test_util.h"
 
 using namespace aiocad;
@@ -146,10 +147,10 @@ TEST(Steps, WholeBodiesTurnAndMirror) {
   w.extrude(hub, "add", 5);
   const auto rim = w.at(TopAbs_FACE, {75, 0, 2});
   const double before = w.volume();
-  const EntityId far = w.add("pattern", {{"body", Ref{w.body}}, {"kind", s("circular")}, {"axis", s("shape")}, {"along", doc::Shapes{rim}}, {"count", int64_t(2)}});
+  const EntityId turned = w.add("pattern", {{"body", Ref{w.body}}, {"kind", s("circular")}, {"axis", s("shape")}, {"along", doc::Shapes{rim}}, {"count", int64_t(2)}});
   EXPECT_EQ(through(*w.now()->bodies.at(w.body), TopAbs_FACE, {{97, 0, 4.9}}).size(), 0u);
   EXPECT_GT(w.volume(), before);
-  EXPECT_EQ(w.message(far), "");
+  EXPECT_EQ(w.message(turned), "");
 }
 
 TEST(Steps, SweepLoftAndDraft) {
@@ -197,4 +198,33 @@ TEST(Steps, SayWhatIsWrong) {
   EXPECT_EQ(w.message(row), "there is nothing to cut: no copy reaches the body");
   w.change(row, {{"distance", 20.0}, {"count2", int64_t(2)}, {"axis2", s("x")}});
   EXPECT_EQ(w.message(row), "its two directions are the same");
+}
+
+TEST(Steps, HandlesOfHolesAndPatterns) {
+  Work w;
+  const EntityId top = w.top();
+  w.point(top, 10, 20);
+  const EntityId hole = w.add("hole", {{"sketch", Ref{top}}, {"body", Ref{w.body}}, {"diameter", 6.0}});
+  const auto handle = [&](EntityId id) { return handleOf(*w.now(), *w.d.get(id)); };
+  EXPECT_EQ(handle(hole).kind, "");  // through
+  w.change(hole, {{"extent", s("depth")}, {"depth", 4.0}});
+  Handle h = handle(hole);
+  EXPECT_EQ(h.property, "depth");
+  EXPECT_LT(h.point.Distance(gp_Pnt(10, 20, 10)), 1e-9);
+  EXPECT_NEAR(h.direction.Z(), -1, 1e-12);
+
+  const EntityId row = w.add("pattern", {{"body", Ref{w.body}}, {"steps", Refs{hole}}, {"count", int64_t{3}}, {"distance", 25.0}});
+  h = handle(row);
+  EXPECT_EQ(h.property, "distance");
+  EXPECT_NEAR(h.direction.X(), 1, 1e-12);
+  EXPECT_NEAR(h.point.X(), 10, 1e-6);
+  EXPECT_NEAR(h.point.Y(), 20, 1e-6);
+  w.change(row, {{"axis", s("shape")}, {"along", doc::Shapes{w.at(TopAbs_EDGE, {0, 30, 0})}}, {"count", int64_t{2}}});
+  EXPECT_NEAR(std::fabs(handle(row).direction.Y()), 1, 1e-12);
+  w.change(row, {{"kind", s("circular")}, {"axis", s("z")}, {"angle", 40.0}, {"reverse", true}});
+  h = handle(row);
+  EXPECT_EQ(h.kind, "angle");
+  EXPECT_NEAR(h.direction.Z(), -1, 1e-12);
+  w.change(row, {{"angle", 360.0}});
+  EXPECT_EQ(handle(row).kind, "");
 }
