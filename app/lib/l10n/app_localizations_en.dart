@@ -387,7 +387,81 @@ class AppLocalizationsEn extends AppLocalizations {
   String get toolCircleTip => 'Circle (C): centre and radius';
 
   @override
-  String get toolArcTip => 'Arc (A): start, a point on the arc, end';
+  String get toolArcTip => 'Arc (A): start, a point on the arc, end; or by its centre or radius';
+
+  @override
+  String get toolEllipse => 'Ellipse';
+
+  @override
+  String get toolEllipseTip => 'Ellipse (EL): centre, the end of one axis, then the other axis';
+
+  @override
+  String get toolSpline => 'Spline';
+
+  @override
+  String get toolSplineTip => 'Spline (SPL): a smooth curve through points, or near them';
+
+  @override
+  String get toolPolygon => 'Polygon';
+
+  @override
+  String get toolPolygonTip => 'Polygon (POL): regular, by its number of sides';
+
+  @override
+  String get toolSlot => 'Slot';
+
+  @override
+  String get toolSlotTip => 'Slot (SLOT): a long hole, by the middles of its ends and its radius';
+
+  @override
+  String get promptAxisEnd => 'Specify the end of one axis:';
+
+  @override
+  String get promptOtherAxis => 'Specify how far it reaches to the side:';
+
+  @override
+  String promptSides(int sides) {
+    return 'Number of sides <$sides>:';
+  }
+
+  @override
+  String get promptSideMiddle => 'Specify the middle of a side:';
+
+  @override
+  String get promptSlotFirst => 'Specify the middle of one round end:';
+
+  @override
+  String get promptSlotSecond => 'Specify the middle of the other end:';
+
+  @override
+  String get promptArcRadius => 'Specify the radius, or a point on the arc:';
+
+  @override
+  String get optionThrough => 'Through points';
+
+  @override
+  String get optionNear => 'Near points';
+
+  @override
+  String get optionToCorner => 'To a corner';
+
+  @override
+  String get optionToSide => 'To a side';
+
+  @override
+  String get optionCentre => 'Centre';
+
+  @override
+  String get optionRadius => 'Radius';
+
+  @override
+  String get draftTooManyPoints => 'A spline can have at most 1000 points';
+
+  @override
+  String get draftSides => 'A polygon has 3 to 1000 sides';
+
+  @override
+  String get draftRadiusShort => 'The radius is too short: the points are further apart than that';
 
   @override
   String get toolRectangleTip => 'Rectangle (REC): two opposite corners';
@@ -644,9 +718,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get optionNo => 'No';
-
-  @override
-  String get optionRadius => 'Radius';
 
   @override
   String get draftScalePositive => 'The scale factor must be more than zero';

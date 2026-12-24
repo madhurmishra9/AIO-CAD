@@ -310,6 +310,126 @@ void main() {
       expect(s.document.getNumber(t, 'height'), 3.5);
     });
 
+    test('ELLIPSE, SPLINE, POLYGON, SLOT, and ARC by its centre or its radius', () {
+      double number(int id, String p) => s.document.getNumber(id, p);
+      void near(Point2 a, double x, double y) {
+        expect(a.x, closeTo(x, 1e-9));
+        expect(a.y, closeTo(y, 1e-9));
+      }
+
+      d.submit('el');
+      d.submit('10,0');
+      d.submit('@20,0');
+      expect(d.submit('0'), isFalse); // flat
+      expect(d.submit('5'), isTrue);
+      var e = all('ellipse').single;
+      expect(pt(e, 'major'), const Point2(20, 0));
+      expect(number(e, 'ratio'), 0.25);
+      d.submit('el'); // the other way round: the second axis is the longer one
+      d.submit('0,0');
+      d.submit('@4,0');
+      d.submit('3,8');
+      e = all('ellipse')[1];
+      near(pt(e, 'major'), 0, 8);
+      expect(number(e, 'ratio'), 0.5);
+
+      // Through its points, evenly bent; Undo takes the last one back.
+      d.submit('spl');
+      for (final p in ['0,0', '10,10', '99,99']) {
+        d.submit(p);
+      }
+      d.submit('u');
+      d.submit('20,0');
+      expect(d.tool!.preview(const Point2(30, 5)), isNotEmpty);
+      d.enter();
+      var c = all('spline').single;
+      var poles = s.document.getPoints(c, 'poles');
+      expect(poles, hasLength(6));
+      near(Point2(poles[2].x, poles[2].y), 10 - 10 / 3, 10); // level at its top
+      near(Point2(poles[5].x, poles[5].y), 20, 0);
+      expect(s.document.getBool(c, 'closed'), isFalse);
+
+      // Closed: smooth all round, so a square's points give a curve with four equal quarters.
+      d.submit('spline');
+      for (final p in ['10,0', '0,10', '-10,0', '0,-10']) {
+        d.submit(p);
+      }
+      d.submit('c');
+      c = all('spline')[1];
+      poles = s.document.getPoints(c, 'poles');
+      expect(s.document.getBool(c, 'closed'), isTrue);
+      expect(poles, hasLength(10));
+      near(Point2(poles[0].x, poles[0].y), 10, 0);
+      near(Point2(poles[9].x, poles[9].y), 10, 0);
+      expect(poles[1].x, closeTo(10, 1e-9));
+      expect(poles[1].y, closeTo(5, 1e-9)); // tangent 3/2 of the chord's rise over a third
+      expect(poles[8].y, closeTo(-5, 1e-9));
+
+      d.submit('spline'); // near its points
+      d.submit('n');
+      for (final p in ['0,0', '10,10', '20,0', '30,10', '40,0']) {
+        d.submit(p);
+      }
+      d.enter();
+      c = all('spline')[2];
+      expect(s.document.getPoints(c, 'poles'), hasLength(5));
+      expect(s.document.getNumbers(c, 'knots'), [0, 0, 0, 0, 1, 2, 2, 2, 2]);
+
+      d.submit('pol');
+      expect(d.submit('2'), isFalse);
+      expect(d.submit('4'), isTrue);
+      d.submit('0,0');
+      d.submit('10,0');
+      var v = s.document.getPoints(all('polyline').single, 'vertices');
+      expect(v, hasLength(4));
+      near(Point2(v[1].x, v[1].y), 0, 10);
+      d.submit('pol'); // as many sides as before
+      d.enter();
+      d.submit('0,0');
+      d.submit('s');
+      d.submit('10,0');
+      v = s.document.getPoints(all('polyline')[1], 'vertices');
+      near(Point2(v[0].x, v[0].y), 10, -10);
+      near(Point2(v[2].x, v[2].y), -10, 10);
+
+      d.submit('slot');
+      d.submit('0,0');
+      d.submit('30,0');
+      expect(d.tool!.preview(const Point2(40, 0)), hasLength(4));
+      d.submit('5');
+      final slot = all('polyline')[2];
+      expect(s.document.getBool(slot, 'closed'), isTrue);
+      expect(s.document.getPoints(slot, 'vertices'), const [
+        PointW(0, -5), PointW(30, -5, 1), PointW(30, 5), PointW(0, 5, 1), //
+      ]);
+
+      d.submit('a');
+      d.submit('c');
+      d.submit('0,0');
+      d.submit('10,0');
+      d.submit('0,-3'); // three quarters, counter-clockwise
+      var arc = all('arc').single;
+      expect(number(arc, 'radius'), 10);
+      expect(number(arc, 'end_angle') - number(arc, 'start_angle'), closeTo(270, 1e-9));
+      d.submit('a');
+      d.submit('10,0');
+      d.submit('r');
+      d.submit('0,10');
+      expect(d.submit('5'), isFalse); // too far apart for it
+      d.submit('10');
+      arc = all('arc')[1];
+      near(pt(arc, 'centre'), 0, 0);
+      expect(number(arc, 'end_angle') - number(arc, 'start_angle'), closeTo(90, 1e-9));
+      d.submit('a');
+      d.submit('10,0');
+      d.submit('r');
+      d.submit('0,10');
+      d.submit('-10'); // the long way round
+      arc = all('arc')[2];
+      near(pt(arc, 'centre'), 10, 10);
+      expect(number(arc, 'end_angle') - number(arc, 'start_angle'), closeTo(270, 1e-9));
+    });
+
     test('ortho constrains the cursor; typed coordinates ignore it', () {
       d.toggle(ortho: true, osnap: false);
       d.submit('l');

@@ -23,6 +23,7 @@ import 'modify_tools.dart';
 import 'link_tool.dart';
 import 'picture_tools.dart';
 import 'rule_tools.dart';
+import 'shape_tools.dart';
 
 export 'annotate_tools.dart';
 export 'dim_tools.dart';
@@ -31,6 +32,7 @@ export 'link_tool.dart';
 export 'modify_tools.dart';
 export 'picture_tools.dart';
 export 'rule_tools.dart';
+export 'shape_tools.dart';
 export '../part/project_tool.dart';
 export '../plan/building_tools.dart';
 export '../plan/furnish_tools.dart';
@@ -232,6 +234,11 @@ enum DraftToolKind {
   field,
   dimAgain,
   viewDimensions,
+  // More shapes (M7)
+  ellipse,
+  spline,
+  polygon,
+  slot,
 }
 
 /// Tools for what a sketch can't hold: it has curves, points, dimensions and constraints.
@@ -497,6 +504,10 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.circle => CircleTool(host),
   DraftToolKind.arc => ArcTool(host),
   DraftToolKind.rectangle => RectangleTool(host),
+  DraftToolKind.ellipse => EllipseTool(host),
+  DraftToolKind.spline => SplineTool(host),
+  DraftToolKind.polygon => PolygonTool(host),
+  DraftToolKind.slot => SlotTool(host),
   DraftToolKind.point => PointTool(host),
   DraftToolKind.text => TextTool(host),
   DraftToolKind.hatch => HatchTool(host),
@@ -817,24 +828,78 @@ RuleSuggestion? _through(PlacedPoint? p, int id) => switch (p) {
   return (centre: o, radius: circle.radius, start: a0, sweep: viaB ? sweepCcw : sweepCcw - 2 * math.pi);
 }
 
-/// Start point, a point on the arc, end point.
+/// The arc of radius [r] from [a] to [b], counter-clockwise: the shorter one, or, for a radius below
+/// zero, the longer one. Null if they are too far apart.
+({Point2 centre, double radius, double start, double sweep})? arcOfRadius(Point2 a, Point2 b, double r) {
+  final d = b - a, half = math.sqrt(d.x * d.x + d.y * d.y) / 2, r2 = r * r;
+  if (half == 0 || r.abs() < half * (1 - 1e-12)) return null;
+  final h = math.sqrt(math.max(0, r2 - half * half)) * (r < 0 ? -1 : 1);
+  final centre = (a + b) * 0.5 + Point2(-d.y, d.x) * (h / (2 * half));
+  final start = math.atan2(a.y - centre.y, a.x - centre.x);
+  var sweep = math.atan2(b.y - centre.y, b.x - centre.x) - start;
+  while (sweep <= 0) {
+    sweep += 2 * math.pi;
+  }
+  return (centre: centre, radius: r.abs(), start: start, sweep: sweep);
+}
+
+/// Start point, a point on the arc, end point; or, by its options, centre, start and end, or start,
+/// end and radius.
 class ArcTool extends DraftTool {
   ArcTool(super.host);
 
   final _points = <PlacedPoint>[];
+  _ArcBy _by = _ArcBy.points;
 
   @override
   DraftToolKind get kind => DraftToolKind.arc;
   @override
   String get name => l.toolArc;
   @override
-  String get prompt => switch (_points.length) {
-    0 => l.promptArcStart,
-    1 => l.promptArcSecond,
+  String get prompt => switch ((_by, _points.length)) {
+    (_ArcBy.centre, 0) => l.promptCentre,
+    (_ArcBy.centre, 1) || (_, 0) => l.promptArcStart,
+    (_ArcBy.points, 1) => l.promptArcSecond,
+    (_ArcBy.radius, 2) => l.promptArcRadius,
     _ => l.promptArcEnd,
   };
   @override
-  Point2? get lastPoint => _points.isEmpty ? null : _points.last.at;
+  List<ToolOption> get options => [
+    if (_by == _ArcBy.points && _points.isEmpty) ToolOption('Centre', l.optionCentre),
+    if (_by == _ArcBy.points && _points.length == 1) ToolOption('Radius', l.optionRadius),
+  ];
+  @override
+  Point2? get lastPoint => _points.isEmpty ? null : (_by == _ArcBy.centre ? _points.first : _points.last).at;
+
+  @override
+  bool option(String text) {
+    final o = options.where((o) => o.matches(text)).firstOrNull;
+    if (o == null) return false;
+    _by = o.keyword == 'Centre' ? _ArcBy.centre : _ArcBy.radius;
+    return true;
+  }
+
+  /// The arc if [p] is its third point.
+  ({Point2 centre, double radius, double start, double sweep})? _arc(Point2 p) {
+    final a = _points[0].at, b = _points[1].at;
+    switch (_by) {
+      case _ArcBy.points:
+        return arcThrough(a, b, p);
+      case _ArcBy.radius:
+        return arcThrough(a, p, b);
+      case _ArcBy.centre:
+        final from = b - a, to = p - a;
+        if (p == a) return null;
+        final start = math.atan2(from.y, from.x);
+        var sweep = math.atan2(to.y, to.x) - start;
+        while (sweep <= 1e-12) {
+          sweep += 2 * math.pi;
+        }
+        return sweep > 2 * math.pi - 1e-9
+            ? null
+            : (centre: a, radius: math.sqrt(from.x * from.x + from.y * from.y), start: start, sweep: sweep);
+    }
+  }
 
   @override
   void point(Point2 p) {
@@ -843,8 +908,34 @@ class ArcTool extends DraftTool {
       _points.add(placed(p));
       return;
     }
-    final arc = arcThrough(_points[0].at, _points[1].at, p);
+    final arc = _arc(p);
     if (arc == null) throw StateError(l.draftPointsInLine);
+    final here = placed(p);
+    switch (_by) {
+      case _ArcBy.points:
+        _create(arc, first: _points[0], last: here, through: _points[1]);
+      case _ArcBy.radius:
+        _create(arc, first: _points[0], last: _points[1], through: here);
+      case _ArcBy.centre:
+        _create(arc, centre: _points[0], first: _points[1]);
+    }
+  }
+
+  @override
+  void value(double v, Point2 cursor) {
+    if (_by != _ArcBy.radius || _points.length < 2) return super.value(v, cursor);
+    final arc = arcOfRadius(_points[0].at, _points[1].at, v);
+    if (arc == null) throw StateError(l.draftRadiusShort);
+    _create(arc, first: _points[0], last: _points[1]);
+  }
+
+  void _create(
+    ({Point2 centre, double radius, double start, double sweep}) arc, {
+    PlacedPoint? centre,
+    PlacedPoint? first,
+    PlacedPoint? last,
+    PlacedPoint? through,
+  }) {
     // The entity's arc runs counter-clockwise from start_angle to end_angle (degrees).
     final s = arc.sweep >= 0 ? arc.start : arc.start + arc.sweep;
     final e = s + arc.sweep.abs();
@@ -853,11 +944,12 @@ class ArcTool extends DraftTool {
       doc.setNumber(id, 'radius', arc.radius);
       doc.setNumber(id, 'start_angle', s * 180 / math.pi);
       doc.setNumber(id, 'end_angle', e * 180 / math.pi);
-      final (first, last) = arc.sweep >= 0 ? ('start', 'end') : ('end', 'start');
+      final (a, b) = arc.sweep >= 0 ? ('start', 'end') : ('end', 'start');
       keep([
-        _points[0].join(Anchor(id, first)),
-        placed(p).join(Anchor(id, last)),
-        _through(_points[1], id),
+        centre?.join(Anchor(id, 'centre')),
+        first?.join(Anchor(id, a)),
+        last?.join(Anchor(id, b)),
+        _through(through, id),
       ]);
     });
     finish();
@@ -867,17 +959,21 @@ class ArcTool extends DraftTool {
   List<Preview> preview(Point2 cursor) {
     if (_points.isEmpty) return const [];
     if (_points.length == 1) return [PreviewLine(_points[0].at, cursor)];
-    final arc = arcThrough(_points[0].at, _points[1].at, cursor);
+    final arc = _arc(cursor);
     if (arc == null) {
       return [
         PreviewPolyline([_points[0].at, _points[1].at, cursor]),
       ];
     }
-    return [PreviewArc(arc.centre, arc.radius, arc.start, arc.sweep)];
+    return [
+      PreviewArc(arc.centre, arc.radius, arc.start, arc.sweep),
+      if (_by == _ArcBy.centre) PreviewLine(arc.centre, cursor),
+    ];
   }
 }
 
-/// Two opposite corners: a closed four-vertex polyline.
+enum _ArcBy { points, centre, radius }
+
 /// Two corners of the part of the drawing to print; nothing is drawn.
 class PrintWindowTool extends DraftTool {
   PrintWindowTool(super.host);
@@ -927,6 +1023,7 @@ class PrintWindowTool extends DraftTool {
   }
 }
 
+/// Two opposite corners: a closed four-vertex polyline.
 class RectangleTool extends DraftTool {
   RectangleTool(super.host);
 

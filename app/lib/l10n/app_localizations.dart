@@ -735,8 +735,152 @@ abstract class AppLocalizations {
   /// No description provided for @toolArcTip.
   ///
   /// In en, this message translates to:
-  /// **'Arc (A): start, a point on the arc, end'**
+  /// **'Arc (A): start, a point on the arc, end; or by its centre or radius'**
   String get toolArcTip;
+
+  /// No description provided for @toolEllipse.
+  ///
+  /// In en, this message translates to:
+  /// **'Ellipse'**
+  String get toolEllipse;
+
+  /// No description provided for @toolEllipseTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Ellipse (EL): centre, the end of one axis, then the other axis'**
+  String get toolEllipseTip;
+
+  /// No description provided for @toolSpline.
+  ///
+  /// In en, this message translates to:
+  /// **'Spline'**
+  String get toolSpline;
+
+  /// No description provided for @toolSplineTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Spline (SPL): a smooth curve through points, or near them'**
+  String get toolSplineTip;
+
+  /// No description provided for @toolPolygon.
+  ///
+  /// In en, this message translates to:
+  /// **'Polygon'**
+  String get toolPolygon;
+
+  /// No description provided for @toolPolygonTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Polygon (POL): regular, by its number of sides'**
+  String get toolPolygonTip;
+
+  /// No description provided for @toolSlot.
+  ///
+  /// In en, this message translates to:
+  /// **'Slot'**
+  String get toolSlot;
+
+  /// No description provided for @toolSlotTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Slot (SLOT): a long hole, by the middles of its ends and its radius'**
+  String get toolSlotTip;
+
+  /// No description provided for @promptAxisEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify the end of one axis:'**
+  String get promptAxisEnd;
+
+  /// No description provided for @promptOtherAxis.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify how far it reaches to the side:'**
+  String get promptOtherAxis;
+
+  /// No description provided for @promptSides.
+  ///
+  /// In en, this message translates to:
+  /// **'Number of sides <{sides}>:'**
+  String promptSides(int sides);
+
+  /// No description provided for @promptSideMiddle.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify the middle of a side:'**
+  String get promptSideMiddle;
+
+  /// No description provided for @promptSlotFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify the middle of one round end:'**
+  String get promptSlotFirst;
+
+  /// No description provided for @promptSlotSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify the middle of the other end:'**
+  String get promptSlotSecond;
+
+  /// No description provided for @promptArcRadius.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify the radius, or a point on the arc:'**
+  String get promptArcRadius;
+
+  /// No description provided for @optionThrough.
+  ///
+  /// In en, this message translates to:
+  /// **'Through points'**
+  String get optionThrough;
+
+  /// No description provided for @optionNear.
+  ///
+  /// In en, this message translates to:
+  /// **'Near points'**
+  String get optionNear;
+
+  /// No description provided for @optionToCorner.
+  ///
+  /// In en, this message translates to:
+  /// **'To a corner'**
+  String get optionToCorner;
+
+  /// No description provided for @optionToSide.
+  ///
+  /// In en, this message translates to:
+  /// **'To a side'**
+  String get optionToSide;
+
+  /// No description provided for @optionCentre.
+  ///
+  /// In en, this message translates to:
+  /// **'Centre'**
+  String get optionCentre;
+
+  /// No description provided for @optionRadius.
+  ///
+  /// In en, this message translates to:
+  /// **'Radius'**
+  String get optionRadius;
+
+  /// No description provided for @draftTooManyPoints.
+  ///
+  /// In en, this message translates to:
+  /// **'A spline can have at most 1000 points'**
+  String get draftTooManyPoints;
+
+  /// No description provided for @draftSides.
+  ///
+  /// In en, this message translates to:
+  /// **'A polygon has 3 to 1000 sides'**
+  String get draftSides;
+
+  /// No description provided for @draftRadiusShort.
+  ///
+  /// In en, this message translates to:
+  /// **'The radius is too short: the points are further apart than that'**
+  String get draftRadiusShort;
 
   /// No description provided for @toolRectangleTip.
   ///
@@ -1241,12 +1385,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No'**
   String get optionNo;
-
-  /// No description provided for @optionRadius.
-  ///
-  /// In en, this message translates to:
-  /// **'Radius'**
-  String get optionRadius;
 
   /// No description provided for @draftScalePositive.
   ///
