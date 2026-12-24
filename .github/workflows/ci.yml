@@ -228,6 +228,7 @@ jobs:
       - id: ver
         run: |
           echo "libdxfrw=$(grep '^LIBDXFRW_LIBRECAD_COMMIT=' third_party/versions.env | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+          echo "text=$(grep '^TEXT_SHA256=' third_party/versions.env | cut -d= -f2)" >> "$GITHUB_OUTPUT"
           echo "planegcs=$(grep -E '^(PLANEGCS_(FREECAD_COMMIT|PATCH)|EIGEN_COMMIT)=' third_party/versions.env | cut -d= -f2 | paste -sd- -)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
@@ -239,6 +240,11 @@ jobs:
           path: .deps/planegcs
           key: planegcs-${{ hashFiles('tools/fetch_planegcs.sh', 'third_party/patches/planegcs/*') }}-${{ steps.ver.outputs.planegcs }}
       - run: tools/fetch_planegcs.sh
+      - uses: actions/cache@v4
+        with:
+          path: .deps/text
+          key: text-${{ steps.ver.outputs.text }}
+      - run: tools/fetch_text_libs.sh
       - name: Model tests under ASan + UBSan
         env: { CC: clang, CXX: clang++ }
         run: |
@@ -253,14 +259,14 @@ jobs:
             -DAIOCAD_SANITIZE=thread
           cmake --build build/tsan
           ctest --test-dir build/tsan --output-on-failure
-      - name: Fuzz the .aiocad loader, JSON, pictures, expressions, DXF import and its references, DWG import, 3D files, the plan engine, buildings, hatch regions and constraints (1 min each)
+      - name: Fuzz the .aiocad loader, JSON, pictures, fonts, expressions, DXF import and its references, DWG import, 3D files, the plan engine, buildings, hatch regions and constraints (1 min each)
         env: { CC: clang, CXX: clang++ }
         run: |
           cmake -S core -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DAIOCAD_MODEL_ONLY=ON \
             -DAIOCAD_BUILD_TESTS=OFF -DAIOCAD_FUZZ=ON -DAIOCAD_SANITIZE=address,undefined
           cmake --build build/fuzz
           mkdir -p fuzz-out
-          for t in load json picture expr dxf dxf_refs dwg files plan building region rules; do
+          for t in load json picture font expr dxf dxf_refs dwg files plan building region rules; do
             mkdir -p "fuzz-work/$t"
             seeds="core/fuzz/corpus/$t"; len=65536
             case "$t" in dxf*) seeds=tests/fixtures/dxf; len=262144 ;; dwg) seeds=tests/fixtures/dwg; len=262144 ;; esac

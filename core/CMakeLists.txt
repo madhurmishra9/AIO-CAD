@@ -120,6 +120,7 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp.tmp" "${_out}
 configure_file("${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp.tmp"
   "${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp" COPYONLY)
 
+include(TextLibs)
 include(PlaneGCS)
 # The constraint solver (ADR-008): the only code that sees PlaneGCS.
 add_library(aiocad_solver STATIC src/solver/sketch.cpp src/solver/rules.cpp src/solver/mates.cpp)
@@ -133,6 +134,7 @@ endif()
 add_library(aiocad_draw2d STATIC
   src/draw2d/annotate.cpp
   src/draw2d/font.cpp
+  src/draw2d/text.cpp
   src/draw2d/linetypes.cpp
   src/draw2d/drawing.cpp
   src/draw2d/dimension.cpp
@@ -142,7 +144,7 @@ add_library(aiocad_draw2d STATIC
   src/draw2d/patterns.cpp
   "${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp"
 )
-target_link_libraries(aiocad_draw2d PUBLIC aiocad_document PRIVATE aiocad_clipper2)
+target_link_libraries(aiocad_draw2d PUBLIC aiocad_document PRIVATE aiocad_clipper2 aiocad_text_libs aiocad_noto)
 target_include_directories(aiocad_draw2d SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/earcut/include")
 target_include_directories(aiocad_draw2d PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 
@@ -281,7 +283,7 @@ else()
   endif()
 endif()
 if(AIOCAD_TARGET_ID STREQUAL "linux" OR ANDROID)
-  target_link_options(aiocad_core PRIVATE -Wl,--no-undefined)
+  target_link_options(aiocad_core PRIVATE -Wl,--no-undefined -Wl,--exclude-libs,libaiocad_text_libs.a)
 endif()
 if(APPLE)
   # OCCT is static on Apple (tools/build_occt.sh): export only the C ABI and drop unused code.

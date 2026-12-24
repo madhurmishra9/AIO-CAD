@@ -35,7 +35,7 @@ tools/build_occt.sh --target linux            # ~70 min on 4 cores the first tim
 tools/build_occt.sh --target android-arm64    # and android-x86_64 for emulators
 tools/fetch_filament.sh --target linux
 tools/fetch_filament.sh --target android
-tools/fetch_libdxfrw.sh && tools/fetch_planegcs.sh
+tools/fetch_libdxfrw.sh && tools/fetch_planegcs.sh && tools/fetch_text_libs.sh
 tools/build_materials.sh
 
 # core + tests (headless rendering via Mesa lavapipe Vulkan)

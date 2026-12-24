@@ -9,6 +9,7 @@
 #include "document/geometry.h"
 #include "document/measure.h"
 #include "draw2d/drawing.h"
+#include "draw2d/text.h"
 
 namespace aiocad::draw2d {
 
@@ -67,7 +68,7 @@ class Builder {
   Builder(const DimStyle& s, double tol, std::vector<doc::Entity>* texts)
       : s_(s), tol_(std::max(tol, 1e-6)), texts_(texts) {}
 
-  void line(Vec2 a, Vec2 b) { out_.push_back({a, b}); }
+  void line(Vec2 a, Vec2 b) { out_.strokes.push_back({a, b}); }
 
   // What marks the end of a dimension line at `tip`, pointing along `dir`: a closed filled
   // arrowhead, a slanted stroke, a dot or nothing.
@@ -81,7 +82,7 @@ class Builder {
       const int k = std::clamp(static_cast<int>(std::ceil(thick / (4 * tol_))), 1, 12);
       for (int i = 0; i <= k; ++i) {
         const Vec2 on = tip + across * (thick * (double(i) / k - 0.5));
-        out_.push_back({on - along * half, on + along * half});
+        out_.strokes.push_back({on - along * half, on + along * half});
       }
       return;
     }
@@ -91,16 +92,16 @@ class Builder {
       const int k = std::clamp(static_cast<int>(std::ceil(2 * r / (4 * tol_))), 1, 48);
       for (int i = 1; i < k; ++i) {
         const double y = r * (2.0 * i / k - 1), x = std::sqrt(std::max(0.0, r * r - y * y));
-        out_.push_back({tip + Vec2{-x, y}, tip + Vec2{x, y}});
+        out_.strokes.push_back({tip + Vec2{-x, y}, tip + Vec2{x, y}});
       }
       return;
     }
     const Vec2 n = geom2d::perp(dir) * (s_.arrow / 6);
     const Vec2 base = tip - dir * s_.arrow;
-    out_.push_back({tip, base + n, base - n, tip});
+    out_.strokes.push_back({tip, base + n, base - n, tip});
     // Fill: strokes from the tip, about a pixel apart (the tolerance is ~1/4 pixel).
     const int k = std::clamp(static_cast<int>(std::ceil(s_.arrow / 3 / (4 * tol_))), 1, 48);
-    for (int i = 1; i < k; ++i) out_.push_back({tip, base + n - n * (2.0 * i / k)});
+    for (int i = 1; i < k; ++i) out_.strokes.push_back({tip, base + n - n * (2.0 * i / k)});
   }
 
   void arc(Vec2 c, double r, double start, double sweep) {
@@ -109,7 +110,7 @@ class Builder {
     const int n = std::clamp(static_cast<int>(std::ceil(sweep / std::max(step, 1e-3))), 1, 1024);
     Stroke st;
     for (int i = 0; i <= n; ++i) st.push_back(c + geom2d::polar(start + sweep * i / n, r));
-    out_.push_back(std::move(st));
+    out_.strokes.push_back(std::move(st));
   }
 
   // An extension line from the measured point p towards the foot d on the dimension line.
@@ -144,7 +145,7 @@ class Builder {
       texts_->push_back(std::move(e));
       return;
     }
-    for (auto& st : textStrokes(e, tol_)) out_.push_back(std::move(st));
+    out_.append(textMarks(e, tol_));
   }
 
   // Text that goes on from the end of a line, along it.
@@ -163,20 +164,20 @@ class Builder {
       texts_->push_back(std::move(e));
       return;
     }
-    for (auto& st : textStrokes(e, tol_)) out_.push_back(std::move(st));
+    out_.append(textMarks(e, tol_));
   }
 
   double widthOf(const std::string& t) const {
-    return StrokeFont::named(s_.font).lineWidth(utf32(t)) * s_.textHeight / StrokeFont::kCapHeight;
+    return lineWidth(s_.font, utf32(t)) * s_.textHeight / StrokeFont::kCapHeight;
   }
 
-  std::vector<Stroke> take() { return std::move(out_); }
+  Marks take() { return std::move(out_); }
 
  private:
   const DimStyle& s_;
   double tol_;
   std::vector<doc::Entity>* texts_;
-  std::vector<Stroke> out_;
+  Marks out_;
 };
 
 }  // namespace
@@ -251,8 +252,7 @@ std::string dimensionText(const doc::Entity& e, const DimStyle& s) {
   return out;
 }
 
-std::vector<Stroke> dimensionStrokes(const doc::Entity& e, const DimStyle& s, double tolerance,
-                                     std::vector<doc::Entity>* texts) {
+Marks dimensionMarks(const doc::Entity& e, const DimStyle& s, double tolerance, std::vector<doc::Entity>* texts) {
   const doc::Points* pp = pointsOf(e);
   if (!pp) return {};
   const doc::Points& p = *pp;

@@ -103,6 +103,9 @@ class Document {
   std::string addFile(media::FilePtr file);
   media::FilePtr file(const std::string& id) const;
   void takePictures(const Document& from);  // and files
+  // Copies those of another document's fonts that this one's texts now ask for (in a transaction;
+  // their files come with takePictures or addFile).
+  void takeFonts(const std::vector<Entity>& from);
 
   // --- editing (one thread at a time)
   void begin(std::string label);

@@ -18,7 +18,7 @@
 #include <vector>
 
 #include "document/value.h"
-#include "draw2d/font.h"
+#include "draw2d/fill.h"
 
 namespace aiocad::draw2d {
 
@@ -69,7 +69,6 @@ double dimTextOffset(double row, bool above, double height);
 // text entities (position, height, rotation, text, alignment) instead. The text of a linear or
 // aligned dimension that is wider than the dimension goes off the line with a leader, away from
 // what is measured: in the first row, or the automatic dimensions' "text_row".
-std::vector<Stroke> dimensionStrokes(const doc::Entity& dim, const DimStyle& style, double tolerance,
-                                     std::vector<doc::Entity>* texts = nullptr);
+Marks dimensionMarks(const doc::Entity& dim, const DimStyle& style, double tolerance, std::vector<doc::Entity>* texts = nullptr);
 
 }  // namespace aiocad::draw2d

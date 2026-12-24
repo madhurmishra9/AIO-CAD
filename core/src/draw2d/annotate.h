@@ -13,11 +13,6 @@
 
 namespace aiocad::draw2d {
 
-struct Marks {
-  std::vector<Stroke> strokes;
-  std::vector<Polygon> fills;
-};
-
 // With `texts`, the text isn't stroked: it is added there as text entities. One that must be squeezed
 // into a width has that as "fit_width".
 // Points, a tip and a text beside its end.
@@ -25,11 +20,10 @@ Marks leaderMarks(const doc::Entity& e, double tolerance, std::vector<doc::Entit
 // A cross with its arms `beyond` the circle, or a line as far beyond its ends.
 std::vector<Stroke> centreStrokes(const doc::Entity& e, double beyond);
 // Its lines and texts. A text too long for its cell is squeezed into it; numbers stand on the right.
-std::vector<Stroke> tableStrokes(const doc::Entity& e, double tolerance, std::vector<doc::Entity>* texts = nullptr);
+Marks tableMarks(const doc::Entity& e, double tolerance, std::vector<doc::Entity>* texts = nullptr);
 // A field of a block. `values`: an insert's (name, text, name, text...), or null. `texts`: what
 // "{scale}" and the like stand for, or null: they stay as they are.
-std::vector<Stroke> fieldStrokes(const doc::Entity& e, const doc::Strings* values, const std::map<std::string, std::string>* texts,
-                                 double tolerance);
+Marks fieldMarks(const doc::Entity& e, const doc::Strings* values, const std::map<std::string, std::string>* texts, double tolerance);
 // The text a field shows, and a text with what stands in braces filled in. Unknown names stay.
 std::string fieldText(const doc::Entity& e, const doc::Strings* values, const std::map<std::string, std::string>* texts);
 std::string filled(const std::string& text, const std::map<std::string, std::string>& texts);

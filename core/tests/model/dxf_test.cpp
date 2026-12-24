@@ -343,11 +343,11 @@ TEST(Dxf, RoundTrip) {
     std::printf("export %s: %s\n", version, rep.toJson().c_str());
     const auto b = io::importDxfFile(path);
     auto na = countTypes(*a.document), nb = countTypes(*b.document);
-    // Only the CLASS records written records need are written.
+    // Only the CLASS records written records need are written; the styles of our fonts are new.
     for (auto* n : {&na, &nb}) {
       const Document& x = n == &na ? *a.document : *b.document;
       for (const auto& e : ofType(x, "dxf_raw")) {
-        if (p<std::string>(e, "section") == "CLASSES") (*n)["dxf_raw"]--;
+        if (p<std::string>(e, "section") == "CLASSES" || e.name.starts_with("AIO ")) (*n)["dxf_raw"]--;
       }
     }
     if (std::string(version) == "AC1015") {

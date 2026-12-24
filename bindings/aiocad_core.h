@@ -180,6 +180,12 @@ AC_API int32_t ac_document_add_picture(ac_document* doc, const uint8_t* bytes, s
                                        int32_t* out_width, int32_t* out_height);
 /** AC_ERR_NOT_FOUND if the document doesn't have it: it was missing or damaged in the file. */
 AC_API int32_t ac_document_picture_size(const ac_document* doc, const char* id, int32_t* out_width, int32_t* out_height);
+/**
+ * Fonts (M8, ADR-026). Checks a TrueType or OpenType font (AC_ERR_FORMAT; at most 32 MB), keeps it in
+ * the document and gives the `font` entity it has: one there already, or a new one, for which a
+ * transaction must be open. A text's `font` is that entity's `media`. `file_name` may be NULL.
+ */
+AC_API int32_t ac_document_add_font(ac_document* doc, const uint8_t* bytes, size_t size, const char* file_name, uint64_t* out_id);
 AC_API int32_t ac_document_rename_entity(ac_document* doc, uint64_t id, const char* name);
 
 AC_API int32_t ac_document_set_number(ac_document* doc, uint64_t id, const char* prop, double value);

@@ -8,7 +8,7 @@
 
 #include "document/document.h"
 #include "document/geometry.h"
-#include "draw2d/font.h"
+#include "draw2d/annotate.h"
 #include "error.h"
 
 namespace aiocad::plan {
@@ -248,8 +248,7 @@ std::vector<Tick> ticksOf(const Input& in, const Plan& plan, const Run& run, dou
 }
 
 double textWidth(const std::string& text, double height) {
-  const auto& font = draw2d::StrokeFont::named("standard");
-  return font.lineWidth(draw2d::utf32(text)) * height / draw2d::StrokeFont::kCapHeight;
+  return draw2d::textWidth(text, height);
 }
 
 // A string of dimensions: a chain, or one whole length.

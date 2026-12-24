@@ -471,6 +471,7 @@ abstract class DraftTool {
     final id = doc.createEntity(type);
     if (host.session.space case final space when space != 0) doc.setRef(id, 'owner', EntityRef(space));
     if (type == 'dimension' && host.session.dimStyle != 0) doc.setRef(id, 'style', EntityRef(host.session.dimStyle));
+    if (const ['text', 'field', 'leader', 'table'].contains(type)) doc.setString(id, 'font', host.session.textFont);
     return id;
   }
 

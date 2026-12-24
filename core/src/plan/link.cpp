@@ -145,7 +145,7 @@ EntityId link(doc::Document& d, EntityId block, const std::string& name, const s
       d.set(id, "colour", e.props.at("colour"));
       d.set(id, "lineweight", e.props.at("lineweight"));
     };
-    for (const auto& s : draw2d::dimensionStrokes(e, look, std::max(look.arrow / 20, 1e-3), &texts)) {
+    for (const auto& s : draw2d::dimensionMarks(e, look, std::max(look.arrow / 20, 1e-3), &texts).strokes) {
       if (s.size() < 2 || (s.size() == 2 && s[0].x == s[1].x && s[0].y == s[1].y)) continue;
       const EntityId id = d.create("polyline");
       doc::Points v;
@@ -155,7 +155,7 @@ EntityId link(doc::Document& d, EntityId block, const std::string& name, const s
     }
     for (const Entity& t : texts) {
       const EntityId id = d.create("text");
-      for (const char* k : {"position", "height", "rotation", "text", "halign", "valign"}) {
+      for (const char* k : {"position", "height", "rotation", "text", "halign", "valign", "font"}) {
         if (const auto it = t.props.find(k); it != t.props.end()) d.set(id, k, it->second);
       }
       style(id);
@@ -184,6 +184,7 @@ EntityId link(doc::Document& d, EntityId block, const std::string& name, const s
   fill(fill, doc::kNoEntity, block);
   d.takePictures(*source);
   d.takePictures(from);
+  d.takeFonts(all);
   return block;
 }
 

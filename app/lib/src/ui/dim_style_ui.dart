@@ -6,6 +6,7 @@ import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
 import 'dialogs.dart';
 import 'draft_panels.dart';
+import 'font_field.dart';
 import 'panels.dart';
 
 const _sizes = ['dim_text_height', 'dim_arrow_size', 'dim_text_gap', 'dim_ext_offset', 'dim_ext_beyond'];
@@ -180,6 +181,7 @@ class _DimStyles extends StatelessWidget {
         },
       ),
       const SizedBox(height: 8),
+      FontField(session: s, ids: [id], prop: 'dim_font'),
       NumberPropField(session: s, id: id, prop: 'dim_rounding', label: l.dimRounding),
       NumberPropField(session: s, id: id, prop: 'dim_factor', label: l.dimFactor, expect: ExprExpect.number),
       ValueField(

@@ -7499,6 +7499,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Text below it'**
   String get propHoleNoteMore;
+
+  /// No description provided for @propFont.
+  ///
+  /// In en, this message translates to:
+  /// **'Font'**
+  String get propFont;
+
+  /// No description provided for @fontStandard.
+  ///
+  /// In en, this message translates to:
+  /// **'CAD (ISO 3098)'**
+  String get fontStandard;
+
+  /// No description provided for @fontSimplex.
+  ///
+  /// In en, this message translates to:
+  /// **'CAD (Simplex)'**
+  String get fontSimplex;
+
+  /// No description provided for @fontSans.
+  ///
+  /// In en, this message translates to:
+  /// **'Noto Sans'**
+  String get fontSans;
+
+  /// No description provided for @fontSansBold.
+  ///
+  /// In en, this message translates to:
+  /// **'Noto Sans Bold'**
+  String get fontSansBold;
+
+  /// No description provided for @fontAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add font file…'**
+  String get fontAdd;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

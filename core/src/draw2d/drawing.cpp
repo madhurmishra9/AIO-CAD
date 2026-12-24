@@ -9,6 +9,7 @@
 #include "draw2d/annotate.h"
 #include "draw2d/linetypes.h"
 #include "draw2d/patterns.h"
+#include "draw2d/text.h"
 #include "error.h"
 
 namespace aiocad::draw2d {
@@ -197,13 +198,13 @@ Style styleOf(const Scene& scene, const doc::Entity& e, const Style* byBlock) {
 
 // ------------------------------------------------------------------ text
 
-std::vector<Stroke> textStrokes(const doc::Entity& e, double tol) {
-  std::vector<Stroke> out;
+Marks textMarks(const doc::Entity& e, double tol) {
+  Marks out;
   const std::string* text = prop<std::string>(e, "text");
   const double height = num(e, "height");
   if (!text || text->empty() || !(height > 0)) return out;
   const std::string* fontName = prop<std::string>(e, "font");
-  const StrokeFont& font = StrokeFont::named(fontName ? *fontName : "standard");
+  const std::string font = fontName ? *fontName : "standard";
   const double scale = height / StrokeFont::kCapHeight;
   const double ftol = std::max(tol / scale, 1e-3);
 
@@ -233,7 +234,7 @@ std::vector<Stroke> textStrokes(const doc::Entity& e, double tol) {
         if (sp == std::u32string::npos) sp = line.size();
         const std::u32string word = line.substr(start, sp - start);
         const std::u32string tryLine = cur.empty() ? word : cur + U' ' + word;
-        if (!cur.empty() && font.lineWidth(tryLine) > wrap) {
+        if (!cur.empty() && lineWidth(font, tryLine) > wrap) {
           wrapped.push_back(cur);
           cur = word;
         } else {
@@ -248,7 +249,7 @@ std::vector<Stroke> textStrokes(const doc::Entity& e, double tol) {
 
   const std::string* ha = prop<std::string>(e, "halign");
   const std::string* va = prop<std::string>(e, "valign");
-  const double spacing = font.lineSpacing();
+  const double spacing = lineSpacing(font, lines);
   const double n = static_cast<double>(lines.size());
   double dy = 0;  // shift of the whole block, font units
   if (va) {
@@ -264,16 +265,21 @@ std::vector<Stroke> textStrokes(const doc::Entity& e, double tol) {
   const Vec2 at = doc::vec(*prop<doc::Point>(e, "position"));
   const Affine m = Affine::scale(scale, scale).then(Affine::rotate(rot)).then(Affine::translate(at));
   for (size_t i = 0; i < lines.size(); ++i) {
-    std::vector<Stroke> ls;
-    const double w = font.layoutLine(lines[i], ftol, &ls);
+    Marks ls;
+    const double w = layoutLine(font, lines[i], ftol, &ls);
     double dx = 0;
     if (ha && *ha == "center") dx = -w / 2;
     if (ha && *ha == "right") dx = -w;
     const Vec2 off{dx, dy - static_cast<double>(i) * spacing};
-    for (auto& s : ls) {
+    for (auto& s : ls.strokes) {
       for (auto& p : s) p = m.apply(p + off);
-      out.push_back(std::move(s));
     }
+    for (auto& f : ls.fills) {
+      for (auto& r : f) {
+        for (auto& p : r) p = m.apply(p + off);
+      }
+    }
+    out.append(std::move(ls));
   }
   return out;
 }
@@ -292,6 +298,14 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
   const double tol = opt.tolerance / std::max(scale, 1e-12);
 
   std::vector<Stroke> strokes;
+  const auto marks = [&](Marks made) {
+    strokes = std::move(made.strokes);
+    for (auto& f : made.fills) {
+      transformStrokes(f, m);
+      for (Vec2 q : f[0]) out.bounds.add(q);
+    }
+    if (!made.fills.empty()) addPart(out, layer, style, {}, std::move(made.fills), true);
+  };
   if (doc::isCurveType(e.type)) {
     strokes = curveStrokes(e, tol);
   } else if (e.type == "point") {
@@ -299,7 +313,7 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
     const double r = opt.pointSize / std::max(scale, 1e-12);
     strokes = {{p - Vec2{r, 0}, p + Vec2{r, 0}}, {p - Vec2{0, r}, p + Vec2{0, r}}};
   } else if (e.type == "text") {
-    strokes = textStrokes(e, tol);
+    marks(textMarks(e, tol));
   } else if (e.type == "insert") {
     if (depth >= kMaxBlockDepth) return;
     const doc::Ref* bref = prop<doc::Ref>(e, "block");
@@ -321,11 +335,11 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
     return;
   } else if (e.type == "dimension") {
     const DimStyle usual = opt.dims ? *opt.dims : DimStyle::of(scene.find(doc::kDocumentEntity));
-    strokes = dimensionStrokes(e, dimStyleOf(e, usual, [&](EntityId id) { return scene.find(id); }), tol);
+    marks(dimensionMarks(e, dimStyleOf(e, usual, [&](EntityId id) { return scene.find(id); }), tol));
   } else if (e.type == "field") {
-    strokes = fieldStrokes(e, fields, opt.texts, tol);
+    marks(fieldMarks(e, fields, opt.texts, tol));
   } else if (e.type == "table") {
-    strokes = tableStrokes(e, tol);
+    marks(tableMarks(e, tol));
   } else if (e.type == "centre_mark") {
     const DimStyle dims = opt.dims ? *opt.dims : DimStyle::of(scene.find(doc::kDocumentEntity));
     strokes = centreStrokes(e, dims.textHeight);
@@ -334,13 +348,7 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
       style.lineType = lineTypeIndex("center");
     }
   } else if (e.type == "leader") {
-    Marks marks = leaderMarks(e, tol);
-    strokes = std::move(marks.strokes);
-    for (auto& f : marks.fills) {
-      transformStrokes(f, m);
-      for (Vec2 q : f[0]) out.bounds.add(q);
-    }
-    if (!marks.fills.empty()) addPart(out, layer, style, {}, std::move(marks.fills));
+    marks(leaderMarks(e, tol));
   } else if (e.type == "image") {
     const Affine own = Affine::rotate(num(e, "rotation") * doc::kDegToRad).then(Affine::translate(doc::vec(*prop<doc::Point>(e, "position")))).then(m);
     const double w = num(e, "width"), h = num(e, "height");

@@ -94,9 +94,17 @@ struct ac_drag {
       if (e.type == "dimension") {
         const auto own = d.get(std::get<doc::Ref>(e.props.at("style")).id);
         const auto look = aiocad::draw2d::dimStyleOf(e, style, [&](doc::EntityId) { return own ? &*own : nullptr; });
-        for (const auto& s : aiocad::draw2d::dimensionStrokes(e, look, tolerance)) {
+        const auto marks = aiocad::draw2d::dimensionMarks(e, look, tolerance);
+        for (const auto& s : marks.strokes) {
           for (const auto& p : s) out.insert(out.end(), {p.x, p.y});
           end();
+        }
+        for (const auto& f : marks.fills) {
+          for (const auto& ring : f) {
+            for (const auto& p : ring) out.insert(out.end(), {p.x, p.y});
+            out.insert(out.end(), {ring[0].x, ring[0].y});
+            end();
+          }
         }
         continue;
       }

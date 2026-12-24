@@ -36,6 +36,11 @@ using doc::Value;
 
 namespace {
 
+std::string upper(std::string s) {
+  for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  return s;
+}
+
 constexpr double kRadToDeg = 180.0 / geom2d::kPi;
 
 Entity blank(const std::string& type) {
@@ -369,7 +374,7 @@ class Reader final : public DRW_Interface {
   double ltscale = 1, dimscale = 1, dimtxt = 2.5, dimasz = 2.5, dimexo = 0.625, dimexe = 1.25, dimgap = 0.625;
   int dimdec = 2;
   double dimtsz = 0, dimrnd = 0, dimlfac = 1;
-  std::string dimpost;
+  std::string dimpost, dimtxsty;
   bool haveDimVars = false;
   std::string clayer;
   std::vector<LayerDef> layers;
@@ -442,6 +447,7 @@ class Reader final : public DRW_Interface {
     if (getDouble("$DIMRND", d) && d > 0) dimrnd = d;
     if (getDouble("$DIMLFAC", d) && d != 0) dimlfac = std::fabs(d);
     if (const DRW_Variant* c = var("$DIMPOST"); c && c->type() == DRW_Variant::STRING) dimpost = dxf::validUtf8(c->c_str());
+    if (const DRW_Variant* c = var("$DIMTXSTY"); c && c->type() == DRW_Variant::STRING) dimtxsty = dxf::validUtf8(c->c_str());
     if (const DRW_Variant* c = var("$CLAYER"); c && c->type() == DRW_Variant::STRING) clayer = dxf::validUtf8(c->c_str());
     f = dxf::mmPerUnit(insunits);
     if (f == 0) {
@@ -503,7 +509,7 @@ class Reader final : public DRW_Interface {
     s.props["dim_factor"] = std::isfinite(d.dimlfac) && std::fabs(d.dimlfac) >= 1e-6 ? std::min(std::fabs(d.dimlfac), 1e6) : 1.0;
     s.props["dim_suffix"] = suffixOf(dxf::validUtf8(d.dimpost));
     s.props["dim_tip"] = std::string(d.dimtsz > 0 ? "tick" : tipOf(s.name, dxf::validUtf8(d.dimblk)));
-    s.props["dim_font"] = std::string("standard");
+    s.props["dim_font"] = dimFontOf(d);
     if (s.name.empty() || s.name.size() > 255) return;
     dimStyles.push_back(std::move(s));
   }
@@ -532,7 +538,32 @@ class Reader final : public DRW_Interface {
     if (dwg_) dwgGroups.push_back(d);
   }
   void addVport(const DRW_Vport&) override {}
-  void addTextStyle(const DRW_Textstyle&) override {}
+  // Which of our fonts is like that of a text style: TrueType fonts are drawn as Noto Sans.
+  void addTextStyle(const DRW_Textstyle& d) override {
+    std::string file = d.font;
+    for (char& c : file) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const auto ends = [&](const char* e) { return file.ends_with(e); };
+    std::string font = "standard";
+    if (ends(".ttf") || ends(".ttc") || ends(".otf") || (file.empty() && d.fontFamily != 0)) {
+      const bool bold = (d.fontFamily & 0x2000000) != 0 || ends("bd.ttf") || ends("b.ttf") || file.find("bold") != std::string::npos;
+      font = bold ? "sans-bold" : "sans";
+    } else if (file.starts_with("simplex") || file.starts_with("romans") || file.starts_with("romand")) {
+      font = "simplex";
+    }
+    fontOfStyle_[upper(dxf::validUtf8(d.name))] = font;
+    if (d.handle) fontOfHandle_[d.handle] = font;
+  }
+  std::string fontOf(const std::string& style) const {
+    const auto it = fontOfStyle_.find(upper(dxf::validUtf8(style)));
+    return it == fontOfStyle_.end() ? "standard" : it->second;
+  }
+  std::string dimFontOf(const DRW_Dimstyle& d) const {
+    const uint32_t h = d.dimtxstyH.ref ? d.dimtxstyH.ref : dxf::parseHandle(d.dimtxsty);
+    const auto it = fontOfHandle_.find(h);
+    return it != fontOfHandle_.end() ? it->second : fontOf(d.dimtxsty);
+  }
+  std::map<std::string, std::string> fontOfStyle_;
+  std::map<uint32_t, std::string> fontOfHandle_;
   void addAppId(const DRW_AppId&) override {}
 
   // --- blocks
@@ -715,7 +746,7 @@ class Reader final : public DRW_Interface {
       DRW_Text shown = d;
       if (shown.text.empty()) shown.text = "-";
       textProps(shown, t);
-      for (const char* k : {"position", "height", "rotation", "halign", "valign"}) e.props[k] = t.props.at(k);
+      for (const char* k : {"position", "height", "rotation", "halign", "valign", "font"}) e.props[k] = t.props.at(k);
       e.props["text"] = d.text.empty() ? std::string() : std::get<std::string>(t.props.at("text"));
       e.props["tag"] = dxf::validUtf8(d.tag);
       e.props["prompt"] = dxf::validUtf8(d.prompt);
@@ -732,6 +763,7 @@ class Reader final : public DRW_Interface {
       e.props["rotation"] = d.angle;  // libdxfrw: degrees (from code 50 or the x-axis vector)
       e.props["text"] = dxf::validUtf8(plainMText(d.text));
       e.props["multiline"] = true;
+      e.props["font"] = fontOf(d.style);
       static const char* kH[] = {"left", "center", "right"};
       static const char* kV[] = {"top", "middle", "bottom"};
       const int a = std::clamp(static_cast<int>(d.textgen), 1, 9) - 1;
@@ -1056,6 +1088,7 @@ class Reader final : public DRW_Interface {
       p.x = -p.x;
       rot = 180 - rot;
     }
+    e.props["font"] = fontOf(d.style);
     std::string h = "left", v = "baseline";
     switch (alignH) {
       case DRW_Text::HCenter: h = "center"; break;
@@ -1251,6 +1284,7 @@ DxfImport importDrawing(std::string_view bytes, bool dwg, const std::filesystem:
   docE.props["dim_rounding"] = std::min(rd.dimrnd * rd.f, doc::kMaxLength);
   docE.props["dim_factor"] = std::clamp(rd.dimlfac, 1e-6, 1e6);
   docE.props["dim_suffix"] = Reader::suffixOf(rd.dimpost);
+  docE.props["dim_font"] = rd.fontOf(rd.dimtxsty);
 
   // Layers by name; "0" is the document's default layer.
   std::map<std::string, EntityId> layerIds{{"0", doc::kDefaultLayer}};
@@ -1295,23 +1329,19 @@ DxfImport importDrawing(std::string_view bytes, bool dwg, const std::filesystem:
   rd.finishDimStyles();
   std::map<std::string, EntityId> styleIds;  // by name in capitals
   std::vector<Entity> styleEnts;
-  const auto capitals = [](std::string s) {
-    for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return s;
-  };
   {
     std::set<std::string> used;
     for (const auto& p : rd.pending) {
-      if (!p.style.empty()) used.insert(capitals(p.style));
+      if (!p.style.empty()) used.insert(upper(p.style));
     }
     if (!rd.haveDimVars) {  // DWG, or no header: what "Standard" says is the drawing's own look
       for (const auto& d : rd.dimStyles) {
-        if (capitals(d.name) != "STANDARD") continue;
+        if (upper(d.name) != "STANDARD") continue;
         for (const auto& [k, v] : d.props) docE.props[k] = v;
       }
     }
     for (const auto& d : rd.dimStyles) {
-      const std::string key = capitals(d.name);
+      const std::string key = upper(d.name);
       if (styleIds.count(key) || (!used.count(key) && (key == "STANDARD" || key == "ANNOTATIVE"))) continue;
       const bool same = std::all_of(d.props.begin(), d.props.end(), [&](const auto& kv) {
         const doc::Value& own = docE.props.at(kv.first);
@@ -1419,7 +1449,7 @@ DxfImport importDrawing(std::string_view bytes, bool dwg, const std::filesystem:
         ++rd.attribTexts_;
       }
     }
-    if (const auto it = styleIds.find(capitals(p.style)); !p.style.empty() && it != styleIds.end()) e.props["style"] = Ref{it->second};
+    if (const auto it = styleIds.find(upper(p.style)); !p.style.empty() && it != styleIds.end()) e.props["style"] = Ref{it->second};
     e.props["layer"] = Ref{layerOf(p.layer)};
     e.props["owner"] = Ref{p.block.empty() ? doc::kNoEntity : blockIds.at(p.block)};
     items.push_back({p.order, p.seq, std::move(e), p.handle, nullptr});

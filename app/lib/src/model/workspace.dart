@@ -99,6 +99,7 @@ class Workspace extends ChangeNotifier {
       s.unfinishedBuild = true;
     }
     _guard(s);
+    s.pickFont = services.dialogs.pickFont;
     sessions.add(s);
     s.addListener(_notify);
     activate(s);

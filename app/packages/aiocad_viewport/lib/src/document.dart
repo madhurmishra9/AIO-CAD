@@ -542,6 +542,17 @@ class AiocadDocument implements Finalizable {
         return (id: id.cast<Utf8>().toDartString(), width: w.value, height: h.value);
       });
 
+  /// Keeps a TrueType or OpenType font in the document and returns its `font` entity; a text's
+  /// `font` is that entity's `media`. In a transaction. Throws [AiocadCoreException] if it can't be
+  /// read or is larger than 32 MB.
+  int addFont(Uint8List bytes, String fileName) => using((arena) {
+        final data = arena<Uint8>(bytes.isEmpty ? 1 : bytes.length);
+        data.asTypedList(bytes.length).setAll(0, bytes);
+        final id = arena<Uint64>();
+        _core.check(_raw.ac_document_add_font(_p, data, bytes.length, fileName.toNativeUtf8(allocator: arena).cast(), id));
+        return id.value;
+      });
+
   /// The size of a picture in pixels, or null if the document doesn't have it.
   ({int width, int height})? pictureSize(String id) => using((arena) {
         final w = arena<Int32>(), h = arena<Int32>();

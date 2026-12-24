@@ -128,7 +128,7 @@ TEST(Schema9, StylesChangeHowDimensionsLook) {
     draw2d::DimStyle s;
     s.tip = tip;
     std::vector<doc::Entity> texts;
-    strokes[tip] = draw2d::dimensionStrokes(dim, s, 0.1, &texts).size();
+    strokes[tip] = draw2d::dimensionMarks(dim, s, 0.1, &texts).strokes.size();
     EXPECT_EQ(texts.size(), 1u);
   }
   EXPECT_EQ(strokes["none"], 3u);  // two extension lines and the dimension line

@@ -42,6 +42,12 @@ class FakeFileDialogs implements FileDialogs {
   @override
   Future<PickedDocument?> pickPicture() async => nextPicture;
 
+  /// The font picked next (null: cancelled).
+  PickedDocument? nextFont;
+
+  @override
+  Future<PickedDocument?> pickFont() async => nextFont;
+
   @override
   bool exportsBeside = true;
 

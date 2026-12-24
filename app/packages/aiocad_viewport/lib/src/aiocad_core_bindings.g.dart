@@ -280,6 +280,42 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Fonts (M8, ADR-026). Checks a TrueType or OpenType font (AC_ERR_FORMAT; at most 32 MB), keeps it in
+  /// the document and gives the `font` entity it has: one there already, or a new one, for which a
+  /// transaction must be open. A text's `font` is that entity's `media`. `file_name` may be NULL.
+  int ac_document_add_font(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint8> bytes,
+    int size,
+    ffi.Pointer<ffi.Char> file_name,
+    ffi.Pointer<ffi.Uint64> out_id,
+  ) {
+    return _ac_document_add_font(doc, bytes, size, file_name, out_id);
+  }
+
+  late final _ac_document_add_fontPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Size,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_document_add_font');
+  late final _ac_document_add_font = _ac_document_add_fontPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint8>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
   int ac_document_add_listener(
     ffi.Pointer<ac_document> doc,
     ac_document_callback cb,

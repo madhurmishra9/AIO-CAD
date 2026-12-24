@@ -7,6 +7,7 @@
 #include "document/document.h"
 #include "document/geometry.h"
 #include "draw2d/drawing.h"
+#include "draw2d/text.h"
 
 namespace aiocad::draw2d {
 
@@ -20,7 +21,7 @@ const T& prop(const doc::Entity& e, const char* name) {
 }
 
 // Text at most `width` wide (0: any): narrower letters where it is too long.
-void squeeze(std::vector<Stroke>& strokes, const doc::Entity& text, double width) {
+void squeeze(Marks& marks, const doc::Entity& text, double width) {
   if (!(width > 0)) return;
   const double is = textWidth(prop<std::string>(text, "text"), prop<double>(text, "height"), prop<std::string>(text, "font"));
   if (is <= width) return;
@@ -31,13 +32,14 @@ void squeeze(std::vector<Stroke>& strokes, const doc::Entity& text, double width
                      .then(geom2d::Affine::scale(width / is, 1))
                      .then(geom2d::Affine::rotate(rot))
                      .then(geom2d::Affine::translate(at));
-  for (auto& s : strokes) {
+  for (auto& s : marks.strokes) {
     for (auto& p : s) p = m.apply(p);
   }
-}
-
-void append(std::vector<Stroke>& to, std::vector<Stroke> from) {
-  for (auto& s : from) to.push_back(std::move(s));
+  for (auto& f : marks.fills) {
+    for (auto& r : f) {
+      for (auto& p : r) p = m.apply(p);
+    }
+  }
 }
 
 bool numeric(const std::string& s) {
@@ -64,13 +66,12 @@ doc::Entity textEntity(std::string text, Vec2 at, double height, double rotation
 double textWidth(const std::string& text, double height, const std::string& font) {
   double most = 0;
   std::u32string line;
-  const StrokeFont& f = StrokeFont::named(font);
   for (const char32_t c : utf32(text) + U"\n") {
     if (c != U'\n') {
       line += c;
       continue;
     }
-    most = std::max(most, f.lineWidth(line));
+    most = std::max(most, lineWidth(font, line));
     line.clear();
   }
   return most * height / StrokeFont::kCapHeight;
@@ -99,11 +100,12 @@ Marks leaderMarks(const doc::Entity& e, double tol, std::vector<doc::Entity>* te
   if (!text.empty()) {
     const Vec2 end = last + Vec2{side * h, 0};
     if (std::abs(along.y) > 1e-9 * std::abs(along.x)) line.push_back(end);
-    doc::Entity t = textEntity(text, line.back() + Vec2{side * h * 0.4, 0}, h, 0, side < 0 ? "right" : "left", "middle");
+    doc::Entity t = textEntity(text, line.back() + Vec2{side * h * 0.4, 0}, h, 0, side < 0 ? "right" : "left", "middle",
+                               prop<std::string>(e, "font"));
     if (texts) {
       texts->push_back(std::move(t));
     } else {
-      append(out.strokes, textStrokes(t, tol));
+      out.append(textMarks(t, tol));
     }
   }
   out.strokes.push_back(std::move(line));
@@ -129,21 +131,22 @@ std::vector<Stroke> centreStrokes(const doc::Entity& e, double beyond) {
   return out;
 }
 
-std::vector<Stroke> tableStrokes(const doc::Entity& e, double tol, std::vector<doc::Entity>* texts) {
-  std::vector<Stroke> out;
+Marks tableMarks(const doc::Entity& e, double tol, std::vector<doc::Entity>* texts) {
+  Marks out;
   const auto &columns = prop<doc::Numbers>(e, "columns"), &rows = prop<doc::Numbers>(e, "rows");
   const auto& cells = prop<doc::Strings>(e, "cells");
   const double h = prop<double>(e, "height"), pad = 0.5 * h;
   const bool header = prop<bool>(e, "header");
+  const auto& font = prop<std::string>(e, "font");
   const Vec2 at = doc::vec(prop<doc::Point>(e, "position"));
   double w = 0, d = 0;
   for (const double c : columns) w += c;
   for (const double r : rows) d += r;
   double x = 0, y = 0;
-  out.push_back({at, at - Vec2{0, d}});
-  for (const double c : columns) x += c, out.push_back({at + Vec2{x, 0}, at + Vec2{x, -d}});
-  out.push_back({at, at + Vec2{w, 0}});
-  for (const double r : rows) y += r, out.push_back({at + Vec2{0, -y}, at + Vec2{w, -y}});
+  out.strokes.push_back({at, at - Vec2{0, d}});
+  for (const double c : columns) x += c, out.strokes.push_back({at + Vec2{x, 0}, at + Vec2{x, -d}});
+  out.strokes.push_back({at, at + Vec2{w, 0}});
+  for (const double r : rows) y += r, out.strokes.push_back({at + Vec2{0, -y}, at + Vec2{w, -y}});
   y = 0;
   for (size_t r = 0; r < rows.size(); ++r) {
     x = 0;
@@ -152,14 +155,14 @@ std::vector<Stroke> tableStrokes(const doc::Entity& e, double tol, std::vector<d
       if (i < cells.size() && !cells[i].empty()) {
         const bool right = numeric(cells[i]) && !(header && r == 0);
         doc::Entity t = textEntity(cells[i], at + Vec2{right ? x + columns[c] - pad : x + pad, -(y + rows[r] / 2)}, h, 0,
-                                     right ? "right" : "left", "middle");
+                                   right ? "right" : "left", "middle", font);
         if (texts) {
           t.props["fit_width"] = columns[c] - 2 * pad;
           texts->push_back(std::move(t));
         } else {
-          auto strokes = textStrokes(t, tol);
-          squeeze(strokes, t, columns[c] - 2 * pad);
-          append(out, std::move(strokes));
+          Marks marks = textMarks(t, tol);
+          squeeze(marks, t, columns[c] - 2 * pad);
+          out.append(std::move(marks));
         }
       }
       x += columns[c];
@@ -194,13 +197,12 @@ std::string fieldText(const doc::Entity& e, const doc::Strings* values, const st
   return texts ? filled(text, *texts) : text;
 }
 
-std::vector<Stroke> fieldStrokes(const doc::Entity& e, const doc::Strings* values, const std::map<std::string, std::string>* texts,
-                                 double tol) {
+Marks fieldMarks(const doc::Entity& e, const doc::Strings* values, const std::map<std::string, std::string>* texts, double tol) {
   const std::string text = fieldText(e, values, texts);
   if (text.empty()) return {};
   const doc::Entity t = textEntity(text, doc::vec(prop<doc::Point>(e, "position")), prop<double>(e, "height"), prop<double>(e, "rotation"),
                                prop<std::string>(e, "halign").c_str(), prop<std::string>(e, "valign").c_str(), prop<std::string>(e, "font"));
-  auto out = textStrokes(t, tol);
+  Marks out = textMarks(t, tol);
   squeeze(out, t, prop<double>(e, "width"));
   return out;
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // STL and OBJ files, and what STEP and IGES files are checked for before OCCT sees them.
+#include <numbers>
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -104,7 +105,7 @@ TEST(MeshFile, RoundThingsAreSmooth) {
   std::string pipe;
   const int n = 48;
   for (int i = 0; i < n; ++i) {
-    const double a = 2 * M_PI * i / n;
+    const double a = 2 * std::numbers::pi * i / n;
     for (const char* z : {"0", "30"}) pipe += "v " + std::to_string(10 * std::cos(a)) + " " + std::to_string(10 * std::sin(a)) + " " + z + "\n";
   }
   for (int i = 0; i < n; ++i) {

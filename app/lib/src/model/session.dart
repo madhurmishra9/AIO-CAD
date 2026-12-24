@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/foundation.dart';
 
+import '../services/file_dialogs.dart';
 import '../services/recovery_store.dart';
 import 'units.dart';
 
@@ -266,6 +267,40 @@ class DocumentSession extends ChangeNotifier {
     if (id == _dimStyle) return;
     _dimStyle = id;
     _changed();
+  }
+
+  /// The font new texts get, as a text's `font` names it.
+  String get textFont => _textFont.length != 64 || fontNames.containsKey(_textFont) ? _textFont : 'standard';
+  String _textFont = 'standard';
+
+  /// The document's own fonts, by the checksum texts name them with.
+  Map<String, String> get fontNames => {
+    for (final id in document.list('font')) document.getString(id, 'media'): document.entityName(id),
+  };
+
+  /// Asks for a font file (the workspace knows how).
+  Future<PickedDocument?> Function()? pickFont;
+
+  /// Changes `prop` (`font` or `dim_font`) of [ids]. New texts get the font as well.
+  void setFont(String label, List<int> ids, String font, {String prop = 'font'}) {
+    if (prop == 'font') _textFont = font;
+    edit(label, () {
+      for (final id in ids) {
+        document.setString(id, prop, font);
+      }
+    });
+  }
+
+  /// Adds a font file to the document and changes [ids] to it, in one step.
+  void addFont(String label, List<int> ids, PickedDocument file, {String prop = 'font'}) {
+    final font = edit(label, () {
+      final media = document.getString(document.addFont(file.bytes!, file.name), 'media');
+      for (final id in ids) {
+        document.setString(id, prop, media);
+      }
+      return media;
+    });
+    if (prop == 'font') _textFont = font;
   }
 
   /// The one selected entity, or null for none or several.

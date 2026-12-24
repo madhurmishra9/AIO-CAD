@@ -56,6 +56,9 @@ struct File {
 };
 using FilePtr = std::shared_ptr<const File>;
 FilePtr keepFile(std::string bytes);  // throws Error(Format) if it is empty or too large
+// A file someone still keeps, by its name; null if nobody does. (For fonts: a text knows only the
+// name of its font, and the same name is the same file in every document.)
+FilePtr findFile(const std::string& id);
 
 std::string sha256(const uint8_t* data, size_t size);  // hexadecimal
 

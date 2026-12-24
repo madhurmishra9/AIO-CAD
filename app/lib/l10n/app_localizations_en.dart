@@ -4138,4 +4138,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get propHoleNoteMore => 'Text below it';
+
+  @override
+  String get propFont => 'Font';
+
+  @override
+  String get fontStandard => 'CAD (ISO 3098)';
+
+  @override
+  String get fontSimplex => 'CAD (Simplex)';
+
+  @override
+  String get fontSans => 'Noto Sans';
+
+  @override
+  String get fontSansBold => 'Noto Sans Bold';
+
+  @override
+  String get fontAdd => 'Add font file…';
 }

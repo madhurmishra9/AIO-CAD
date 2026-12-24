@@ -23,6 +23,7 @@
 #include "draw2d/dimension.h"
 #include "draw2d/linetypes.h"
 #include "draw2d/patterns.h"
+#include "draw2d/text.h"
 #include "error.h"
 #include "io/atomic_file.h"
 #include "io/dxf.h"
@@ -249,6 +250,7 @@ class Writer final : public DRW_Interface {
       }
     }
     placeSheets(sheets);
+    findFonts();
   }
 
   // Which paper space each sheet gets, and what its layout is called.
@@ -470,6 +472,7 @@ class Writer final : public DRW_Interface {
     if (style_.rounding > 0) h.addDouble("$DIMRND", style_.rounding * s_, 40);
     if (style_.factor != 1) h.addDouble("$DIMLFAC", style_.factor, 40);
     if (!style_.suffix.empty()) h.addStr("$DIMPOST", "<>" + style_.suffix, 1);
+    h.addStr("$DIMTXSTY", textStyleOf(style_.font, style_.suffix), 7);
     // Line types look on paper as they do on the sheet, where the units allow it.
     if (!sheets_.empty() && !r12_) h.addInt("$PSLTSCALE", s_ == paperUnit_ ? 1 : 0, 70);
     const EntityId cl = refOf(ents_.at(doc::kDocumentEntity), "current_layer");
@@ -614,12 +617,65 @@ class Writer final : public DRW_Interface {
       std::string key = ts.name;
       for (auto& c : key) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
       if (ts.name.empty() || !names.insert(key).second) continue;
-      if constexpr (kDwg) {
-        w->addTextstyle(&ts);
-      } else {
-        w->writeTextstyle(&ts);
+      putTextstyle(ts);
+    }
+    for (DRW_Textstyle ts : fontStyles_) {
+      if (names.insert(upper(ts.name)).second) putTextstyle(ts);
+    }
+  }
+  // A style for each font in use. What our stroke fonts lack, other programs' lack as well.
+  void findFonts() {
+    std::set<std::string> fonts;
+    for (const auto& [id, e] : ents_) {
+      if (e.type == "dxf_raw") continue;
+      for (const auto& [k, v] : e.props) {
+        const auto* s = std::get_if<std::string>(&v);
+        if (s && (k == "font" || k == "dim_font")) fonts.insert(*s);
+        if (s && !draw2d::inStrokes(*s)) fonts.insert("sans");
+        if (const auto* l = std::get_if<doc::Strings>(&v); l && !std::all_of(l->begin(), l->end(), draw2d::inStrokes)) fonts.insert("sans");
       }
     }
+    for (const std::string& font : fonts) {
+      DRW_Textstyle ts;
+      if (font == "simplex") {
+        ts.name = "AIO Simplex", ts.font = "simplex.shx";
+      } else if (font == "sans-bold") {
+        ts.name = "AIO Sans Bold", ts.font = "arialbd.ttf";
+      } else if (font == "sans") {
+        ts.name = kSans, ts.font = "arial.ttf";
+      } else {
+        ts.name.clear();
+        for (const auto& [id, e] : ents_) {
+          if (font.size() == 64 && e.type == "font" && str(e, "media") == font) ts.name = e.name, ts.font = str(e, "file");
+        }
+        if (ts.name.empty()) continue;
+        for (char& c : ts.name) {  // what the names of styles can't have
+          if (std::strchr("<>/\\\":;?*|,=`", c) || static_cast<unsigned char>(c) < 0x20) c = '-';
+        }
+        if (ts.font.empty()) ts.font = ts.name + ".ttf";
+      }
+      textStyles_[font] = ts.name;
+      fontStyles_.push_back(std::move(ts));
+    }
+  }
+  static constexpr const char* kSans = "AIO Sans";
+  void putTextstyle(DRW_Textstyle& ts) {
+    if constexpr (kDwg) {
+      if (w->addTextstyle(&ts)) textStyleHandles_[ts.name] = ts.handle;
+    } else {
+      w->writeTextstyle(&ts);
+    }
+  }
+  // The same by its handle, which DWG wants.
+  uint32_t textStyleHandle(const std::string& name) const {
+    const auto it = textStyleHandles_.find(name);
+    return it == textStyleHandles_.end() ? 0 : it->second;
+  }
+  // The style of a text in this font.
+  std::string textStyleOf(const std::string& font, const std::string& text) const {
+    const auto it = textStyles_.find(font);
+    if (it != textStyles_.end()) return it->second;
+    return draw2d::inStrokes(text) || !textStyles_.count("sans") ? "Standard" : kSans;
   }
   void writeVports() override {}
   void writeDimstyles() override {
@@ -671,6 +727,8 @@ class Writer final : public DRW_Interface {
     if (s.tip == "tick") d.dimtsz = d.dimasz / kTickSize;
     d.dimtad = 1;
     d.dimtih = d.dimtoh = 0;
+    d.dimtxsty = textStyleOf(s.font, s.suffix);
+    d.dimtxstyH.ref = textStyleHandle(d.dimtxsty);
     d.dimzin = 8;
     return d;
   }
@@ -758,7 +816,7 @@ class Writer final : public DRW_Interface {
       std::vector<Entity> texts;
       const draw2d::DimStyle look = lookOf(dim);
       const double tol = std::max(look.arrow / 20, 1e-3);
-      for (const auto& st : draw2d::dimensionStrokes(dim, look, tol, &texts)) {
+      for (const auto& st : draw2d::dimensionMarks(dim, look, tol, &texts).strokes) {
         if (st.size() < 2) continue;
         const Common common = commonOf(dim);
         if (st.size() == 2 || r12_) {
@@ -1360,7 +1418,8 @@ class Writer final : public DRW_Interface {
     std::replace(a.text.begin(), a.text.end(), '\n', ' ');
     a.tag = str(f, "tag");
     std::replace(a.tag.begin(), a.tag.end(), ' ', '_');  // tags are one word
-    a.style = "Standard";
+    a.style = textStyleOf(str(f, "font"), text);
+    a.styleH.ref = textStyleHandle(a.style);
     a.widthscale = fitted(text, num(f, "height"), str(f, "font"), num(f, "width"));
     align(a, str(f, "halign"), str(f, "valign"));
   }
@@ -1505,7 +1564,8 @@ class Writer final : public DRW_Interface {
       m.height = num(e, "height") * s_;
       m.angle = num(e, "rotation");
       m.widthscale = num(e, "width") * s_;
-      m.style = "Standard";
+      m.style = textStyleOf(str(e, "font"), text);
+      m.styleH.ref = textStyleHandle(m.style);
       const int col = ha == "center" ? 1 : ha == "right" ? 2 : 0;
       const int row = va == "middle" ? 1 : (va == "bottom" || va == "baseline") ? 2 : 0;
       m.textgen = row * 3 + col + 1;
@@ -1526,7 +1586,8 @@ class Writer final : public DRW_Interface {
         t.text = part;
         t.height = h;
         t.angle = rot;
-        t.style = "Standard";
+        t.style = textStyleOf(str(e, "font"), part);
+        t.styleH.ref = textStyleHandle(t.style);
         const double down = line * h * 1.666 / s_;  // AutoCAD's default line spacing
         const Point p{pos.x + std::sin(rot * kDegToRad) * down, pos.y - std::cos(rot * kDegToRad) * down};
         t.basePoint = t.secPoint = coord(p);
@@ -1558,7 +1619,7 @@ class Writer final : public DRW_Interface {
     const Points& p = *prop<Points>(e, "points");
     const std::string kind = str(e, "kind");
     std::vector<Entity> texts;
-    draw2d::dimensionStrokes(e, lookOf(e), 1.0, &texts);
+    draw2d::dimensionMarks(e, lookOf(e), 1.0, &texts);
     const Point tp = texts.empty() ? Point{p.back().x, p.back().y} : *prop<Point>(texts.front(), "position");
     std::string text = str(e, "text");
     // Group 70: the kind, and 32: the block is this dimension's alone.
@@ -1784,6 +1845,9 @@ class Writer final : public DRW_Interface {
   EntityId keptLayouts_ = doc::kNoEntity;  // an imported file's dictionary of layouts
   uint32_t layouts_ = 0, modelLayout_ = 0;  // else ours, and model space's layout
   draw2d::DimStyle style_;
+  std::vector<DRW_Textstyle> fontStyles_;
+  std::map<std::string, std::string> textStyles_;  // font -> the style that names it
+  std::map<std::string, uint32_t> textStyleHandles_;  // in DWG
   std::vector<EntityId> layers_, blocks_, customTypes_, styles_, classes_, groups_, objects_;
   EntityId root_ = doc::kNoEntity, paperBlock_ = doc::kNoEntity;
   std::map<EntityId, std::vector<dxf::Group>> parsed_;  // kept records' data

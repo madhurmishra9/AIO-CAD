@@ -135,6 +135,12 @@ std::vector<EntityId> insertParts(doc::Document& to, const Parts& from, const st
     const std::string& media = std::get<std::string>(e.props.at("media"));
     if (const auto file = from.document->file(media)) to.addFile(file);
   }
+  std::vector<Entity> fonts;
+  for (const auto& [id, e] : all) {
+    if (e->type != "font") continue;
+    fonts.push_back(*e);
+    if (const auto file = from.document->file(std::get<std::string>(e->props.at("media")))) to.addFile(file);
+  }
 
   return doc::inTransaction(to, label, [&] {
     if (const auto d = to.getPending(doc::kDocumentEntity)) ownUnits = std::get<std::string>(d->props.at("units"));
@@ -247,6 +253,7 @@ std::vector<EntityId> insertParts(doc::Document& to, const Parts& from, const st
         for (const auto& [p, text] : e->exprs) to.setExpression(id, p, inNew(text));
       }
     }
+    to.takeFonts(fonts);
     std::vector<EntityId> out;
     for (const EntityId id : bodies) out.push_back(as.at(id));
     return out;

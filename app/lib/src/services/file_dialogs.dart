@@ -29,6 +29,9 @@ abstract class FileDialogs {
   /// Picks a picture.
   Future<PickedDocument?> pickPicture();
 
+  /// Picks a TrueType or OpenType font, with its bytes.
+  Future<PickedDocument?> pickFont();
+
   /// Desktop "Save as": asks where to save, writes [bytes] there and returns the path.
   Future<String?> saveAs(String suggestedName, Uint8List bytes);
 
@@ -109,6 +112,16 @@ class PlatformFileDialogs implements FileDialogs {
     final files = await FilePicker.pickFiles(
       type: _mobile ? FileType.image : FileType.custom,
       allowedExtensions: _mobile ? null : const ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'],
+    );
+    if (files.isEmpty) return null;
+    return PickedDocument(name: files.single.name, bytes: await files.single.readAsBytes());
+  }
+
+  @override
+  Future<PickedDocument?> pickFont() async {
+    final files = await FilePicker.pickFiles(
+      type: _mobile ? FileType.any : FileType.custom,
+      allowedExtensions: _mobile ? null : const ['ttf', 'otf', 'ttc'],
     );
     if (files.isEmpty) return null;
     return PickedDocument(name: files.single.name, bytes: await files.single.readAsBytes());

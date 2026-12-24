@@ -1638,5 +1638,11 @@
   "promptHoleNoteAt": "Click where the note goes",
   "holeNotePick": "Click the edge or side of a hole that was made with the Hole step",
   "holeNoteSays": "Its text follows the hole.",
-  "propHoleNoteMore": "Text below it"
+  "propHoleNoteMore": "Text below it",
+  "propFont": "Font",
+  "fontStandard": "CAD (ISO 3098)",
+  "fontSimplex": "CAD (Simplex)",
+  "fontSans": "Noto Sans",
+  "fontSansBold": "Noto Sans Bold",
+  "fontAdd": "Add font file…"
 }

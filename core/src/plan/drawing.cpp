@@ -136,11 +136,11 @@ struct Builder {
     rec->push_back({std::move(e), standard, from});
     return rec->back().entity;
   }
-  Part& part(EntityId layer, const Style& st) {
+  Part& part(EntityId layer, const Style& st, bool letters = false) {
     for (auto& p : item.parts) {
-      if (p.layer == layer && p.style == st) return p;
+      if (p.layer == layer && p.style == st && p.wide == letters) return p;
     }
-    item.parts.push_back({layer, st, {}, {}});
+    item.parts.push_back({layer, st, {}, {}, letters});
     return item.parts.back();
   }
   void stroke(EntityId layer, const Style& st, Stroke s) {
@@ -186,6 +186,14 @@ struct Builder {
     e.props["pattern"] = pattern;
     e.props["scale"] = scale;
     add(std::move(e), layer, st);
+  }
+  // Drawn only: what they are of is recorded as itself.
+  void marks(EntityId layer, const Style& st, draw2d::Marks m) {
+    for (auto& s : m.strokes) stroke(layer, st, std::move(s));
+    for (auto& f : m.fills) {
+      for (Vec2 v : f[0]) item.bounds.add(v);
+      part(layer, st, true).fills.push_back(std::move(f));
+    }
   }
   void fill(EntityId layer, const Style& st, draw2d::Polygon p) {
     if (p.empty() || p[0].size() < 3) return;
@@ -255,7 +263,7 @@ void Builder::text(EntityId layer, const Style& st, const std::string& s, Vec2 a
   // Strokes as before: one line of text per line, as a single-line text draws it.
   doc::Entity drawn = t;
   drawn.props["multiline"] = false;
-  for (auto& k : draw2d::textStrokes(drawn, tol)) stroke(layer, st, std::move(k));
+  marks(layer, st, draw2d::textMarks(drawn, tol));
   if (rec) add(std::move(t), layer, st);
 }
 
@@ -696,7 +704,7 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
       const doc::Entity& dim = ad.entity;
       const Style st = weighted(draw2d::styleOf(scene, dim), kLight);
       const EntityId layer = layerOf(dim);
-      for (auto& s : draw2d::dimensionStrokes(dim, ds, tol)) b.stroke(layer, st, std::move(s));
+      b.marks(layer, st, draw2d::dimensionMarks(dim, ds, tol));
       if (b.rec) {
         doc::Entity e = blank("dimension");
         for (const char* k : {"kind", "points", "rotation"}) {

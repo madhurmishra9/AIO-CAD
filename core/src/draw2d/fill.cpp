@@ -85,6 +85,15 @@ std::vector<Polygon> unitePolygons(const std::vector<Polygon>& polys, double res
   return solve(paths, C::FillRule::NonZero, scale);
 }
 
+std::vector<Polygon> woundPolygons(const std::vector<Stroke>& loops, double resolution) {
+  const double scale = scaleFor(resolution);
+  C::Paths64 paths;
+  for (const auto& l : loops) {
+    if (l.size() >= 3) paths.push_back(toC(l, scale));
+  }
+  return solve(paths, C::FillRule::NonZero, scale);
+}
+
 std::vector<Polygon> widePolygons(const std::vector<Stroke>& lines, bool closed, double width) {
   if (!(width > 0)) return {};
   const double scale = scaleFor(std::min(1e-3, width / 1000));

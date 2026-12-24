@@ -209,7 +209,7 @@ Now that the app is GPL-3.0-or-later (ADR-004), LibreDWG can be linked in-proces
 **Amendment (M2, 2026-12-22): stroke fonts instead of SDF text.**
 - Drawing text uses LibreCAD's single-stroke `.lff` fonts: `standard.lff` (ISO 3098, GPL-2.0-or-later) and `simplex.lff` (Hershey, public domain), shipped as app assets.
 - Glyphs are polylines, so text goes through the wide-line pipeline: there's no glyph atlas, and FreeType and HarfBuzz aren't needed on five platforms. Text is exact at any zoom, and the same strokes feed PDF and DXF output later.
-- DXF text styles map onto these fonts. TrueType rendering and complex scripts (right-to-left, shaping) are a known gap (KNOWN_GAPS G22), to be revisited with the M6 drawing sheets.
+- DXF text styles map onto these fonts. TrueType rendering and complex scripts (right-to-left, shaping) are a known gap (KNOWN_GAPS G22), to be revisited with the M6 drawing sheets. *(Done in M8: ADR-026.)*
 
 **Amendment (M3, 2026-12-22): fills and hatches.**
 - Solid fills (hatches, wall fills, solids) are triangulated on the CPU with earcut and drawn with an unlit fill material.
@@ -515,6 +515,26 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 - **DXF and DWG:** a style becomes a DIMSTYLE and back. A DXF GROUP becomes a `group` when all its members were converted, and is kept as it was otherwise. DWG groups are read but not written, because libdxfrw doesn't write the list that names them; the export says so.
 
 **Alternatives.** A `group` property on every object, as layers are, would have added a property to 25 types and a rule for what an empty group is. Fonts of the system would make one drawing look different on each device.
+
+---
+
+## ADR-026 — Text in outline fonts and any script
+
+**Status:** Accepted (M8, 2026-12-24). The owner agreed to it for M8 in the M6 plan (Decision 4). It closes KNOWN_GAPS G22 and changes the M2 amendment of ADR-007.
+
+**Context.** Stroke fonts have Latin letters and a few signs. A drawing in Hindi or Arabic showed question marks.
+
+**Decision.**
+- **HarfBuzz** (MIT) shapes text and gives the outlines of letters; **SheenBidi** (Apache-2.0) puts right-to-left text in order. Both are fetched at pinned commits (`tools/fetch_text_libs.sh`) and built into the core, so text is the same on every device. No FreeType: HarfBuzz reads outlines itself.
+- **Fourteen Noto fonts** (OFL-1.1, about 2 MB, `third_party/fonts/noto`) are in the core: Noto Sans in two weights (Latin, Greek, Cyrillic), nine scripts of India, Arabic, Hebrew and Thai.
+- **A text's `font` is a name:** `standard` and `simplex` (stroke fonts, as before), `sans` and `sans-bold`, or the checksum of a font file in the document (ADR-025). So a font can be renamed, and drawing needs no lookup in the document.
+- **A letter the chosen font lacks is taken from the app's fonts**, also in a stroke font: an old drawing with Hindi text needs no change to be readable. Lines whose letters a stroke font has are laid out exactly as before.
+- **Letters with outlines are areas**, drawn, picked, printed and exported like hatches, but in the colour of lines.
+- **DXF and DWG:** fonts become text styles with Arial (which nearly every computer has) or the document's font file by name; files aren't embedded, as those formats don't do that. Read back, TrueType styles become Noto Sans.
+
+**Alternatives.** Flutter's own text engine draws only on the screen, not in PDF files, DXF blocks or thumbnails. Fonts of the system differ on each device. ICU does more than we need and is ten times as large.
+
+**Consequences.** Chinese, Japanese and Korean need a font file of the user's (theirs are several MB each). Noto Sans isn't Arial, so an imported text may be a little wider or narrower than in the other program.
 
 ---
 

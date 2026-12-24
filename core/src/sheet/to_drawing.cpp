@@ -216,7 +216,7 @@ struct Maker {
       for (const auto& s : draw2d::centreStrokes(e, out.dims.textHeight)) stroke(s, own);
     } else if (e.type == "table") {
       const auto full = filledIn(scene, e, opt.parts.get());
-      for (const auto& s : draw2d::tableStrokes(full ? *full : e, opt.tolerance, &said)) stroke(s, look);
+      for (const auto& s : draw2d::tableMarks(full ? *full : e, opt.tolerance, &said).strokes) stroke(s, look);
     } else if (e.type == "field") {
       doc::Entity t = draw2d::textEntity(draw2d::fieldText(e, nullptr, &texts), doc::vec(prop<doc::Point>(e, "position")),
                                          prop<double>(e, "height"), prop<double>(e, "rotation"), prop<std::string>(e, "halign").c_str(),

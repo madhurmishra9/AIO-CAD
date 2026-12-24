@@ -52,7 +52,7 @@ bool layerShows(const Scene& scene, EntityId layer) {
   return !l || prop<bool>(*l, "visible");
 }
 
-void add(draw2d::Item& item, const Style& style, std::vector<Stroke> strokes, std::vector<Polygon> fills = {}) {
+void add(draw2d::Item& item, const Style& style, std::vector<Stroke> strokes, std::vector<Polygon> fills = {}, bool wide = false) {
   if (strokes.empty() && fills.empty()) return;
   for (const auto& s : strokes) {
     for (Vec2 p : s) item.bounds.add(p);
@@ -63,7 +63,7 @@ void add(draw2d::Item& item, const Style& style, std::vector<Stroke> strokes, st
     }
   }
   for (Part& p : item.parts) {
-    if (p.style == style && !p.wide) {
+    if (p.style == style && p.wide == wide) {
       std::move(strokes.begin(), strokes.end(), std::back_inserter(p.strokes));
       std::move(fills.begin(), fills.end(), std::back_inserter(p.fills));
       return;
@@ -73,13 +73,18 @@ void add(draw2d::Item& item, const Style& style, std::vector<Stroke> strokes, st
   p.style = style;
   p.strokes = std::move(strokes);
   p.fills = std::move(fills);
+  p.wide = wide;
   item.parts.push_back(std::move(p));
 }
 
 void add(draw2d::Item& item, const std::vector<Mark>& marks, double tol) {
   for (const Mark& m : marks) {
     add(item, {m.rgba, m.weight, m.lineType}, m.strokes, m.fills);
-    for (const auto& t : m.texts) add(item, {m.rgba, m.weight, m.lineType}, draw2d::textStrokes(t, tol));
+    for (const auto& t : m.texts) {
+      draw2d::Marks says = draw2d::textMarks(t, tol);
+      add(item, {m.rgba, m.weight, m.lineType}, std::move(says.strokes));
+      add(item, {m.rgba, m.weight, 0}, {}, std::move(says.fills), true);
+    }
   }
 }
 
@@ -231,7 +236,7 @@ void drawModel(const Scene& scene, const doc::Entity& view, const Model& model, 
     if (fresh) it->second = layerShows(scene, layer) && std::find(off.begin(), off.end(), layer) == off.end();
     return it->second;
   };
-  std::map<Style, Part> parts;
+  std::map<std::pair<Style, bool>, Part> parts;
   for (const ModelItem& item : model) {
     bool any = false;
     for (const Part& p : item.item.parts) {
@@ -241,7 +246,7 @@ void drawModel(const Scene& scene, const doc::Entity& view, const Model& model, 
       Style style = p.style;
       style.rgba = onPaper(style.rgba);
       if (p.wide) style.lineType = 0;  // its dashes are areas
-      Part& to = parts[style];
+      Part& to = parts[{style, p.wide}];
       to.style = style;
       const auto map = [&](Stroke s) {
         for (Vec2& q : s) q = m.apply(q);
@@ -286,7 +291,7 @@ void drawModel(const Scene& scene, const doc::Entity& view, const Model& model, 
     }
     if (any) addSnap(out, item.id, item.snap, m, window);
   }
-  for (auto& [style, p] : parts) add(out.item, style, std::move(p.strokes), std::move(p.fills));
+  for (auto& [key, p] : parts) add(out.item, key.first, std::move(p.strokes), std::move(p.fills), key.second);
 }
 
 void drawPart(const Scene& scene, const doc::Entity& view, const PartView& part, double tol, Shown& out) {

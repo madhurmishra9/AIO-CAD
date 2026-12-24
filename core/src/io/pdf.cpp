@@ -90,7 +90,7 @@ const T* prop(const doc::Entity* e, const char* k) {
   return it == e->props.end() ? nullptr : std::get_if<T>(&it->second);
 }
 
-std::vector<draw2d::Stroke> text(const std::string& s, Vec2 at, double h, const char* halign, const char* valign,
+draw2d::Marks text(const std::string& s, Vec2 at, double h, const char* halign, const char* valign,
                                  double tol = 0.02) {
   doc::Entity t;
   t.type = "text";
@@ -103,7 +103,7 @@ std::vector<draw2d::Stroke> text(const std::string& s, Vec2 at, double h, const 
   t.props["valign"] = std::string(valign);
   t.props["font"] = std::string("standard");
   t.props["width"] = 0.0;
-  return draw2d::textStrokes(t, tol);
+  return draw2d::textMarks(t, tol);
 }
 
 // The drawing: model-space entities on visible layers, construction geometry left out.
@@ -374,7 +374,11 @@ void addSheet(Page& pg, const Drawing& dr, const PdfOptions& o) {
   PagePath fills;
   fills.fill = true;
   auto addText = [&](const std::string& s, Vec2 at, double h, const char* ha, const char* va) {
-    for (auto& k : text(s, at, h, ha, va)) lines.pieces.push_back(std::move(k));
+    draw2d::Marks marks = text(s, at, h, ha, va);
+    for (auto& k : marks.strokes) lines.pieces.push_back(std::move(k));
+    for (auto& f : marks.fills) {
+      for (auto& r : f) fills.pieces.push_back(std::move(r));
+    }
   };
   const double y0 = l.strip.min.y, y1 = l.strip.max.y, ym = (y0 + y1) / 2;
   // Cells from the right: AIO-CAD, north (plans), date, scale; the title takes the rest.

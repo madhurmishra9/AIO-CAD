@@ -5,6 +5,8 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <map>
+#include <mutex>
 
 #include "error.h"
 
@@ -151,13 +153,36 @@ Spot seenAt(int turn, Spot s) {
 
 Spot storedAt(int turn, Spot s) { return seenAt(turn == 6 ? 8 : turn == 8 ? 6 : turn, s); }
 
+namespace {
+struct Kept {
+  std::mutex mutex;
+  std::map<std::string, std::weak_ptr<const File>> files;
+};
+Kept& kept() {
+  static Kept k;
+  return k;
+}
+}  // namespace
+
 FilePtr keepFile(std::string bytes) {
   if (bytes.empty()) bad("the file is empty");
   if (bytes.size() > kMaxFileBytes) {
     bad("the file is too large: " + std::to_string(bytes.size() >> 20) + " MB, at most " + std::to_string(kMaxFileBytes >> 20) + " MB");
   }
   std::string id = sha256(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
-  return std::make_shared<const File>(File{std::move(id), std::move(bytes)});
+  auto file = std::make_shared<const File>(File{std::move(id), std::move(bytes)});
+  const std::lock_guard lock(kept().mutex);
+  auto& files = kept().files;
+  if (files.size() >= 256) std::erase_if(files, [](const auto& f) { return f.second.expired(); });
+  // The first one stays the one that is found, as long as anyone has it.
+  if (auto& found = files[file->id]; found.expired()) found = file;
+  return file;
+}
+
+FilePtr findFile(const std::string& id) {
+  const std::lock_guard lock(kept().mutex);
+  const auto it = kept().files.find(id);
+  return it == kept().files.end() ? nullptr : it->second.lock();
 }
 
 PicturePtr readPicture(std::vector<uint8_t> bytes) {

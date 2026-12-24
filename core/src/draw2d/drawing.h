@@ -60,7 +60,7 @@ struct Part {
   Style style;
   std::vector<Stroke> strokes;  // world mm
   std::vector<Polygon> fills;   // world mm, filled in the style's colour under the strokes
-  bool wide = false;            // the fills are lines with a real width, along the strokes
+  bool wide = false;            // the fills are letters or lines with a real width, along the strokes: printed as lines are
   bool frame = false;           // around a picture: to see and pick it on the screen, not printed
 };
 
@@ -100,8 +100,8 @@ Item draw(const Scene& scene, const doc::Entity& e, const DrawOptions& opt);
 // block).
 Style styleOf(const Scene& scene, const doc::Entity& e, const Style* byBlock = nullptr);
 
-// Text as strokes in world mm (the `text` entity's properties).
-std::vector<Stroke> textStrokes(const doc::Entity& text, double tolerance);
+// Text in world mm (the `text` entity's properties): strokes, and areas for letters with outlines.
+Marks textMarks(const doc::Entity& text, double tolerance);
 
 // ---------------------------------------------------------------- wide-line meshes
 // Each segment becomes a quad of four vertices sharing its two endpoints; the vertex shader

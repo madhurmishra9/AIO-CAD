@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // STEP, IGES, STL and OBJ files into a document, and out again.
+#include <numbers>
 #include <gtest/gtest.h>
 
 #include <cstdio>
@@ -126,7 +127,7 @@ TEST_F(Import, AStepSolidIsABodyLikeAnyOther) {
   p = now();
   EXPECT_EQ(messageOf(round), "");
   const double rounded = volumeOf(p->bodies.at(ids[0])->shape());
-  EXPECT_NEAR(rounded, volumeOf(s) - 9 * (1 - M_PI / 4) * 10, 1e-4);
+  EXPECT_NEAR(rounded, volumeOf(s) - 9 * (1 - std::numbers::pi / 4) * 10, 1e-4);
   d->begin("place");
   d->set(firstStep(), "x", 100.0);
   d->set(firstStep(), "rz", 90.0);

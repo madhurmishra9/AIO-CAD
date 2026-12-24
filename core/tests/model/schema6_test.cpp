@@ -326,7 +326,7 @@ TEST(Sheets, Ordinate) {
   d.set(id, "rotation", 0.0);
   d.commit();
   std::vector<Entity> texts;
-  EXPECT_EQ(draw2d::dimensionStrokes(*d.get(id), style, 0.01, &texts).size(), 1u);
+  EXPECT_EQ(draw2d::dimensionMarks(*d.get(id), style, 0.01, &texts).strokes.size(), 1u);
   ASSERT_EQ(texts.size(), 1u);
   EXPECT_NEAR(std::get<double>(texts[0].props.at("rotation")), 90, 1e-9);
   EXPECT_NEAR(std::get<Point>(texts[0].props.at("position")).y, 60 + style.textGap, 1e-9);

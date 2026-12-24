@@ -11,6 +11,7 @@
 #include "document/infer.h"
 #include "document/shapes.h"
 #include "document/suggest.h"
+#include "draw2d/text.h"
 #include "draw2d/dimension.h"
 #include "expr/expr.h"
 #include "io/aiocad_file.h"
@@ -192,6 +193,14 @@ int32_t ac_document_add_picture(ac_document* d, const uint8_t* bytes, size_t siz
     copyOut(d->impl->addPicture(p), id_buf, capacity, nullptr);
     if (out_width) *out_width = p->width;
     if (out_height) *out_height = p->height;
+  });
+}
+
+int32_t ac_document_add_font(ac_document* d, const uint8_t* bytes, size_t size, const char* file_name, uint64_t* out_id) {
+  if (!bytes || !out_id) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] {
+    if (size > aiocad::draw2d::kMaxFontBytes) throw aiocad::Error(aiocad::ErrorKind::Format, "the font is too large: at most 32 MB");
+    *out_id = aiocad::draw2d::addFont(*d->impl, {reinterpret_cast<const char*>(bytes), size}, file_name ? file_name : "");
   });
 }
 

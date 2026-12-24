@@ -308,6 +308,28 @@ void Document::takePictures(const Document& from) {
   files_.merge(files);
 }
 
+void Document::takeFonts(const std::vector<Entity>& from) {
+  std::set<std::string> have, used;
+  for (EntityId id : listPending()) {
+    const Entity e = *getPending(id);
+    if (e.type == "font") have.insert(std::get<std::string>(e.props.at("media")));
+    for (const char* k : {"font", "dim_font"}) {
+      if (const auto f = e.props.find(k); f != e.props.end()) used.insert(std::get<std::string>(f->second));
+    }
+  }
+  std::set<std::string> names;
+  for (EntityId id : listPending("font")) names.insert(getPending(id)->name);
+  for (const Entity& e : from) {
+    if (e.type != "font") continue;
+    const std::string& media = std::get<std::string>(e.props.at("media"));
+    if (!used.count(media) || !have.insert(media).second) continue;
+    std::string name = e.name;
+    for (int i = 2; !names.insert(name).second; ++i) name = e.name + " " + std::to_string(i);
+    const EntityId id = create("font", name);
+    for (const auto& [k, v] : e.props) set(id, k, v);
+  }
+}
+
 void Document::markSavedAt(uint64_t seq) {
   std::unique_lock lock(mutex_);
   savedSeq_ = seq;
@@ -743,6 +765,22 @@ void Document::followGroups(Pending& p) const {
     }
   }
   if (gone.empty() && taken.empty()) return;
+  // Texts in a font that goes are written in the app's own. (Two entities may have the same file.)
+  std::set<std::string> fonts;
+  for (EntityId id : gone) {
+    if (const Entity& e = entities_.at(id); e.type == "font") fonts.insert(std::get<std::string>(e.props.at("media")));
+  }
+  if (!fonts.empty()) {
+    const auto stays = [&](const Entity& e) {
+      if (e.type == "font") fonts.erase(std::get<std::string>(e.props.at("media")));
+    };
+    for (const auto& [id, e] : entities_) {
+      if (!p.touched.count(id)) stays(e);
+    }
+    for (const auto& [id, e] : p.touched) {
+      if (e) stays(*e);
+    }
+  }
   std::vector<Entity> changed;
   const auto look = [&](const Entity& e) {
     if (e.type == "group") {
@@ -757,6 +795,13 @@ void Document::followGroups(Pending& p) const {
     } else if (e.type == "dimension" && gone.count(std::get<Ref>(e.props.at("style")).id)) {
       changed.push_back(e);
       changed.back().props["style"] = Ref{};
+    }
+    if (fonts.empty()) return;
+    for (const char* k : {"font", "dim_font"}) {
+      const auto f = e.props.find(k);
+      if (f == e.props.end() || !fonts.count(std::get<std::string>(f->second))) continue;
+      if (changed.empty() || changed.back().id != e.id) changed.push_back(e);
+      changed.back().props[k] = std::string("sans");
     }
   };
   for (const auto& [id, e] : entities_) {

@@ -23,6 +23,7 @@ import '../sheet/table_editor.dart';
 import '../model/units.dart';
 import 'dialogs.dart';
 import 'dim_style_ui.dart';
+import 'font_field.dart';
 import 'panels.dart';
 
 /// Line types the renderer draws (core/src/draw2d/linetypes.cpp).
@@ -250,6 +251,9 @@ class DraftPropertiesPanel extends StatelessWidget {
       children.add(Text(l.objectsSelected(sel.length), style: theme.textTheme.labelMedium));
       children.add(const SizedBox(height: 8));
       if (sel.every((id) => doc.entityType(id) == 'dimension')) children.add(DimStyleField(session: s, ids: sel));
+      if (sel.every((id) => const ['text', 'field', 'leader', 'table'].contains(doc.entityType(id)))) {
+        children.add(FontField(session: s, ids: sel));
+      }
     }
     children.addAll(_group(context, l));
     children.addAll(sel.any((id) => doc.entityType(id) == 'view') ? _layerOf(context, l, sel) : _style(context, l, sel));
@@ -401,6 +405,7 @@ class DraftPropertiesPanel extends StatelessWidget {
           ),
           pt('position', l.propPosition),
           num('height', l.propTextHeight),
+          FontField(session: s, ids: [id]),
           num('rotation', l.propRotation, ExprExpect.angle),
           choice('halign', l.propHAlign, const ['left', 'center', 'right']),
           choice('valign', l.propVAlign, const ['baseline', 'bottom', 'middle', 'top']),
@@ -518,6 +523,7 @@ class DraftPropertiesPanel extends StatelessWidget {
             onCommit: (t) => s.edit(l.opChange(l.propText), () => doc.setString(id, 'text', t)),
           ),
           num('height', l.propTextHeight),
+          FontField(session: s, ids: [id]),
           choice('tip', l.leaderTip, const ['arrow', 'dot', 'none'], {
             'arrow': l.leaderTipArrow,
             'dot': l.leaderTipDot,
@@ -556,6 +562,7 @@ class DraftPropertiesPanel extends StatelessWidget {
           ),
           pt('position', l.propPosition),
           num('height', l.propTextHeight),
+          FontField(session: s, ids: [id]),
           toggle('header', l.tableHeader),
           if (source.isEmpty)
             OutlinedButton.icon(
@@ -579,6 +586,7 @@ class DraftPropertiesPanel extends StatelessWidget {
           info(l.fieldHint('{sheet}, {number}, {count}, {scale}, {paper}, {document}')),
           pt('position', l.propPosition),
           num('height', l.propTextHeight),
+          FontField(session: s, ids: [id]),
           num('width', l.fieldWidth),
           num('rotation', l.propRotation, ExprExpect.angle),
           choice('halign', l.propHAlign, const ['left', 'center', 'right']),

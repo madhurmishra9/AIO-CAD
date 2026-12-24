@@ -110,7 +110,7 @@ The Linux core is built with clang + libc++ (Filament's prebuilts require it). T
 ## Drafting (M2)
 
 - Drawing entities (lines, arcs, circles, polylines, splines, ellipses, text, dimensions, hatches, blocks and inserts) are document entities like any other: one undo mechanism, one file format. Lengths and angles can be expressions over named variables (`expr/`, ADR-018; the 2D model is ADR-017); the core re-evaluates dependants in order after every change.
-- `draw2d` turns entities into strokes and fills once per change; the renderer draws them in one Filament scene, and the same strokes feed picking, snaps (spatial index), thumbnails and PDF. Text uses stroke fonts (ADR-007 amendment, G22).
+- `draw2d` turns entities into strokes and fills once per change; the renderer draws them in one Filament scene, and the same strokes feed picking, snaps (spatial index), thumbnails and PDF. Text is laid out in `text.cpp`: stroke fonts, or outline fonts in any script through HarfBuzz and SheenBidi (ADR-026).
 - Tools live in Dart (`lib/src/draft`): a tool receives points, values and options from the command line, taps or the mouse, previews in a Flutter overlay, and commits one transaction through the session.
 
 ## Plans (M3, ADR-019)

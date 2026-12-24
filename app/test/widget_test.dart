@@ -3,6 +3,7 @@
 //   AIOCAD_CORE_LIB=$PWD/../build/core/libaiocad_core.so flutter test
 // There is no native viewport under `flutter test`; the viewport shows its "not available" state.
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:aio_cad/main.dart';
 import 'package:aio_cad/src/draft/draft_view.dart';
@@ -1495,6 +1496,61 @@ void main() {
     s.undo();
     expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height'), 250);
   }, skip: engineSkip);
+
+  testWidgets('Fonts: the app\'s own, and a file kept in the document', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final app = await start(tester, dialogs: dialogs);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    int newText(String says) {
+      final id = s.document.createEntity('text');
+      s.document.setString(id, 'text', says);
+      return id;
+    }
+
+    final [text, other] = s.edit('texts', () => [newText('Room 1'), newText('Room 2')]);
+    s.selection = [text, other];
+    await settle(tester);
+    Future<void> choose(String name) async {
+      final field = find.byKey(Key('prop-font-$text'));
+      await tester.ensureVisible(field);
+      await tester.tap(field);
+      await settle(tester);
+      await tester.tap(find.text(name).last);
+      await settle(tester);
+    }
+
+    await choose('Noto Sans');
+    expect(s.document.getString(other, 'font'), 'sans');
+    expect(s.textFont, 'sans');
+
+    s.selection = [text];
+    await settle(tester);
+    // Cancelled, then a file that is no font, then one that is.
+    await choose('Add font file…');
+    expect(s.document.getString(text, 'font'), 'sans');
+    dialogs.nextFont = PickedDocument(name: 'x.ttf', bytes: Uint8List.fromList(List.filled(64, 65)));
+    await choose('Add font file…');
+    expect(find.textContaining('TrueType'), findsOneWidget);
+    dialogs.nextFont = PickedDocument(
+      name: 'bold.ttf',
+      bytes: await tester.runAsync(() => File('../third_party/fonts/noto/NotoSans-Bold.ttf').readAsBytes()),
+    );
+    await choose('Add font file…');
+    final font = s.document.getString(text, 'font');
+    expect(font, hasLength(64));
+    expect(s.fontNames, {font: 'Noto Sans Bold'});
+    expect(s.document.getString(other, 'font'), 'sans');
+    expect(find.byKey(Key('prop-font-$text')), findsOneWidget);
+    expect(s.textFont, font);
+    s.undo();
+    await settle(tester);
+    expect(s.document.getString(text, 'font'), 'sans');
+    expect(s.textFont, 'standard');
+  });
 
   testWidgets('Named dimension styles, for new dimensions and for those that are there', (tester) async {
     final app = await start(tester);

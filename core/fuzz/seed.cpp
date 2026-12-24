@@ -191,8 +191,9 @@ int main(int argc, char** argv) {
   rules.begin("schema 9");
   const EntityId style = rules.create("dim_style", "Architect"), font = rules.create("font", "Mine");
   rules.set(style, "dim_tip", std::string("tick"));
-  rules.set(style, "dim_font", std::string("Mine"));
-  rules.set(font, "media", rules.addFile(aiocad::media::keepFile(std::string("\0\1\0\0", 4))));
+  const std::string fontFile = rules.addFile(aiocad::media::keepFile(std::string("\0\1\0\0", 4)));
+  rules.set(style, "dim_font", fontFile);
+  rules.set(font, "media", fontFile);
   rules.set(dia, "style", Ref{style});
   rules.set(rules.create("group", "Pair"), "members", Refs{line, ring, dia});
   rules.commit();
