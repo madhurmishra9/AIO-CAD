@@ -3222,6 +3222,30 @@ abstract class AppLocalizations {
   /// **'Export'**
   String get pdfExport;
 
+  /// No description provided for @pdfAllSheets.
+  ///
+  /// In en, this message translates to:
+  /// **'All {count} sheets'**
+  String pdfAllSheets(int count);
+
+  /// No description provided for @pdfThisSheet.
+  ///
+  /// In en, this message translates to:
+  /// **'This sheet'**
+  String get pdfThisSheet;
+
+  /// No description provided for @pdfActualSize.
+  ///
+  /// In en, this message translates to:
+  /// **'A page for each sheet. Print at 100% (\"actual size\"), and the scales are right.'**
+  String get pdfActualSize;
+
+  /// No description provided for @pdfSheetsExported.
+  ///
+  /// In en, this message translates to:
+  /// **'PDF exported, {count, plural, =1{1 page} other{{count} pages}}'**
+  String pdfSheetsExported(int count);
+
   /// No description provided for @pdfPreview.
   ///
   /// In en, this message translates to:

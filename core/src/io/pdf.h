@@ -16,6 +16,7 @@
 
 #include "document/document.h"
 #include "geom2d/geom2d.h"
+#include "sheet/part_view.h"
 
 namespace aiocad::io {
 
@@ -58,6 +59,25 @@ std::vector<uint8_t> pdfPreviewPng(const doc::Document& d, const PdfOptions& o, 
 // Options from JSON: {"paper","landscape","margin","scale","window":[x0,y0,x1,y1]|null,
 // "clip","centre","monochrome","title","date","schedule"}; missing keys keep their defaults.
 // Throws Error(InvalidArgument) on malformed JSON or values of the wrong type.
+// Sheets (ADR-022): a page each, drawn as on the screen, true to scale.
+struct PdfSheetOptions {
+  std::vector<doc::EntityId> sheets;  // in this order; empty: all of them, in theirs
+  bool monochrome = false;            // black lines, grey fills
+  std::string title;                  // of the file; the document's name
+};
+struct PdfPage {
+  doc::EntityId sheet = 0;
+  std::string name;
+  double width = 0, height = 0;  // mm
+};
+// `parts`: the views of parts on those sheets.
+std::vector<uint8_t> sheetsPdfBytes(const doc::Document& d, const sheet::PartViewsPtr& parts, const PdfSheetOptions& o,
+                                    std::vector<PdfPage>* pages = nullptr);
+std::vector<PdfPage> exportSheetsPdf(const doc::Document& d, const sheet::PartViewsPtr& parts, const std::string& path,
+                                     const PdfSheetOptions& o);
+PdfSheetOptions pdfSheetOptionsFromJson(const std::string& json);
+std::string pdfPagesJson(const std::vector<PdfPage>& pages);
+
 PdfOptions pdfOptionsFromJson(const std::string& json);
 // {"width","height","frame":[..],"strip":[..],"table":[..]|null,"area":[..],"scale","model":[..]|null,"empty"}
 std::string pdfLayoutJson(const PdfLayout& l);

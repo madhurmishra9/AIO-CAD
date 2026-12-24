@@ -712,6 +712,11 @@ AC_API int32_t ac_pdf_layout(ac_document* doc, const char* options, char* buf, s
  * (ac_job_report) is the layout. */
 AC_API int32_t ac_job_export_pdf(ac_document* doc, const char* path, const char* options, ac_job_callback cb,
                                  void* user_data, ac_job** out);
+/** Writes a PDF of sheets (ADR-022), a page each at true size. `options`: {"sheets":[ids] (none: all),
+ * "monochrome":false, "title":""}. Waits for the solids. The report: {"pages":[{"sheet","name",
+ * "width","height"}]}. */
+AC_API int32_t ac_job_export_sheets_pdf(ac_document* doc, const char* path, const char* options, ac_job_callback cb,
+                                        void* user_data, ac_job** out);
 /** The page as a PNG `width_px` wide (64-4096), for the export preview: take it with
  * ac_job_take_bytes (save token 0); the report (ac_job_report) is the layout. */
 AC_API int32_t ac_job_pdf_preview(ac_document* doc, const char* options, int32_t width_px, ac_job_callback cb,

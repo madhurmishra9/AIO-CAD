@@ -1736,6 +1736,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pdfExport => 'Export';
 
   @override
+  String pdfAllSheets(int count) {
+    return 'All $count sheets';
+  }
+
+  @override
+  String get pdfThisSheet => 'This sheet';
+
+  @override
+  String get pdfActualSize => 'A page for each sheet. Print at 100% (\"actual size\"), and the scales are right.';
+
+  @override
+  String pdfSheetsExported(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count pages', one: '1 page');
+    return 'PDF exported, $_temp0';
+  }
+
+  @override
   String get pdfPreview => 'Preview of the page';
 
   @override

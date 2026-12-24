@@ -60,6 +60,66 @@ Future<void> exportPdf(
   }
 }
 
+/// The sheets as a PDF, a page each: all of them, or the one that shows.
+Future<void> exportSheetsPdf(BuildContext context, Workspace ws, DocumentSession s) async {
+  final l = AppLocalizations.of(context);
+  final count = s.document.list('sheet').length;
+  var all = true, monochrome = false;
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: Text(l.pdfDialogTitle),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (s.sheet != 0 && count > 1)
+              SegmentedButton<bool>(
+                key: const Key('pdf-sheets'),
+                segments: [
+                  ButtonSegment(value: true, label: Text(l.pdfAllSheets(count))),
+                  ButtonSegment(value: false, label: Text(l.pdfThisSheet)),
+                ],
+                selected: {all},
+                onSelectionChanged: (v) => setState(() => all = v.first),
+              ),
+            SwitchListTile(
+              key: const Key('pdf-monochrome'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(l.pdfMonochrome),
+              value: monochrome,
+              onChanged: (v) => setState(() => monochrome = v),
+            ),
+            Text(l.pdfActualSize, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l.cancel)),
+          FilledButton(
+            key: const Key('pdf-export'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l.pdfExport),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (go != true) return;
+  try {
+    final pages = await ws.exportSheetsPdf(
+      s,
+      l.saving,
+      sheets: all ? const [] : [s.sheet],
+      monochrome: monochrome,
+    );
+    if (pages == null || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.pdfSheetsExported(pages))));
+  } on Object catch (e) {
+    if (context.mounted) showError(context, e);
+  }
+}
+
 String scaleLabel(double s) => s == s.roundToDouble() ? '1:${s.round()}' : '1:${s.toStringAsFixed(1)}';
 
 String _today() {

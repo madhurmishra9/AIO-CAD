@@ -315,6 +315,22 @@ int32_t ac_job_export_pdf(ac_document* d, const char* path, const char* options,
       cb, user, out);
 }
 
+int32_t ac_job_export_sheets_pdf(ac_document* d, const char* path, const char* options, ac_job_callback cb, void* user,
+                                 ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  io::PdfSheetOptions o;
+  if (int32_t st = guarded([&] { o = io::pdfSheetOptionsFromJson(options ? options : ""); }); st != AC_OK) return st;
+  return startJob(
+      [docRef = d->impl, parts = d->parts(), p = std::string(path), o](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        const auto views = parts->viewsOn(o.sheets.empty() ? docRef->list("sheet") : o.sheets, &progress);
+        progress.check();
+        s.report = io::pdfPagesJson(io::exportSheetsPdf(*docRef, views, p, o));
+      },
+      cb, user, out);
+}
+
 int32_t ac_job_pdf_preview(ac_document* d, const char* options, int32_t width, ac_job_callback cb, void* user,
                            ac_job** out) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");

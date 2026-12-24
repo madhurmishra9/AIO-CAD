@@ -25,11 +25,15 @@ void main() {
   setUp(() => root = Directory.systemTemp.createTempSync('aiocad_sheet'));
   tearDown(() => root.deleteSync(recursive: true));
 
-  Future<DocumentSession> start(WidgetTester tester, {Size size = const Size(1280, 900)}) async {
+  Future<DocumentSession> start(
+    WidgetTester tester, {
+    Size size = const Size(1280, 900),
+    FakeFileDialogs? dialogs,
+  }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final services = await tester.runAsync(() => testServices(root: root));
+    final services = await tester.runAsync(() => testServices(root: root, dialogs: dialogs));
     await tester.pumpWidget(AiocadApp(services: services!));
     final app = tester.state<AiocadAppState>(find.byType(AiocadApp));
     app.workspace.presentJob = <T>(job, label) => job.result;
@@ -405,6 +409,45 @@ void main() {
     expect(doc.dimensionText(lost).text, startsWith('about 45'));
     // Only what isn't on the part has a grip.
     expect(gripsOf(doc, lost), hasLength(1));
+  }, skip: engineSkip);
+
+  testWidgets('sheets as a PDF: all of them, or this one', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final s = await start(tester, dialogs: dialogs);
+    final doc = s.document;
+    await tap(tester, 'addBox');
+    await settleUntil(tester, () => !doc.partBusy, 'the box');
+    Future<void> menu() async {
+      await tester.tap(find.byTooltip('More'));
+      await tabs(tester);
+    }
+
+    await menu();
+    expect(find.byKey(const Key('menu-export-pdf')), findsNothing); // a part isn't a page
+    await tester.tapAt(Offset.zero);
+    await tabs(tester);
+    for (final paper in ['A3', 'A4']) {
+      s.sheet = s.edit('Sheet', () => doc.addSheet(paper: paper, content: 'part'));
+    }
+    await settle(tester);
+    String text(List<int> bytes) => String.fromCharCodes(bytes);
+    Future<String> export() async {
+      dialogs.exported.clear();
+      await tap(tester, 'pdf-export');
+      await settleUntil(tester, () => dialogs.exported.isNotEmpty, 'the PDF');
+      await settle(tester);
+      return text(dialogs.exported.values.single);
+    }
+
+    await menu();
+    await tap(tester, 'menu-export-pdf');
+    expect(await export(), allOf(contains('/Count 2'), contains('1190.551 841.89'), contains('841.89 595.276')));
+    expect(find.textContaining('2 pages'), findsOneWidget);
+    await menu();
+    await tap(tester, 'menu-export-pdf');
+    await tester.tap(find.text('This sheet'));
+    await tap(tester, 'pdf-monochrome');
+    expect(await export(), allOf(contains('/Count 1'), isNot(contains('1190.551'))));
   }, skip: engineSkip);
 
   testWidgets('a title block of your own', (tester) async {

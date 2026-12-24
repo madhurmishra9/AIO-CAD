@@ -10,9 +10,9 @@
 #include <map>
 #include <numbers>
 
-#include "document/sheets.h"
 #include "document/geometry.h"
 #include "document/schema.h"
+#include "document/sheets.h"
 #include "draw2d/dimension.h"
 #include "draw2d/drawing.h"
 #include "draw2d/linetypes.h"
@@ -21,6 +21,7 @@
 #include "plan/drawing.h"
 #include "plan/plan.h"
 #include "plan/to_drawing.h"
+#include "sheet/drawing.h"
 
 namespace aiocad::io {
 
@@ -44,6 +45,8 @@ struct PagePath {
   bool clipped = false;      // inside the drawing area
 };
 struct Page {
+  doc::EntityId sheet = 0;
+  std::string name;
   PdfLayout layout;
   std::vector<PagePath> paths;
 };
@@ -235,14 +238,14 @@ struct Mapper {
   }
 };
 
-std::vector<double> dashOf(uint8_t lineType, double ltscale, double scale) {
+// The pattern times k, in mm on paper; one that repeats in less than `least` is made longer.
+std::vector<double> dashOf(uint8_t lineType, double k, double least) {
   const auto& types = draw2d::lineTypes();
   if (lineType >= types.size() || types[lineType].pattern.empty()) return {};
   const auto& pat = types[lineType].pattern;
   double total = types[lineType].length();
   if (total <= 0) return {};
-  double k = ltscale / scale;
-  if (total * k < kMinDashRepeat) k = kMinDashRepeat / total;
+  k = std::max(k, least / total);
   std::vector<double> out;  // alternating on, off
   for (float x : pat) {
     const bool on = x >= 0;
@@ -266,41 +269,48 @@ uint32_t lineColour(uint32_t rgba, bool monochrome) {
   return monochrome || luminance(c) > 0.8 ? 0 : c;
 }
 
+// One entity's lines and areas; `map` takes a point to the paper.
+template <class Map>
+void addItem(Page& pg, const draw2d::Item& item, bool monochrome, bool clipped, double dashScale, double leastRepeat,
+             const Map& map) {
+  for (const auto& part : item.parts) {
+    if (!part.fills.empty()) {
+      PagePath fp;
+      fp.fill = true;
+      fp.clipped = clipped;
+      const uint32_t c = overWhite(part.style.rgba);
+      fp.rgb = monochrome ? grey(std::min(luminance(c), 0.92)) : c;
+      if (part.wide) fp.rgb = lineColour(part.style.rgba, monochrome);
+      for (const auto& poly : part.fills) {
+        for (const auto& ring : poly) {
+          Path p;
+          for (Vec2 v : ring) p.push_back(map(v));
+          fp.pieces.push_back(std::move(p));
+        }
+      }
+      pg.paths.push_back(std::move(fp));
+    }
+    // The dashes of a wide line are areas already.
+    if (!part.strokes.empty() && !(part.wide && part.style.lineType != 0)) {
+      PagePath sp;
+      sp.clipped = clipped;
+      sp.rgb = lineColour(part.style.rgba, monochrome);
+      sp.width = std::max(kMinWidth, double(part.style.weight));
+      sp.dash = dashOf(part.style.lineType, dashScale, leastRepeat);
+      for (const auto& s : part.strokes) {
+        Path p;
+        for (Vec2 v : s) p.push_back(map(v));
+        sp.pieces.push_back(std::move(p));
+      }
+      pg.paths.push_back(std::move(sp));
+    }
+  }
+}
+
 void addDrawing(Page& pg, const Drawing& dr, const PdfOptions& o) {
   const Mapper map{pg.layout};
   for (const auto& item : dr.items) {
-    for (const auto& part : item.parts) {
-      if (!part.fills.empty()) {
-        PagePath fp;
-        fp.fill = true;
-        fp.clipped = true;
-        const uint32_t c = overWhite(part.style.rgba);
-        fp.rgb = o.monochrome ? grey(std::min(luminance(c), 0.92)) : c;
-        if (part.wide) fp.rgb = lineColour(part.style.rgba, o.monochrome);
-        for (const auto& poly : part.fills) {
-          for (const auto& ring : poly) {
-            Path p;
-            for (Vec2 v : ring) p.push_back(map(v));
-            fp.pieces.push_back(std::move(p));
-          }
-        }
-        pg.paths.push_back(std::move(fp));
-      }
-      // The dashes of a wide line are areas already.
-      if (!part.strokes.empty() && !(part.wide && part.style.lineType != 0)) {
-        PagePath sp;
-        sp.clipped = true;
-        sp.rgb = lineColour(part.style.rgba, o.monochrome);
-        sp.width = std::max(kMinWidth, double(part.style.weight));
-        sp.dash = dashOf(part.style.lineType, dr.ltscale, pg.layout.scale);
-        for (const auto& s : part.strokes) {
-          Path p;
-          for (Vec2 v : s) p.push_back(map(v));
-          sp.pieces.push_back(std::move(p));
-        }
-        pg.paths.push_back(std::move(sp));
-      }
-    }
+    addItem(pg, item, o.monochrome, true, dr.ltscale / pg.layout.scale, kMinDashRepeat, map);
   }
 }
 
@@ -448,6 +458,35 @@ Page buildPage(const doc::Document& d, const PdfOptions& o) {
   return pg;
 }
 
+std::vector<Page> buildSheets(const doc::Document& d, const sheet::PartViewsPtr& parts, const PdfSheetOptions& o) {
+  draw2d::Scene scene;
+  for (const auto& e : d.snapshot()) scene.put(e);
+  sheet::Options opt;
+  opt.tolerance = 0.005;
+  opt.parts = parts;
+  const doc::Entity* document = scene.find(doc::kDocumentEntity);
+  opt.texts["document"] = document ? document->name : "";
+  sheet::Drawer drawer;
+  std::vector<Page> out;
+  for (const doc::EntityId id : o.sheets.empty() ? sheet::sheetsOf(scene) : o.sheets) {
+    const doc::Entity* e = scene.find(id);
+    if (!e || e->type != "sheet") throw Error(ErrorKind::NotFound, "no sheet #" + std::to_string(id));
+    Page& pg = out.emplace_back();
+    pg.sheet = id;
+    pg.name = e->name;
+    const Vec2 size = doc::sheetSize(*e);
+    pg.layout.width = size.x;
+    pg.layout.height = size.y;
+    pg.layout.area = pg.layout.clip = {{0, 0}, size};
+    pg.layout.empty = false;
+    for (const auto& shown : drawer.draw(scene, id, opt)) {
+      addItem(pg, shown->item, o.monochrome, false, sheet::kPatternScale, 0, [](Vec2 p) { return p; });
+    }
+  }
+  if (out.empty()) throw Error(ErrorKind::InvalidArgument, "there are no sheets to print");
+  return out;
+}
+
 // ---- PDF
 std::string num(double v) {
   char buf[32];
@@ -518,32 +557,52 @@ std::string contents(const Page& pg) {
   return s;
 }
 
-std::vector<uint8_t> writePdf(const Page& pg, const PdfOptions& o) {
-  const std::string content = contents(pg);
+std::string deflated(const std::string& content) {
   mz_ulong zlen = mz_compressBound(mz_ulong(content.size()));
-  std::vector<uint8_t> z(zlen);
-  if (mz_compress2(z.data(), &zlen, reinterpret_cast<const unsigned char*>(content.data()), mz_ulong(content.size()),
+  std::string z(zlen, '\0');
+  if (mz_compress2(reinterpret_cast<unsigned char*>(z.data()), &zlen,
+                   reinterpret_cast<const unsigned char*>(content.data()), mz_ulong(content.size()),
                    MZ_BEST_COMPRESSION) != MZ_OK) {
     throw Error(ErrorKind::Internal, "PDF: compression failed");
   }
   z.resize(zlen);
+  return z;
+}
+
+// Objects: 1 the catalogue, 2 the pages, 3 the title; then a page and what is on it, for each; then
+// the outline with the pages' names, if there are several.
+std::vector<uint8_t> writePdf(const std::vector<Page>& pages, const std::string& title) {
   std::string out = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
   std::vector<size_t> offsets;
   auto obj = [&](const std::string& body) {
     offsets.push_back(out.size());
     out += std::to_string(offsets.size()) + " 0 obj\n" + body + "\nendobj\n";
   };
+  const auto ref = [](size_t n) { return std::to_string(n) + " 0 R"; };
   const double pt = 72 / 25.4;
-  obj("<< /Type /Catalog /Pages 2 0 R >>");
-  obj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-  obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + num(pg.layout.width * pt) + " " + num(pg.layout.height * pt) +
-      "] /Resources << >> /Contents 4 0 R >>");
-  offsets.push_back(out.size());
-  out += "4 0 obj\n<< /Length " + std::to_string(z.size()) + " /Filter /FlateDecode >>\nstream\n";
-  out.append(reinterpret_cast<const char*>(z.data()), z.size());
-  out += "\nendstream\nendobj\n";
-  obj("<< /Title " + pdfString(o.title.empty() ? std::string("Untitled") : o.title) + " /Producer " +
-      pdfString("AIO-CAD") + " /Creator " + pdfString("AIO-CAD") + " >>");
+  const size_t count = pages.size(), first = 4, outline = first + 2 * count;
+  const bool named = count > 1;
+  obj("<< /Type /Catalog /Pages 2 0 R" + (named ? " /Outlines " + ref(outline) + " /PageMode /UseOutlines" : "") + " >>");
+  std::string kids;
+  for (size_t i = 0; i < count; ++i) kids += (i ? " " : "") + ref(first + 2 * i);
+  obj("<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(count) + " >>");
+  obj("<< /Title " + pdfString(title.empty() ? std::string("Untitled") : title) + " /Producer " + pdfString("AIO-CAD") +
+      " /Creator " + pdfString("AIO-CAD") + " >>");
+  for (size_t i = 0; i < count; ++i) {
+    const Page& pg = pages[i];
+    obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + num(pg.layout.width * pt) + " " + num(pg.layout.height * pt) +
+        "] /Resources << >> /Contents " + ref(first + 2 * i + 1) + " >>");
+    const std::string z = deflated(contents(pg));
+    obj("<< /Length " + std::to_string(z.size()) + " /Filter /FlateDecode >>\nstream\n" + z + "\nendstream");
+  }
+  if (named) {
+    obj("<< /Type /Outlines /First " + ref(outline + 1) + " /Last " + ref(outline + count) + " /Count " +
+        std::to_string(count) + " >>");
+    for (size_t i = 0; i < count; ++i) {
+      obj("<< /Title " + pdfString(pages[i].name) + " /Parent " + ref(outline) + " /Dest [" + ref(first + 2 * i) + " /Fit]" +
+          (i ? " /Prev " + ref(outline + i) : "") + (i + 1 < count ? " /Next " + ref(outline + i + 2) : "") + " >>");
+    }
+  }
   const size_t xref = out.size();
   out += "xref\n0 " + std::to_string(offsets.size() + 1) + "\n0000000000 65535 f \n";
   char buf[32];
@@ -551,7 +610,7 @@ std::vector<uint8_t> writePdf(const Page& pg, const PdfOptions& o) {
     std::snprintf(buf, sizeof buf, "%010zu 00000 n \n", off);
     out += buf;
   }
-  out += "trailer\n<< /Size " + std::to_string(offsets.size() + 1) + " /Root 1 0 R /Info 5 0 R >>\nstartxref\n" +
+  out += "trailer\n<< /Size " + std::to_string(offsets.size() + 1) + " /Root 1 0 R /Info 3 0 R >>\nstartxref\n" +
          std::to_string(xref) + "\n%%EOF\n";
   return {out.begin(), out.end()};
 }
@@ -717,9 +776,10 @@ PdfLayout pdfLayout(const doc::Document& d, const PdfOptions& o) {
 }
 
 std::vector<uint8_t> pdfBytes(const doc::Document& d, const PdfOptions& o, PdfLayout* layout) {
-  const Page pg = buildPage(d, o);
-  if (layout) *layout = pg.layout;
-  return writePdf(pg, o);
+  std::vector<Page> pages;
+  pages.push_back(buildPage(d, o));
+  if (layout) *layout = pages[0].layout;
+  return writePdf(pages, o.title);
 }
 
 PdfLayout exportPdf(const doc::Document& d, const std::string& path, const PdfOptions& o) {
@@ -733,6 +793,45 @@ std::vector<uint8_t> pdfPreviewPng(const doc::Document& d, const PdfOptions& o, 
   const Page pg = buildPage(d, o);
   if (layout) *layout = pg.layout;
   return rasterize(pg, widthPx);
+}
+
+std::vector<uint8_t> sheetsPdfBytes(const doc::Document& d, const sheet::PartViewsPtr& parts, const PdfSheetOptions& o,
+                                    std::vector<PdfPage>* pages) {
+  const std::vector<Page> all = buildSheets(d, parts, o);
+  if (pages) {
+    pages->clear();
+    for (const Page& pg : all) pages->push_back({pg.sheet, pg.name, pg.layout.width, pg.layout.height});
+  }
+  const auto document = d.get(doc::kDocumentEntity);
+  return writePdf(all, o.title.empty() && document ? document->name : o.title);
+}
+
+std::vector<PdfPage> exportSheetsPdf(const doc::Document& d, const sheet::PartViewsPtr& parts, const std::string& path,
+                                     const PdfSheetOptions& o) {
+  std::vector<PdfPage> pages;
+  writeFileAtomically(path, sheetsPdfBytes(d, parts, o, &pages));
+  return pages;
+}
+
+std::string pdfPagesJson(const std::vector<PdfPage>& pages) {
+  auto all = nlohmann::json::array();
+  for (const PdfPage& p : pages) all.push_back({{"sheet", p.sheet}, {"name", p.name}, {"width", p.width}, {"height", p.height}});
+  return nlohmann::json{{"pages", std::move(all)}}.dump();
+}
+
+PdfSheetOptions pdfSheetOptionsFromJson(const std::string& text) {
+  PdfSheetOptions o;
+  if (text.empty()) return o;
+  try {
+    const nlohmann::json j = nlohmann::json::parse(text);
+    if (!j.is_object()) throw Error(ErrorKind::InvalidArgument, "PDF options must be a JSON object");
+    if (j.contains("title")) o.title = j.at("title").get<std::string>();
+    if (j.contains("sheets")) o.sheets = j.at("sheets").get<std::vector<doc::EntityId>>();
+    if (j.contains("monochrome")) o.monochrome = j.at("monochrome").get<bool>();
+  } catch (const nlohmann::json::exception& e) {
+    throw Error(ErrorKind::InvalidArgument, std::string("bad PDF options: ") + e.what());
+  }
+  return o;
 }
 
 PdfOptions pdfOptionsFromJson(const std::string& text) {

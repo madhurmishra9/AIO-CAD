@@ -14,6 +14,8 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "document/document.h"
 #include "error.h"
@@ -331,6 +333,88 @@ TEST(Pdf, PreviewIsThePageAsAnImage) {
   EXPECT_DOUBLE_EQ(l.width, 210);
   EXPECT_THROW(io::pdfPreviewPng(d, o, 10), Error);
   std::ofstream(out("preview_a4.png"), std::ios::binary).write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size()));
+}
+
+// Where the first and last dark pixels of a row are; -1 without any.
+std::pair<int, int> darkRun(const Gray& g, int y) {
+  std::pair<int, int> out{-1, -1};
+  for (int x = 0; x < g.w; ++x) {
+    if (g.at(x, y) >= 128) continue;
+    if (out.first < 0) out.first = x;
+    out.second = x;
+  }
+  return out;
+}
+
+TEST(Pdf, SheetsArePagesTrueToScale) {
+  auto ten = tenMetreLine();
+  doc::Document& d = *ten;
+  EXPECT_THROW(io::sheetsPdfBytes(d, nullptr, {}), Error);  // none yet
+  d.begin("sheets");
+  d.rename(doc::kDocumentEntity, "House");
+  const auto sheet = [&](const char* name, const char* paper, bool landscape, double order) {
+    const doc::EntityId id = d.create("sheet", name);
+    d.set(id, "paper", std::string(paper));
+    d.set(id, "landscape", landscape);
+    d.set(id, "frame", false);
+    d.set(id, "order", order);
+    return id;
+  };
+  const doc::EntityId second = sheet("D\xC3\xA9tail", "A4", false, 2), first = sheet("Plan", "A3", true, 1);
+  const doc::EntityId view = d.create("view");
+  d.set(view, "owner", doc::Ref{first});
+  d.set(view, "kind", std::string("model"));
+  d.set(view, "position", doc::Point{200, 150});
+  d.set(view, "target", doc::Point{5000, 0});
+  d.set(view, "scale", 50.0);
+  d.set(view, "width", 300.0);
+  d.set(view, "height", 100.0);
+  const doc::EntityId line = d.create("line");
+  d.set(line, "owner", doc::Ref{second});
+  d.set(line, "start", doc::Point{50, 100});
+  d.set(line, "end", doc::Point{150, 100});
+  d.set(line, "colour", doc::Colour{0xC00000FF});
+  d.commit();
+
+  std::vector<io::PdfPage> pages;
+  const std::string path = out("sheets.pdf");
+  pages = io::exportSheetsPdf(d, nullptr, path, {});
+  ASSERT_EQ(pages.size(), 2u);
+  EXPECT_EQ(pages[0].sheet, first);
+  EXPECT_EQ(pages[1].name, "D\xC3\xA9tail");
+  EXPECT_DOUBLE_EQ(pages[1].width, 210);
+  std::ifstream f(path, std::ios::binary);
+  const std::string s((std::istreambuf_iterator<char>(f)), {});
+  EXPECT_NE(s.find("/MediaBox [0 0 1190.551 841.89]"), std::string::npos);
+  EXPECT_NE(s.find("/MediaBox [0 0 595.276 841.89]"), std::string::npos);
+  EXPECT_NE(s.find("<FEFF00440"), std::string::npos);
+  // One of them, in black.
+  io::PdfSheetOptions o = io::pdfSheetOptionsFromJson("{\"sheets\":[" + std::to_string(second) + "],\"monochrome\":true}");
+  const std::string alone = content(io::sheetsPdfBytes(d, nullptr, o, &pages));
+  ASSERT_EQ(pages.size(), 1u);
+  EXPECT_NE(alone.find("0 0 0 RG"), std::string::npos);
+  EXPECT_EQ(alone.find("0.753 0 0 RG"), std::string::npos);
+  o.monochrome = false;
+  EXPECT_NE(content(io::sheetsPdfBytes(d, nullptr, o)).find("0.753 0 0 RG"), std::string::npos);
+  o.sheets = {line};
+  EXPECT_THROW(io::sheetsPdfBytes(d, nullptr, o), Error);
+  EXPECT_THROW(io::pdfSheetOptionsFromJson(R"({"sheets":["a"]})"), Error);
+
+  if (have("qpdf")) {
+    const std::string check = run("qpdf --check '" + path + "' 2>&1");
+    EXPECT_NE(check.find("No syntax or stream encoding errors"), std::string::npos) << check;
+  }
+  if (!have("pdftoppm")) GTEST_SKIP() << "pdftoppm not installed: the raster scale check needs poppler-utils";
+  EXPECT_TRUE(std::regex_search(run("pdfinfo '" + path + "' 2>&1"), std::regex(R"(Pages:\s+2\n)")));
+  ASSERT_EQ(std::system(("pdftoppm -r 254 -gray '" + path + "' '" + out("sheets") + "'").c_str()), 0);
+  // Ten metres at 1:50, and 100 mm of the sheet itself; a pixel is 0.1 mm.
+  const auto one = darkRun(readPgm(out("sheets-1.pgm")), int(std::lround((297 - 150) * 10)));
+  ASSERT_GE(one.first, 0);
+  EXPECT_NEAR(one.first, 1000, 4);
+  EXPECT_NEAR(one.second, 3000, 4);
+  const auto two = darkRun(readPgm(out("sheets-2.pgm")), int(std::lround((297 - 100) * 10)));
+  EXPECT_NEAR(two.first, 500, 4);
+  EXPECT_NEAR(two.second, 1500, 4);
 }
 
 TEST(Pdf, OptionsFromJson) {

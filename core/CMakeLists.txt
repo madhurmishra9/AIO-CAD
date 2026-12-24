@@ -172,7 +172,7 @@ target_include_directories(aiocad_sheet PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 
 # PDF export at scale (M3): our own small writer, through Plan to Draft for plans.
 add_library(aiocad_pdf STATIC src/io/pdf.cpp)
-target_link_libraries(aiocad_pdf PUBLIC aiocad_document aiocad_geom2d PRIVATE aiocad_io aiocad_plan aiocad_draw2d aiocad_miniz)
+target_link_libraries(aiocad_pdf PUBLIC aiocad_document aiocad_geom2d PRIVATE aiocad_io aiocad_plan aiocad_sheet aiocad_draw2d aiocad_miniz)
 target_include_directories(aiocad_pdf SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json"
                            "${CMAKE_CURRENT_LIST_DIR}/../third_party/miniz")
 

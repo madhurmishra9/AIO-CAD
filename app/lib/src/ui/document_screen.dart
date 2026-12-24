@@ -643,7 +643,12 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             case 'exportDwg':
                               unawaited(exportDwg(context, ws, s));
                             case 'exportPdf':
-                              unawaited(exportPdf(context, ws, s, _viewport, pickWindow: _pickPrintWindow));
+                              // The drawing, if that is what shows; else the sheets.
+                              if (s.mode.is2d && s.sheet == 0) {
+                                unawaited(exportPdf(context, ws, s, _viewport, pickWindow: _pickPrintWindow));
+                              } else {
+                                unawaited(exportSheetsPdf(context, ws, s));
+                              }
                             case 'exportStl':
                               _part.editor.done();
                               unawaited(exportStl(context, ws, s));
@@ -699,7 +704,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               child: Text(l.exportStep),
                             ),
                           ],
-                          if (s.mode.is2d && s.sheet == 0) // a sketch isn't a drawing
+                          if (s.mode.is2d || s.document.list('sheet').isNotEmpty) // a sketch isn't a drawing
                             PopupMenuItem(
                               key: const Key('menu-export-pdf'),
                               value: 'exportPdf',

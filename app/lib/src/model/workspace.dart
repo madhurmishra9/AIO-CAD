@@ -205,6 +205,22 @@ class Workspace extends ChangeNotifier {
     }
   }
 
+  /// As [exportPdf], of sheets (all of them, if none are given). How many pages it has.
+  Future<int?> exportSheetsPdf(DocumentSession s, String savingLabel, {List<int> sheets = const [], bool monochrome = false}) async {
+    final dir = await Directory.systemTemp.createTemp('aiocad_pdf');
+    try {
+      final tmp = p.join(dir.path, 'export.pdf');
+      final pages = await presentJob(
+        s.document.exportSheetsPdf(tmp, sheets: sheets, monochrome: monochrome, title: s.title),
+        savingLabel,
+      );
+      final saved = await services.dialogs.exportFile(withExtension(s.title, 'pdf'), await File(tmp).readAsBytes());
+      return saved ? pages : null;
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  }
+
   /// The solids as STL, or as STEP without a [fineness]. Null if the user cancelled the dialog.
   Future<PartExport?> exportPart(
     DocumentSession s,

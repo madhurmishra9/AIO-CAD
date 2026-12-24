@@ -168,6 +168,21 @@ extension PdfExport on AiocadDocument {
     }
   }
 
+  /// Writes a PDF of [sheets] (all of them, if none are given), a page each at true size. How many
+  /// pages it has.
+  AiocadJob<int> exportSheetsPdf(String path,
+          {List<int> sheets = const [], bool monochrome = false, String title = ''}) =>
+      using((arena) {
+        final cPath = path.toNativeUtf8(allocator: arena);
+        final opts = jsonEncode({'sheets': sheets, 'monochrome': monochrome, 'title': title})
+            .toNativeUtf8(allocator: arena);
+        return AiocadJob.start(
+            core,
+            (cb, out) => core.raw.ac_job_export_sheets_pdf(handle, cPath.cast(), opts.cast(), cb, nullptr, out),
+            (core, job) => (jsonDecode(core.readString((b, c, l) => core.raw.ac_job_report(job, b, c, l)))
+                    as Map<String, dynamic>)['pages'].length as int);
+      });
+
   /// The page as an image [widthPx] wide (64-4096).
   AiocadJob<PdfPreview> pdfPreview(PdfOptions o, int widthPx) {
     final opts = o.toJson().toNativeUtf8();

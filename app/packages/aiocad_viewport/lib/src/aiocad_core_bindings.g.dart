@@ -3243,6 +3243,45 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Writes a PDF of sheets (ADR-022), a page each at true size. `options`: {"sheets":[ids] (none: all),
+  /// "monochrome":false, "title":""}. Waits for the solids. The report: {"pages":[{"sheet","name",
+  /// "width","height"}]}.
+  int ac_job_export_sheets_pdf(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> path,
+    ffi.Pointer<ffi.Char> options,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_export_sheets_pdf(doc, path, options, cb, user_data, out);
+  }
+
+  late final _ac_job_export_sheets_pdfPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_export_sheets_pdf');
+  late final _ac_job_export_sheets_pdf = _ac_job_export_sheets_pdfPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
   /// DWG import through libdxfrw's DWG reader (ADR-005): R13-R2018 and the older formats it reads.
   /// As ac_job_import_dxf, with the same report, except that nothing is kept unshown: what
   /// AIO-CAD doesn't model is left out. Fails with AC_ERR_FORMAT for a file it can't read.
