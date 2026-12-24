@@ -96,6 +96,28 @@ class RenderDraft : public ::testing::Test {
 
 }  // namespace
 
+// A building's dashes, millimetres long, still show when the whole of it is in view.
+TEST_F(RenderDraft, FineDashesAreDrawnCoarser) {
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_begin(doc, "drawing"), AC_OK);
+  const uint64_t dashed = line(0, 4000, 20000, 4000);
+  ASSERT_EQ(ac_document_set_colour(doc, dashed, "colour", 0x000000FF), AC_OK);
+  ASSERT_EQ(ac_document_set_string(doc, dashed, "linetype", "dashed"), AC_OK);
+  const uint64_t solid = line(0, 0, 20000, 0);
+  ASSERT_EQ(ac_document_set_colour(doc, solid, "colour", 0x000000FF), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  frame("draft_fine_dashes");
+  int on = 0, off = 0, gaps = 0;
+  for (double x = 500; x < 19500; x += view.mm_per_pixel) {
+    (paper(at(x, 4000)) ? off : on)++;
+    if (paper(at(x, 0))) ++gaps;
+  }
+  EXPECT_GT(on, 100);
+  EXPECT_GT(off, 50);
+  EXPECT_EQ(gaps, 0);
+}
+
 TEST_F(RenderDraft, LinesLayersPickingAndZoom) {
   ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
   ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK) << ac_last_error();

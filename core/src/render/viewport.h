@@ -45,6 +45,7 @@ struct LineStyle {
   float widthMm = 0;             // > 0: this wide in the world instead, but never too thin to see
   float pattern[6] = {};         // world mm: dash > 0, gap < 0, dot 0
   int patternCount = 0;          // 0: continuous
+  float minRepeatPx = 0;         // logical pixels: finer patterns are drawn coarser, to this at least
   bool visible = true;
   uint8_t priority = 4;  // draw order, 0 first .. 7 last (highlights under lines: 3)
   bool operator==(const LineStyle&) const = default;

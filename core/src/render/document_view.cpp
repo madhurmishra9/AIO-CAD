@@ -106,7 +106,9 @@ constexpr uint64_t kPlanItemKey = UINT64_MAX - 100;
 // Highlights in 3D.
 constexpr uint64_t kSelectedShapesKey = UINT64_MAX - 201, kHoveredShapesKey = UINT64_MAX - 202;
 
-// `trueWidth`: on paper, where lines are as wide as they are printed.
+constexpr float kMinDashRepeat = 14;  // logical pixels
+
+// `trueWidth`: on paper, where lines are as wide, and dashes as long, as they are printed.
 LineStyle lineStyleOf(const draw2d::BatchKey& key, bool visible, double ltscale, bool trueWidth) {
   LineStyle st;
   const uint32_t c = key.style.rgba;
@@ -115,7 +117,11 @@ LineStyle lineStyleOf(const draw2d::BatchKey& key, bool visible, double ltscale,
   st.rgba[2] = float((c >> 8) & 0xFF) / 255.0f;
   st.rgba[3] = float(c & 0xFF) / 255.0f;
   st.widthPx = std::max(1.0f, key.style.weight / kMmPerPixelWeight);
-  if (trueWidth) st.widthMm = std::max(0.05f, key.style.weight);
+  if (trueWidth) {
+    st.widthMm = std::max(0.05f, key.style.weight);
+  } else {
+    st.minRepeatPx = kMinDashRepeat;
+  }
   const auto& types = draw2d::lineTypes();
   if (key.style.lineType < types.size()) {
     const auto& pat = types[key.style.lineType].pattern;

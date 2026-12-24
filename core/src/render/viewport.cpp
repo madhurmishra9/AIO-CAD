@@ -458,6 +458,7 @@ struct Viewport::Impl {
     for (int k = 0; k < n; ++k) total += std::abs(st.pattern[k]);
     l.mi->setParameter("dashA", float4{st.pattern[0], st.pattern[1], st.pattern[2], st.pattern[3]});
     l.mi->setParameter("dashB", float4{st.pattern[4], st.pattern[5], float(total > 0 ? n : 0), total});
+    l.mi->setParameter("minRepeat", st.minRepeatPx * pixelRatio);
     auto& rm = engine->getRenderableManager();
     rm.setPriority(rm.getInstance(l.entity), std::min<uint8_t>(st.priority, 7));
     l.style = st;

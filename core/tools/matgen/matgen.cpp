@@ -132,6 +132,7 @@ void material(inout MaterialInputs material) {
         .parameter("halfWidth", MaterialBuilder::UniformType::FLOAT)     // pixels
         .parameter("dashA", MaterialBuilder::UniformType::FLOAT4)        // pattern entries 0-3 (mm)
         .parameter("dashB", MaterialBuilder::UniformType::FLOAT4)        // entries 4-5, count, length
+        .parameter("minRepeat", MaterialBuilder::UniformType::FLOAT)     // pixels; 0: dashes as they are
         .materialVertex(R"GLSL(
 void materialVertex(inout MaterialVertexInputs material) {
     // mesh_custom0 = (other endpoint xy, side, distance along)
@@ -159,6 +160,13 @@ void material(inout MaterialInputs material) {
     float count = materialParams.dashB.z;
     float total = materialParams.dashB.w;
     float wpp = variable_dash.y;
+    // In a model, patterns too fine to see are doubled until they show (a building's dashes are
+    // millimetres long); doubling keeps them still while zooming between two steps.
+    float zoom = 1.0;
+    if (count > 0.0 && total < materialParams.minRepeat * wpp) {
+        zoom = exp2(ceil(log2(materialParams.minRepeat * wpp / total)));
+        total *= zoom;
+    }
     // Patterns smaller than a few pixels read as continuous lines.
     if (count > 0.0 && total > 4.0 * wpp) {
         float a = mod(variable_dash.x, total);
@@ -167,7 +175,7 @@ void material(inout MaterialInputs material) {
         for (int i = 0; i < 6; ++i) {
             if (float(i) >= count) break;
             float e = i < 4 ? materialParams.dashA[i] : materialParams.dashB[i - 4];
-            float l = e == 0.0 ? wpp : abs(e);
+            float l = e == 0.0 ? wpp : abs(e) * zoom;
             if (a < acc + l) {
                 on = e >= 0.0;
                 break;
