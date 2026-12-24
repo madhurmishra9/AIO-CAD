@@ -188,6 +188,45 @@ void main() {
     await f.shot('png');
     await tap('pdf-export');
     expect((await f.exported('png')).sublist(1, 4), 'PNG'.codeUnits);
+
+    // --- a room with a finish, in 3D: the materials' colours, then the layers'
+    s.mode = WorkMode.plan;
+    late int walls;
+    s.edit('Room', () {
+      walls = doc.createEntity('layer', name: 'Walls');
+      doc.setColour(walls, 'colour', const RgbaColour(0xC0302EFF));
+      const v = [Point2(0, 2000), Point2(5000, 2000), Point2(5000, 6000), Point2(0, 6000)];
+      for (var i = 0; i < 4; i++) {
+        final wall = doc.createEntity('wall');
+        doc
+          ..setPoint(wall, 'start', v[i])
+          ..setPoint(wall, 'end', v[(i + 1) % 4])
+          ..setRef(wall, 'layer', EntityRef(walls));
+        if (i == 1) doc.setColour(wall, 'colour', const RgbaColour(0x4E8F5BFF));
+      }
+      final room = doc.createEntity('room', name: 'Study');
+      doc
+        ..setPoint(room, 'label', const Point2(2500, 4000))
+        ..setString(room, 'finish', 'Teak');
+      doc.createEntity('layer', name: 'Unused');
+    });
+    await settle();
+    tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).clearSnackBars();
+    await tap('toggle3d');
+    await settle(10);
+    await f.shot('materials');
+    await tap('preview-colours');
+    await settle(10);
+    expect(s.planByLayer, isTrue);
+    await f.shot('layers');
+    await tap('toggle3d');
+
+    // --- what nothing uses goes
+    await tap('menu');
+    await tap('menu-purge');
+    await f.shot('unused');
+    await tap('purge-remove');
+    expect([for (final id in doc.list('layer')) doc.entityName(id)], ['0', 'Walls']);
     expect(tester.takeException(), isNull);
     debugPrint('release_flow: done');
   });

@@ -10,6 +10,7 @@
 #include "capi/guard.h"
 #include "capi/handles.h"
 #include "document/edit.h"
+#include "document/unused.h"
 #include "error.h"
 #include "draw2d/patterns.h"
 
@@ -91,6 +92,18 @@ int32_t ac_edit_explode(ac_document* d, const uint64_t* ids, size_t count, uint6
                         size_t* out_count) {
   if (!ids && count) return fail(AC_ERR_INVALID_ARGUMENT, "ids is null");
   return withDoc(d, [&] { writeIds(doc::edit::explode(*d->impl, idsOf(ids, count)), out_ids, capacity, out_count); });
+}
+
+int32_t ac_document_unused(ac_document* d, uint64_t* out_ids, size_t capacity, size_t* out_count) {
+  return withDoc(d, [&] { writeIds(doc::unused(*d->impl), out_ids, capacity, out_count); });
+}
+
+int32_t ac_edit_purge(ac_document* d, const uint64_t* ids, size_t count, size_t* out_count) {
+  if (!ids && count) return fail(AC_ERR_INVALID_ARGUMENT, "ids is null");
+  return withDoc(d, [&] {
+    const size_t n = doc::purge(*d->impl, idsOf(ids, count), "Clear out");
+    if (out_count) *out_count = n;
+  });
 }
 
 int32_t ac_edit_insert_vertex(ac_document* d, uint64_t polyline, double x, double y, size_t* out_index) {

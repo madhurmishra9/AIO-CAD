@@ -119,7 +119,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   }
   // The 3D preview: finite, and whole triangles indexing real vertices.
   const aiocad::plan::Model3D m = aiocad::plan::model3d(in, p, {}, 150);
-  for (const auto& mesh : m.parts) {
+  for (const auto& [key, mesh] : m.parts) {
     if (mesh.indices.size() % 3 != 0 || mesh.positions.size() != mesh.normals.size()) __builtin_trap();
     for (float v : mesh.positions) {
       if (!std::isfinite(v)) __builtin_trap();

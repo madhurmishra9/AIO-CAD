@@ -163,6 +163,9 @@ class DocumentSession extends ChangeNotifier {
     _changed();
   }
 
+  /// The plan's 3D view: the colours of the layers instead of the materials'.
+  bool planByLayer = false;
+
   /// The sketch, sheet or level that is drawn on, or 0: what is drawn has it as its owner.
   int get space => _sketch != 0
       ? _sketch

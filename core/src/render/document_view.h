@@ -54,6 +54,10 @@ class DocumentView {
   // out the floors above it.
   void setFloor(doc::EntityId level, bool upTo);
 
+  // The plan in 3D: each object in the colour it is drawn in (its layer's, if it has none), instead of
+  // the colours of what things are made of.
+  void setPlanByLayer(bool on);
+
   // --- 3D, and what is behind a sketch (pixels from the top left of the frame).
   struct Hit {
     doc::ShapeRef ref;  // a face or edge of a body, or an area or curve of a sketch

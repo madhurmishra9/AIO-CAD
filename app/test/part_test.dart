@@ -57,6 +57,33 @@ void main() {
 
   DraftController draftOf(WidgetTester tester) => tester.widget<DraftViewport>(find.byType(DraftViewport)).draft;
 
+  testWidgets('a sketch exported as DXF, without its construction lines', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final s = await start(tester, dialogs: dialogs);
+    final doc = s.document;
+    late int sketch;
+    s.edit('sketch', () {
+      sketch = doc.createEntity('sketch', name: 'Bracket');
+      for (final guide in [false, true]) {
+        final circle = doc.createEntity('circle');
+        doc.setRef(circle, 'owner', EntityRef(sketch));
+        doc.setBool(circle, 'construction', guide);
+      }
+      doc.createEntity('line'); // in the drawing, not on the sketch
+    });
+    await settle(tester);
+    await tap(tester, 'objectsTab');
+    await tap(tester, 'step-menu-$sketch');
+    await tap(tester, 'step-dxf');
+    await tap(tester, 'dxf-version-AC1027');
+    await settleUntil(tester, () => dialogs.exported.isNotEmpty, 'the export');
+    final back = await tester.runAsync(() => AiocadDocument.importDxfBytes(doc.core, dialogs.exported['Bracket.dxf']!).result);
+    expect(back!.document.list('circle'), hasLength(1));
+    expect(back.document.list('line'), isEmpty);
+    back.document.dispose();
+    expect(find.textContaining('without construction lines'), findsOneWidget);
+  }, skip: engineSkip);
+
   testWidgets('a sketch on a plane: draw on it, finish, go back, undo', (tester) async {
     final s = await start(tester);
     final doc = s.document;

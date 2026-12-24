@@ -41,6 +41,7 @@ import 'draft_panels.dart';
 import 'panels.dart';
 import 'pdf_ui.dart';
 import 'plan_dimension_dialog.dart';
+import 'purge_ui.dart';
 import 'rules_dialog.dart';
 import 'start_screen.dart';
 
@@ -763,6 +764,8 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               unawaited(_units());
                             case 'dimstyle':
                               unawaited(dimensionStyleDialog(context, s));
+                            case 'purge':
+                              unawaited(purgeDialog(context, s));
                             case 'fit':
                               _viewport.fitAll();
                             case 'close':
@@ -809,6 +812,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               value: 'dimstyle',
                               child: Text(l.dimStyleMenu),
                             ),
+                          if (_drafting) PopupMenuItem(key: const Key('menu-purge'), value: 'purge', child: Text(l.purgeMenu)),
                           PopupMenuItem(value: 'fit', child: Text(l.fitView)),
                           PopupMenuItem(key: const Key('menu-close'), value: 'close', child: Text(l.closeDocument)),
                           PopupMenuItem(value: 'about', child: Text(l.about)),
@@ -833,7 +837,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                                   ? DraftObjectsPanel(session: s, onPicked: () => Navigator.of(context).pop())
                                   : s.assembly != 0
                                   ? AssemblyTree(session: s, part: _part, workspace: ws, onEdit: () => Navigator.of(context).pop())
-                                  : PartTree(session: s, part: _part, onEdit: () => Navigator.of(context).pop())),
+                                  : PartTree(session: s, part: _part, workspace: ws, onEdit: () => Navigator.of(context).pop())),
                           onProperties: () => _showSheet(
                             (context) => _drafting
                                 ? DraftPropertiesPanel(

@@ -6,7 +6,11 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <set>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "draw2d/drawing.h"
@@ -16,8 +20,7 @@
 
 namespace aiocad::plan {
 
-enum class Surface { Wall, Column, Slab, Door, Frame, Glass, Furniture, Stair, Beam, Roof, Fabric, Ceramic, Metal };
-constexpr int kSurfaceCount = 13;
+enum class Surface { Wall, Column, Slab, Door, Frame, Glass, Furniture, Stair, Beam, Roof, Fabric, Ceramic, Metal, Finish };
 
 // The colour each surface is shown in, 0xRRGGBBAA (sRGB). Glass is the only translucent one.
 uint32_t surfaceColour(Surface s);
@@ -47,20 +50,41 @@ struct Furniture {
 std::vector<Furniture> furnitureOf(const draw2d::Scene& scene, EntityId floor = 0);
 
 struct Model3D {
-  geom::Mesh parts[kSurfaceCount];  // indexed by Surface; empty meshes for surfaces not present
-  const geom::Mesh& operator[](Surface s) const { return parts[int(s)]; }
+  // What is made of the same, in the same colour: the surface's own (0) or another. None is empty.
+  using Key = std::pair<Surface, uint32_t>;
+  std::map<Key, geom::Mesh> parts;
+  const geom::Mesh& operator[](Surface s) const;  // in its own colour; an empty mesh if there is none
 };
+// 0xRRGGBBAA
+uint32_t colourOf(const Model3D::Key& part);
 
-// Layers whose objects are left out. An opening on one leaves its hole in the wall.
-using Hidden = std::set<EntityId>;
+// How objects look in 3D.
+struct Look {
+  // Layers whose objects are left out. An opening on one leaves its hole in the wall.
+  std::set<EntityId> hidden;
+  // Objects in a colour of their own instead of their surfaces' (panes stay glass); for a room its floor's.
+  std::map<EntityId, uint32_t> colours;
+
+  uint32_t of(EntityId id) const {
+    const auto it = colours.find(id);
+    return it == colours.end() ? 0 : it->second;
+  }
+  bool operator==(const Look&) const = default;
+};
+// From layers, plan objects and inserts. An object has the colour it was given itself, a room without one
+// that of its finish. `byLayer`: all are in the colour they are drawn in, and rooms have none.
+Look lookOf(const std::vector<const doc::Entity*>& entities, bool byLayer = false);
+
+// The colour of a floor whose finish is called this ("Oak parquet", "tiles"), or 0.
+uint32_t finishColour(std::string_view finish);
 
 // The preview: z up, the floor at z = 0, the slab below it (`slabThickness`, 0 for none).
 Model3D model3d(const Input& in, const Plan& plan, const std::vector<Furniture>& furniture, double slabThickness,
-                const Hidden& hidden = {});
+                const Look& look = {});
 
 // A floor with all that belongs to it, its floor at z = 0: also its slab with the stairwells in it,
 // slabs, stairs, beams, roofs and the walls that reach up to them.
-Model3D model3d(const Floor& floor, const std::vector<Furniture>& furniture, const Hidden& hidden = {});
+Model3D model3d(const Floor& floor, const std::vector<Furniture>& furniture, const Look& look = {});
 // `add` on top of what is there, `up` mm higher.
 void append(Model3D& to, const Model3D& add, double up);
 

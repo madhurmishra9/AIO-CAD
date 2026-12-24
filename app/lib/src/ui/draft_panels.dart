@@ -808,11 +808,28 @@ class DraftPropertiesPanel extends StatelessWidget {
             },
           ),
           pt('label', l.propLabel),
-          ValueField(
-            key: Key('prop-finish-$id'),
-            label: l.propFinish,
-            value: doc.getString(id, 'finish'),
-            onCommit: (t) => s.edit(l.opChange(l.propFinish), () => doc.setString(id, 'finish', t)),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: ValueField(
+                  key: Key('prop-finish-$id'),
+                  label: l.propFinish,
+                  value: doc.getString(id, 'finish'),
+                  onCommit: (t) => s.edit(l.opChange(l.propFinish), () => doc.setString(id, 'finish', t)),
+                ),
+              ),
+              PopupMenuButton<String>(
+                key: Key('finishes-$id'),
+                tooltip: l.finishChoose,
+                icon: const Icon(Icons.arrow_drop_down),
+                onSelected: (t) {
+                  if (t == doc.getString(id, 'finish')) return;
+                  _guard(context, () => s.edit(l.opChange(l.propFinish), () => doc.setString(id, 'finish', t)));
+                },
+                itemBuilder: (_) => [for (final f in floorFinishes) PopupMenuItem(value: f, child: Text(f))],
+              ),
+            ],
           ),
         ];
       case 'plot':
@@ -1282,6 +1299,13 @@ class _VariableDialogState extends State<_VariableDialog> {
     );
   }
 }
+
+/// Offered as a room's finish. The engine knows the colours of these by their names (finishColour in
+/// plan/mesh.cpp); any other text is as good, and gets a colour if a known word is in it.
+const floorFinishes = [
+  'Vitrified tiles', 'Ceramic tiles', 'Mosaic', 'Marble', 'Granite', 'Kota stone', 'Terrazzo', 'Oak', 'Teak', 'Laminate', //
+  'Vinyl', 'Carpet', 'Cork', 'Concrete', 'Paving', 'Grass',
+];
 
 /// A layer's name, line type and line weight.
 Future<void> layerDialog(BuildContext context, DocumentSession s, int id) async {

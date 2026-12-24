@@ -21,7 +21,7 @@ private const val HANDLED = "io.github.madhurmishra9.aiocad.handled"
 private const val MAX_BYTES = 1L shl 30 // the core refuses larger files anyway
 
 /**
- * Files another app asks AIO-CAD to open ("Open with" on a .aiocad, .dxf or .dwg file). Each is copied
+ * Files another app asks AIO-CAD to open ("Open with" on a .aiocad, .dxf, .dwg or 3D file). Each is copied
  * into the app's cache, as Import… does (KNOWN_GAPS G20); Dart takes the copies through the
  * `opened_files` channel and deletes them once read.
  */
@@ -96,8 +96,8 @@ internal class OpenedFiles(messenger: BinaryMessenger) : PluginRegistry.NewInten
                     }
                 }
                 // A name without a known extension (some apps share "document" or a number):
-                // a zip is an AIO-CAD file, one starting "AC1" or "MC0" a DWG file, anything else
-                // is treated as DXF.
+                // a zip is an AIO-CAD file, one starting "AC1" or "MC0" a DWG file, 3D files go by
+                // the type they were sent with, and anything else is treated as DXF.
                 if (!hasKnownExtension(name)) {
                     val head = ByteArray(3)
                     val n = out.inputStream().use { it.read(head) }
@@ -105,6 +105,11 @@ internal class OpenedFiles(messenger: BinaryMessenger) : PluginRegistry.NewInten
                     val ext = when {
                         magic.startsWith("PK") -> ".aiocad"
                         magic == "AC1" || magic == "MC0" -> ".dwg"
+                        magic == "ISO" -> ".step"
+                        mime == null -> ".dxf"
+                        mime.endsWith("iges") -> ".iges"
+                        mime.contains("stl") || mime.endsWith("sla") -> ".stl"
+                        mime == "model/obj" || mime.endsWith("tgif") -> ".obj"
                         else -> ".dxf"
                     }
                     val renamed = File(dir, name + ext)
@@ -148,7 +153,7 @@ internal class OpenedFiles(messenger: BinaryMessenger) : PluginRegistry.NewInten
     }
 
     private fun hasKnownExtension(name: String): Boolean {
-        val lower = name.lowercase()
-        return lower.endsWith(".aiocad") || lower.endsWith(".dxf") || lower.endsWith(".dwg")
+        val known = setOf("aiocad", "dxf", "dwg", "step", "stp", "iges", "igs", "stl", "obj")
+        return name.substringAfterLast('.', "").lowercase() in known
     }
 }

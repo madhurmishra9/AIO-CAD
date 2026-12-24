@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
+import '../model/workspace.dart';
 import '../ui/dialogs.dart';
+import '../ui/dxf_ui.dart';
 import 'feature_editor.dart' show FeatureKind;
 import 'feature_ui.dart' show featureIcon;
 import 'part_controller.dart';
@@ -16,13 +18,14 @@ IconData stepIcon(String type) => switch (type) {
   _ => featureIcon(FeatureKind.values.byName(type)),
 };
 
-enum _Action { edit, rename, suppress, rollTo, delete }
+enum _Action { edit, rename, dxf, suppress, rollTo, delete }
 
 class PartTree extends StatefulWidget {
-  const PartTree({super.key, required this.session, required this.part, this.onEdit});
+  const PartTree({super.key, required this.session, required this.part, required this.workspace, this.onEdit});
 
   final DocumentSession session;
   final PartController part;
+  final Workspace workspace;
 
   /// Called when something is opened for editing in the view (a sheet over it closes).
   final VoidCallback? onEdit;
@@ -83,6 +86,8 @@ class _PartTreeState extends State<PartTree> {
       case _Action.rename:
         final text = await askText(context, title: l.rename, initial: name, action: l.rename);
         if (text != null && text != name && _doc.exists(step)) _try(() => _s.rename(l.opRename, step, text));
+      case _Action.dxf:
+        await exportSketchDxf(context, widget.workspace, _s, step);
       case _Action.suppress:
         final off = !_doc.getBool(step, 'suppressed');
         _try(() => _s.edit(off ? l.opSuppress(name) : l.opUnsuppress(name), () => _doc.setBool(step, 'suppressed', off)));
@@ -243,6 +248,7 @@ class _PartTreeState extends State<PartTree> {
             itemBuilder: (_) => [
               if (!off) _item(_Action.edit, type == 'sketch' ? l.editSketch : l.editFeature),
               _item(_Action.rename, l.rename),
+              if (type == 'sketch') _item(_Action.dxf, l.exportSketchDxf),
               _item(_Action.suppress, suppressed ? l.unsuppress : l.suppress),
               _item(_Action.rollTo, l.rollBackBefore),
               _item(_Action.delete, l.delete),

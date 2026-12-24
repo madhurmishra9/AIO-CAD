@@ -2142,6 +2142,78 @@ abstract class AppLocalizations {
   /// **'Dimension style…'**
   String get dimStyleMenu;
 
+  /// No description provided for @purgeMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear out unused items…'**
+  String get purgeMenu;
+
+  /// No description provided for @purgeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear out unused items'**
+  String get purgeTitle;
+
+  /// No description provided for @purgeExplanation.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing in this document uses these. Removing them makes lists and files shorter; undo brings them back.'**
+  String get purgeExplanation;
+
+  /// No description provided for @purgeNothing.
+  ///
+  /// In en, this message translates to:
+  /// **'Everything in this document is used'**
+  String get purgeNothing;
+
+  /// No description provided for @purgeLayers.
+  ///
+  /// In en, this message translates to:
+  /// **'Layers'**
+  String get purgeLayers;
+
+  /// No description provided for @purgeBlocks.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocks'**
+  String get purgeBlocks;
+
+  /// No description provided for @purgeDimStyles.
+  ///
+  /// In en, this message translates to:
+  /// **'Dimension styles'**
+  String get purgeDimStyles;
+
+  /// No description provided for @purgeFonts.
+  ///
+  /// In en, this message translates to:
+  /// **'Fonts'**
+  String get purgeFonts;
+
+  /// No description provided for @purgeRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{Remove} other{Remove {count}}}'**
+  String purgeRemove(int count);
+
+  /// No description provided for @purged.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item removed} other{{count} items removed}}'**
+  String purged(int count);
+
+  /// No description provided for @purgedSome.
+  ///
+  /// In en, this message translates to:
+  /// **'{gone, plural, =1{1 item removed} other{{gone} items removed}}; {left, plural, =1{1 stays, as a block you kept uses it} other{{left} stay, as blocks you kept use them}}'**
+  String purgedSome(int gone, int left);
+
+  /// No description provided for @opPurge.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear out unused items'**
+  String get opPurge;
+
   /// No description provided for @dimStyle.
   ///
   /// In en, this message translates to:
@@ -3306,6 +3378,12 @@ abstract class AppLocalizations {
   /// **'Floor finish'**
   String get propFinish;
 
+  /// No description provided for @finishChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a finish'**
+  String get finishChoose;
+
   /// No description provided for @propSize.
   ///
   /// In en, this message translates to:
@@ -3377,6 +3455,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stick or WASD to move · drag to look · Esc to stop'**
   String get previewWalkHint;
+
+  /// No description provided for @previewByLayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Colours of the layers'**
+  String get previewByLayer;
+
+  /// No description provided for @previewByMaterial.
+  ///
+  /// In en, this message translates to:
+  /// **'Colours of the materials'**
+  String get previewByMaterial;
 
   /// No description provided for @previewClose.
   ///
@@ -5201,6 +5291,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stop suppressing'**
   String get unsuppress;
+
+  /// No description provided for @exportSketchDxf.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as DXF…'**
+  String get exportSketchDxf;
+
+  /// No description provided for @sketchDxfExported.
+  ///
+  /// In en, this message translates to:
+  /// **'Exported as DXF, without construction lines and dimensions'**
+  String get sketchDxfExported;
 
   /// No description provided for @rollBackBefore.
   ///

@@ -117,8 +117,8 @@ constexpr int kMinLevel = -14, kMaxLevel = 10;  // tolerance 2^level mm
 constexpr uint64_t kSelectionKey = UINT64_MAX - 1, kHoverKey = UINT64_MAX - 2, kPaperKey = UINT64_MAX - 3;
 // The item with what is on the floor below, faintly: not an entity.
 constexpr doc::EntityId kFloorBelow = UINT64_MAX - 10;
-// The plan's 3D preview: one viewport item per surface (walls, glass, ...), after the entities' ids.
-constexpr uint64_t kPlanItemKey = UINT64_MAX - 100;
+// The plan's 3D preview: one viewport item per surface (walls, glass, ...) and colour, after the entities' ids.
+constexpr uint64_t kPlanItemKey = uint64_t(1) << 61;
 // Highlights in 3D.
 // The faces a section cut are items of their own, in another colour: this and the body's id.
 constexpr uint64_t kCutKey = uint64_t(1) << 62;
@@ -179,6 +179,8 @@ struct DocumentView::State {
   doc::EntityId sheet = 0, syncedSheet = 0;  // the same for sheets; never both
   doc::EntityId assembly = 0, shownAssembly = 0, framedAssembly = 0;  // the one 3D shows, by the last sync
   doc::EntityId floor = 0, syncedFloor = 0;  // the level the drawing shows; 0: the ground floor
+  bool byLayer = false, syncedByLayer = false;  // the plan in 3D is in the colours of its layers
+  size_t planItems = 0;                         // of the plan in 3D
   bool upTo = false, syncedUpTo = false;     // 3D leaves out the floors above it
   uint64_t syncedRevision = UINT64_MAX;  // revision the last sync read
   bool syncQueued = false;
@@ -199,7 +201,7 @@ struct DocumentView::State {
   struct Built {
     plan::FloorPtr floor;
     std::vector<plan::Furniture> furniture;
-    plan::Hidden hidden;  // layers that weren't shown
+    plan::Look look;
     std::shared_ptr<const plan::Model3D> model;
   };
   std::vector<Built> built;           // sync only: the floors as they are in 3D
@@ -270,7 +272,7 @@ struct DocumentView::State {
   };
 
   // Sync thread: reads the changes since the last 2D sync and draws what they affect.
-  static Update2D prepare2d(State& s, uint64_t revision, doc::EntityId space, bool upTo, const sheet::PartViewsPtr& parts) {
+  static Update2D prepare2d(State& s, uint64_t revision, doc::EntityId space, bool upTo, bool byLayer, const sheet::PartViewsPtr& parts) {
     Update2D u;
     const int level = std::clamp(s.wantedLevel.load(), kMinLevel, kMaxLevel);
     const bool regen = s.drawnLevel != INT_MIN && (level < s.drawnLevel || level > s.drawnLevel + 2);
@@ -440,8 +442,9 @@ struct DocumentView::State {
     }
     if (!page) s.sheetItems.clear();
     // The plan: rebuilt whole when any plan object, layer or setting changes (7 ms for 200 walls).
-    if (replan || redrawAll || regen || furnish || rehide || upTo != s.syncedUpTo) {
+    if (replan || redrawAll || regen || furnish || rehide || upTo != s.syncedUpTo || byLayer != s.syncedByLayer) {
       s.syncedUpTo = upTo;
+      s.syncedByLayer = byLayer;
       std::vector<doc::Entity> objects;
       s.scene2d.forEach([&](const doc::Entity& e) {
         if (plan::isPlanInput(e.type)) objects.push_back(e);
@@ -452,17 +455,16 @@ struct DocumentView::State {
       const plan::FloorPtr shownFloor = plan::floorAt(floors, onFloor ? space : 0);
       // In 3D: each floor at its height. One that didn't change is only copied.
       std::vector<State::Built> now;
-      plan::Hidden hidden;
-      for (const auto& [id, layer] : u.layers) {
-        if (!layer.visible) hidden.insert(id);
-      }
+      std::vector<const doc::Entity*> all;
+      s.scene2d.forEach([&](const doc::Entity& e) { all.push_back(&e); });
+      const plan::Look look = plan::lookOf(all, byLayer);
       u.model.emplace();
       for (const plan::FloorPtr& f : floors) {
-        State::Built b{f, plan::furnitureOf(s.scene2d, f->in.floor), hidden, nullptr};
+        State::Built b{f, plan::furnitureOf(s.scene2d, f->in.floor), look, nullptr};
         for (const State::Built& was : s.built) {
-          if (was.floor == f && was.furniture == b.furniture && was.hidden == hidden) b.model = was.model;
+          if (was.floor == f && was.furniture == b.furniture && was.look == look) b.model = was.model;
         }
-        if (!b.model) b.model = std::make_shared<plan::Model3D>(plan::model3d(*f, b.furniture, hidden));
+        if (!b.model) b.model = std::make_shared<plan::Model3D>(plan::model3d(*f, b.furniture, look));
         if (!upTo || f->storey.floor <= shownFloor->storey.floor) plan::append(*u.model, *b.model, f->storey.floor);
         now.push_back(std::move(b));
       }
@@ -766,13 +768,14 @@ struct DocumentView::State {
         if (auto e = s->doc->get(id)) layers.emplace(id, std::move(*e));
       }
       doc::EntityId sketch = 0, sheet = 0, floor = 0;
-      bool upTo = false;
+      bool upTo = false, byLayer = false;
       {
         std::lock_guard lock(s->mutex);
         sketch = s->sketch;
         sheet = s->sheet;
         floor = s->floor;
         upTo = s->upTo;
+        byLayer = s->byLayer;
       }
       const part::PartPtr parts = s->parts->state();
       std::vector<std::pair<doc::Entity, part::BodyMeshPtr>> solids;  // and sketches
@@ -805,7 +808,7 @@ struct DocumentView::State {
           plane->y[k] = a.YDirection().Coord(k + 1);
         }
       }
-      Update2D update = prepare2d(*s, revision, sheet ? sheet : sketch ? sketch : floor, upTo, parts->views);
+      Update2D update = prepare2d(*s, revision, sheet ? sheet : sketch ? sketch : floor, upTo, byLayer, parts->views);
 
       std::unique_lock lock(s->mutex);
       if (!s->viewport) return;
@@ -913,22 +916,20 @@ struct DocumentView::State {
     if (s.viewport) s.viewport->setWalkCamera(s.walk.x, s.walk.y, s.walk.z, s.walk.yaw, s.walk.pitch);
   }
 
-  // Under the lock: the plan's 3D preview, one item per surface.
+  // Under the lock: the plan's 3D preview, one item per surface and colour.
   static void show3d(State& s, plan::Model3D&& model) {
-    for (int k = 0; k < plan::kSurfaceCount; ++k) {
-      const uint64_t key = kPlanItemKey + uint64_t(k);
-      geom::Mesh& m = model.parts[k];
-      if (m.indices.empty()) {
-        s.viewport->removeItem(key);
-        continue;
-      }
-      const uint32_t rgba = plan::surfaceColour(plan::Surface(k));
+    size_t shown = 0;
+    for (auto& [part, m] : model.parts) {
+      const uint64_t key = kPlanItemKey + shown++;
+      const uint32_t rgba = plan::colourOf(part);
       ItemStyle style;
       for (int c = 0; c < 3; ++c) style.rgb[c] = float((rgba >> (24 - 8 * c)) & 0xFF) / 255.0f;
       style.alpha = float(rgba & 0xFF) / 255.0f;
-      if (plan::Surface(k) == plan::Surface::Glass) m.edgePositions.clear();  // panes without outlines
+      if (part.first == plan::Surface::Glass) m.edgePositions.clear();  // panes without outlines
       s.viewport->setItem(key, std::move(m), style);
     }
+    for (size_t k = shown; k < s.planItems; ++k) s.viewport->removeItem(kPlanItemKey + k);
+    s.planItems = shown;
   }
 
   // Under the lock.
@@ -1073,7 +1074,7 @@ bool DocumentView::waitIdle(std::chrono::milliseconds timeout) {
   return state_->idle.wait_until(lock, until, [this] {
     return !state_->viewport || (!state_->busy() && state_->syncedRevision == state_->doc->revision() &&
                                  state_->syncedSketch == state_->sketch && state_->syncedSheet == state_->sheet &&
-                                 state_->syncedFloor == state_->floor && state_->syncedUpTo == state_->upTo &&
+                                 state_->syncedFloor == state_->floor && state_->syncedUpTo == state_->upTo && state_->syncedByLayer == state_->byLayer &&
                                  state_->shownParts == state_->parts->state());
   });
 }
@@ -1118,6 +1119,15 @@ void DocumentView::setFloor(doc::EntityId level, bool upTo) {
     if (state_->floor == level && state_->upTo == upTo) return;
     state_->floor = level;
     state_->upTo = upTo;
+  }
+  State::requestSync(state_);
+}
+
+void DocumentView::setPlanByLayer(bool on) {
+  {
+    std::lock_guard lock(state_->mutex);
+    if (state_->byLayer == on) return;
+    state_->byLayer = on;
   }
   State::requestSync(state_);
 }

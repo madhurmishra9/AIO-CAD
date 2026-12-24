@@ -355,16 +355,23 @@ class Workspace extends ChangeNotifier {
 
   /// "Export as DXF": the core writes a temporary file, the platform dialog saves its bytes.
   /// Null if the user cancelled the dialog.
-  Future<DxfReport?> exportDxf(DocumentSession s, String version, String savingLabel) async {
+  /// [drawing]: this instead of the session's document, called [title].
+  Future<DxfReport?> exportDxf(
+    DocumentSession s,
+    String version,
+    String savingLabel, {
+    AiocadDocument? drawing,
+    String? title,
+  }) async {
     final dir = await Directory.systemTemp.createTemp('aiocad_dxf');
     try {
       final tmp = p.join(dir.path, 'export.dxf');
       final report = await presentJob(
-        s.document.exportDxf(tmp, version: version, title: s.title, pictures: services.dialogs.exportsBeside),
+        (drawing ?? s.document).exportDxf(tmp, version: version, title: title ?? s.title, pictures: services.dialogs.exportsBeside),
         savingLabel,
       );
       final saved = await services.dialogs.exportFile(
-        withExtension(s.title, dxfExtension),
+        withExtension(title ?? s.title, dxfExtension),
         await File(tmp).readAsBytes(),
         beside: {
           await for (final f in dir.list())

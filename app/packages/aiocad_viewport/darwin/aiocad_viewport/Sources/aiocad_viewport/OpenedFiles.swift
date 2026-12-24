@@ -47,7 +47,8 @@ final class OpenedFiles: NSObject {
   }
 
   private static func accepts(_ url: URL) -> Bool {
-    url.isFileURL && ["aiocad", "dxf"].contains(url.pathExtension.lowercased())
+    let known = ["aiocad", "dxf", "dwg", "step", "stp", "iges", "igs", "stl", "obj"]  // as in Info.plist
+    return url.isFileURL && known.contains(url.pathExtension.lowercased())
   }
 
   private func add(_ entry: [String: Any]) {

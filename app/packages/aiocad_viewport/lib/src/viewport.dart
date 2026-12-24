@@ -102,6 +102,7 @@ class AiocadViewportController extends ChangeNotifier {
       if (!_grid) core.check(core.raw.ac_viewport_set_grid(_vp, 0));
       if (_dimmed) core.check(core.raw.ac_viewport_set_dimmed(_vp, 1));
       if (_mode2d) core.check(core.raw.ac_viewport_set_mode_2d(_vp, 1));
+      if (_planByLayer) _applyPlanColours();
       if (_document != null) _applyDocument();
       if (_mode2d) _followView();
       // Layout may have changed while the platform was creating the surface.
@@ -221,6 +222,22 @@ class AiocadViewportController extends ChangeNotifier {
     if (_vp == nullptr || _document == null) return;
     AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_floor(_vp, _floor, _upToFloor ? 1 : 0));
     if (_mode2d) _followView();
+  }
+
+  bool _planByLayer = false;
+
+  /// 3D shows plans in the colours of their layers, not of their materials.
+  bool get planByLayer => _planByLayer;
+  set planByLayer(bool on) {
+    if (on == _planByLayer) return;
+    _planByLayer = on;
+    _applyPlanColours();
+    notifyListeners();
+  }
+
+  void _applyPlanColours() {
+    if (_vp == nullptr) return;
+    AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_plan_by_layer(_vp, _planByLayer ? 1 : 0));
   }
 
   void _applySheet() {

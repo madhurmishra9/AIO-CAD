@@ -191,6 +191,26 @@ class AiocadDocument implements Finalizable {
     });
   }
 
+  /// [sketch] as a new document: what is on it, without construction lines, dimensions and constraints.
+  AiocadDocument sketchAsDrawing(int sketch) => using((arena) {
+        final out = arena<Pointer<ac_document>>();
+        _core.check(_core.raw.ac_sketch_as_drawing(_p, sketch, out));
+        return AiocadDocument._(_core, out.value);
+      });
+
+  /// Layers, blocks, dimension styles and fonts that nothing uses.
+  List<int> get unused => _ids((out, capacity, count) => _raw.ac_document_unused(_p, out, capacity, count));
+
+  /// Removes those of [ids] that are unused, blocks with what is in them. How many went.
+  int purge(List<int> ids) => using((arena) {
+        final list = arena<Uint64>(ids.length + 1), n = arena<Size>();
+        for (var i = 0; i < ids.length; i++) {
+          list[i] = ids[i];
+        }
+        _core.check(_raw.ac_edit_purge(_p, list, ids.length, n));
+        return n.value;
+      });
+
   /// Inside an edit: makes [block] (0: a new one called [name]) show what [from], read from the file
   /// [path], draws; [stamp] is the file's [AiocadCore.checksum]. The block.
   int link(int block, String name, String path, String stamp, AiocadDocument from) => using((arena) {

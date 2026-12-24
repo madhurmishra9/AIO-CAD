@@ -183,6 +183,63 @@ TEST(Floors, OnlyWhatChangedIsBuiltAgain) {
   EXPECT_EQ(then[2], now[2]);
 }
 
+// Colours in 3D: a wall's own, a floor's finish, and those of layers.
+TEST(Floors, ColoursInThreeDimensions) {
+  Building b;
+  const auto walls = b.box(8000, 6000);
+  const EntityId inner = b.add("wall", {{"start", Point{4000, 0}}, {"end", Point{4000, 6000}}, {"height", 0.0}});
+  const EntityId green = b.d.create("layer", "Green");
+  b.d.set(green, "colour", doc::Colour{0x20A040FF});
+  b.d.set(walls[0], "colour", doc::Colour{0xCC2020FF});
+  b.d.set(walls[1], "layer", Ref{green});
+  b.add("opening", {{"wall", Ref{walls[1]}}, {"offset", 1000.0}, {"kind", std::string("window")}});
+  b.add("room", {{"label", Point{2000, 3000}}, {"finish", std::string("Oak parquet")}});
+  b.add("room", {{"label", Point{6000, 3000}}, {"finish", std::string("As it was")}});
+  const auto f = b.floors();
+  const auto entities = b.d.snapshot();
+  std::vector<const Entity*> all;
+  for (const Entity& e : entities) all.push_back(&e);
+
+  const Model3D plain = model3d(*f[0], {}), own = model3d(*f[0], {}, lookOf(all)), layers = model3d(*f[0], {}, lookOf(all, true));
+  const auto volume = [&](const Model3D& m, Surface s, uint32_t rgba) {
+    const auto it = m.parts.find({s, rgba});
+    return it == m.parts.end() ? 0.0 : volumeOf(it->second);
+  };
+  const auto wallsOf = [&](const Model3D& m) {
+    double v = 0;
+    for (const auto& [key, mesh] : m.parts) v += key.first == Surface::Wall ? volumeOf(mesh) : 0;
+    return v;
+  };
+  EXPECT_EQ(plain.parts.count({Surface::Finish, finishColour("oak")}), 0u);
+  // The red wall is a mesh of its own; the inner wall and the window stay as they are.
+  EXPECT_NEAR(volume(own, Surface::Wall, 0xCC2020FF), 8000.0 * 230 * 3000, 230.0 * 230 * 3000);
+  EXPECT_NEAR(wallsOf(own), wallsOf(plain), 10);
+  EXPECT_EQ(own.parts.count({Surface::Wall, 0x20A040FF}), 0u);
+  // The oak floor lies on the slab between the walls; an unknown finish has no colour.
+  const uint32_t oak = finishColour("oak");
+  ASSERT_NE(oak, 0u);
+  ASSERT_EQ(own.parts.count({Surface::Finish, oak}), 1u);
+  const geom::Mesh& floor = own.parts.at({Surface::Finish, oak});
+  EXPECT_NEAR(volumeOf(floor) / floor.boundsMax[2], (4000.0 - 230) * (6000 - 230), 10);
+  EXPECT_EQ(std::count_if(own.parts.begin(), own.parts.end(), [](const auto& p) { return p.first.first == Surface::Finish; }), 1);
+  // By layer: the red wall keeps its own; the next is green with its window's frame in the usual layer's colour.
+  EXPECT_GT(volume(layers, Surface::Wall, 0xCC2020FF), 0);
+  EXPECT_NEAR(volume(layers, Surface::Wall, 0x20A040FF), 6000.0 * 230 * 3000 - 900.0 * 230 * 2100, 2 * 230.0 * 230 * 3000);
+  EXPECT_NEAR(wallsOf(layers), wallsOf(plain), 10);
+  EXPECT_TRUE(layers[Surface::Wall].positions.empty());
+  EXPECT_FALSE(layers[Surface::Glass].positions.empty());
+  EXPECT_EQ(layers.parts.count({Surface::Finish, oak}), 0u);
+  EXPECT_TRUE(b.d.get(inner).has_value());
+}
+
+TEST(Floors, FinishesByName) {
+  EXPECT_EQ(finishColour(""), 0u);
+  EXPECT_EQ(finishColour("Rust"), 0u);
+  EXPECT_EQ(finishColour("VITRIFIED TILES 600x600"), finishColour("vitrified"));
+  EXPECT_NE(finishColour("Vitrified"), finishColour("Tiles"));
+  EXPECT_EQ(finishColour("dark walnut wood"), finishColour("Walnut"));
+}
+
 TEST(Floors, InThreeDimensions) {
   Building b;
   b.box(8000, 6000);
@@ -208,7 +265,7 @@ TEST(Floors, HiddenLayersInThreeDimensions) {
   b.add("roof", {{"layer", doc::Ref{attic}}});
   b.add("opening", {{"wall", doc::Ref{wall}}, {"offset", 3000.0}, {"layer", doc::Ref{doors}}});
   const auto f = b.floors();
-  const Model3D all = model3d(*f[0], {}), open = model3d(*f[0], {}, {attic}), noDoor = model3d(*f[0], {}, {doors});
+  const Model3D all = model3d(*f[0], {}), open = model3d(*f[0], {}, {{attic}, {}}), noDoor = model3d(*f[0], {}, {{doors}, {}});
   EXPECT_FALSE(all[Surface::Roof].positions.empty());
   EXPECT_FALSE(all[Surface::Door].positions.empty());
   // Without its roof one looks into the house: the walls end at the ceiling again.
@@ -218,7 +275,7 @@ TEST(Floors, HiddenLayersInThreeDimensions) {
   EXPECT_TRUE(noDoor[Surface::Door].positions.empty());
   EXPECT_NEAR(volumeOf(noDoor[Surface::Wall]), volumeOf(all[Surface::Wall]), 1);
   const EntityId base = f[0]->in.walls[0].layer;
-  EXPECT_TRUE(model3d(*f[0], {}, {base, attic})[Surface::Wall].positions.empty());
+  EXPECT_TRUE(model3d(*f[0], {}, {{base, attic}, {}})[Surface::Wall].positions.empty());
 }
 
 TEST(Floors, StepsInThreeDimensions) {

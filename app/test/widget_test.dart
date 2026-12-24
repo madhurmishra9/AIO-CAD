@@ -1622,6 +1622,66 @@ void main() {
     expect(s.document.dimensionText(dim).text, '100');
   }, skip: engineSkip);
 
+  testWidgets('Clear out unused items: what is chosen goes, in one undo step', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!, doc = s.document;
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    Future<void> open() async {
+      await tester.tap(find.byKey(const Key('menu')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('menu-purge')));
+      await settle(tester);
+    }
+
+    await open();
+    expect(find.text('Everything in this document is used'), findsOneWidget);
+    tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).clearSnackBars();
+    late int idle, inBlock, block, style;
+    s.edit('content', () {
+      idle = doc.createEntity('layer', name: 'Idle');
+      inBlock = doc.createEntity('layer', name: 'In the block');
+      block = doc.createEntity('block', name: 'Old');
+      style = doc.createEntity('dim_style', name: 'Small');
+      final line = doc.createEntity('line');
+      doc.setRef(line, 'owner', EntityRef(block));
+      doc.setRef(line, 'layer', EntityRef(inBlock));
+    });
+    await settle(tester);
+    await open();
+    expect(find.text('Remove 4'), findsOneWidget);
+    await tester.tap(find.byKey(Key('purge-$block')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('purge-remove')));
+    await settle(tester);
+    expect(find.textContaining('1 stays, as a block you kept uses it'), findsOneWidget);
+    expect([doc.exists(idle), doc.exists(style), doc.exists(inBlock), doc.exists(block)], [false, false, true, true]);
+    expect(doc.undoLabel, 'Clear out unused items');
+    s.undo();
+    expect(doc.exists(idle), isTrue);
+  }, skip: engineSkip);
+
+  testWidgets('A floor finish from the list', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final room = s.edit('room', () => s.document.createEntity('room', name: 'Study'));
+    s.selection = [room];
+    await settle(tester);
+    await tester.ensureVisible(find.byKey(Key('finishes-$room')));
+    await tester.tap(find.byKey(Key('finishes-$room')));
+    await settle(tester);
+    await tester.tap(find.text('Marble'));
+    await settle(tester);
+    expect(s.document.getString(room, 'finish'), 'Marble');
+    expect(find.widgetWithText(TextField, 'Marble'), findsOneWidget);
+  }, skip: engineSkip);
+
   testWidgets('Group and ungroup', (tester) async {
     final app = await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));
@@ -1889,6 +1949,10 @@ void main() {
     expect(find.byKey(const Key('preview-fit')), findsOneWidget);
     expect(find.text('Orbit'), findsOneWidget);
     expect(find.text('Walk'), findsOneWidget);
+    expect(find.byTooltip('Colours of the layers'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('preview-colours')));
+    await settle(tester);
+    expect(tester.state<PlanPreviewState>(find.byType(PlanPreview)).viewport.planByLayer, isTrue);
     // Without a native viewport (widget tests) walking can't start: Orbit stays selected.
     await tester.tap(find.text('Walk'));
     await settle(tester);

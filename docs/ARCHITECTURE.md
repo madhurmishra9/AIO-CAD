@@ -116,7 +116,7 @@ The Linux core is built with clang + libc++ (Filament's prebuilts require it). T
 ## Plans (M3, ADR-019)
 
 - Plan objects are **semantic**: `wall`, `opening`, `room`, `column`, `plot`, `north_arrow` store what was chosen (a wall from here to there, `wall_ext` thick). `plan::build` derives the geometry after every change: wall outlines with their joins (Clipper2 unions), openings cut into them, enclosed spaces and their areas (carpet, built-up), the schedule. Derived geometry is never saved and never in the undo history.
-- The same derived plan feeds the 2D symbols (`plan/drawing`), the automatic dimensions, the 3D preview meshes (earcut for slabs, `plan/mesh`) and the walk camera's collision (`plan/walk`).
+- The same derived plan feeds the 2D symbols (`plan/drawing`), the automatic dimensions, the 3D preview meshes (earcut for slabs, `plan/mesh`; one mesh for each material and colour) and the walk camera's collision (`plan/walk`).
 - **Plan to Draft** (`plan/to_drawing`) converts plan objects into ordinary drawing entities on `A-…` layers. *Export as drawing*, DXF, DWG and PDF export of a plan, and the plan's thumbnail all go through it, so other programs see lines, hatches, text and dimensions.
 
 ## Buildings (M6b, ADR-023)

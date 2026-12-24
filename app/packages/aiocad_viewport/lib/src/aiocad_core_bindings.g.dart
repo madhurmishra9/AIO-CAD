@@ -2430,6 +2430,37 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Layers, blocks, dimension styles and fonts that nothing uses: min(*out_count, capacity) ids, ascending.
+  int ac_document_unused(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> out_ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_unused(doc, out_ids, capacity, out_count);
+  }
+
+  late final _ac_document_unusedPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_unused');
+  late final _ac_document_unused = _ac_document_unusedPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// Write the result solved last into the document's open transaction. *out_changed (may be NULL):
   /// how many entities changed. AC_ERR_STATE if the document has changed since ac_drag_begin.
   int ac_drag_apply(
@@ -2973,6 +3004,38 @@ class AiocadCoreBindings {
   late final _ac_edit_plan_dimension = _ac_edit_plan_dimensionPtr
       .asFunction<
         int Function(ffi.Pointer<ac_document>, int, int, double, int)
+      >();
+
+  /// Remove those of them that are unused, blocks with what is in them. *out_count: how many went. What an
+  /// unused block needs stays if the block does.
+  int ac_edit_purge(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_edit_purge(doc, ids, count, out_count);
+  }
+
+  late final _ac_edit_purgePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_edit_purge');
+  late final _ac_edit_purge = _ac_edit_purgePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
       >();
 
   /// Join the neighbours of a vertex with a straight segment.
@@ -5567,6 +5630,35 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Double>)
       >();
 
+  /// A sketch as a new document, e.g. to export its outline as DXF: what is on it in its own coordinates,
+  /// without construction lines, dimensions and constraints. Fails if nothing is left. [any thread]
+  int ac_sketch_as_drawing(
+    ffi.Pointer<ac_document> doc,
+    int sketch,
+    ffi.Pointer<ffi.Pointer<ac_document>> out,
+  ) {
+    return _ac_sketch_as_drawing(doc, sketch, out);
+  }
+
+  late final _ac_sketch_as_drawingPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Pointer<ac_document>>,
+          )
+        >
+      >('ac_sketch_as_drawing');
+  late final _ac_sketch_as_drawing = _ac_sketch_as_drawingPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Pointer<ac_document>>,
+        )
+      >();
+
   /// Engine version string, e.g. "0.0.1". Static storage. [any thread]
   ffi.Pointer<ffi.Char> ac_version() {
     return _ac_version();
@@ -6249,6 +6341,22 @@ class AiocadCoreBindings {
       >('ac_viewport_set_pixel_ratio');
   late final _ac_viewport_set_pixel_ratio = _ac_viewport_set_pixel_ratioPtr
       .asFunction<int Function(ffi.Pointer<ac_viewport>, double)>();
+
+  /// on != 0: the plan in 3D has each object in the colour it is drawn in, which is its layer's if it
+  /// has none itself. 0: in the colours of what things are made of; those with a colour of their own have
+  /// that, and a room's floor that of its finish.
+  int ac_viewport_set_plan_by_layer(ffi.Pointer<ac_viewport> vp, int on) {
+    return _ac_viewport_set_plan_by_layer(vp, on);
+  }
+
+  late final _ac_viewport_set_plan_by_layerPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Int32)
+        >
+      >('ac_viewport_set_plan_by_layer');
+  late final _ac_viewport_set_plan_by_layer = _ac_viewport_set_plan_by_layerPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>, int)>();
 
   /// Highlight entities as selected (replaces the previous selection; count 0 clears).
   int ac_viewport_set_selection(

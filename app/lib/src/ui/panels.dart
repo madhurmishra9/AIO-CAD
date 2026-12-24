@@ -70,7 +70,7 @@ class SidePanels extends StatelessWidget {
                 else PropertiesPanel(session: session, part: part),
                 if (drafting) DraftObjectsPanel(session: session)
                 else if (session.assembly != 0) AssemblyTree(session: session, part: part, workspace: workspace)
-                else PartTree(session: session, part: part),
+                else PartTree(session: session, part: part, workspace: workspace),
                 LayersPanel(session: session),
                 VariablesPanel(session: session),
                 if (planning) RoomSchedulePanel(session: session),

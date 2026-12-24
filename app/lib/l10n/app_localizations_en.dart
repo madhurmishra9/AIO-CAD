@@ -1137,6 +1137,68 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dimStyleMenu => 'Dimension style…';
 
   @override
+  String get purgeMenu => 'Clear out unused items…';
+
+  @override
+  String get purgeTitle => 'Clear out unused items';
+
+  @override
+  String get purgeExplanation =>
+      'Nothing in this document uses these. Removing them makes lists and files shorter; undo brings them back.';
+
+  @override
+  String get purgeNothing => 'Everything in this document is used';
+
+  @override
+  String get purgeLayers => 'Layers';
+
+  @override
+  String get purgeBlocks => 'Blocks';
+
+  @override
+  String get purgeDimStyles => 'Dimension styles';
+
+  @override
+  String get purgeFonts => 'Fonts';
+
+  @override
+  String purgeRemove(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Remove $count', zero: 'Remove');
+    return '$_temp0';
+  }
+
+  @override
+  String purged(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items removed',
+      one: '1 item removed',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String purgedSome(int gone, int left) {
+    String _temp0 = intl.Intl.pluralLogic(
+      gone,
+      locale: localeName,
+      other: '$gone items removed',
+      one: '1 item removed',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      left,
+      locale: localeName,
+      other: '$left stay, as blocks you kept use them',
+      one: '1 stays, as a block you kept uses it',
+    );
+    return '$_temp0; $_temp1';
+  }
+
+  @override
+  String get opPurge => 'Clear out unused items';
+
+  @override
   String get dimStyle => 'Dimension style';
 
   @override
@@ -1791,6 +1853,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get propFinish => 'Floor finish';
 
   @override
+  String get finishChoose => 'Choose a finish';
+
+  @override
   String get propSize => 'Size';
 
   @override
@@ -1826,6 +1891,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get previewWalkHint => 'Stick or WASD to move · drag to look · Esc to stop';
+
+  @override
+  String get previewByLayer => 'Colours of the layers';
+
+  @override
+  String get previewByMaterial => 'Colours of the materials';
 
   @override
   String get previewClose => 'Back to the plan';
@@ -2839,6 +2910,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get unsuppress => 'Stop suppressing';
+
+  @override
+  String get exportSketchDxf => 'Export as DXF…';
+
+  @override
+  String get sketchDxfExported => 'Exported as DXF, without construction lines and dimensions';
 
   @override
   String get rollBackBefore => 'Roll back to before this';

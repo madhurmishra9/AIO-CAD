@@ -151,7 +151,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       must(std::fabs(sum - eaves) <= 1e-4 * eaves + 100);
     }
     const plan::Model3D m = plan::model3d(*f, {});
-    for (const auto& mesh : m.parts) {
+    for (const auto& [key, mesh] : m.parts) {
       must(mesh.indices.size() % 3 == 0 && mesh.positions.size() == mesh.normals.size());
       for (float v : mesh.positions) must(std::isfinite(v));
       for (float v : mesh.normals) must(std::isfinite(v));

@@ -76,7 +76,7 @@ add_library(aiocad_document STATIC
   src/document/document.cpp
   src/document/geometry.cpp src/document/anchors.cpp src/document/edit.cpp
   src/document/measure.cpp src/document/constraints.cpp src/document/attachments.cpp
-  src/document/rule_state.cpp src/document/suggest.cpp src/document/shapes.cpp src/document/sheets.cpp src/document/building.cpp src/document/features.cpp src/document/floors.cpp src/document/steps.cpp src/document/box.cpp src/document/drag.cpp src/document/infer.cpp src/document/hatching.cpp
+  src/document/rule_state.cpp src/document/suggest.cpp src/document/unused.cpp src/document/sketch_drawing.cpp src/document/shapes.cpp src/document/sheets.cpp src/document/building.cpp src/document/features.cpp src/document/floors.cpp src/document/steps.cpp src/document/box.cpp src/document/drag.cpp src/document/infer.cpp src/document/hatching.cpp
 )
 # Pictures (M6b) through stb_image: the only code that sees it.
 add_library(aiocad_media STATIC src/media/picture.cpp)

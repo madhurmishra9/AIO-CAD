@@ -780,6 +780,32 @@ TEST_F(RenderDraft, PlanIn3D) {
   const int without = glassWhen(0), with = glassWhen(1);
   EXPECT_GT(with, 200);
   EXPECT_LT(without, with / 2);
+  // A wall painted green, and all in the colour of their layer.
+  const auto count = [&](const char* name, auto&& is) {
+    EXPECT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
+    frame(name);
+    int n = 0;
+    for (uint32_t y = 0; y < H; ++y) {
+      for (uint32_t x = 0; x < W; ++x) n += is(at2(x, y));
+    }
+    return n;
+  };
+  const auto greenish = [](Rgb c) { return c.g > c.r + 40 && c.g > c.b + 20; };
+  const auto reddish = [](Rgb c) { return c.r > c.g + 60 && c.r > c.b + 60; };
+  EXPECT_EQ(count("plan_3d_shown", greenish), 0);
+  ASSERT_EQ(ac_document_begin(doc, "paint"), AC_OK);
+  ASSERT_EQ(ac_document_set_colour(doc, south, "colour", 0x209050FF), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_set_colour(doc, layer, "colour", 0xD03020FF), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_set_ref(doc, west, "layer", layer), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  EXPECT_GT(count("plan_3d_painted", greenish), 1000);
+  EXPECT_EQ(count("plan_3d_painted", reddish), 0);
+  ASSERT_EQ(ac_viewport_set_plan_by_layer(vp, 1), AC_OK);
+  EXPECT_GT(count("plan_3d_by_layer", reddish), 500);
+  EXPECT_GT(count("plan_3d_by_layer", greenish), 1000);
+  ASSERT_EQ(ac_viewport_set_plan_by_layer(vp, 0), AC_OK);
+  EXPECT_EQ(count("plan_3d_painted", reddish), 0);
+  ASSERT_EQ(ac_document_undo(doc), AC_OK);
   // Walking: from the middle of the room, facing +y (the north wall), into it, and turning
   // to face the window.
   ac_walk w{};

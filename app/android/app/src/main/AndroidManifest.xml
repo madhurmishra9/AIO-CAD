@@ -24,9 +24,9 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- "Open with" for .aiocad, .dxf and .dwg files (OpenedFiles.kt). Android has no type
-                 for .aiocad, so file managers send it as application/octet-stream; DXF and DWG
-                 have several types in use. -->
+            <!-- "Open with" for .aiocad, .dxf, .dwg and 3D files (OpenedFiles.kt). Android has no type
+                 for .aiocad, so file managers send it as application/octet-stream; the
+                 others have several types in use. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
@@ -42,6 +42,18 @@
                 <data android:mimeType="application/x-acad"/>
                 <data android:mimeType="application/dwg"/>
                 <data android:mimeType="application/x-dwg"/>
+                <data android:mimeType="model/step"/>
+                <data android:mimeType="application/step"/>
+                <data android:mimeType="application/x-step"/>
+                <data android:mimeType="model/iges"/>
+                <data android:mimeType="application/iges"/>
+                <data android:mimeType="model/stl"/>
+                <data android:mimeType="application/sla"/>
+                <data android:mimeType="application/vnd.ms-pki.stl"/>
+                <data android:mimeType="model/x.stl-binary"/>
+                <data android:mimeType="model/x.stl-ascii"/>
+                <data android:mimeType="model/obj"/>
+                <data android:mimeType="application/x-tgif"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

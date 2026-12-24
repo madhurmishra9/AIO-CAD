@@ -11,6 +11,7 @@
 #include "capi/handles.h"
 #include "document/building.h"
 #include "document/floors.h"
+#include "document/sketch_drawing.h"
 #include "error.h"
 #include "media/picture.h"
 #include "plan/dimensions.h"
@@ -147,6 +148,17 @@ int32_t ac_plan_as_drawing(ac_document* d, ac_document** out, uint64_t* out_plan
     auto r = new ac_document;
     r->impl = std::move(x.document);
     if (out_plan_objects) *out_plan_objects = x.planObjects;
+    *out = r;
+  });
+}
+
+int32_t ac_sketch_as_drawing(ac_document* d, uint64_t sketch, ac_document** out) {
+  if (!d || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  *out = nullptr;
+  return guarded([&] {
+    auto drawing = aiocad::doc::sketchAsDrawing(*d->impl, sketch);
+    auto r = new ac_document;
+    r->impl = std::move(drawing);
     *out = r;
   });
 }

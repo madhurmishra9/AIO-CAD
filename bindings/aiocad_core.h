@@ -488,6 +488,11 @@ AC_API int32_t ac_edit_fillet_all(ac_document* doc, uint64_t polyline, double ra
  * min(*out_count, capacity) ids of the new entities. */
 AC_API int32_t ac_edit_explode(ac_document* doc, const uint64_t* ids, size_t count, uint64_t* out_ids,
                                size_t capacity, size_t* out_count);
+/** Layers, blocks, dimension styles and fonts that nothing uses: min(*out_count, capacity) ids, ascending. */
+AC_API int32_t ac_document_unused(ac_document* doc, uint64_t* out_ids, size_t capacity, size_t* out_count);
+/** Remove those of them that are unused, blocks with what is in them. *out_count: how many went. What an
+ * unused block needs stays if the block does. */
+AC_API int32_t ac_edit_purge(ac_document* doc, const uint64_t* ids, size_t count, size_t* out_count);
 /** Split the polyline segment nearest the pick there; *out_index is the new vertex. */
 AC_API int32_t ac_edit_insert_vertex(ac_document* doc, uint64_t polyline, double pick_x, double pick_y,
                                      size_t* out_index);
@@ -591,6 +596,9 @@ AC_API int32_t ac_edit_plan_dimension(ac_document* doc, uint64_t floor, int32_t 
  * null) is the number of plan objects converted. [any thread]
  */
 AC_API int32_t ac_plan_as_drawing(ac_document* doc, ac_document** out, uint64_t* out_plan_objects);
+/** A sketch as a new document, e.g. to export its outline as DXF: what is on it in its own coordinates,
+ * without construction lines, dimensions and constraints. Fails if nothing is left. [any thread] */
+AC_API int32_t ac_sketch_as_drawing(ac_document* doc, uint64_t sketch, ac_document** out);
 
 /**
  * Linked drawings (M6b), in the open transaction. ac_plan_link makes `block` (0: a new one called
@@ -993,6 +1001,10 @@ AC_API int32_t ac_viewport_set_sheet(ac_viewport* vp, uint64_t sheet);
 /** The floor (ADR-023) that the 2D view shows when it shows the drawing: a level, or 0 for the ground
  * floor. up_to != 0: the 3D view leaves out the floors above it. A walk starts on it. */
 AC_API int32_t ac_viewport_set_floor(ac_viewport* vp, uint64_t level, int32_t up_to);
+/** on != 0: the plan in 3D has each object in the colour it is drawn in, which is its layer's if it
+ * has none itself. 0: in the colours of what things are made of; those with a colour of their own have
+ * that, and a room's floor that of its finish. */
+AC_API int32_t ac_viewport_set_plan_by_layer(ac_viewport* vp, int32_t on);
 /** The view at a point of the sheet, the smallest where they overlap; *out = 0: none. */
 AC_API int32_t ac_viewport_view_at(ac_viewport* vp, double x, double y, uint64_t* out);
 /** The corner, edge or round face of a part that is drawn nearest to a point of the sheet, within

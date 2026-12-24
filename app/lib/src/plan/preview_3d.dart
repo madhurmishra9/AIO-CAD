@@ -56,7 +56,15 @@ class PlanPreviewState extends State<PlanPreview> with SingleTickerProviderState
     }
   }
 
-  void _showFloor() => viewport.setFloor(widget.session.floor, upTo: widget.session.upToFloor);
+  void _showFloor() {
+    viewport.setFloor(widget.session.floor, upTo: widget.session.upToFloor);
+    viewport.planByLayer = widget.session.planByLayer;
+  }
+
+  void _toggleColours() {
+    widget.session.planByLayer = !widget.session.planByLayer;
+    _showFloor();
+  }
 
   @override
   void dispose() {
@@ -178,6 +186,18 @@ class PlanPreviewState extends State<PlanPreview> with SingleTickerProviderState
               ],
               selected: {walking},
               onSelectionChanged: (v) => setWalking(v.first),
+            ),
+          ),
+          Positioned(
+            left: 12,
+            top: 60,
+            child: IconButton.filledTonal(
+              key: const Key('preview-colours'),
+              isSelected: viewport.planByLayer,
+              tooltip: viewport.planByLayer ? l.previewByMaterial : l.previewByLayer,
+              icon: const Icon(Icons.layers_outlined),
+              selectedIcon: const Icon(Icons.layers),
+              onPressed: _toggleColours,
             ),
           ),
           if (widget.onClose != null)
