@@ -1677,6 +1677,7 @@ static int stbi__getn(stbi__context *s, stbi_uc *buffer, int n)
       }
    }
 
+   if (n == 0) return 1; // AIO-CAD: an empty IDAT chunk comes with a null buffer
    if (s->img_buffer+n <= s->img_buffer_end) {
       memcpy(buffer, s->img_buffer, n);
       s->img_buffer += n;
