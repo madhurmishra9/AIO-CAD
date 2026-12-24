@@ -15,6 +15,7 @@
 #include <system_error>
 #include <type_traits>
 
+#include "document/anchors.h"
 #include "document/geometry.h"
 #include "document/schema.h"
 #include "plan/to_drawing.h"
@@ -1821,9 +1822,18 @@ namespace {
 // Constraints stay behind: the file has the drawing as they left it.
 DxfReport noteRules(const doc::Document& d, DxfReport rep) {
   size_t rules = 0, driving = 0;
+  const auto find = [&](EntityId id) { return d.get(id); };
+  // Sketches aren't written at all, so neither is anything on them.
+  const auto sketched = [&](const std::optional<Entity>& e) {
+    const auto space = e ? find(doc::spaceOf(*e)) : std::nullopt;
+    return space && space->type == "sketch";
+  };
   for (const auto& e : d.snapshot()) {
-    rules += e.type == "constraint";
-    driving += e.type == "dimension" && flag(e, "driving");
+    if (e.type == "constraint") {
+      const auto& on = std::get<doc::Anchors>(e.props.at("anchors"));
+      rules += on.empty() || !sketched(find(on.front().id));
+    }
+    driving += e.type == "dimension" && flag(e, "driving") && !sketched(e);
   }
   if (rules) {
     rep.notes.push_back(dxf::counted(rules, "constraint wasn't", "constraints weren't") +
@@ -1846,7 +1856,13 @@ template <class W>
 DxfReport exportAll(const doc::Document& d, const std::string& path, const std::string& version, const SheetExport& with) {
   std::vector<Entity> all = d.snapshot();
   const size_t count = std::count_if(all.begin(), all.end(), isSheet);
-  if (!count) return noteRules(d, exportWith<W>(d, path, version, {}));
+  if (!count) {
+    DxfReport rep = noteRules(d, exportWith<W>(d, path, version, {}));
+    if (std::any_of(all.begin(), all.end(), [](const Entity& e) { return e.type == "body"; })) {
+      rep.notes.push_back("Parts aren't written: put their views on a sheet, or export them as STEP or STL.");
+    }
+    return rep;
+  }
 
   constexpr bool kDwg = std::is_same_v<W, dwgRW>;
   std::vector<sheet::SheetDrawing> sheets;

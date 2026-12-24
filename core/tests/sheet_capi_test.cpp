@@ -342,6 +342,7 @@ TEST(SheetCApi, ExportsDxfAndPdf) {
   });
   EXPECT_TRUE(dxf["left_out"].empty()) << dxf;
   EXPECT_NE(dxf["notes"].dump().find("1 sheet was written as a layout"), std::string::npos) << dxf;
+  EXPECT_EQ(dxf["notes"].size(), 1u) << dxf;  // nothing of the sketches' constraints
   // 12 lines a view at least, nine dimensions, the circles, the title block.
   EXPECT_GT(dxf["converted"].get<int>(), 60);
   const json pdf = t.exported([&](ac_job** job) {
