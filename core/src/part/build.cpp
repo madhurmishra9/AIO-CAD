@@ -2,11 +2,21 @@
 #include "part/build.h"
 
 #include <algorithm>
+#include <functional>
 #include <set>
 
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
 #include <Standard_Failure.hxx>
 #include <TopoDS.hxx>
+#include <gp_Circ.hxx>
+#include <gp_Cone.hxx>
+#include <gp_Cylinder.hxx>
+#include <gp_Lin.hxx>
+#include <gp_Pln.hxx>
+#include <gp_Torus.hxx>
 
+#include "document/features.h"
 #include "document/geometry.h"
 #include "document/schema.h"
 #include "part/project.h"
@@ -81,6 +91,133 @@ bool sameEntities(const std::map<EntityId, doc::Entity>& a, const std::map<Entit
 }
 
 [[noreturn]] void bad(const std::string& m) { throw Error(ErrorKind::Geometry, m); }
+
+// What a step added to its body or cut from it, for the steps that repeat it.
+struct Tool {
+  SolidPtr solid;
+  Result how;
+};
+
+using SolidOf = std::function<SolidPtr(EntityId)>;
+
+// The one face or edge a property names, on whichever body it is.
+TopoDS_Shape named(const doc::Entity& e, const char* property, const SolidOf& solidOf) {
+  const doc::ShapeRef& r = shapes(e, property).at(0);
+  const SolidPtr s = solidOf(r.of);
+  if (!s) throw Lost{"the body it refers to isn't there yet", property, {0}};
+  return resolve(*s, {r}, property).at(0);
+}
+
+// The outward normal of a flat face, at its plane's origin.
+gp_Ax3 planeOf(const TopoDS_Face& f, const char* need) {
+  const BRepAdaptor_Surface a(f);
+  if (a.GetType() != GeomAbs_Plane) bad(need);
+  gp_Dir n = a.Plane().Axis().Direction();
+  if (!a.Plane().Direct()) n.Reverse();
+  if (f.Orientation() == TopAbs_REVERSED) n.Reverse();
+  return {a.Plane().Location(), n};
+}
+
+// A direction with a place: a base axis, a straight edge, the axis of a round edge or face, or
+// square to a flat face.
+gp_Ax1 axisOf(const doc::Entity& e, const char* axis, const char* shape, const SolidOf& solidOf) {
+  const std::string& a = text(e, axis);
+  if (a != "shape") return {gp_Pnt(0, 0, 0), a == "x" ? gp_Dir(1, 0, 0) : a == "y" ? gp_Dir(0, 1, 0) : gp_Dir(0, 0, 1)};
+  const TopoDS_Shape s = named(e, shape, solidOf);
+  if (s.ShapeType() == TopAbs_EDGE) {
+    const BRepAdaptor_Curve c(TopoDS::Edge(s));
+    if (c.GetType() == GeomAbs_Line) return c.Line().Position();
+    if (c.GetType() == GeomAbs_Circle) return c.Circle().Axis();
+    bad("that edge has no direction: choose a straight or round one");
+  }
+  const TopoDS_Face f = TopoDS::Face(s);
+  const BRepAdaptor_Surface c(f);
+  switch (c.GetType()) {
+    case GeomAbs_Plane: return planeOf(f, "").Axis();
+    case GeomAbs_Cylinder: return c.Cylinder().Axis();
+    case GeomAbs_Cone: return c.Cone().Axis();
+    case GeomAbs_Torus: return c.Torus().Axis();
+    default: bad("that face has no direction: choose a flat or round one");
+  }
+}
+
+// A base plane moved along its normal, or a flat face with its normal into the body.
+gp_Ax3 planeFor(const doc::Entity& e, const char* face, const SolidOf& solidOf) {
+  const std::string& p = text(e, "plane");
+  gp_Ax3 a;
+  if (p == "face") {
+    a = planeOf(TopoDS::Face(named(e, face, solidOf)), "it needs a flat face");
+    a = gp_Ax3(a.Location(), a.Direction().Reversed());
+  } else {
+    a = gp_Ax3(gp_Pnt(0, 0, 0), p == "xy" ? gp_Dir(0, 0, 1) : p == "xz" ? gp_Dir(0, 1, 0) : gp_Dir(1, 0, 0));
+  }
+  a.Translate(gp_Vec(a.Direction()) * number(e, "offset"));
+  return a;
+}
+
+std::vector<Copy> copiesOf(const doc::Entity& e, const SolidOf& solidOf) {
+  std::vector<Copy> out;
+  if (e.type == "mirror") {
+    const gp_Ax3 plane = planeFor(e, "face", solidOf);
+    gp_Trsf t;
+    t.SetMirror(plane.Ax2());
+    return {{t, ""}};
+  }
+  const auto whole = [&](const char* p) { return std::get<int64_t>(e.props.at(p)); };
+  const gp_Ax1 axis = axisOf(e, "axis", "along", solidOf);
+  const int64_t n = whole("count");
+  const double side = flag(e, "reverse") ? -1 : 1;
+  if (text(e, "kind") == "circular") {
+    const double angle = number(e, "angle"), step = angle >= 360 - 1e-9 ? 360.0 / double(n) : angle / double(n - 1);
+    for (int64_t i = 1; i < n; ++i) {
+      gp_Trsf t;
+      t.SetRotation(axis, side * step * double(i) * geom2d::kPi / 180);
+      out.push_back({t, "*" + std::to_string(i + 1)});
+    }
+    return out;
+  }
+  const int64_t m = whole("count2");
+  const gp_Vec one = gp_Vec(axis.Direction()) * (side * number(e, "distance"));
+  gp_Vec other;
+  if (m > 1) {
+    other = gp_Vec(axisOf(e, "axis2", "along2", solidOf).Direction()) * ((flag(e, "reverse2") ? -1 : 1) * number(e, "distance2"));
+    if (n > 1 && gp_Dir(one).IsParallel(gp_Dir(other), 1e-6)) bad("its two directions are the same");
+  }
+  for (int64_t k = 0; k < m; ++k) {
+    for (int64_t i = 0; i < n; ++i) {
+      if (i == 0 && k == 0) continue;
+      gp_Trsf t;
+      t.SetTranslation(one * double(i) + other * double(k));
+      out.push_back({t, "*" + std::to_string(i + 1) + (k ? "." + std::to_string(k + 1) : "")});
+    }
+  }
+  return out;
+}
+
+// Where a sketch's holes go: its points, and the middles of its circles.
+std::vector<HoleAt> holesOf(const SketchState& s) {
+  std::vector<HoleAt> out;
+  for (const auto& [id, e] : s.entities) {
+    if ((e.type != "point" && e.type != "circle") || flag(e, "construction")) continue;
+    const auto p = std::get<doc::Point>(e.props.at(e.type == "point" ? "position" : "centre"));
+    const auto same = [&](const HoleAt& h) { return geom2d::norm(h.at - geom2d::Vec2{p.x, p.y}) < 1e-6; };
+    if (std::none_of(out.begin(), out.end(), same)) out.push_back({std::to_string(id), {p.x, p.y}});
+  }
+  if (out.size() > size_t(doc::kMaxCopies)) bad("the sketch has too many points: at most " + std::to_string(doc::kMaxCopies));
+  return out;
+}
+
+HoleForm formOf(const doc::Entity& e) {
+  HoleForm h;
+  const std::string& kind = text(e, "kind");
+  h.head = kind == "plain" ? HoleForm::Plain : kind == "counterbore" ? HoleForm::Counterbore : HoleForm::Countersink;
+  h.diameter = number(e, "diameter"), h.depth = number(e, "depth"), h.tip = number(e, "tip");
+  h.through = text(e, "extent") == "through", h.reverse = flag(e, "reverse");
+  h.headDiameter = number(e, "head_diameter"), h.headDepth = number(e, "head_depth"), h.headAngle = number(e, "head_angle");
+  return h;
+}
+
+Result resultOf(const std::string& r) { return r == "cut" ? Result::Cut : r == "keep" ? Result::Keep : Result::Add; }
 
 }  // namespace
 
@@ -162,7 +299,7 @@ PartPtr Builder::build(const std::vector<doc::Entity>& entities, Progress* progr
     return out;
   }
   for (const auto& e : entities) {
-    if (sketchIds.contains(ref(e, "owner")) && doc::isCurveType(e.type)) drawn[ref(e, "owner")].emplace(e.id, e);
+    if (sketchIds.contains(ref(e, "owner")) && (doc::isCurveType(e.type) || e.type == "point")) drawn[ref(e, "owner")].emplace(e.id, e);
   }
   std::stable_sort(steps.begin(), steps.end(), [](const auto* a, const auto* b) {
     const double x = number(*a, "order"), y = number(*b, "order");
@@ -170,6 +307,7 @@ PartPtr Builder::build(const std::vector<doc::Entity>& entities, Progress* progr
   });
 
   std::map<EntityId, SketchPtr> ready;
+  std::map<EntityId, std::vector<Tool>> tools;
   bool reached = true;
   for (size_t at = 0; at < steps.size(); ++at) {
     checkCancel(progress);
@@ -234,14 +372,14 @@ PartPtr Builder::build(const std::vector<doc::Entity>& entities, Progress* progr
         continue;
       }
 
-      if (e.type == "extrude" || e.type == "revolve") {
-        const auto it = ready.find(ref(e, "sketch"));
-        if (it == ready.end()) bad("its sketch isn't there: it comes later, failed or is suppressed");
-        const SketchPtr sketch = it->second;
-        const std::string& result = text(e, "result");
-        if (result == "new" && st.before) bad("its body already has a solid: add to it instead, or use another body");
-        if (result != "new" && !st.before) bad("its body has no solid yet");
-        const ProfileOn profile = [&](const Frame& f) {
+      const auto sketchFor = [&](EntityId id, const char* what) -> SketchPtr {
+        const auto it = ready.find(id);
+        if (it == ready.end()) bad(std::string(what) + " isn't there: it comes later, failed or is suppressed");
+        return it->second;
+      };
+      // The chosen areas of a sketch, on its own plane or on another.
+      const auto profileFrom = [&](const SketchPtr& sketch, const doc::Shapes& chosen) -> ProfileOn {
+        return [sketch, &chosen](const Frame& f) {
           const Areas moved = sameFrame(f, sketch->frame) ? Areas{} : areasOf(sketch->curves, f);
           const Areas& areas = moved.areas.empty() ? sketch->areas : moved;
           if (areas.areas.empty()) {
@@ -250,15 +388,35 @@ PartPtr Builder::build(const std::vector<doc::Entity>& entities, Progress* progr
                        : "the sketch's outline is open at " + std::to_string(n) + (n == 1 ? " place" : " places"));
           }
           try {
-            return profileOf(areas, pickAreas(areas, shapes(e, "areas")));
+            return profileOf(areas, pickAreas(areas, chosen));
           } catch (const Error& x) {
             if (x.kind() == ErrorKind::NotFound) throw Lost{x.what(), "areas", {}};
             throw;
           }
         };
-        Props shape = e.props;  // what the tool's shape depends on
-        shape.erase("result");
-        shape.erase("body");
+      };
+      Props shape = e.props;  // what a tool's shape depends on
+      shape.erase("result");
+      shape.erase("body");
+      const auto checkResult = [&](const std::string& result) {
+        if (result == "new" && st.before) bad("its body already has a solid: add to it instead, or use another body");
+        if (result != "new" && !st.before) bad("its body has no solid yet");
+      };
+      // The tool becomes the body, or changes it.
+      const auto use = [&](const std::string& result) {
+        if (!done.solid) return;
+        const SolidPtr tool = done.solid;
+        if (result != "keep") tools[e.id] = {{tool, resultOf(result)}};
+        if (result == "new") return;
+        done = remember(e.id, 1, {{"result", result}}, {st.before, tool},
+                        [&] { return combine(*st.before, *tool, resultOf(result), e.id, progress); });
+      };
+
+      if (e.type == "extrude" || e.type == "revolve") {
+        const SketchPtr sketch = sketchFor(ref(e, "sketch"), "its sketch");
+        const std::string& result = text(e, "result");
+        checkResult(result);
+        const ProfileOn profile = profileFrom(sketch, shapes(e, "areas"));
         SolidPtr target;
         std::vector<std::shared_ptr<const void>> from{sketch};
         const std::string extent = e.type == "extrude" ? text(e, "extent") : "";
@@ -283,25 +441,86 @@ PartPtr Builder::build(const std::vector<doc::Entity>& entities, Progress* progr
           }
           return extrude(profile, sketch->frame, x, st.before.get(), e.id, progress);
         });
-        if (done.solid && result != "new") {
-          const SolidPtr tool = done.solid;
-          const Result how = result == "add" ? Result::Add : result == "cut" ? Result::Cut : Result::Keep;
-          done = remember(e.id, 1, {{"result", result}}, {st.before, tool},
-                          [&] { return combine(*st.before, *tool, how, e.id, progress); });
+        use(result);
+      } else if (e.type == "sweep") {
+        const SketchPtr sketch = sketchFor(ref(e, "sketch"), "its sketch"), path = sketchFor(ref(e, "path"), "its path");
+        checkResult(text(e, "result"));
+        done = remember(e.id, 0, std::move(shape), {sketch, path}, [&] {
+          return sweep(profileFrom(sketch, shapes(e, "areas"))(sketch->frame), path->curves, path->frame, e.id, progress);
+        });
+        use(text(e, "result"));
+      } else if (e.type == "loft") {
+        std::vector<SketchPtr> sections;
+        for (EntityId id : std::get<doc::Refs>(e.props.at("sections"))) sections.push_back(sketchFor(id, "one of its sketches"));
+        checkResult(text(e, "result"));
+        done = remember(e.id, 0, std::move(shape), {sections.begin(), sections.end()}, [&] {
+          std::vector<Profile> outlines;
+          for (const SketchPtr& s : sections) outlines.push_back(profileFrom(s, {})(s->frame));
+          return loft(outlines, flag(e, "ruled"), e.id, progress);
+        });
+        use(text(e, "result"));
+      } else if (e.type == "hole") {
+        const SketchPtr sketch = sketchFor(ref(e, "sketch"), "its sketch");
+        checkResult("cut");
+        const HoleForm form = formOf(e);
+        for (const char* p : {"thread", "thread_depth"}) shape.erase(p);
+        done = remember(e.id, 0, std::move(shape), {sketch, form.through ? st.before : nullptr},
+                        [&] { return holes(holesOf(*sketch), sketch->frame, form, st.before.get(), e.id); });
+        if (const SolidPtr tool = done.solid) {
+          tools[e.id] = {{tool, Result::Cut}};
+          done = remember(e.id, 1, {}, {st.before, tool}, [&] { return combineAll(*st.before, *tool, Result::Cut, e.id, progress); });
         }
+      } else if (e.type == "pattern" || e.type == "mirror") {
+        checkResult("add");
+        std::vector<Tool> of;
+        const doc::Refs& repeated = std::get<doc::Refs>(e.props.at("steps"));
+        for (EntityId id : repeated) {
+          const auto t = tools.find(id);
+          if (t == tools.end()) bad("a step it repeats isn't there: it comes later, failed, is suppressed or keeps only an overlap");
+          of.insert(of.end(), t->second.begin(), t->second.end());
+        }
+        if (repeated.empty()) of.push_back({st.before, Result::Add});
+        const std::vector<Copy> to = copiesOf(e, solidOf);
+        if (to.size() * of.size() > size_t(doc::kMaxCopies)) bad("that would be more than " + std::to_string(doc::kMaxCopies) + " copies");
+        doc::Numbers places;  // they depend on faces and edges too, so the copies are made from them
+        for (const Copy& c : to) {
+          for (int r = 1; r <= 3; ++r) {
+            for (int k = 1; k <= 4; ++k) places.push_back(c.by.Value(r, k));
+          }
+        }
+        const Props from{{"places", std::move(places)}, {"count", e.type == "pattern" ? e.props.at("count") : doc::Value(int64_t(1))}};
+        std::vector<Tool> made;
+        done.solid = st.before;
+        for (size_t i = 0; i < of.size() && done.solid; ++i) {
+          const SolidPtr source = of[i].solid, body = done.solid;
+          done = remember(e.id, int(2 * i), from, {source}, [&] { return copies(*source, to, e.id, progress); });
+          if (!done.solid) break;
+          const SolidPtr tool = done.solid;
+          made.push_back({tool, of[i].how});
+          done = remember(e.id, int(2 * i + 1), {}, {body, tool}, [&] { return combineAll(*body, *tool, of[i].how, e.id, progress); });
+        }
+        if (done.solid) tools[e.id] = std::move(made);
+      } else if (e.type == "imported") {
+        bad("importing isn't built yet");
       } else if (e.type == "combine") {
         const SolidPtr tool = solidOf(ref(e, "tool"));
         if (!st.before) bad("its body has no solid yet");
         if (!tool) bad("the body it combines with has no solid");
         const std::string& result = text(e, "result");
-        const Result how = result == "add" ? Result::Add : result == "cut" ? Result::Cut : Result::Keep;
-        done = remember(e.id, 0, e.props, {st.before, tool}, [&] { return combine(*st.before, *tool, how, e.id, progress); });
+        done = remember(e.id, 0, e.props, {st.before, tool},
+                        [&] { return combine(*st.before, *tool, resultOf(result), e.id, progress); });
         if (done.solid && !flag(e, "keep_tool")) out->bodies.erase(ref(e, "tool"));
       } else {
         if (!st.before) bad("its body has no solid yet");
-        done = remember(e.id, 0, e.props, {st.before}, [&]() -> Solid {
+        std::vector<std::shared_ptr<const void>> from{st.before};
+        if (e.type == "draft" && text(e, "plane") == "face") from.push_back(solidOf(shapes(e, "neutral").at(0).of));
+        done = remember(e.id, 0, e.props, std::move(from), [&]() -> Solid {
           if (e.type == "shell") {
             return shell(*st.before, resolve(*st.before, shapes(e, "faces"), "faces"), number(e, "thickness"), e.id, progress);
+          }
+          if (e.type == "draft") {
+            const auto faces = resolve(*st.before, shapes(e, "faces"), "faces");
+            return draft(*st.before, faces, planeFor(e, "neutral", solidOf), number(e, "angle"), flag(e, "reverse"), e.id, progress);
           }
           const doc::Shapes& refs = shapes(e, "edges");
           const auto edges = resolve(*st.before, refs, "edges");

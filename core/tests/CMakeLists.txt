@@ -46,7 +46,7 @@ gtest_discover_tests(aiocad_core_tests DISCOVERY_TIMEOUT 60)
 add_executable(aiocad_part_tests
   part/naming_test.cpp
   part/sketch_test.cpp
-  part/features_test.cpp
+  part/features_test.cpp part/forms_test.cpp part/steps_test.cpp
   part/build_test.cpp
   part/pick_test.cpp
   part/project_test.cpp

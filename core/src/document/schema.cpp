@@ -619,7 +619,7 @@ std::vector<TypeSpec> makeTypes() {
                     integer("count", 3, 1, double(kMaxCopies)), length("distance", 20, true), boolean("reverse", false),
                     string("axis2", "y", {"x", "y", "z", "shape"}), shapes("along2", {"edge", "face"}, 1),
                     integer("count2", 1, 1, double(kMaxCopies)), length("distance2", 20, true), boolean("reverse2", false),
-                    std::move(turned)},  // circular: from the first to where the one after the last would be, or a full turn
+                    std::move(turned)},  // circular: from the first to the last, or a full turn with even gaps
                    checkPattern));
   t.push_back(step("mirror", "Mirror",
                    {ref("body", "body", false), refs("steps", kRepeatable, 100),

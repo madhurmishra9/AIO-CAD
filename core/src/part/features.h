@@ -11,6 +11,7 @@
 
 #include <TopoDS_Face.hxx>
 #include <gp_Ax1.hxx>
+#include <gp_Trsf.hxx>
 
 #include "part/sketch.h"
 #include "part/solid.h"
@@ -61,6 +62,45 @@ Solid chamfer(const Solid& body, const std::vector<TopoDS_Shape>& edges, double 
 // Walls of `thickness` inside the solid's surface; `open` faces are left out.
 Solid shell(const Solid& body, const std::vector<TopoDS_Shape>& open, double thickness, EntityId step,
             Progress* progress = nullptr);
+
+// Faces leaning by `angle` degrees: thinner along the pull, a plane's normal, away from that plane,
+// where they stay as they are.
+Solid draft(const Solid& body, const std::vector<TopoDS_Shape>& faces, const gp_Ax3& neutral, double angle, bool reverse,
+            EntityId step, Progress* progress = nullptr);
+
+// Holes (forms.cpp). Each starts at a point of the sketch's plane and goes against its normal.
+struct HoleForm {
+  enum Head { Plain, Counterbore, Countersink } head = Plain;
+  double diameter = 5;
+  bool through = true;
+  double depth = 10;  // to where the tip begins
+  double tip = 118;   // degrees; 180: flat
+  double headDiameter = 0, headDepth = 0, headAngle = 90;
+  bool reverse = false;
+};
+struct HoleAt {
+  std::string name;  // what it is at: "12"
+  geom2d::Vec2 at;
+};
+// What they take away. A hole's faces are "step/12", and ":tip", ":seat", ":head" behind that.
+// `body`: what they go through.
+Solid holes(const std::vector<HoleAt>& at, const Frame& frame, const HoleForm& form, const Solid* body, EntityId step);
+
+// An outline along the curves of another sketch, which run on from each other (forms.cpp). The faces
+// are "step/12@15": what curve 12 of the outline makes along curve 15 of the path.
+Solid sweep(const Profile& profile, const std::vector<SketchCurve>& path, const Frame& pathFrame, EntityId step,
+            Progress* progress = nullptr);
+// Through one closed outline after the other. The faces are named after the curves they start from.
+Solid loft(const std::vector<Profile>& sections, bool ruled, EntityId step, Progress* progress = nullptr);
+
+// Copies (repeat.cpp). Their faces are named after those they are copies of: "20<7/12*3>".
+struct Copy {
+  gp_Trsf by;  // a move, turn or mirror image
+  std::string mark;  // "*3"
+};
+Solid copies(const Solid& of, const std::vector<Copy>& to, EntityId step, Progress* progress = nullptr);
+// combine() with a tool that is several solids, some of which may miss the body or each other.
+Solid combineAll(const Solid& body, const Solid& tools, Result result, EntityId step, Progress* progress = nullptr);
 
 // A valid solid with a volume? (OCCT returns broken ones without an error.)
 bool sound(const TopoDS_Shape& s);
