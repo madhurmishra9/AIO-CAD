@@ -13,6 +13,7 @@ foreach(_t load json rules picture)
   target_compile_options(aiocad_${_t}_fuzz PRIVATE -fsanitize=fuzzer)
   target_link_options(aiocad_${_t}_fuzz PRIVATE -fsanitize=fuzzer)
 endforeach()
+target_link_libraries(aiocad_load_fuzz PRIVATE aiocad_plan)
 
 add_executable(aiocad_dxf_fuzz dxf_fuzz.cpp)
 target_link_libraries(aiocad_dxf_fuzz PRIVATE aiocad_dxf aiocad_document)

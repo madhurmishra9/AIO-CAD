@@ -428,6 +428,102 @@ TEST_F(RenderDraft, FiftyThousandEntities) {
   EXPECT_LT(pickMs, 5);
 }
 
+// The same amount in a building of three floors (M6b): each has 300 walls in a grid with a door in
+// every third one, and a third of the 50,000 objects. As above, the bounds are loose.
+TEST_F(RenderDraft, ThreeFloors) {
+  using Clock = std::chrono::steady_clock;
+  auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+  ASSERT_EQ(ac_document_begin(doc, "building"), AC_OK);
+  uint64_t floors[3] = {};
+  for (int f = 1; f < 3; ++f) ASSERT_EQ(ac_plan_add_floor(doc, ("F" + std::to_string(f)).c_str(), floors[f - 1], 1, &floors[f]), AC_OK) << ac_last_error();
+  uint64_t moved = 0;
+  constexpr double kCell = 4000;
+  constexpr int kCells = 12;
+  for (int f = 0; f < 3; ++f) {
+    int made = 0;
+    for (int dir = 0; dir < 2; ++dir) {
+      for (int i = 0; i <= kCells && made < 300; ++i) {
+        for (int j = 0; j < kCells && made < 300; ++j, ++made) {
+          uint64_t wall = 0;
+          ASSERT_EQ(ac_document_create_entity(doc, "wall", nullptr, &wall), AC_OK);
+          ASSERT_EQ(ac_document_set_point(doc, wall, "start", (dir ? i : j) * kCell, (dir ? j : i) * kCell), AC_OK);
+          ASSERT_EQ(ac_document_set_point(doc, wall, "end", (dir ? i : j + 1) * kCell, (dir ? j + 1 : i) * kCell), AC_OK);
+          ASSERT_EQ(ac_document_set_ref(doc, wall, "owner", floors[f]), AC_OK);
+          if (f == 1 && !moved) moved = wall;
+          if (made % 3) continue;
+          uint64_t door = 0;
+          ASSERT_EQ(ac_document_create_entity(doc, "opening", nullptr, &door), AC_OK);
+          ASSERT_EQ(ac_document_set_ref(doc, door, "wall", wall), AC_OK);
+          ASSERT_EQ(ac_document_set_ref(doc, door, "owner", floors[f]), AC_OK);
+          ASSERT_EQ(ac_document_set_number(doc, door, "offset", kCell / 2), AC_OK);
+        }
+      }
+    }
+    for (int i = 0; i < 16667; ++i) {
+      const uint64_t id = line((i % 130) * 360, (i / 130) * 360, (i % 130) * 360 + 250, (i / 130) * 360 + (i % 3) * 100, 0);
+      ASSERT_EQ(ac_document_set_ref(doc, id, "owner", floors[f]), AC_OK);
+    }
+  }
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+
+  // The plan, and a change of floor.
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  auto t = Clock::now();
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK);
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 120000), AC_OK) << ac_last_error();
+  const double first = ms(Clock::now() - t);
+  t = Clock::now();
+  ASSERT_EQ(ac_viewport_set_floor(vp, floors[1], 0), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 120000), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK);
+  const double change = ms(Clock::now() - t);
+  frame("floors_50k");
+  constexpr int kFrames = 10;
+  t = Clock::now();
+  for (int k = 0; k < kFrames; ++k) {
+    ASSERT_EQ(ac_viewport_pan(vp, 5, 3), AC_OK);
+    ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK);
+  }
+  const double pan = ms(Clock::now() - t) / kFrames;
+  // One wall is thicker: the plan of its floor alone is worked out again.
+  const auto thicker = [&](double v) {
+    t = Clock::now();
+    ASSERT_EQ(ac_document_begin(doc, "thicker"), AC_OK);
+    ASSERT_EQ(ac_document_set_number(doc, moved, "thickness", v), AC_OK);
+    ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+    ASSERT_EQ(ac_viewport_wait_idle(vp, 60000), AC_OK);
+    ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK);
+  };
+  thicker(300);
+  const double edit = ms(Clock::now() - t);
+  // The whole building in 3D.
+  t = Clock::now();
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 0), AC_OK);
+  ASSERT_EQ(ac_viewport_look_from(vp, -60, 35), AC_OK);
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 120000), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK);
+  const double solid = ms(Clock::now() - t);
+  frame("floors_50k_3d");
+  t = Clock::now();
+  for (int k = 0; k < kFrames; ++k) {
+    ASSERT_EQ(ac_viewport_orbit(vp, 5, 1), AC_OK);
+    ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK);
+  }
+  const double orbit = ms(Clock::now() - t) / kFrames;
+  thicker(400);
+  const double edit3d = ms(Clock::now() - t);
+  std::printf("[ benchmark ] three floors, 900 walls, 50,000 lines: first draw %.0f ms, change of floor %.0f ms, pan frame %.1f ms, "
+              "wall edit %.0f ms; in 3D: change of view %.0f ms, orbit frame %.1f ms, wall edit %.0f ms (%u x %u, lavapipe)\n",
+              first, change, pan, edit, solid, orbit, edit3d, W, H);
+  EXPECT_LT(first, 30000);
+  EXPECT_LT(change, 10000);
+  EXPECT_LT(pan, 1000);
+  EXPECT_LT(edit, 5000);
+  EXPECT_LT(solid, 30000);
+  EXPECT_LT(orbit, 1000);
+  EXPECT_LT(edit3d, 5000);
+}
+
 TEST_F(RenderDraft, Dimensions) {
   ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
   ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK) << ac_last_error();
