@@ -592,7 +592,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get toolExtendTip => 'Extend (EX): pick the ends to lengthen';
 
   @override
-  String get toolFilletTip => 'Fillet (F): round or join two objects, or a corner of a polyline';
+  String get toolFilletTip => 'Fillet (F): round or join two objects, or the corners of a polyline';
 
   @override
   String get promptSelectObjects => 'Select objects, then press Enter:';
@@ -725,8 +725,27 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get optionAllCorners => 'All corners';
+
+  @override
+  String promptFilletAll(String radius) {
+    return 'Select a polyline to round all of its corners (radius $radius):';
+  }
+
+  @override
+  String filletCornersLeft(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'The radius is too large for $n corners: they stay sharp',
+      one: 'The radius is too large for 1 corner: it stays sharp',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String promptFilletFirst(String radius) {
-    return 'Select first object or [Radius] (radius $radius):';
+    return 'Select first object or [Radius/All corners] (radius $radius):';
   }
 
   @override

@@ -100,6 +100,13 @@ extension DrawingEdits on AiocadDocument {
         return out.value;
       });
 
+  /// Rounds all sharp corners of a polyline: how many, and how many the radius is too large for.
+  ({int rounded, int left}) filletAll(int polyline, double radius) => using((arena) {
+        final rounded = arena<Size>(), left = arena<Size>();
+        core.check(core.raw.ac_edit_fillet_all(handle, polyline, radius, rounded, left));
+        return (rounded: rounded.value, left: left.value);
+      });
+
   /// Breaks polylines into lines and arcs, and block inserts into what their block holds.
   /// Returns the new objects.
   List<int> explode(List<int> ids) => using((arena) {

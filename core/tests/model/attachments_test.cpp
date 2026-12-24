@@ -376,6 +376,26 @@ TEST(Attachments, DeletingCountsWhatWentWithIt) {
   EXPECT_EQ(b.d.lostRules(), 0u);  // deleting a dimension itself isn't a surprise
 }
 
+TEST(Attachments, RoundingAllCornersKeepsTheSides) {
+  Drawing d;
+  const EntityId p = d.polyline({{0, 0, 0}, {100, 0, 0}, {100, 60, 0}, {0, 60, 0}}, true);
+  const EntityId right = d.rule("vertical", {{p, "s1"}}), last = d.rule("vertical", {{p, "s3"}});
+  const EntityId gone = d.rule("fixed", {{p, "v1"}});
+  EXPECT_EQ(edit::filletAll(d.d, p, 10), (std::pair<size_t, size_t>{4, 0}));
+  ASSERT_EQ(vertices(d, p).size(), 8u);
+  EXPECT_FALSE(d.d.get(gone));
+  for (EntityId rule : {right, last}) {
+    const auto on = anchors(d, rule);
+    ASSERT_EQ(on.size(), 1u);
+    const size_t i = std::stoul(on[0].part.substr(1));
+    EXPECT_NEAR(vertices(d, p)[i].x, vertices(d, p)[(i + 1) % 8].x, 1e-9);
+    EXPECT_NEAR(vertices(d, p)[i].x, rule == right ? 100 : 0, 1e-9);
+  }
+  d.check();
+  EXPECT_THROW(edit::filletAll(d.d, p, 10), Error);  // nothing sharp is left
+  EXPECT_THROW(edit::filletAll(d.d, right, 10), Error);
+}
+
 TEST(Attachments, FilletingAPolylineKeepsWhatStillHolds) {
   Drawing d;
   const EntityId p = d.polyline({{0, 0, 0}, {100, 0, 0}, {100, 60, 0}, {0, 60, 0}}, true);

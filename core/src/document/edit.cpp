@@ -532,18 +532,14 @@ EntityId offset(Document& d, EntityId source, double distance, Point side, const
 
 namespace {
 
-// The corner between the two sides of a polyline that were picked.
-void filletPolyline(Document& d, const Entity& e, Point pickA, Point pickB, double r) {
-  const auto pl = toPolyline(e);
-  const size_t sides = pl.closed ? pl.vertices.size() : pl.vertices.size() - 1;
-  auto sideAt = [&](Point p) { return std::min(size_t(geom2d::closestParam(pl, vec(p))), sides - 1); };
-  const auto f = geom2d::filletCorner(pl, sideAt(pickA), sideAt(pickB), r);
-  putAll(d, e.id, propsOf(f.polyline));
+using Now = std::vector<std::optional<size_t>>;
+void putFilleted(Document& d, const Entity& e, const geom2d::Polyline& pl, const Now& vertexNow, const Now& sideNow) {
+  putAll(d, e.id, propsOf(pl));
   d.keepExact(e.id);
   reattach(d, e, [&](const Part& p) -> std::optional<Anchor> {
     Part now = p;
     if (p.kind == PartKind::Vertex || p.kind == PartKind::Segment) {
-      const auto to = p.kind == PartKind::Segment && p.index == f.b ? std::optional(f.bNow) : f.vertexNow.at(p.index);
+      const auto to = (p.kind == PartKind::Segment ? sideNow : vertexNow).at(p.index);
       if (!to) return std::nullopt;
       now.index = *to;
     }
@@ -551,7 +547,29 @@ void filletPolyline(Document& d, const Entity& e, Point pickA, Point pickB, doub
   }, {e.id});
 }
 
+// The corner between the two sides of a polyline that were picked.
+void filletPolyline(Document& d, const Entity& e, Point pickA, Point pickB, double r) {
+  const auto pl = toPolyline(e);
+  const size_t sides = pl.closed ? pl.vertices.size() : pl.vertices.size() - 1;
+  auto sideAt = [&](Point p) { return std::min(size_t(geom2d::closestParam(pl, vec(p))), sides - 1); };
+  const auto f = geom2d::filletCorner(pl, sideAt(pickA), sideAt(pickB), r);
+  auto sideNow = f.vertexNow;
+  sideNow.at(f.b) = f.bNow;
+  putFilleted(d, e, f.polyline, f.vertexNow, sideNow);
+}
+
 }  // namespace
+
+std::pair<size_t, size_t> filletAll(Document& d, EntityId polyline, double r, const std::string& label) {
+  return inTransaction(d, label, [&] {
+    const Entity e = current(d, polyline);
+    if (e.type != "polyline") bad("pick a polyline to round all of its corners");
+    const auto f = geom2d::filletCorners(toPolyline(e), r);
+    if (f.rounded == 0) bad(f.left ? "the radius is too large for these corners" : "this polyline has no sharp corners");
+    putFilleted(d, e, f.polyline, f.vertexNow, f.sideNow);
+    return std::pair{f.rounded, f.left};
+  });
+}
 
 EntityId fillet(Document& d, EntityId a, Point pickA, EntityId b, Point pickB, double r, const std::string& label) {
   if (a == b) {

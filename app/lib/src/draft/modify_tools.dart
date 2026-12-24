@@ -404,6 +404,7 @@ class FilletTool extends DraftTool {
   static double radius = 0;
 
   bool _askingRadius = false;
+  bool _all = false;
   ({int id, Point2 at})? _first;
 
   @override
@@ -413,11 +414,14 @@ class FilletTool extends DraftTool {
   @override
   String get prompt {
     if (_askingRadius) return l.promptFilletRadius;
+    if (_all) return l.promptFilletAll(OffsetTool._trim(radius));
     return _first == null ? l.promptFilletFirst(OffsetTool._trim(radius)) : l.promptFilletSecond;
   }
 
   @override
-  List<ToolOption> get options => _first == null && !_askingRadius ? [ToolOption('Radius', l.optionRadius)] : const [];
+  List<ToolOption> get options => _first == null && !_askingRadius
+      ? [ToolOption('Radius', l.optionRadius), if (!_all) ToolOption('All', l.optionAllCorners)]
+      : const [];
   @override
   Point2? get lastPoint => null;
   @override
@@ -427,6 +431,11 @@ class FilletTool extends DraftTool {
   bool option(String text) {
     if (_first == null && ToolOption('Radius', l.optionRadius).matches(text)) {
       _askingRadius = true;
+      return true;
+    }
+    if (_first == null && !_all && ToolOption('All', l.optionAllCorners).matches(text)) {
+      _all = true;
+      _askingRadius = radius == 0; // there is nothing to round with yet
       return true;
     }
     return false;
@@ -442,6 +451,12 @@ class FilletTool extends DraftTool {
 
   @override
   void pickEntity(int id, Point2 at) {
+    if (_all) {
+      final (rounded: _, :left) = host.session.edit(name, () => doc.filletAll(id, radius));
+      finish();
+      if (left > 0) onAsync?.call(l.filletCornersLeft(left));
+      return;
+    }
     final first = _first;
     if (first == null) {
       _first = (id: id, at: at);

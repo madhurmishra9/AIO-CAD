@@ -1137,7 +1137,7 @@ abstract class AppLocalizations {
   /// No description provided for @toolFilletTip.
   ///
   /// In en, this message translates to:
-  /// **'Fillet (F): round or join two objects, or a corner of a polyline'**
+  /// **'Fillet (F): round or join two objects, or the corners of a polyline'**
   String get toolFilletTip;
 
   /// No description provided for @promptSelectObjects.
@@ -1386,10 +1386,28 @@ abstract class AppLocalizations {
   /// **'Specify offset distance <{distance}>:'**
   String promptOffsetDistanceLast(String distance);
 
+  /// No description provided for @optionAllCorners.
+  ///
+  /// In en, this message translates to:
+  /// **'All corners'**
+  String get optionAllCorners;
+
+  /// No description provided for @promptFilletAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a polyline to round all of its corners (radius {radius}):'**
+  String promptFilletAll(String radius);
+
+  /// No description provided for @filletCornersLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{The radius is too large for 1 corner: it stays sharp} other{The radius is too large for {n} corners: they stay sharp}}'**
+  String filletCornersLeft(int n);
+
   /// No description provided for @promptFilletFirst.
   ///
   /// In en, this message translates to:
-  /// **'Select first object or [Radius] (radius {radius}):'**
+  /// **'Select first object or [Radius/All corners] (radius {radius}):'**
   String promptFilletFirst(String radius);
 
   /// No description provided for @draftNothingSelected.

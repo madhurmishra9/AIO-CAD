@@ -439,6 +439,10 @@ AC_API int32_t ac_edit_offset(ac_document* doc, uint64_t source, double distance
  */
 AC_API int32_t ac_edit_fillet(ac_document* doc, uint64_t a, double pick_ax, double pick_ay, uint64_t b, double pick_bx,
                               double pick_by, double radius, uint64_t* out_arc);
+/** Rounds all sharp corners of a polyline (radius > 0). *out_rounded: how many; *out_left: how many
+ * it is too large for, which stay. Fails if it fits nowhere. */
+AC_API int32_t ac_edit_fillet_all(ac_document* doc, uint64_t polyline, double radius, size_t* out_rounded,
+                                  size_t* out_left);
 /** Break polylines into lines and arcs, and block inserts into what their block holds. Writes
  * min(*out_count, capacity) ids of the new entities. */
 AC_API int32_t ac_edit_explode(ac_document* doc, const uint64_t* ids, size_t count, uint64_t* out_ids,

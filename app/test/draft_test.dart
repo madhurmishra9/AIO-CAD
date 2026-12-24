@@ -751,6 +751,22 @@ void main() {
       f.pickEntity(id, const Point2(0, 25));
       expect(doc.getPoints(id, 'vertices'), hasLength(13));
       expect(doc.list('arc'), isEmpty);
+
+      // The other corners at once: the ones without room for it stay, and it says so.
+      FilletTool.radius = 12;
+      d.start(DraftToolKind.fillet);
+      expect(d.tool!.option('all'), isTrue);
+      expect(d.tool!.prompt, contains('all of its corners (radius 12)'));
+      (d.tool! as FilletTool).pickEntity(id, const Point2(25, 0));
+      expect(d.message, contains('too large for 4 corners'));
+      expect(d.tool, isNull);
+      expect(doc.getPoints(id, 'vertices'), hasLength(20));
+      s.undo();
+      expect(doc.getPoints(id, 'vertices'), hasLength(13));
+      FilletTool.radius = 0;
+      d.start(DraftToolKind.fillet);
+      d.tool!.option('all');
+      expect(d.tool!.prompt, contains('radius:'));
       FilletTool.radius = 0;
     });
 

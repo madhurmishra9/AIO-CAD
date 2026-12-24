@@ -8,6 +8,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "document/document.h"
@@ -41,6 +42,9 @@ EntityId offset(Document& d, EntityId source, double distance, Point side, const
 // polyline (kNoEntity).
 EntityId fillet(Document& d, EntityId a, Point pickA, EntityId b, Point pickB, double r,
                 const std::string& label = "Fillet");
+// Rounds all sharp corners of a polyline with radius r > 0. Returns how many, and how many it is too
+// large for: those stay. Throws if it fits nowhere.
+std::pair<size_t, size_t> filletAll(Document& d, EntityId polyline, double r, const std::string& label = "Fillet");
 
 // Breaks polylines into lines and arcs, and inserts into what their block holds. The pieces of a
 // polyline that has constraints stay joined by coincident ones. Returns the new entities. Throws

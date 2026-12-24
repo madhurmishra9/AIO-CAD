@@ -79,6 +79,14 @@ int32_t ac_edit_fillet(ac_document* d, uint64_t a, double ax, double ay, uint64_
   });
 }
 
+int32_t ac_edit_fillet_all(ac_document* d, uint64_t polyline, double radius, size_t* out_rounded, size_t* out_left) {
+  return withDoc(d, [&] {
+    const auto [rounded, left] = doc::edit::filletAll(*d->impl, polyline, radius);
+    if (out_rounded) *out_rounded = rounded;
+    if (out_left) *out_left = left;
+  });
+}
+
 int32_t ac_edit_explode(ac_document* d, const uint64_t* ids, size_t count, uint64_t* out_ids, size_t capacity,
                         size_t* out_count) {
   if (!ids && count) return fail(AC_ERR_INVALID_ARGUMENT, "ids is null");

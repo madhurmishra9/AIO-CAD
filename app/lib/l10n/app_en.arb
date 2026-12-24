@@ -356,7 +356,7 @@
   "toolOffsetTip": "Offset (O): distance, object, side",
   "toolTrimTip": "Trim (TR): pick the pieces to cut away",
   "toolExtendTip": "Extend (EX): pick the ends to lengthen",
-  "toolFilletTip": "Fillet (F): round or join two objects, or a corner of a polyline",
+  "toolFilletTip": "Fillet (F): round or join two objects, or the corners of a polyline",
   "promptSelectObjects": "Select objects, then press Enter:",
   "promptBasePoint": "Specify base point:",
   "promptSecondPoint": "Specify second point:",
@@ -407,7 +407,24 @@
       }
     }
   },
-  "promptFilletFirst": "Select first object or [Radius] (radius {radius}):",
+  "optionAllCorners": "All corners",
+  "promptFilletAll": "Select a polyline to round all of its corners (radius {radius}):",
+  "@promptFilletAll": {
+    "placeholders": {
+      "radius": {
+        "type": "String"
+      }
+    }
+  },
+  "filletCornersLeft": "{n, plural, =1{The radius is too large for 1 corner: it stays sharp} other{The radius is too large for {n} corners: they stay sharp}}",
+  "@filletCornersLeft": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "promptFilletFirst": "Select first object or [Radius/All corners] (radius {radius}):",
   "@promptFilletFirst": {
     "placeholders": {
       "radius": {

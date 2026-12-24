@@ -81,4 +81,14 @@ struct CornerFillet {
 };
 CornerFillet filletCorner(const Polyline& pl, size_t a, size_t b, double r);
 
+// All sharp corners rounded with radius r > 0, but for those where it doesn't fit. Sides that go
+// over into each other smoothly aren't corners.
+struct AllCorners {
+  Polyline polyline;
+  // Where each old vertex and each old side is now (nullopt: it went), sides by their first vertex.
+  std::vector<std::optional<size_t>> vertexNow, sideNow;
+  size_t rounded = 0, left = 0;
+};
+AllCorners filletCorners(const Polyline& pl, double r);
+
 }  // namespace aiocad::geom2d

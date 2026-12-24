@@ -2527,6 +2527,41 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Rounds all sharp corners of a polyline (radius > 0). *out_rounded: how many; *out_left: how many
+  /// it is too large for, which stay. Fails if it fits nowhere.
+  int ac_edit_fillet_all(
+    ffi.Pointer<ac_document> doc,
+    int polyline,
+    double radius,
+    ffi.Pointer<ffi.Size> out_rounded,
+    ffi.Pointer<ffi.Size> out_left,
+  ) {
+    return _ac_edit_fillet_all(doc, polyline, radius, out_rounded, out_left);
+  }
+
+  late final _ac_edit_fillet_allPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Pointer<ffi.Size>,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_edit_fillet_all');
+  late final _ac_edit_fillet_all = _ac_edit_fillet_allPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// A hatch on the current layer filling the closed region around (x, y), bounded by the given
   /// entities (count 0: every drawing in model space on a visible layer), with the shapes inside it as
   /// islands. *out_id = 0 if no closed region surrounds the point.
