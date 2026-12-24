@@ -3126,6 +3126,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get selectSeveral => 'Select several';
 
   @override
+  String get guide => 'Guide';
+
+  @override
   String get openSource => 'Open the source code';
 
   @override

@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Goes through the app's screens, panels, tools and dialogs with sample documents, and checks each (M8).
+import 'dart:async';
 import 'dart:io';
 
 import 'package:aio_cad/src/app.dart';
 import 'package:aio_cad/src/draft/draft_view.dart';
 import 'package:aio_cad/src/draft/tools.dart';
 import 'package:aio_cad/src/model/session.dart';
+import 'package:aio_cad/src/ui/about_screen.dart';
+import 'package:aio_cad/src/ui/guide_ui.dart';
+import 'package:aio_cad/src/ui/report_screen.dart';
 import 'package:flutter/semantics.dart' show SemanticsAction, SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -202,6 +206,19 @@ Future<void> walkThrough(
   }
 
   await look('start');
+  for (final (where, page) in [
+    ('guide', const GuideScreen()),
+    for (final page in guidePages) ('guide, $page', GuidePage(page: page)),
+    ('about', AboutScreen(workspace: ws)),
+    ('log', ReportScreen(services: ws.services, crash: false)),
+    ('crash note', ReportScreen(services: ws.services, crash: true)),
+  ]) {
+    unawaited(tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute<void>(builder: (_) => page)));
+    await wait();
+    await look(where);
+    closeAll();
+    await wait();
+  }
   final corpus = p.join('..', 'core', 'fuzz', 'corpus', 'load');
   for (final (name, modes) in [
     ('seed5', [WorkMode.part, WorkMode.draft]),
@@ -264,6 +281,7 @@ Future<void> walkThrough(
           'menu-units',
           'menu-dimstyle',
           'menu-purge',
+          'menu-guide',
           'menu-keys',
           'menu-new-sheet',
           'menu-new-assembly',

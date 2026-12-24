@@ -5586,6 +5586,12 @@ abstract class AppLocalizations {
   /// **'Select several'**
   String get selectSeveral;
 
+  /// No description provided for @guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Guide'**
+  String get guide;
+
   /// No description provided for @openSource.
   ///
   /// In en, this message translates to:

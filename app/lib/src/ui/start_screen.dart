@@ -17,6 +17,7 @@ import 'about_screen.dart';
 import 'dialogs.dart';
 import 'file_thumbnail.dart';
 import 'gestures.dart';
+import 'guide_ui.dart';
 import 'report_screen.dart';
 
 /// New / Open, crash recovery, recent files, and (phones, tablets) the documents on the device.
@@ -65,6 +66,12 @@ class _StartScreenState extends State<StartScreen> {
                 onPressed: () => ws.activate(ws.active!),
               ),
         actions: [
+          IconButton(
+            key: const Key('startGuide'),
+            tooltip: l.guide,
+            icon: const Icon(Icons.help_outline),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const GuideScreen())),
+          ),
           IconButton(
             tooltip: l.about,
             icon: const Icon(Icons.info_outline),

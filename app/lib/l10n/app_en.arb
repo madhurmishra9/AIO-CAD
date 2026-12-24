@@ -1284,6 +1284,7 @@
   "@exportRolledBack": {"placeholders": {"name": {"type": "String"}}},
   "exportOpen": "The surface has gaps, which a 3D printer's software may have to repair.",
   "selectSeveral": "Select several",
+  "guide": "Guide",
   "openSource": "Open the source code",
   "linkCopied": "No browser was found. The address is copied: {url}",
   "@linkCopied": {"placeholders": {"url": {"type": "String"}}},

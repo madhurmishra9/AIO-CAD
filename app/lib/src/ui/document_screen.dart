@@ -40,6 +40,7 @@ import 'dxf_ui.dart';
 import 'export_ui.dart';
 import 'draft_panels.dart';
 import 'gestures.dart';
+import 'guide_ui.dart';
 import 'keys_ui.dart';
 import 'panels.dart';
 import 'pdf_ui.dart';
@@ -835,6 +836,10 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               _viewport.fitAll();
                             case 'close':
                               unawaited(_close());
+                            case 'guide':
+                              unawaited(
+                                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const GuideScreen())),
+                              );
                             case 'keys':
                               _showKeys();
                             case 'about':
@@ -882,6 +887,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           if (_drafting) PopupMenuItem(key: const Key('menu-purge'), value: 'purge', child: Text(l.purgeMenu)),
                           PopupMenuItem(value: 'fit', child: Text(l.fitView)),
                           PopupMenuItem(key: const Key('menu-close'), value: 'close', child: Text(l.closeDocument)),
+                          PopupMenuItem(key: const Key('menu-guide'), value: 'guide', child: Text(l.guide)),
                           PopupMenuItem(key: const Key('menu-keys'), value: 'keys', child: Text(l.keysTitle)),
                           PopupMenuItem(value: 'about', child: Text(l.about)),
                         ],
