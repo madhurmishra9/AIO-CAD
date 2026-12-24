@@ -101,6 +101,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get recover => 'Recover';
 
   @override
+  String unfinishedAt(DateTime when) {
+    final intl.DateFormat whenDateFormat = intl.DateFormat('d MMM y, HH:mm', localeName);
+    final String whenString = whenDateFormat.format(when);
+
+    return 'Closed while building this part, $whenString. It opens with nothing built.';
+  }
+
+  @override
   String autosavedAt(DateTime when) {
     final intl.DateFormat whenDateFormat = intl.DateFormat('d MMM y, HH:mm', localeName);
     final String whenString = whenDateFormat.format(when);
@@ -186,7 +194,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get toolBox => 'Box';
 
   @override
-  String get toolBoxTip => 'Add a box (M1 test primitive)';
+  String get toolBoxTip => 'Add a box, made of a sketch and an extrude';
 
   @override
   String get objects => 'Objects';
@@ -198,21 +206,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get layers => 'Layers';
 
   @override
-  String get emptyHint => 'Add a box with the Box tool.';
+  String get emptyHint => 'Start a sketch and draw on it, or add a box.';
 
   @override
   String get nothingSelected => 'Select an object to edit its properties.';
 
   @override
   String get noObjects => 'No objects yet.';
-
-  @override
-  String get boxPrimitive => 'Box (M1 test primitive)';
-
-  @override
-  String boxName(int n) {
-    return 'Box $n';
-  }
 
   @override
   String get propName => 'Name';
@@ -225,15 +225,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get propHeight => 'Height';
-
-  @override
-  String get propX => 'X';
-
-  @override
-  String get propY => 'Y';
-
-  @override
-  String get propZ => 'Z';
 
   @override
   String get propLayer => 'Layer';
@@ -2135,5 +2126,522 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String ruleDriving(String text) {
     return 'Dimension $text';
+  }
+
+  @override
+  String get typeBody => 'Body';
+
+  @override
+  String get typeSketch => 'Sketch';
+
+  @override
+  String get typeExtrude => 'Extrude';
+
+  @override
+  String get typeRevolve => 'Revolve';
+
+  @override
+  String get typeFillet3d => 'Fillet';
+
+  @override
+  String get typeChamfer => 'Chamfer';
+
+  @override
+  String get typeShell => 'Shell';
+
+  @override
+  String get typeCombine => 'Combine';
+
+  @override
+  String get propPlaneOffset => 'Distance from its plane';
+
+  @override
+  String get propOriginX => 'Origin X';
+
+  @override
+  String get propOriginY => 'Origin Y';
+
+  @override
+  String get propExtrudeLength => 'Length';
+
+  @override
+  String get propReverse => 'Other direction';
+
+  @override
+  String get propDistance => 'Distance';
+
+  @override
+  String get propDiameter => 'Diameter';
+
+  @override
+  String get propHorizontal => 'Horizontal size';
+
+  @override
+  String get propVertical => 'Vertical size';
+
+  @override
+  String get partRebuilding => 'Updating the part';
+
+  @override
+  String get viewFrom => 'Look from';
+
+  @override
+  String get viewTop => 'Top';
+
+  @override
+  String get viewFront => 'Front';
+
+  @override
+  String get viewRight => 'Right';
+
+  @override
+  String get viewLeft => 'Left';
+
+  @override
+  String get viewBack => 'Back';
+
+  @override
+  String get viewBottom => 'Bottom';
+
+  @override
+  String get viewCorner => 'Corner';
+
+  @override
+  String get toolSketch => 'Sketch';
+
+  @override
+  String get toolSketchTip => 'Draw on a plane, or on the selected flat face';
+
+  @override
+  String get sketchTitle => 'New sketch';
+
+  @override
+  String get planeTop => 'Top (XY)';
+
+  @override
+  String get planeFront => 'Front (XZ)';
+
+  @override
+  String get planeRight => 'Right (YZ)';
+
+  @override
+  String get sketchOnFaceHint => 'To draw on the part, select a flat face first, then Sketch.';
+
+  @override
+  String get sketchStart => 'Start';
+
+  @override
+  String get opAddSketch => 'Add sketch';
+
+  @override
+  String get editSketch => 'Edit sketch';
+
+  @override
+  String get finishSketch => 'Finish';
+
+  @override
+  String get sketchEmptyHint => 'Pick a Draw tool, or type L for a line. Project takes edges of the part.';
+
+  @override
+  String get toolProject => 'Project';
+
+  @override
+  String get toolProjectTip => 'Take edges of the part into the sketch; they follow it (PROJECT, PRJ)';
+
+  @override
+  String get promptProject => 'Pick an edge or a face of the part:';
+
+  @override
+  String get projectNothingNew => 'The sketch has that already';
+
+  @override
+  String get projectNothingThere => 'No edge or face of the part there';
+
+  @override
+  String get notInSketch => 'A sketch can\'t hold that: it has lines, curves, points, dimensions and constraints';
+
+  @override
+  String get onlyInSketch => 'Start a sketch in Part mode first';
+
+  @override
+  String get ruleProjected => 'Projected';
+
+  @override
+  String get partOrigin => 'Origin';
+
+  @override
+  String get partXAxis => 'X axis';
+
+  @override
+  String get partYAxis => 'Y axis';
+
+  @override
+  String opAddFeature(String type) {
+    return 'Add $type';
+  }
+
+  @override
+  String opEditFeature(String name) {
+    return 'Change $name';
+  }
+
+  @override
+  String get editFeature => 'Edit feature';
+
+  @override
+  String get featureDone => 'Done';
+
+  @override
+  String get featureOwnShape => 'This feature or a later one made that: it can\'t build on it';
+
+  @override
+  String get featureAllAreas => 'All areas';
+
+  @override
+  String featureArea(int n) {
+    return 'Area $n';
+  }
+
+  @override
+  String featureEdge(int n) {
+    return 'Edge $n';
+  }
+
+  @override
+  String featureFace(int n) {
+    return 'Face $n';
+  }
+
+  @override
+  String get featurePickTarget => 'Tap the face to go up to';
+
+  @override
+  String get featurePickEdges => 'Tap edges to add them';
+
+  @override
+  String get featurePickFaces => 'Tap faces to open the solid there';
+
+  @override
+  String get propResult => 'Result';
+
+  @override
+  String get resultNew => 'New body';
+
+  @override
+  String get resultAdd => 'Add';
+
+  @override
+  String get resultCut => 'Cut';
+
+  @override
+  String get resultKeep => 'Keep what is common';
+
+  @override
+  String get propExtent => 'Extent';
+
+  @override
+  String get extentLength => 'Length';
+
+  @override
+  String get extentSymmetric => 'Both ways';
+
+  @override
+  String get extentThrough => 'Through all';
+
+  @override
+  String get extentToFace => 'Up to a face';
+
+  @override
+  String get propAxis => 'Axis';
+
+  @override
+  String get propTool => 'With body';
+
+  @override
+  String get propKeepTool => 'Keep the other body';
+
+  @override
+  String get partTree => 'Tree';
+
+  @override
+  String get treeBodies => 'Bodies';
+
+  @override
+  String get treeSteps => 'Steps';
+
+  @override
+  String stepMenu(String name) {
+    return 'Actions for $name';
+  }
+
+  @override
+  String get stepSuppressed => 'Suppressed';
+
+  @override
+  String get suppress => 'Suppress';
+
+  @override
+  String get unsuppress => 'Stop suppressing';
+
+  @override
+  String get rollBackBefore => 'Roll back to before this';
+
+  @override
+  String get rollbackEnd => 'Everything is built';
+
+  @override
+  String get rollbackHere => 'Built up to here';
+
+  @override
+  String get rollToEnd => 'Build all';
+
+  @override
+  String rolledBackBefore(String name) {
+    return 'Rolled back to before $name';
+  }
+
+  @override
+  String get unfinishedBuild =>
+      'AIO-CAD closed while it was building this part, so nothing is built yet. Drag the rollback bar down one step at a time to find the step, then change or suppress it.';
+
+  @override
+  String stepProblem(String name, String message) {
+    return '$name: $message';
+  }
+
+  @override
+  String stepProblems(int n, String name, String message) {
+    return '$n steps have a problem. $name: $message';
+  }
+
+  @override
+  String deleteStepWith(String names) {
+    return 'These need it and are deleted too: $names';
+  }
+
+  @override
+  String get opRollback => 'Move rollback bar';
+
+  @override
+  String opMoveStep(String name) {
+    return 'Move $name';
+  }
+
+  @override
+  String opSuppress(String name) {
+    return 'Suppress $name';
+  }
+
+  @override
+  String opUnsuppress(String name) {
+    return 'Stop suppressing $name';
+  }
+
+  @override
+  String opShow(String name) {
+    return 'Show $name';
+  }
+
+  @override
+  String opHide(String name) {
+    return 'Hide $name';
+  }
+
+  @override
+  String get exportStl => 'Export as STL…';
+
+  @override
+  String get exportStep => 'Export as STEP…';
+
+  @override
+  String get stlTitle => 'Export as STL';
+
+  @override
+  String get stlNote => 'For 3D printing. In millimetres.';
+
+  @override
+  String get stlCoarse => 'Coarse (within 0.2 mm)';
+
+  @override
+  String get stlNormal => 'Normal (within 0.05 mm)';
+
+  @override
+  String get stlFine => 'Fine (within 0.01 mm)';
+
+  @override
+  String get onlySelectedBodies => 'Only the selected bodies';
+
+  @override
+  String get export => 'Export';
+
+  @override
+  String stlExported(int bodies, int triangles) {
+    String _temp0 = intl.Intl.pluralLogic(
+      bodies,
+      locale: localeName,
+      other: 'Exported $bodies bodies',
+      one: 'Exported 1 body',
+    );
+    return '$_temp0 as STL: $triangles triangles';
+  }
+
+  @override
+  String stepExported(int bodies) {
+    String _temp0 = intl.Intl.pluralLogic(
+      bodies,
+      locale: localeName,
+      other: 'Exported $bodies bodies',
+      one: 'Exported 1 body',
+    );
+    return '$_temp0 as STEP';
+  }
+
+  @override
+  String get exportedWithProblems => 'Exported, but check this';
+
+  @override
+  String exportFailedSteps(String names) {
+    return 'These steps have a problem, so the solids lack what they do: $names';
+  }
+
+  @override
+  String exportRolledBack(String name) {
+    return 'The part is rolled back to before $name. What comes after that isn\'t in the file.';
+  }
+
+  @override
+  String get exportOpen => 'The surface has gaps, which a 3D printer\'s software may have to repair.';
+
+  @override
+  String get selectSeveral => 'Select several';
+
+  @override
+  String get selectHere => 'Select here';
+
+  @override
+  String get shapeFace => 'Face';
+
+  @override
+  String get shapeEdge => 'Edge';
+
+  @override
+  String get shapeArea => 'Area';
+
+  @override
+  String get shapeCurve => 'Curve';
+
+  @override
+  String shapeOf(String shape, String name) {
+    return '$shape of $name';
+  }
+
+  @override
+  String shapeBehind(String shape) {
+    return '$shape, behind';
+  }
+
+  @override
+  String solidLength(String value) {
+    return 'Length $value';
+  }
+
+  @override
+  String solidTotalLength(String value) {
+    return 'Total length $value';
+  }
+
+  @override
+  String solidArea(String value) {
+    return 'Area $value';
+  }
+
+  @override
+  String solidTotalArea(String value) {
+    return 'Total area $value';
+  }
+
+  @override
+  String solidVolume(String value) {
+    return 'Volume $value';
+  }
+
+  @override
+  String solidTotalVolume(String value) {
+    return 'Total volume $value';
+  }
+
+  @override
+  String solidRadius(String value) {
+    return 'Radius $value';
+  }
+
+  @override
+  String solidSize(String value) {
+    return 'Size $value';
+  }
+
+  @override
+  String solidDistance(String value) {
+    return 'Distance $value';
+  }
+
+  @override
+  String solidAngle(String value) {
+    return 'Angle $value';
+  }
+
+  @override
+  String solidAxes(String value) {
+    return 'Between axes $value';
+  }
+
+  @override
+  String get measureSpeed => 'Measure 3D performance';
+
+  @override
+  String get speedIntro =>
+      'This rebuilds a part of 30 features several times, then turns a part of 200,000 triangles for ten seconds. It takes about half a minute. Nothing is sent anywhere.';
+
+  @override
+  String get speedStart => 'Start';
+
+  @override
+  String get speedBuilding => 'Rebuilding the part…';
+
+  @override
+  String get speedPreparing => 'Preparing the view…';
+
+  @override
+  String get speedTurning => 'Turning the part…';
+
+  @override
+  String get speedAgain => 'Measure again';
+
+  @override
+  String get copyResults => 'Copy the results';
+
+  @override
+  String speedRebuild(int features, int ms) {
+    return 'Rebuild of $features features: $ms ms (goal: at most 1500)';
+  }
+
+  @override
+  String speedChange(int ms) {
+    return 'After changing the walls: $ms ms';
+  }
+
+  @override
+  String speedFrames(int triangles, int fps, int hz) {
+    return 'Turning $triangles triangles: $fps frames a second (goal: 60; the screen shows $hz)';
+  }
+
+  @override
+  String speedWorst(int ms) {
+    return 'Longest wait for a frame: $ms ms';
+  }
+
+  @override
+  String speedView(String backend, int width, int height) {
+    return '$backend, $width × $height pixels';
   }
 }

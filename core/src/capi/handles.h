@@ -4,15 +4,36 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include "document/document.h"
 #include "document/rule_state.h"
 
+namespace aiocad::part {
+class Engine;
+}
+
 struct ac_document {
   std::shared_ptr<aiocad::doc::Document> impl;
   std::shared_ptr<aiocad::doc::RuleStates> rules = std::make_shared<aiocad::doc::RuleStates>();
+  // The solids; made when first asked for. [any thread]
+  const std::shared_ptr<aiocad::part::Engine>& parts() const;
+  // parts(), or null if the document has no steps.
+  std::shared_ptr<aiocad::part::Engine> partsIfAny() const;
+
+  // See ac_part_set_guard().
+  void setGuardFile(std::string path);
+
+ private:
+  struct GuardFile {
+    std::mutex mutex;
+    std::string path;
+  };
+  const std::shared_ptr<GuardFile> guard = std::make_shared<GuardFile>();
+  mutable std::once_flag once;
+  mutable std::shared_ptr<aiocad::part::Engine> engine;
 };
 
 struct ac_bytes {
@@ -37,3 +58,11 @@ struct ac_job {
   std::shared_ptr<aiocad::jobs::Job> job;
   std::shared_ptr<ac_job_state> state;
 };
+
+namespace aiocad::io {
+struct ShadedBody;
+}
+// The solids that show, for a thumbnail. Waits a moment for ones on their way, not longer: saving
+// goes first. `parts` may be null.
+std::vector<aiocad::io::ShadedBody> thumbnailSolids(const std::shared_ptr<aiocad::part::Engine>& parts,
+                                                    const std::vector<aiocad::doc::Entity>& entities);

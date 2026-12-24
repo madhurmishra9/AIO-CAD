@@ -26,23 +26,22 @@ void main() {
       final doc = AiocadDocument.create(core);
       expect(doc.list('layer'), [AC_ENTITY_DEFAULT_LAYER]);
       expect(doc.isDirty, isFalse);
-      final box = doc.edit('Add box', () {
-        final id = doc.createEntity('box');
+      final box = doc.edit('Add column', () {
+        final id = doc.createEntity('column');
         doc.setNumber(id, 'width', 55.5);
         doc.setValue(id, 'colour', const RgbaColour(0x336699FF));
         return id;
       });
-      expect(doc.entityType(box), 'box');
-      expect(doc.entityName(box), 'Box 1');
+      expect(doc.entityType(box), 'column');
       expect(doc.getNumber(box, 'width'), 55.5);
       expect(doc.getValue(box, 'colour'), const RgbaColour(0x336699FF));
       expect(doc.getValue(box, 'layer'), const EntityRef(AC_ENTITY_DEFAULT_LAYER));
       expect(doc.kindOf(box, 'height'), ValueKind.number);
       expect(doc.isDirty, isTrue);
-      expect(doc.undoLabel, 'Add box');
+      expect(doc.undoLabel, 'Add column');
       doc.undo();
       expect(doc.exists(box), isFalse);
-      expect(doc.redoLabel, 'Add box');
+      expect(doc.redoLabel, 'Add column');
       doc.redo();
       expect(doc.getNumber(box, 'width'), 55.5);
       doc.dispose();
@@ -55,15 +54,15 @@ void main() {
       final rev = doc.revision;
       expect(
         () => doc.edit('bad', () {
-          final id = doc.createEntity('box');
+          final id = doc.createEntity('column');
           doc.setNumber(id, 'width', -1);
         }),
         throwsA(isA<AiocadCoreException>().having((e) => e.status, 'status', AC_ERR_INVALID_ARGUMENT)),
       );
       expect(doc.revision, rev);
-      expect(doc.list('box'), isEmpty);
+      expect(doc.list('column'), isEmpty);
       expect(() => doc.edit('boom', () => throw StateError('x')), throwsStateError);
-      expect(doc.list('box'), isEmpty);
+      expect(doc.list('column'), isEmpty);
       doc.begin('still usable');
       doc.renameEntity(AC_ENTITY_DEFAULT_LAYER, 'Walls');
       doc.commit();
@@ -77,24 +76,76 @@ void main() {
       final revisions = <int>[];
       final sub = doc.changes.listen(revisions.add);
       final start = doc.revision;
-      final box = doc.edit('a', () => doc.createEntity('box'));
-      doc.edit('b', () => doc.setNumber(box, 'x', 5));
+      final box = doc.edit('a', () => doc.createEntity('column'));
+      doc.edit('b', () => doc.setNumber(box, 'depth', 5));
       doc.undo();
       await Future<void>.delayed(const Duration(milliseconds: 100));
       expect(revisions, [start + 1, start + 2, start + 3]);
       expect(doc.changedSince(start), [box]);
       await sub.cancel();
-      doc.edit('c', () => doc.setNumber(box, 'y', 1));
+      doc.edit('c', () => doc.setNumber(box, 'depth', 1));
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(revisions.length, 3);
       doc.dispose();
+    });
+
+    test('a box is a part: steps, rebuilding, a failure, deleting', () async {
+      final doc = AiocadDocument.create(core);
+      final built = doc.builds.asBroadcastStream();
+      Future<PartState> after(void Function() edit) async {
+        final revision = doc.revision;
+        edit();
+        while (doc.partState.revision <= revision) {
+          await built.first.timeout(const Duration(seconds: 20));
+        }
+        return doc.partState;
+      }
+
+      late int body;
+      var state = await after(() => body = doc.addBox(width: 60, depth: 40, height: 20, name: 'Case'));
+      expect(doc.undoLabel, 'Add box');
+      expect(doc.entityName(body), 'Case');
+      expect(state.bodies, {body});
+      final [sketch, extrude] = doc.steps;
+      expect([for (final s in state.steps) (s.id, s.type, s.status)],
+          [(sketch, 'sketch', StepStatus.built), (extrude, 'extrude', StepStatus.built)]);
+      expect(state.step(extrude)!.body, body);
+
+      // An edge that isn't there: the step fails and says so, the body stays.
+      late int fillet;
+      state = await after(() => fillet = doc.edit('Fillet', () {
+            final f = doc.createEntity('fillet');
+            doc.setRef(f, 'body', EntityRef(body));
+            doc.setShapes(f, 'edges', [ShapeRef(kind: 'edge', of: body, name: '$extrude/nowhere')]);
+            return f;
+          }));
+      expect(state.step(fillet)!.status, StepStatus.failed);
+      expect(state.step(fillet)!.message, isNotEmpty);
+      expect(state.step(fillet)!.property, 'edges');
+      expect(state.step(fillet)!.bad, [0]);
+      expect(state.bodies, {body});
+
+      state = await after(() => doc.rollTo(fillet));
+      expect(state.step(fillet)!.status, StepStatus.waiting);
+      expect(doc.rollback, fillet);
+      expect(doc.stepsWith(sketch), [sketch, extrude, fillet]);
+      expect(() => doc.moveStep(sketch), throwsA(isA<AiocadCoreException>()));
+
+      state = await after(() => doc.removeBody(body));
+      expect(doc.steps, isEmpty);
+      expect(doc.list('polyline'), isEmpty);
+      expect(state.bodies, isEmpty);
+      state = await after(doc.undo);
+      expect(state.bodies, {body});
+      expect(doc.partBusy, isFalse);
+      doc.dispose(); // while still listened to
     });
 
     test('save and load jobs', () async {
       final path = '${tmp.path}/plan.aiocad';
       final doc = AiocadDocument.create(core);
       final box = doc.edit('Add', () {
-        final id = doc.createEntity('box', name: 'Crate ⌂');
+        final id = doc.createEntity('column', name: 'Crate ⌂');
         doc.setNumber(id, 'depth', 12.25);
         return id;
       });
@@ -139,7 +190,7 @@ void main() {
         throwsA(isA<AiocadCoreException>()
             .having((e) => e.status, 'status', anyOf(AC_ERR_CANCELLED, AC_ERR_FORMAT))),
       );
-      expect(core.fileSchemaVersion, 4);
+      expect(core.fileSchemaVersion, 5);
     });
 
     test('drawing values, variables and expressions', () {
@@ -357,6 +408,35 @@ void main() {
       expect(doc.exists(c), isTrue);
     });
 
+    test('sketches, features and what they refer to', () {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      late int body, fillet;
+      late ShapeRef edge;
+      doc.edit('part', () {
+        final sketch = doc.createEntity('sketch');
+        final circle = doc.createEntity('circle');
+        doc.setRef(circle, 'owner', EntityRef(sketch));
+        body = doc.createEntity('body');
+        final extrude = doc.createEntity('extrude');
+        doc
+          ..setRef(extrude, 'sketch', EntityRef(sketch))
+          ..setRef(extrude, 'body', EntityRef(body));
+        edge = ShapeRef(kind: 'edge', of: body, name: '5/4&5/end', around: '', hint: const [1, 0, 0, 10, 5, 0, 0, 1]);
+        fillet = doc.createEntity('fillet');
+        doc
+          ..setRef(fillet, 'body', EntityRef(body))
+          ..setValue(fillet, 'edges', [edge]);
+      });
+      expect(doc.kindOf(fillet, 'edges'), ValueKind.shapes);
+      expect(doc.getValue(fillet, 'edges'), [edge]);
+      expect(
+        () => doc.edit('bad', () => doc.setShapes(fillet, 'edges', [ShapeRef(kind: 'face', of: body, name: 'x')])),
+        throwsA(isA<AiocadCoreException>()),
+      );
+      expect(doc.getShapes(fillet, 'edges'), [edge]);
+    });
+
     test('2D edits', () {
       final doc = AiocadDocument.create(core);
       late int h, v;
@@ -436,7 +516,7 @@ void main() {
 
     test('thumbnails are saved and read back without loading', () async {
       final doc = AiocadDocument.create(core);
-      doc.edit('Add box', () => doc.createEntity('box'));
+      doc.edit('Add line', () => doc.setPoint(doc.createEntity('line'), 'end', const Point2(50, 20)));
       final path = '${tmp.path}/thumb.aiocad';
       await doc.save(path).result;
       final png = await AiocadDocument.readThumbnail(core, path).result;

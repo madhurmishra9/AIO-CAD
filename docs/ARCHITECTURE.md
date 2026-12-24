@@ -1,6 +1,6 @@
 # AIO-CAD architecture
 
-Status: M4 (constraints). This document describes what exists **now** and the intended shape. Sections marked *(planned)* aren't built yet.
+Status: M5 (Part mode). This document describes what exists **now** and the intended shape. Sections marked *(planned)* aren't built yet.
 
 ## Layers
 
@@ -11,6 +11,7 @@ Status: M4 (constraints). This document describes what exists **now** and the in
 │  lib/src/draft/     Draft tools, command line, snaps overlay, grips (M2)       │
 │  lib/src/plan/      Plan tools: walls, openings, rooms, site, furniture,       │
 │                     the 3D preview with Orbit/Walk (M3)                        │
+│  lib/src/part/      Part mode: features, the tree, measuring, export (M5)       │
 │  lib/src/model/     Workspace (open documents) → DocumentSession (one each)    │
 │  lib/src/services/  recent files, recovery store, file dialogs, app storage    │
 │  lib/l10n/          ARB strings (gen-l10n)                                     │
@@ -25,7 +26,7 @@ Status: M4 (constraints). This document describes what exists **now** and the in
 ├──────────────────────── C ABI: bindings/aiocad_core.h ────────────────────────┤
 │  ac_* functions, opaque handles, int32 status codes, no exceptions             │
 ├──────────────────────── aiocad_core (core/, C++20) ───────────────────────────┤
-│  document/ entities, schema 4 types, transactions, undo/redo, listeners        │
+│  document/ entities, schema 5 types, transactions, undo/redo, listeners        │
 │  expr/     expressions with units, variables, dependency order (M2)            │
 │  geom2d/   2D curves, intersections, edits (trim, extend, offset, fillet),     │
 │            regions (M2)                                                        │
@@ -37,13 +38,14 @@ Status: M4 (constraints). This document describes what exists **now** and the in
 │            PDF                                                                 │
 │  jobs/     worker pool, progress, cooperative cancel                           │
 │  geom/     OCCT wrappers: shapes, meshing, STEP I/O        (static aiocad_geom)│
-│  render/   Filament viewport (own render thread), DocumentView (3D boxes,      │
+│  part/     sketches → areas → features → solids; names of faces and edges,     │
+│            the rebuild engine, picking, measuring, STL and STEP (M5)           │
+│  render/   Filament viewport (own render thread), DocumentView (solids,        │
 │            2D drawings, plan meshes), Vulkan probe                             │
 │  capi/     ABI implementation, error translation                               │
 │  solver/   constraints on 2D geometry: PlaneGCS adapter, analysis, drags (M4)  │
-│  Part modelling (M5)                                            (planned)      │
 ├─────────────────────────────── third party ────────────────────────────────────┤
-│  OCCT 7.9.3 (shared; static inside AIOCADCore.framework on Apple)              │
+│  OCCT 7.9.3, patched (shared; static in AIOCADCore.framework on Apple)         │
 │  Filament 1.82.0 (static)   miniz, nlohmann/json, Clipper2, earcut (vendored)  │
 │  libdxfrw (LibreCAD's fork, fetched and pinned)   GoogleTest (tests only)      │
 │  PlaneGCS from FreeCAD and Eigen (fetched, pinned and patched; static)         │
@@ -58,7 +60,8 @@ Status: M4 (constraints). This document describes what exists **now** and the in
 | Platform main thread | Flutter embedder | Method-channel handlers (create/resize/dispose), texture registration |
 | Render thread | `aiocad::render::Viewport` (one per viewport) | **All** Filament calls; frames are rendered on demand when something is dirty |
 | Raster thread | Flutter | Calls `copy_pixels` (Linux), which reads the engine's front buffer under a mutex |
-| Worker pool | core (`core/src/jobs`) | Save, serialize, load, meshing for the viewport; later rebuilds, booleans, import/export. Results reach Dart through `NativeCallable.listener` (ADR-009) |
+| Worker pool | core (`core/src/jobs`) | Save, serialize, load, import, export. Results reach Dart through `NativeCallable.listener` (ADR-009) |
+| Part engine | `aiocad::part::Engine` (one per document with solids, started by the first step) | Rebuilds and meshes solids. OCCT keeps meshes and caches inside shapes, so anything else that uses them (picking, measuring, export) takes turns with it |
 
 The viewport's public methods (`orbit`, `zoom`, `resize`, `setMesh`…) only post tasks to the render thread. `renderSync` and `setNativeWindow` block until the render thread has finished, which is used for tests and for safe surface hand-over on Android.
 
@@ -81,11 +84,11 @@ Materials are compiled at build time (`tools/build_materials.sh` → `core/tools
 
 The Linux core is built with clang + libc++ (Filament's prebuilts require it). The Flutter runner and the GTK plugin use the system C++ runtime and talk to the core only through the C ABI. All of them share one process symbol scope, though, and libstdc++ and libc++abi define the same Itanium ABI names (`__cxa_throw`, the personality routine, `std::exception_ptr`). So the runner links libc++abi and libc++ as its first dependencies, and every C++ exception, the engine's and the runner's, goes through libc++abi.
 
-## Document model (M1, schema 4 since M4)
+## Document model (M1, schema 5 since M5)
 
-- **Entities:** a `Document` holds entities by 64-bit id. Ids are monotonic, never reused, and saved in the file. Each entity has a type, a name and typed properties: number with a unit kind, int, bool, string, colour, and ref. Each type's schema validates them (`core/src/document/schema.cpp`). M1 types: `document` (units, current layer), `layer` (visible, locked, colour) and `box` (width, depth, height, x, y, z in mm, layer, colour; 0 means "by layer").
+- **Entities:** a `Document` holds entities by 64-bit id. Ids are monotonic, never reused, and saved in the file. Each entity has a type, a name and typed properties: number with a unit kind, int, bool, string, colour, and ref. Each type's schema validates them (`core/src/document/schema.cpp`). M1's `box` became a sketch and an extrude in schema 5.
 - **Transactions:** every change is a transaction of before/after entity snapshots, so one undo/redo mechanism serves every entity type. A label names it in the UI. A revision counter and the changed ids drive listeners: the viewport's `DocumentView`, and Dart's `AiocadDocument.changes`.
-- **Files (ADR-013):** `.aiocad` is a zip of `manifest.json` (`format`, `schema`) and `document.json`, plus an optional `thumb.png` drawn on the CPU at save (start-screen thumbnails), with `shapes/` reserved. The loader treats every file as untrusted, with size limits, schema checks and reference validation, and migrates older schemas through an upgrade chain. Saves are crash-safe (temp file, fsync, rename, fsync of the directory; `MoveFileEx` on Windows). Where the folder refuses new files but the file is writable (the macOS sandbox grants only the chosen file), the temp file goes to the user's temporary folder and is renamed over the target; if that is refused too, the file is overwritten in place. A libFuzzer job fuzzes the loader.
+- **Files (ADR-013):** `.aiocad` is a zip of `manifest.json` (`format`, `schema`) and `document.json`, plus an optional `thumb.png` drawn on the CPU at save (start-screen thumbnails). It holds no solids (ADR-021). The loader treats every file as untrusted, with size limits, schema checks and reference validation, and migrates older schemas through an upgrade chain. Saves are crash-safe (temp file, fsync, rename, fsync of the directory; `MoveFileEx` on Windows). Where the folder refuses new files but the file is writable (the macOS sandbox grants only the chosen file), the temp file goes to the user's temporary folder and is renamed over the target; if that is refused too, the file is overwritten in place. A libFuzzer job fuzzes the loader.
 - **App side:**
   - `Workspace` holds the open documents. A `DocumentSession` adds a title, path, selection and recovery key to an `AiocadDocument`, and makes every edit one labelled transaction.
   - Autosave writes each changed document into the recovery store every 30 s and when the app is paused or hidden. Start-up offers copies that are newer than their files.
@@ -112,6 +115,17 @@ The Linux core is built with clang + libc++ (Filament's prebuilts require it). T
 - **Solver adapter** (`solver/`): it knows nothing about documents. It merges shared points and coordinates, splits the rest into connected groups, solves each with PlaneGCS, and refuses a mirrored solution. Degrees of freedom, redundancy and what is still free come from our own analysis; drags use a small solver of our own that moves only free values.
 - **In the app** (`lib/src/draft/constraint_ui.dart`, `rule_tools.dart`, `dim_tools.dart`): chips offer the constraints that fit the selection, glyphs show the ones there are, and the state chip and colours show what can still move. `RuleStates` works this out in the core on a worker thread after each change.
 - **Limits:** 100,000 constraints per document, 3,000 values per connected group (G36).
+
+## Parts (M5, ADR-012, ADR-021)
+
+- **In the document:** `sketch`, `extrude`, `revolve`, `fillet`, `chamfer`, `shell` and `combine` are *steps*, and a `body` is what they work on. The document keeps the steps in one order and says where the rollback bar is. A sketch's curves, constraints and dimensions are ordinary drawing entities that name the sketch as their owner, so Draft's tools, snaps and solver work on them unchanged. Solids are derived, like a plan's outlines: they are never in the file or the undo history.
+- **Names, not numbers.** A face is named after the step and the curve that made it (`"12/start"`, `"12/7:s1"`), an edge after the two faces it lies between. References store those names. A reference that no longer fits exactly one face or edge fails its step with a message; AIO-CAD never picks something close.
+- **Rebuilding** (`part/build`, `part/engine`): an edit is stored at once and its solids follow on the engine's thread. Each step's result is remembered with everything it depended on, so only what changed is built again. A newer edit cancels the build under way and keeps its finished steps. A step that fails is marked and skipped. Curves projected from edges are brought up to date afterwards, as part of the edit that moved them.
+- **Checking results:** OCCT can return a broken solid without an error. After every feature the new faces, how the whole closes up and its volume are checked (`part/features.cpp`).
+- **When OCCT ends the app:** the engine keeps a file in the recovery folder while it builds, with the document in it if the build adds a step (`ac_part_set_guard`). One left over at the next start is offered for recovery and opens rolled back to the start, as does the document's own file. OCCT is built with its range checks on and patches for null shapes and handles (`third_party/patches/occt`), so that most of its mistakes are errors instead.
+- **In the view:** bodies are drawn with their triangles' faces and edges known, so a tap finds a face, edge or body on the CPU (`part/pick`). Edges are ribbons with a width in pixels.
+- **Export:** STL is checked for gaps. STEP keeps names and colours.
+- **Fuzzing:** `core/fuzz/part_fuzz.cpp` builds random trees of steps and checks that every result is sound and the same when built from nothing.
 
 ## Interchange (M2–M3)
 

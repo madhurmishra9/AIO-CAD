@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The document through the C ABI, as the Dart bindings use it.
+#include <filesystem>
 #include <gtest/gtest.h>
 
 #include <cstdlib>
@@ -31,7 +32,7 @@ TEST(DocumentCApi, EditUndoRedo) {
   Doc doc;
   ASSERT_EQ(ac_document_begin(doc.d, "Add box"), AC_OK);
   uint64_t id = 0;
-  ASSERT_EQ(ac_document_create_entity(doc.d, "box", nullptr, &id), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "column", nullptr, &id), AC_OK);
   EXPECT_EQ(ac_document_set_number(doc.d, id, "width", 55.5), AC_OK);
   double w = 0;
   EXPECT_EQ(ac_document_get_number(doc.d, id, "width", &w), AC_OK);  // pending view
@@ -39,7 +40,6 @@ TEST(DocumentCApi, EditUndoRedo) {
   ASSERT_EQ(ac_document_commit(doc.d), AC_OK);
   EXPECT_EQ(ac_document_revision(doc.d), 1u);
   EXPECT_EQ(ac_document_is_dirty(doc.d), 1);
-  EXPECT_EQ(name(doc.d, id), "Box 1");
 
   uint64_t layer = 0;
   EXPECT_EQ(ac_document_get_ref(doc.d, id, "layer", &layer), AC_OK);
@@ -63,7 +63,7 @@ TEST(DocumentCApi, ErrorsAndStrings) {
   ASSERT_EQ(ac_document_begin(doc.d, "bad"), AC_OK);
   uint64_t id = 0;
   EXPECT_EQ(ac_document_create_entity(doc.d, "teapot", nullptr, &id), AC_ERR_INVALID_ARGUMENT);
-  ASSERT_EQ(ac_document_create_entity(doc.d, "box", "A very long box name", &id), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "column", "A very long name", &id), AC_OK);
   EXPECT_EQ(ac_document_set_string(doc.d, id, "width", "wide"), AC_ERR_INVALID_ARGUMENT);
   EXPECT_EQ(ac_document_set_number(doc.d, id, "no_such", 1), AC_ERR_NOT_FOUND);
   EXPECT_EQ(ac_document_set_number(doc.d, id, "height", -3), AC_OK);
@@ -120,7 +120,7 @@ TEST(DocumentCApi, SaveLoadAndBytes) {
   ASSERT_EQ(ac_document_create(&d), AC_OK);
   ASSERT_EQ(ac_document_begin(d, "Add box"), AC_OK);
   uint64_t box = 0;
-  ASSERT_EQ(ac_document_create_entity(d, "box", "Crate", &box), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(d, "column", "Crate", &box), AC_OK);
   ASSERT_EQ(ac_document_set_number(d, box, "width", 12.5), AC_OK);
   ASSERT_EQ(ac_document_commit(d), AC_OK);
   EXPECT_EQ(ac_document_is_dirty(d), 1);
@@ -163,7 +163,7 @@ TEST(DocumentCApi, SaveLoadAndBytes) {
   EXPECT_EQ(ac_document_save(nullptr, path.c_str()), AC_ERR_INVALID_ARGUMENT);
   EXPECT_EQ(ac_document_save(d, (std::string(AIOCAD_TEST_OUTPUT_DIR) + "/no/such/dir/x.aiocad").c_str()),
             AC_ERR_IO);
-  EXPECT_EQ(ac_file_schema_version(), 4);
+  EXPECT_EQ(ac_file_schema_version(), 5);
 
   ac_document_destroy(fromBytes);
   ac_document_destroy(loaded);
@@ -173,6 +173,33 @@ TEST(DocumentCApi, SaveLoadAndBytes) {
 // tests/fixtures/one_box.aiocad: the document CI opens at launch for the screenshot checks
 // (tools/ci/*_check.sh). tests/fixtures/schema1_one_box.aiocad is the frozen schema 1 copy.
 // Regenerate with AIOCAD_WRITE_FIXTURES=1 build/core/tests/aiocad_core_tests --gtest_filter='*Fixture*'.
+// What the next start finds if building solids ends the program.
+TEST(DocumentCApi, AFileGuardsBuildingSolids) {
+  const std::string path = testing::TempDir() + "guard \u00e9.building";
+  const std::filesystem::path file = std::u8string(path.begin(), path.end());
+  std::filesystem::remove(file);
+  ac_document* d = nullptr;
+  ASSERT_EQ(ac_document_load((std::string(AIOCAD_FIXTURES_DIR) + "/part/enclosure.aiocad").c_str(), &d), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_part_set_guard(d, path.c_str()), AC_OK);
+  EXPECT_FALSE(std::filesystem::exists(file));  // nothing is built yet
+  bool seen = false;
+  while (ac_part_busy(d, nullptr)) {
+    ac_document* copy = nullptr;
+    if (!seen && std::filesystem::exists(file) && ac_document_load(path.c_str(), &copy) == AC_OK) {
+      size_t all = 0, kept = 0;
+      ac_document_list(d, "extrude", nullptr, 0, &all);
+      ac_document_list(copy, "extrude", nullptr, 0, &kept);
+      EXPECT_EQ(kept, all);
+      EXPECT_GT(all, 0u);
+      seen = true;
+    }
+    if (copy) ac_document_destroy(copy);
+  }
+  EXPECT_TRUE(seen);
+  EXPECT_FALSE(std::filesystem::exists(file));
+  ac_document_destroy(d);
+}
+
 TEST(DocumentCApi, OneBoxFixtureLoads) {
   const std::string path = std::string(AIOCAD_FIXTURES_DIR) + "/one_box.aiocad";
   if (std::getenv("AIOCAD_WRITE_FIXTURES") != nullptr) {
@@ -183,7 +210,7 @@ TEST(DocumentCApi, OneBoxFixtureLoads) {
     ASSERT_EQ(n, 1u);
     uint64_t box = 0;
     ASSERT_EQ(ac_document_begin(doc.d, "Add box"), AC_OK);
-    ASSERT_EQ(ac_document_create_entity(doc.d, "box", "Box 1", &box), AC_OK);
+    ASSERT_EQ(ac_document_add_box(doc.d, 0, 0, 0, 120, 80, 40, "Box 1", &box), AC_OK);
     ASSERT_EQ(ac_document_set_ref(doc.d, box, "layer", layers[0]), AC_OK);
     ASSERT_EQ(ac_document_commit(doc.d), AC_OK);
     ASSERT_EQ(ac_document_save(doc.d, path.c_str()), AC_OK) << ac_last_error();
@@ -192,12 +219,15 @@ TEST(DocumentCApi, OneBoxFixtureLoads) {
   ASSERT_EQ(ac_document_load(path.c_str(), &d), AC_OK) << ac_last_error();
   uint64_t boxes[4] = {};
   size_t n = 0;
-  ASSERT_EQ(ac_document_list(d, "box", boxes, 4, &n), AC_OK);
+  ASSERT_EQ(ac_document_list(d, "body", boxes, 4, &n), AC_OK);
   ASSERT_EQ(n, 1u);
   EXPECT_EQ(name(d, boxes[0]), "Box 1");
-  double w = 0;
-  EXPECT_EQ(ac_document_get_number(d, boxes[0], "width", &w), AC_OK);
-  EXPECT_GT(w, 0);
+  size_t len = 0;
+  ASSERT_EQ(ac_part_wait_idle(d, 20000), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_part_state(d, nullptr, 0, &len), AC_OK);
+  std::string state(len + 1, '\0');
+  ASSERT_EQ(ac_part_state(d, state.data(), state.size(), &len), AC_OK);
+  EXPECT_NE(state.find("\"bodies\":[" + std::to_string(boxes[0]) + "]"), std::string::npos) << state;
   ac_document_destroy(d);
 }
 

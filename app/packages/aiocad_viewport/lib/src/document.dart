@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 
 import 'aiocad_core_bindings.g.dart';
 import 'core.dart';
 import 'dxf.dart';
 import 'job.dart';
+import 'part.dart';
 
 export 'aiocad_core_bindings.g.dart'
     show
@@ -104,8 +107,46 @@ final class Anchor {
       ];
 }
 
+/// A reference to a face or edge of a body, or to an area of a sketch (`AC_VALUE_SHAPES` items,
+/// ADR-012). The engine makes them; [name], [around] and [hint] are its business.
+final class ShapeRef {
+  const ShapeRef({required this.kind, required this.of, required this.name, this.around = '', this.hint = const []});
+
+  factory ShapeRef.fromJson(Map<String, Object?> j) => ShapeRef(
+        kind: j['kind']! as String,
+        of: j['of']! as int,
+        name: j['name']! as String,
+        around: j['around']! as String,
+        hint: [for (final x in j['hint']! as List) (x as num).toDouble()],
+      );
+
+  /// `face`, `edge` or `area`.
+  final String kind;
+
+  /// The body, or the sketch of an area.
+  final int of;
+  final String name;
+  final String around;
+  final List<double> hint;
+
+  Map<String, Object?> toJson() => {'kind': kind, 'of': of, 'name': name, 'around': around, 'hint': hint};
+
+  @override
+  bool operator ==(Object other) =>
+      other is ShapeRef &&
+      other.kind == kind &&
+      other.of == of &&
+      other.name == name &&
+      other.around == around &&
+      listEquals(other.hint, hint);
+  @override
+  int get hashCode => Object.hash(kind, of, name, around);
+  @override
+  String toString() => '$kind of $of: $name';
+}
+
 /// Kinds of property values (`AC_VALUE_*`).
-enum ValueKind { number, integer, boolean, string, colour, ref, point, points, numbers, anchors }
+enum ValueKind { number, integer, boolean, string, colour, ref, point, points, numbers, anchors, shapes }
 
 /// The result of [AiocadDocument.serialize]: the file bytes and the token that marks the
 /// document saved once they are safely written ([AiocadDocument.markSaved]).
@@ -211,6 +252,17 @@ class AiocadDocument implements Finalizable {
     }
   }
 
+  /// Measures how long a part of 30 features takes to rebuild on this device, and gives a part of
+  /// about 200,000 triangles to orbit.
+  static AiocadJob<({PartSpeed speed, AiocadDocument document})> measureSpeed(AiocadCore core) => AiocadJob.start(
+        core,
+        (cb, out) => core.raw.ac_job_measure_speed(cb, nullptr, out),
+        (core, job) => (
+          speed: PartSpeed.fromJson(core.readString((buf, cap, len) => core.raw.ac_job_report(job, buf, cap, len))),
+          document: _takeDocument(core, job),
+        ),
+      );
+
   static DxfImport _takeDxfImport(AiocadCore core, Pointer<ac_job> job) {
     final report = _report(core, job);
     return (document: _takeDocument(core, job), report: report);
@@ -235,9 +287,16 @@ class AiocadDocument implements Finalizable {
 
   final AiocadCore _core;
   Pointer<ac_document> _ptr;
-  NativeCallable<ac_document_callbackFunction>? _listener;
-  int _listenerToken = 0;
-  StreamController<int>? _changes;
+  late final _changes = _Events(
+    this,
+    (cb, token) => _raw.ac_document_add_listener(_p, cb, nullptr, token),
+    (token) => _raw.ac_document_remove_listener(_ptr, token),
+  );
+  late final _builds = _Events(
+    this,
+    (cb, token) => _raw.ac_part_add_listener(_p, cb, nullptr, token),
+    (token) => _raw.ac_part_remove_listener(_ptr, token),
+  );
 
   AiocadCoreBindings get _raw => _core.raw;
 
@@ -253,8 +312,8 @@ class AiocadDocument implements Finalizable {
   /// their own reference.
   void dispose() {
     if (_ptr == nullptr) return;
-    _stopListening();
-    _changes?.close();
+    _changes.close();
+    _builds.close();
     _finalizerFor(_core).detach(this);
     _raw.ac_document_destroy(_ptr);
     _ptr = nullptr;
@@ -358,36 +417,10 @@ class AiocadDocument implements Finalizable {
   set isDirty(bool dirty) => _raw.ac_document_set_dirty(_p, dirty ? 1 : 0);
 
   /// Revisions after each commit, undo and redo. Events arrive asynchronously.
-  Stream<int> get changes {
-    _changes ??= StreamController<int>.broadcast(onListen: _startListening, onCancel: _stopListening);
-    return _changes!.stream;
-  }
+  Stream<int> get changes => _changes.stream;
 
-  void _startListening() {
-    if (_listener != null) return;
-    final listener = NativeCallable<ac_document_callbackFunction>.listener((Pointer<Void> _, int revision) {
-      _changes?.add(revision);
-    });
-    using((arena) {
-      final token = arena<Uint64>();
-      final status = _raw.ac_document_add_listener(_p, listener.nativeFunction, nullptr, token);
-      if (status != AC_OK) {
-        listener.close();
-        throw AiocadCoreException(status, _core.lastError);
-      }
-      _listenerToken = token.value;
-    });
-    _listener = listener;
-  }
-
-  void _stopListening() {
-    final listener = _listener;
-    if (listener == null) return;
-    // After remove_listener returns the engine never calls it again, so closing is safe.
-    if (_ptr != nullptr) _raw.ac_document_remove_listener(_ptr, _listenerToken);
-    listener.close();
-    _listener = null;
-  }
+  /// The document's revision after each time its solids were rebuilt (see `DocumentParts`).
+  Stream<int> get builds => _builds.stream;
 
   /// Entities changed after [revision], or null if the engine's change log no longer reaches
   /// back that far (treat everything as changed).
@@ -446,11 +479,13 @@ class AiocadDocument implements Finalizable {
   void abort() => _raw.ac_document_abort(_p);
 
   /// Runs [body] in a transaction named [label] and commits it; aborts if [body] throws.
-  /// [strict]: see [strictRules].
-  R edit<R>(String label, R Function() body, {bool strict = false}) {
+  /// [strict]: see [strictRules]. [continues]: goes on with that edit ([lastEdit]) as one undo step,
+  /// instead of being the next; an error if it isn't the last.
+  R edit<R>(String label, R Function() body, {bool strict = false, int continues = 0}) {
     begin(label);
     final R result;
     try {
+      if (continues != 0) _core.check(_raw.ac_document_continue_edit(_p, continues));
       if (strict) strictRules();
       result = body();
     } catch (_) {
@@ -517,6 +552,12 @@ class AiocadDocument implements Finalizable {
         _core.check(_raw.ac_document_set_anchors(_p, id, p, t));
       });
 
+  void setShapes(int id, String prop, List<ShapeRef> v) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final t = jsonEncode(v).toNativeUtf8(allocator: arena).cast<Char>();
+        _core.check(_raw.ac_document_set_shapes(_p, id, p, t));
+      });
+
   /// Binds a number property to an expression such as `wall_t / 2` (ADR-018), or unbinds it
   /// with `''`. The value is computed on commit. Throws [AiocadCoreException] on a syntax error.
   void setExpression(int id, String prop, String text) => using((arena) {
@@ -554,6 +595,8 @@ class AiocadDocument implements Finalizable {
         setPoints(id, prop, v);
       case List<Anchor> v:
         setAnchors(id, prop, v);
+      case List<ShapeRef> v:
+        setShapes(id, prop, v);
       case List<double> v:
         setNumbers(id, prop, v);
       default:
@@ -572,6 +615,20 @@ class AiocadDocument implements Finalizable {
       final n = count.value;
       final ids = arena<Uint64>(n == 0 ? 1 : n);
       _core.check(_raw.ac_document_list(_p, cType, ids, n, count));
+      return List<int>.generate(count.value < n ? count.value : n, (i) => ids[i]);
+    });
+  }
+
+  /// Entities of a type on a sketch or in a block, or with 0 in the drawing. A constraint is where
+  /// the objects it joins are.
+  List<int> listIn(String type, int space) {
+    return using((arena) {
+      final cType = type.toNativeUtf8(allocator: arena).cast<Char>();
+      final count = arena<Size>();
+      _core.check(_raw.ac_document_list_in(_p, cType, space, nullptr, 0, count));
+      final n = count.value;
+      final ids = arena<Uint64>(n == 0 ? 1 : n);
+      _core.check(_raw.ac_document_list_in(_p, cType, space, ids, n, count));
       return List<int>.generate(count.value < n ? count.value : n, (i) => ids[i]);
     });
   }
@@ -655,8 +712,14 @@ class AiocadDocument implements Finalizable {
         return Anchor.parseList(_core.readString((b, c, l) => _raw.ac_document_get_anchors(_p, id, p, b, c, l)));
       });
 
+  List<ShapeRef> getShapes(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final t = _core.readString((b, c, l) => _raw.ac_document_get_shapes(_p, id, p, b, c, l));
+        return [for (final s in jsonDecode(t) as List) ShapeRef.fromJson(s as Map<String, Object?>)];
+      });
+
   /// The value of any property as double, int, bool, String, [RgbaColour], [EntityRef],
-  /// [Point2], `List<PointW>`, `List<double>` or `List<Anchor>`.
+  /// [Point2], `List<PointW>`, `List<double>`, `List<Anchor>` or `List<ShapeRef>`.
   Object getValue(int id, String prop) => switch (kindOf(id, prop)) {
         ValueKind.number => getNumber(id, prop),
         ValueKind.integer => getInt(id, prop),
@@ -668,6 +731,7 @@ class AiocadDocument implements Finalizable {
         ValueKind.points => getPoints(id, prop),
         ValueKind.numbers => getNumbers(id, prop),
         ValueKind.anchors => getAnchors(id, prop),
+        ValueKind.shapes => getShapes(id, prop),
       };
 
   // ------------------------------------------------------------------ undo
@@ -679,7 +743,59 @@ class AiocadDocument implements Finalizable {
   void undo() => _core.check(_raw.ac_document_undo(_p));
   void redo() => _core.check(_raw.ac_document_redo(_p));
 
+  /// What [undo] takes back, or 0. The same after what continues it or follows from it.
+  int get lastEdit => _raw.ac_document_last_edit(_p);
+
+  /// Undoes that edit for good: [redo] doesn't bring it back. An error if it isn't the last.
+  void discardEdit(int edit) => _core.check(_raw.ac_document_discard_edit(_p, edit));
+
   void _withString(String s, void Function(Pointer<Char>) f) => using((arena) {
         f(s.toNativeUtf8(allocator: arena).cast());
       });
+}
+
+/// An engine callback as a stream, registered while someone listens.
+final class _Events {
+  _Events(this._doc, this._add, this._remove);
+  final AiocadDocument _doc;
+  final int Function(Pointer<NativeFunction<ac_document_callbackFunction>> cb, Pointer<Uint64> token) _add;
+  final void Function(int token) _remove;
+
+  late final _out = StreamController<int>.broadcast(onListen: _start, onCancel: _stop);
+  NativeCallable<ac_document_callbackFunction>? _listener;
+  int _token = 0;
+
+  Stream<int> get stream => _out.stream;
+
+  void _start() {
+    if (_listener != null) return;
+    final listener = NativeCallable<ac_document_callbackFunction>.listener((Pointer<Void> _, int revision) {
+      if (!_out.isClosed) _out.add(revision);
+    });
+    using((arena) {
+      final token = arena<Uint64>();
+      final status = _add(listener.nativeFunction, token);
+      if (status != AC_OK) {
+        listener.close();
+        throw AiocadCoreException(status, _doc.core.lastError);
+      }
+      _token = token.value;
+    });
+    _listener = listener;
+  }
+
+  void _stop() {
+    final listener = _listener;
+    if (listener == null) return;
+    // Once removed the engine never calls it again, so closing is safe.
+    if (!_doc.isDisposed) _remove(_token);
+    listener.close();
+    _listener = null;
+  }
+
+  /// Before the document goes.
+  void close() {
+    _stop();
+    _out.close();
+  }
 }

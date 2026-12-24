@@ -284,6 +284,25 @@ TEST(Dxf, MirroredHatch) {
   EXPECT_NEAR(hatchArea(hs[0]), std::acos(-1.0) * 25 / 2, 0.05);
 }
 
+// Found by fuzzing: alignments that don't exist are read as the default, left on the baseline.
+TEST(Dxf, UnknownTextAlignments) {
+  const auto text = [](const char* h, const char* v) {
+    return std::string("0\nTEXT\n8\n0\n10\n1\n20\n2\n30\n0\n40\n5\n1\nabc\n72\n") + h + "\n11\n7\n21\n8\n31\n0\n73\n" + v + "\n";
+  };
+  const std::string s = "0\nSECTION\n2\nENTITIES\n" + text("-32766", "-32766") + text("6", "4") + text("1", "9") +
+                        text("2", "3") + "0\nENDSEC\n0\nEOF\n";
+  const auto r = io::importDxf(s);
+  const auto texts = ofType(*r.document, "text");
+  ASSERT_EQ(texts.size(), 4u);
+  const char* expected[][2] = {{"left", "baseline"}, {"left", "baseline"}, {"center", "baseline"}, {"right", "top"}};
+  for (size_t i = 0; i < 4; ++i) {
+    EXPECT_EQ(p<std::string>(texts[i], "halign"), expected[i][0]) << i;
+    EXPECT_EQ(p<std::string>(texts[i], "valign"), expected[i][1]) << i;
+    // Default text is placed at its first point, any other at its second.
+    EXPECT_NEAR(p<Point>(texts[i], "position").x, i < 2 ? 1 : 7, 1e-9) << i;
+  }
+}
+
 TEST(Dxf, BinaryMatchesAscii) {
   const auto a = io::importDxfFile(kDir + "full_r2013.dxf");
   const auto b = io::importDxfFile(kDir + "full_r2013_binary.dxf");

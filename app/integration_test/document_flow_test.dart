@@ -74,6 +74,11 @@ void main() {
     }
 
     Future<void> typeInto(Key field, String text) async {
+      await tester.scrollUntilVisible(
+        find.byKey(field),
+        100,
+        scrollable: find.descendant(of: find.byKey(const Key('propertiesPanel')), matching: find.byType(Scrollable)).first,
+      );
       await tester.enterText(find.descendant(of: find.byKey(field), matching: find.byType(EditableText)), text);
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await settle();
@@ -86,18 +91,19 @@ void main() {
     await tester.tap(find.byKey(const Key('addBox')));
     await settle();
     var s = app.workspace.active!;
-    final box = s.boxes.single;
+    Key sizeField(int body, String size) => Key('prop-length-${boxPart(s.document, body, size)}');
+    final box = s.bodies.single;
     await showProperties();
-    await typeInto(Key('prop-width-$box'), '55');
-    expect(s.document.getNumber(box, 'width'), 55);
+    await typeInto(sizeField(box, 'width'), '55');
+    expect(boxSize(s.document, box, 'width'), 55);
     await hideProperties();
 
     await tester.tap(find.byKey(const Key('undo')));
     await settle();
-    expect(s.document.getNumber(box, 'width'), 120);
+    expect(boxSize(s.document, box, 'width'), 120);
     await tester.tap(find.byKey(const Key('redo')));
     await settle();
-    expect(s.document.getNumber(box, 'width'), 55);
+    expect(boxSize(s.document, box, 'width'), 55);
 
     // --- save
     if (mobile) {
@@ -112,8 +118,7 @@ void main() {
       dialogs.nextSavePath = p.join(root.path, 'flow.aiocad');
       await tester.tap(find.byKey(const Key('save')));
     }
-    await waitFor(() => !s.isDirty, 'the save');
-    expect(s.title, 'flow');
+    await waitFor(() => !s.isDirty && s.title == 'flow', 'the save'); // the title follows it
 
     // --- close and reopen from the start screen (recent files, or "On this device")
     await tester.tap(find.byKey(const Key('menu')));
@@ -124,15 +129,15 @@ void main() {
     await tester.tap(find.text('flow').first);
     await waitFor(() => app.workspace.active != null, 'the reopened document');
     s = app.workspace.active!;
-    expect(s.document.getNumber(s.boxes.single, 'width'), 55);
+    expect(boxSize(s.document, s.bodies.single, 'width'), 55);
     expect(s.isDirty, isFalse);
     expect(s.document.canUndo, isFalse);
 
     // --- an unsaved edit, autosaved, survives a "crash" (the app goes away without closing)
-    s.selected = s.boxes.single; // a reopened document starts with nothing selected
+    s.selected = s.bodies.single; // a reopened document starts with nothing selected
     await settle();
     await showProperties();
-    await typeInto(Key('prop-height-${s.boxes.single}'), '9');
+    await typeInto(sizeField(s.bodies.single, 'height'), '9');
     await hideProperties();
     await app.workspace.autosaveAll();
     await tester.pumpWidget(const SizedBox());
@@ -144,7 +149,7 @@ void main() {
     await tester.tap(find.byKey(Key('recover-${app.workspace.recoveries.single.key}')));
     await waitFor(() => app.workspace.active != null, 'the recovered document');
     s = app.workspace.active!;
-    expect(s.document.getNumber(s.boxes.single, 'height'), 9);
+    expect(boxSize(s.document, s.bodies.single, 'height'), 9);
     expect(s.isDirty, isTrue);
 
     // ignore: avoid_print

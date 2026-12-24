@@ -10,7 +10,9 @@
 
 #include "document/anchors.h"
 #include "document/constraints.h"
+#include "document/geometry.h"
 #include "document/measure.h"
+#include "document/shapes.h"
 #include "error.h"
 #include "expr/expr.h"
 
@@ -162,6 +164,23 @@ std::vector<EntityId> Document::list(std::string_view type) const {
   return out;
 }
 
+std::vector<EntityId> Document::listIn(std::string_view type, EntityId space) const {
+  std::shared_lock lock(mutex_);
+  std::vector<EntityId> out;
+  for (const auto& [id, e] : entities_) {
+    if (e.type != type) continue;
+    const Entity* placed = &e;
+    if (const auto as = e.props.find("anchors"); as != e.props.end() && !e.props.count("owner")) {
+      const Anchors& a = std::get<Anchors>(as->second);
+      const auto on = a.empty() ? entities_.end() : entities_.find(a[0].id);
+      if (on == entities_.end()) continue;
+      placed = &on->second;
+    }
+    if (spaceOf(*placed) == space) out.push_back(id);
+  }
+  return out;
+}
+
 std::vector<Entity> Document::snapshot() const {
   std::shared_lock lock(mutex_);
   std::vector<Entity> out;
@@ -276,6 +295,22 @@ std::optional<Entity> Document::getPending(EntityId id) const {
   return *e;
 }
 
+std::vector<EntityId> Document::listPending(std::string_view type) const {
+  std::lock_guard edit(editMutex_);
+  std::shared_lock lock(mutex_);
+  std::vector<EntityId> out;
+  for (const auto& [id, e] : entities_) {
+    if (const Entity* now = lookup(id); now && now->type == type) out.push_back(id);
+  }
+  if (pending_) {
+    for (const auto& [id, e] : pending_->touched) {
+      if (e && e->type == type && !entities_.contains(id)) out.push_back(id);
+    }
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
 Entity& Document::touch(EntityId id) {
   if (!pending_) throw Error(ErrorKind::State, "no open transaction");
   pending_->edited.insert(id);
@@ -299,7 +334,7 @@ EntityId Document::create(std::string_view type, std::string name) {
 
   std::shared_lock lock(mutex_);
   const EntityId id = nextId_;
-  if (name.empty() && !t->drawable2d && !t->plan && t->name != "constraint") {
+  if (name.empty() && !t->drawable2d && !t->plan && t->name != "constraint" && t->name != "projection") {
     // "Box 3": the first number not used by an entity of the same type. Drawing entities stay
     // unnamed, as in DXF (a drawing has tens of thousands; the UI labels them by type and id), and
     // so do plan objects (a room is named by the user).
@@ -322,6 +357,26 @@ EntityId Document::create(std::string_view type, std::string name) {
     if (ps->kind == ValueKind::Ref && std::get<Ref>(v).id == kNoEntity && ps->refType == "layer" && !ps->nullable) {
       const Entity* d = lookup(kDocumentEntity);
       v = d->props.at("current_layer");
+    }
+  }
+  if (t->step) {
+    // Last, or just before the rollback bar.
+    const EntityId bar = std::get<Ref>(lookup(kDocumentEntity)->props.at("rollback")).id;
+    const Entity* stop = bar == kNoEntity ? nullptr : lookup(bar);
+    const double end = stop ? std::get<double>(stop->props.at("order")) : HUGE_VAL;
+    double last = -HUGE_VAL;
+    const auto see = [&](const Entity* s) {
+      if (!s || !findType(s->type)->step) return;
+      const double at = std::get<double>(s->props.at("order"));
+      if (at < end || (at == end && s->id < bar)) last = std::max(last, at);
+    };
+    for (const auto& [eid, _] : entities_) see(lookup(eid));
+    for (const auto& [eid, x] : pending_->touched) see(x && !entities_.contains(eid) ? &*x : nullptr);
+    double& order = std::get<double>(e.props.at("order"));
+    if (last == -HUGE_VAL) {
+      order = stop ? end - 1 : 1;
+    } else {
+      order = stop ? last + (end - last) / 2 : std::floor(last) + 1;
     }
   }
   lock.unlock();
@@ -536,7 +591,7 @@ void Document::dropLostAnchors(Pending& p) const {
     if (!drop) continue;
     const bool deleted = std::any_of(as->begin(), as->end(), [&](const Anchor& a) { return !find(a.id); });
     if (isRule(*e)) ++p.lost;
-    if (e->type == "constraint" || (e->type == "dimension" && deleted)) {
+    if (e->type == "constraint" || e->type == "projection" || (e->type == "dimension" && deleted)) {
       p.touched[id].reset();
       continue;
     }
@@ -604,7 +659,8 @@ void Document::keepRules(Pending& p, const std::function<bool()>& cancelled) con
     const Anchors* as = e ? anchorsOf(*e) : nullptr;
     if (!as) continue;
     const Entity* old = before.find(id);
-    if (isRule(*e) && (!old || !isRule(*old) || old->props.at("kind") != e->props.at("kind") || *anchorsOf(*old) != *as)) {
+    if (isRule(*e) && (!old || !isRule(*old) || old->type != e->type ||
+                        (e->type != "projection" && old->props.at("kind") != e->props.at("kind")) || *anchorsOf(*old) != *as)) {
       created.insert(id);
     }
   }
@@ -744,8 +800,13 @@ void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)
         if (ps.nullable && std::get<Ref>(v).id == kNoEntity) break;
         const Entity* target = find(std::get<Ref>(v).id);
         if (!target) invalid(describe(e) + ": '" + ps.name + "' points to a missing entity");
-        if (!ps.refType.empty() && target->type != ps.refType) {
-          invalid(describe(e) + ": '" + ps.name + "' must point to a " + ps.refType);
+        if (!ps.accepts(target->type)) {
+          std::string types = ps.refType;
+          for (size_t i; (i = types.find('|')) != std::string::npos;) types.replace(i, 1, " or ");
+          invalid(describe(e) + ": '" + ps.name + "' must point to a " + types);
+        }
+        if (ps.name == "owner" && target->type == "sketch" && !sketchable(e.type)) {
+          invalid(describe(e) + " can't be in a sketch");
         }
         break;
       }
@@ -754,6 +815,13 @@ void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)
         if (std::get<Anchors>(v).size() > limit) invalid(describe(e) + ": '" + ps.name + "' has too many entries");
         break;  // checkAnchors() below checks what they refer to
       }
+      case ValueKind::Shapes:
+        try {
+          checkShapes(ps, std::get<Shapes>(v), find);
+        } catch (const Error& err) {
+          invalid(describe(e) + ": " + err.what());
+        }
+        break;
       default: break;
     }
   }
@@ -831,6 +899,19 @@ void Document::validate(const Pending& p) const {
     validateEntity(e, find);
   }
 
+  size_t steps = 0;
+  bool stepsTouched = false;
+  const auto isStep = [](const Entity& e) {
+    const TypeSpec* t = findType(e.type);
+    return t && t->step;
+  };
+  for (const auto& [id, pe] : p.touched) stepsTouched = stepsTouched || (pe && isStep(*pe) && !entities_.count(id));
+  if (stepsTouched) {
+    for (const auto& [id, e] : entities_) steps += !p.touched.count(id) && isStep(e);
+    for (const auto& [id, e] : p.touched) steps += e && isStep(*e);
+    if (steps > kMaxSteps) invalid("a document can hold at most " + std::to_string(kMaxSteps) + " sketches and features");
+  }
+
   size_t rules = constraints_;
   for (const auto& [id, pe] : p.touched) {
     if (auto c = entities_.find(id); c != entities_.end() && isRule(c->second)) --rules;
@@ -861,9 +942,14 @@ void Document::validate(const Pending& p) const {
   if (removedAny) {
     // Nothing that remains may reference a removed entity.
     auto checkRefs = [&](const Entity& e) {
+      std::vector<EntityId> targets;
       for (const auto& [n, v] : e.props) {
-        if (kindOf(v) != ValueKind::Ref) continue;
-        const EntityId target = std::get<Ref>(v).id;
+        if (const Ref* r = std::get_if<Ref>(&v)) targets.push_back(r->id);
+        if (const Shapes* shapes = std::get_if<Shapes>(&v)) {
+          for (const ShapeRef& s : *shapes) targets.push_back(s.of);
+        }
+      }
+      for (const EntityId target : targets) {
         auto it = p.touched.find(target);
         if (it != p.touched.end() && !it->second) {
           const Entity* gone = nullptr;
@@ -972,10 +1058,17 @@ void Document::commit(const std::function<bool()>& cancelled) {
     }
     if (tx.changes.empty()) return;  // nothing to record
     validate(p);
-    tx.seq = ++seqCounter_;
+    tx.seq = tx.edit = ++seqCounter_;
     applyLocked(tx.changes, true);
     for (const auto& c : tx.changes) changed.push_back(c.id);
-    undo_.push_back(std::move(tx));
+    if (p.continues) {  // still the last: nothing else edits while a transaction is open
+      Transaction& last = undo_.back();
+      merge(last, std::move(tx.changes));
+      last.seq = tx.seq;
+      if (last.changes.empty()) undo_.pop_back();  // all of it has been taken back
+    } else {
+      undo_.push_back(std::move(tx));
+    }
     redo_.clear();
     lostRules_ = p.lost;
     rev = ++revision_;
@@ -983,6 +1076,73 @@ void Document::commit(const std::function<bool()>& cancelled) {
     if (changeLog_.size() > kChangeLogLimit) changeLog_.pop_front();
   }
   notify(rev, changed);
+}
+
+void Document::merge(Transaction& into, std::vector<Change> later) {
+  for (auto& c : later) {
+    const auto had = std::find_if(into.changes.begin(), into.changes.end(), [&](const Change& x) { return x.id == c.id; });
+    if (had == into.changes.end()) {
+      into.changes.push_back(std::move(c));
+    } else {
+      had->after = std::move(c.after);
+    }
+  }
+  std::erase_if(into.changes, [](const Change& c) { return c.before == c.after; });
+}
+
+void Document::continueEdit(uint64_t edit) {
+  std::lock_guard lock(editMutex_);
+  if (!pending_) throw Error(ErrorKind::State, "no open transaction");
+  if (undo_.empty() || undo_.back().edit != edit) throw Error(ErrorKind::State, "something else was edited since");
+  pending_->continues = edit;
+}
+
+uint64_t Document::lastEdit() const {
+  std::shared_lock lock(mutex_);
+  return undo_.empty() ? 0 : undo_.back().edit;
+}
+
+Document::Amended Document::amend(const std::map<EntityId, Entity>& moved, uint64_t revision) {
+  uint64_t rev = 0;
+  std::vector<EntityId> changed;
+  {
+    std::lock_guard edit(editMutex_);
+    if (pending_ || committing_ || revision_ != revision) return Amended::Later;
+    Pending p;
+    for (const auto& [id, e] : moved) {
+      if (!entities_.count(id)) return Amended::Refused;
+      p.touched[id] = e;
+    }
+    try {
+      followGeometry(p);  // dimensions
+      validate(p);
+    } catch (const Error&) {
+      return Amended::Refused;
+    }
+    std::unique_lock lock(mutex_);
+    std::vector<Change> changes;
+    for (auto& [id, after] : p.touched) {
+      const Entity& before = entities_.at(id);
+      if (after && !(before == *after)) changes.push_back({id, before, std::move(after)});
+    }
+    if (changes.empty()) return Amended::Done;
+    applyLocked(changes, true);
+    for (const auto& c : changes) changed.push_back(c.id);
+    if (undo_.empty()) {
+      savedSeq_ = UINT64_MAX;  // a file whose curves were out of date
+    } else {
+      Transaction& tx = undo_.back();
+      const uint64_t seq = ++seqCounter_;
+      merge(tx, std::move(changes));
+      tx.seq = seq;
+      if (tx.changes.empty()) undo_.pop_back();
+    }
+    rev = ++revision_;
+    changeLog_.emplace_back(rev, changed);
+    if (changeLog_.size() > kChangeLogLimit) changeLog_.pop_front();
+  }
+  notify(rev, changed);
+  return Amended::Done;
 }
 
 void Document::applyLocked(const std::vector<Change>& changes, bool forward) {
@@ -1020,19 +1180,24 @@ std::string Document::redoLabel() const {
   return redo_.empty() ? std::string() : redo_.back().label;
 }
 
-void Document::undo() {
+void Document::undo() { undoLast(0, false); }
+
+void Document::discardEdit(uint64_t edit) { undoLast(edit, true); }
+
+void Document::undoLast(uint64_t edit, bool forGood) {
   uint64_t rev = 0;
   std::vector<EntityId> changed;
   {
-    std::lock_guard edit(editMutex_);
+    std::lock_guard guard(editMutex_);
     if (pending_ || committing_) throw Error(ErrorKind::State, "finish the open transaction first");
     std::unique_lock lock(mutex_);
     if (undo_.empty()) throw Error(ErrorKind::State, "nothing to undo");
+    if (forGood && undo_.back().edit != edit) throw Error(ErrorKind::State, "something else was edited since");
     Transaction tx = std::move(undo_.back());
     undo_.pop_back();
     applyLocked(tx.changes, false);
     for (const auto& c : tx.changes) changed.push_back(c.id);
-    redo_.push_back(std::move(tx));
+    if (!forGood) redo_.push_back(std::move(tx));
     rev = ++revision_;
     changeLog_.emplace_back(rev, changed);
     if (changeLog_.size() > kChangeLogLimit) changeLog_.pop_front();

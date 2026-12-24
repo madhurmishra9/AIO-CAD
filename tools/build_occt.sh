@@ -66,6 +66,9 @@ COMMON=(
   -DBUILD_SAMPLES_QT=OFF
   -DBUILD_Inspector=OFF
   -DBUILD_USE_PCH=OFF
+  # Keep the range checks. Without them OCCT's own mistakes with a shape it can't handle read through
+  # bad pointers and end the app; with them they are errors, which it handles or we report.
+  -DBUILD_RELEASE_DISABLE_EXCEPTIONS=OFF
   -DUSE_TK=OFF -DUSE_FREETYPE=OFF -DUSE_FREEIMAGE=OFF -DUSE_FFMPEG=OFF -DUSE_OPENVR=OFF
   -DUSE_RAPIDJSON=OFF -DUSE_DRACO=OFF -DUSE_TBB=OFF -DUSE_VTK=OFF -DUSE_EIGEN=OFF
   -DUSE_OPENGL=OFF -DUSE_GLES2=OFF -DUSE_XLIB=OFF -DUSE_D3D=OFF
@@ -127,6 +130,8 @@ case "$TARGET" in
   *) echo "unknown target: $TARGET" >&2; exit 2 ;;
 esac
 
+PATCHES=("$ROOT"/third_party/patches/occt/*.patch)
+
 # Everything that determines the build output, without machine-specific paths.
 recipe() {
   echo "occt $OCCT_TAG $OCCT_COMMIT"
@@ -134,6 +139,8 @@ recipe() {
   if [[ "$TARGET" == android-* ]]; then echo "ndk $ANDROID_NDK_VERSION"; fi
   # Literal replacement: Windows paths hold backslashes, which sed would read as escapes.
   local opt
+  # Without the line ends, which differ in a Windows checkout.
+  for opt in "${PATCHES[@]}"; do echo "patch $(basename "$opt") $(tr -d '\r' < "$opt" | git hash-object --stdin)"; done
   for opt in "${COMMON[@]}" "${EXTRA[@]}"; do
     opt="${opt//"$INSTALL"/<install>}"
     if [[ -n "${ANDROID_NDK_HOME:-}" ]]; then opt="${opt//"$ANDROID_NDK_HOME"/<ndk>}"; fi
@@ -166,6 +173,11 @@ if [[ "$HAVE" != "$OCCT_COMMIT" ]]; then
   echo "OCCT checkout at $HAVE, expected $OCCT_COMMIT ($OCCT_TAG)" >&2
   exit 1
 fi
+
+git -C "$SRC" -c core.autocrlf=false checkout -q --force HEAD -- .
+for p in "${PATCHES[@]}"; do
+  tr -d '\r' < "$p" | git -C "$SRC" apply --whitespace=nowarn --ignore-whitespace -
+done
 
 rm -rf "$BUILD" "$INSTALL"
 mkdir -p "$BUILD"

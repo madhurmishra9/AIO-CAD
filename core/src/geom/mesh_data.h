@@ -14,6 +14,9 @@ struct Mesh {
   std::vector<float> normals;        // xyz per vertex, unit length
   std::vector<uint32_t> indices;     // 3 per triangle, counter-clockwise seen from outside
   std::vector<float> edgePositions;  // xyz pairs: one line segment per 2 vertices
+  // Meshes of solids: where each face's triangles and each edge's segments end, in the order of
+  // part::Solid::faces() and edges(). Empty for other meshes.
+  std::vector<uint32_t> faceEnds, edgeEnds;
   float boundsMin[3] = {0, 0, 0};
   float boundsMax[3] = {0, 0, 0};
 

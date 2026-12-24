@@ -43,7 +43,7 @@ Vec2 lockOf(const Entity& e) {
 }
 
 std::vector<RuleState::Glyph> glyphsOf(const Entity& rule, const FindEntity& find) {
-  const std::string& kind = std::get<std::string>(rule.props.at("kind"));
+  const std::string kind = rule.type == "projection" ? "projected" : std::get<std::string>(rule.props.at("kind"));
   const Anchors& as = anchorsOf(rule);
   std::vector<Vec2> at;
   const auto part = [&](size_t i) { return *parsePart(as[i].part); };
@@ -127,6 +127,7 @@ RuleState analyseGroup(const std::vector<EntityId>& rules, const std::set<Entity
   if (cancelled && cancelled()) throw Error(ErrorKind::Cancelled, "cancelled");
   out.dof = a.dof;
   for (const auto& [id, p] : sk.placed()) {
+    if (view.find(id)->type == "sketch") continue;
     bool free = false;
     const auto point = [&](int i) { free = free || (i >= 0 && (a.freeX[size_t(i)] || a.freeY[size_t(i)])); };
     const auto curve = [&](int i) { free = free || (i >= 0 && a.freeRadius[size_t(i)]); };
@@ -153,7 +154,8 @@ RuleState analyseGroup(const std::vector<EntityId>& rules, const std::set<Entity
 
 }  // namespace
 
-RuleState RuleStates::analyse(const Document& d, const std::function<bool()>& cancelled) {
+RuleState RuleStates::analyse(const Document& d, const std::function<bool()>& cancelled,
+                              std::optional<EntityId> space) {
   std::lock_guard lock(mutex_);
   if (const uint64_t revision = d.revision(); !d.anythingAttached() && d.revision() == revision) {
     groups_.clear();
@@ -169,9 +171,12 @@ RuleState RuleStates::analyse(const Document& d, const std::function<bool()>& ca
   for (const Entity& e : now.entities()) {
     if (!e.props.count("anchors")) continue;
     if (e.type == "hatch") {
+      if (space && spaceOf(e) != *space) continue;
       const Points& v = std::get<Points>(e.props.at("vertices"));
       if (hatchState(e, view.find) == HatchState::Open) out.glyphs.push_back({e.id, "open", {v[0].x, v[0].y}});
     } else if (isRule(e)) {
+      // What a rule joins is in one place.
+      if (space && spaceOf(*view.find(anchorsOf(e).at(0).id)) != *space) continue;
       rules.push_back(e.id);
     }
   }
@@ -190,7 +195,7 @@ RuleState RuleStates::analyse(const Document& d, const std::function<bool()>& ca
     for (EntityId r : group) g.parts.push_back(*view.find(r));
     for (EntityId id : geometry) {
       g.parts.push_back(*view.find(id));
-      layers.insert(std::get<Ref>(g.parts.back().props.at("layer")).id);
+      if (g.parts.back().type != "sketch") layers.insert(std::get<Ref>(g.parts.back().props.at("layer")).id);
     }
     for (EntityId id : layers) {
       if (const Entity* e = view.find(id)) g.parts.push_back(*e);

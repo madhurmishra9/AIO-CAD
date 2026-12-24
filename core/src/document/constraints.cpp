@@ -95,7 +95,7 @@ std::vector<EntityId> unique(std::vector<EntityId> v) {
 }  // namespace
 
 bool isRule(const Entity& e) {
-  return e.type == "constraint" || (e.type == "dimension" && std::get<bool>(e.props.at("driving")));
+  return e.type == "constraint" || e.type == "projection" || (e.type == "dimension" && std::get<bool>(e.props.at("driving")));
 }
 
 std::string ruleTitle(const Entity& e) {
@@ -105,7 +105,7 @@ std::string ruleTitle(const Entity& e) {
     return "dimension " + shortNumber(std::get<double>(e.props.at(angle ? "angle" : "length"))) + (angle ? "\u00B0" : "") +
            " (" + id + ")";
   }
-  std::string kind = ruleKind(e), on;
+  std::string kind = e.type == "projection" ? "projected edge" : ruleKind(e), on;
   std::replace(kind.begin(), kind.end(), '_', ' ');
   std::vector<EntityId> ids;
   for (const auto& a : anchorsOf(e)) ids.push_back(a.id);
@@ -122,6 +122,8 @@ std::vector<EntityId> connectedRules(const RuleView& view, EntityId seed, size_t
   std::set<EntityId> rules, seen;
   std::vector<EntityId> geometry;
   const auto addGeometry = [&](EntityId id) {
+    // A sketch's origin and axes don't move, so they join nothing.
+    if (const Entity* e = view.find(id); e && e->type == "sketch") return;
     if (seen.insert(id).second) geometry.push_back(id);
   };
   const auto addRule = [&](EntityId id) {
@@ -165,7 +167,9 @@ const RuleSketch::Source& RuleSketch::source(EntityId id) {
     // A value bound to an expression is given, not a wish.
     for (const auto& [prop, _] : now->exprs) s.start.props[prop] = now->props.at(prop);
   }
-  if (const Entity* layer = now_.find(std::get<Ref>(now->props.at("layer")).id)) {
+  if (now->type == "sketch") {
+    s.fixed = true;
+  } else if (const Entity* layer = now_.find(std::get<Ref>(now->props.at("layer")).id)) {
     s.fixed = std::get<bool>(layer->props.at("locked"));
   }
   return sources_.emplace(id, std::move(s)).first->second;
@@ -219,8 +223,26 @@ int RuleSketch::vertex(EntityId id, size_t i) {
   return p.vertices[i] = k;
 }
 
+int RuleSketch::origin(EntityId id, size_t i) {
+  const Source& s = source(id);
+  Placed& p = placed_[id];
+  if (auto it = p.vertices.find(i); it != p.vertices.end()) return it->second;
+  // Far enough out for the solver to work at the drawing's scale, wherever that is.
+  const Vec2 at = i == 0 ? Vec2{0, 0} : i == 1 ? Vec2{100, 0} : Vec2{0, 100};
+  const int k = addPoint(s, at, at);
+  return p.vertices[i] = k;
+}
+
 int RuleSketch::curve(EntityId id, const Part& part) {
   const Source& s = source(id);
+  if (part.kind == PartKind::XAxis || part.kind == PartKind::YAxis) {
+    const size_t i = part.kind == PartKind::XAxis ? 0 : 1;
+    if (auto it = placed_[id].segments.find(i); it != placed_[id].segments.end()) return it->second.curve;
+    const int a = origin(id, 0), b = origin(id, i + 1);
+    const int c = addCurve(s, {CurveKind::Line, a, b}, 0, false);
+    placed_[id].segments[i] = {c, -1, false};
+    return c;
+  }
   if (part.kind == PartKind::Segment) {
     if (auto it = placed_[id].segments.find(part.index); it != placed_[id].segments.end()) return it->second.curve;
     const size_t n = std::get<Points>(s.now->props.at("vertices")).size();
@@ -304,7 +326,10 @@ int RuleSketch::point(const Anchor& a) {
       return p.mid;
     }
     case PartKind::Vertex: return vertex(a.id, part.index);
-    case PartKind::Segment: break;
+    case PartKind::Origin: return origin(a.id, 0);
+    case PartKind::Segment:
+    case PartKind::XAxis:
+    case PartKind::YAxis: break;
   }
   throw Error(ErrorKind::Internal, "an anchor isn't a point");
 }
@@ -328,6 +353,10 @@ void RuleSketch::fix(const Entity& e, const Anchor& a) {
   const Entity* t = now_.find(a.id);
   const Part part = *parsePart(a.part);
   if (anchorPoint(*t, part)) return hold(point(a));
+  if (t->type == "spline") {  // a projected one: only its ends take part
+    if (anchorPoint(*t, {PartKind::Start})) hold(endPoint(a.id, true)), hold(endPoint(a.id, false));
+    return;
+  }
   if (t->type == "polyline" && part.kind == PartKind::Whole) {
     const size_t n = std::get<Points>(t->props.at("vertices")).size();
     if (2 * n > kMaxGroupValues) {
@@ -352,6 +381,7 @@ void RuleSketch::complete() {
   for (const auto& [id, _] : placed_) ids.push_back(id);
   for (EntityId id : ids) {
     const Entity& e = *sources_.at(id).now;
+    if (e.type == "sketch") continue;
     if (e.type == "point") {
       point({id, ""});
     } else if (e.type == "polyline") {
@@ -399,6 +429,7 @@ void RuleSketch::resize(const Entity& dimension, const SketchRule& r) {
 
 void RuleSketch::addRule(const Entity& e) {
   const Anchors& as = anchorsOf(e);
+  if (e.type == "projection") return fix(e, as[0]);
   const std::string& kind = ruleKind(e);
   // Two ends of a line, or two points.
   const auto pair = [&](Rule r, double value = 0) {
@@ -653,7 +684,7 @@ std::map<EntityId, Entity> solveRules(const RuleView& before, const RuleView& no
 
   // A fixed part stays put, whoever moves it.
   const auto keepsPlace = [&](const Entity& r) {
-    if (ruleKind(r) != "fixed" || created.count(r.id)) return true;
+    if ((r.type != "projection" && ruleKind(r) != "fixed") || created.count(r.id)) return true;
     const Anchor& a = anchorsOf(r)[0];
     const Entity *e = now.find(a.id), *old = before.find(a.id);
     if (!old || old == e) return true;

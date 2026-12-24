@@ -26,8 +26,17 @@ String ruleLabel(AppLocalizations l, String kind) => switch (kind) {
   'concentric' => l.ruleConcentric,
   'symmetric' => l.ruleSymmetric,
   'fixed' => l.ruleFixed,
+  'projected' => l.ruleProjected,
   _ => kind,
 };
+
+/// Entity types that hold objects in place and have a glyph: constraints, and what keeps a curve of
+/// a sketch on an edge of the part.
+bool isRule(String type) => type == 'constraint' || type == 'projection';
+
+/// The kind of such an entity, as in glyphs.
+String ruleKind(AiocadDocument doc, int id) =>
+    doc.entityType(id) == 'projection' ? 'projected' : doc.getString(id, 'kind');
 
 /// The name of a driving dimension that fits a selection.
 String dimensionLabel(AppLocalizations l, String kind) => switch (kind) {
@@ -117,6 +126,18 @@ class _SymbolPainter extends CustomPainter {
         seg(8, 2, 8, 14);
         dot(3, 8);
         dot(13, 8);
+      case 'projected':
+        seg(2, 5, 9, 2);
+        seg(9, 2, 14, 5);
+        seg(8, 6, 8, 12);
+        canvas.drawPath(
+          Path()
+            ..moveTo(8, 14.5)
+            ..lineTo(5, 10)
+            ..lineTo(11, 10)
+            ..close(),
+          fill,
+        );
       case 'open':
         canvas.drawPath(
           Path()
@@ -149,11 +170,18 @@ class _SymbolPainter extends CustomPainter {
 /// What a constraint is on, for screen readers and menus: "Parallel: line 12, line 14".
 String describeRule(AppLocalizations l, AiocadDocument doc, int rule, String Function(String type) typeName) {
   if (doc.entityType(rule) == 'hatch') return l.hatchOpen;
-  final ids = {for (final a in doc.getAnchors(rule, 'anchors')) a.id};
-  final on = [for (final id in ids) l.ruleObject(typeName(doc.entityType(id)), id)].join(', ');
+  final on = {
+    for (final a in doc.getAnchors(rule, 'anchors'))
+      switch (a.part) {
+        'origin' => l.partOrigin,
+        'xaxis' => l.partXAxis,
+        'yaxis' => l.partYAxis,
+        _ => l.ruleObject(typeName(doc.entityType(a.id)), a.id),
+      },
+  }.join(', ');
   final what = doc.entityType(rule) == 'dimension'
       ? l.ruleDriving(doc.dimensionText(rule).text)
-      : ruleLabel(l, doc.getString(rule, 'kind'));
+      : ruleLabel(l, ruleKind(doc, rule));
   return l.ruleOn(what, on);
 }
 

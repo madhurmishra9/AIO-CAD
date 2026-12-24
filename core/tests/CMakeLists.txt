@@ -41,6 +41,24 @@ endif()
 include(GoogleTest)
 gtest_discover_tests(aiocad_core_tests DISCOVERY_TIMEOUT 60)
 
+add_executable(aiocad_part_tests
+  part/naming_test.cpp
+  part/sketch_test.cpp
+  part/features_test.cpp
+  part/build_test.cpp
+  part/pick_test.cpp
+  part/project_test.cpp
+  part/export_test.cpp
+  part/sample_test.cpp
+)
+target_link_libraries(aiocad_part_tests PRIVATE aiocad_part aiocad_io GTest::gtest_main)
+target_compile_definitions(aiocad_part_tests PRIVATE AIOCAD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}")
+set_target_properties(aiocad_part_tests PROPERTIES BUILD_RPATH "${AIOCAD_OCCT_LIB_DIR}")
+if(WIN32)
+  add_dependencies(aiocad_part_tests aiocad_core_tests)  # which copies OCCT's DLLs to the same directory
+endif()
+gtest_discover_tests(aiocad_part_tests DISCOVERY_TIMEOUT 60)
+
 if(AIOCAD_WITH_RENDER AND AIOCAD_TARGET_ID STREQUAL "linux")
   # No Vulkan driver at all: the viewport must fail softly (the probe is per process, so this is
   # a separate test process).

@@ -152,9 +152,10 @@ extension DocumentRules on AiocadDocument {
       });
 
   /// Works out the state of the constraints on a worker thread.
-  AiocadJob<RuleState> ruleState() => AiocadJob.start(
+  /// On [sketch], or of the drawing (0).
+  AiocadJob<RuleState> ruleState({int sketch = 0}) => AiocadJob.start(
         core,
-        (cb, out) => core.raw.ac_job_rule_state(handle, cb, nullptr, out),
+        (cb, out) => core.raw.ac_job_rule_state(handle, sketch, cb, nullptr, out),
         (core, job) => RuleState.fromJson(core.readString((b, c, l) => core.raw.ac_job_report(job, b, c, l))),
       );
 }

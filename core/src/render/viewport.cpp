@@ -2,13 +2,18 @@
 #include "render/viewport.h"
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
-#include <cstdlib>
-#include <cstring>
-#include <map>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
 #include <future>
+#include <map>
+#include <optional>
+#include <tuple>
 #include <vector>
 
 #if defined(__ANDROID__)
@@ -26,6 +31,7 @@
 #include <filament/ColorGrading.h>
 #include <filament/ToneMapper.h>
 #include <filament/Engine.h>
+#include <filament/Fence.h>
 #include <filament/IndexBuffer.h>
 #include <filament/IndirectLight.h>
 #include <filament/LightManager.h>
@@ -56,7 +62,9 @@ namespace aiocad::render {
 using namespace filament;
 using filament::math::float3;
 using filament::math::float4;
+using filament::math::double4;
 using filament::math::mat4;
+using filament::math::mat4f;
 using filament::math::short4;
 using filament::math::double3;
 
@@ -142,6 +150,17 @@ const char* filamentVersion() { return AIOCAD_FILAMENT_VERSION; }
 
 // ----------------------------------------------------------------------------- Impl
 
+constexpr double kFov = 35.0;  // of the orbit camera, vertical, degrees
+
+// A frame that was handed to the GPU. While it draws, tasks run and the next frame is prepared.
+struct Viewport::Frame {
+  uint32_t width = 0, height = 0;
+  std::vector<uint8_t> pixels;  // offscreen: where it is read back to
+  bool done = false;
+  Fence* fence = nullptr;  // window: signals once it was presented
+  std::chrono::steady_clock::time_point since;
+};
+
 struct Viewport::Impl {
   Engine* engine = nullptr;
   Renderer* renderer = nullptr;
@@ -151,7 +170,6 @@ struct Viewport::Impl {
   SwapChain* swapChain = nullptr;
   Material* litMat = nullptr;
   Material* edgeMat = nullptr;
-  MaterialInstance* edgeMi = nullptr;
   MaterialInstance* unlitMi = nullptr;  // diagnostics: items drawn unlit (debug.aiocad.lit=0)
   IndirectLight* ibl = nullptr;
   ColorGrading* grading = nullptr;
@@ -160,12 +178,20 @@ struct Viewport::Impl {
   Material* lineMat = nullptr;
   Material* fillMat = nullptr;
   Material* glassMat = nullptr;  // null on GLES: glass drawn opaque
+  Material* edge3Mat = nullptr;
+  Material* tintMat = nullptr;
+  bool dimmed = false;
   float pixelRatio = 1;
 
   // 2D plan view (Draft mode).
   bool mode2d = false;
+  std::optional<Plane> plane;
   bool grid = true;
   double cx = 0, cy = 0, mmPerPx = 1;
+  std::optional<std::array<double, 3>> aside;  // cx, cy and mmPerPx before frameAside()
+  // What frameAside() framed. A new size frames it again until the view is moved: a sketch's bar
+  // and command line take their room only once it is shown.
+  std::optional<geom2d::Box2> framed;
   double gridMinor = 10;
 
   struct Lines {
@@ -197,6 +223,8 @@ struct Viewport::Impl {
     VertexBuffer* edgeVb = nullptr;
     IndexBuffer* edgeIb = nullptr;
     MaterialInstance* mi = nullptr;
+    MaterialInstance* edgeMi = nullptr;
+    ItemStyle style;
     bool glass = false;  // mi is a glass instance
     bool inScene = false;  // visible and in 3D mode: 3D items aren't drawn in the 2D view
     Box bounds;
@@ -211,6 +239,7 @@ struct Viewport::Impl {
 
   // Orbit camera (Z up).
   float3 target{0, 0, 0};
+  float3 centre{0, 0, 0};  // of what was framed
   float radius = 1.f;
   double yaw = -55.0, pitch = 28.0, distance = 3.0;
   // The 3D camera is where fitAll() put it: a new size frames the scene again (the first fit can
@@ -222,11 +251,9 @@ struct Viewport::Impl {
   double3 walkEye{0, 0, 0};
   double walkYaw = 90, walkPitch = 0;
 
-  std::vector<uint8_t> readback;
   // OpenGL returns the bottom row first; Vulkan (verified headless on lavapipe) returns the top
   // row first. Metal/Windows readback paths must be verified when they are enabled (M1).
   bool readbackBottomUp = false;
-  bool readbackDone = false;
   // Window swapchains: the first frames read back the centre pixel and log it, so a device or
   // emulator log shows whether the engine drew into the window (as opposed to the compositor
   // not showing it).
@@ -236,6 +263,7 @@ struct Viewport::Impl {
 
   void createSwapChain(void* window, bool cvPixelBuffer) {
     if (swapChain) {
+      if (owner) owner->land(*this);
       engine->destroy(swapChain);
       swapChain = nullptr;
       engine->flushAndWait();
@@ -260,32 +288,65 @@ struct Viewport::Impl {
     }
   }
 
+  // Up for a camera that looks this way (radians). Exact: given just "Z is up", Filament picks
+  // another direction when looking almost straight up or down.
+  static double3 upAt(double yaw, double pitch) {
+    return {-std::sin(pitch) * std::cos(yaw), -std::sin(pitch) * std::sin(yaw), std::cos(pitch)};
+  }
+
   void updateCamera() {
     if (mode2d) {
       mmPerPx = std::clamp(mmPerPx, 1e-6, 1e7);
       const double hw = width * mmPerPx / 2, hh = height * mmPerPx / 2;
-      camera->lookAt(double3{cx, cy, 1e4}, double3{cx, cy, 0}, double3{0, 1, 0});
-      camera->setProjection(Camera::Projection::ORTHO, -hw, hw, -hh, hh, 1.0, 2e4);
+      const double away = plane ? std::max(100.0, reach() * 1.1) + 1 : 1e4;
+      camera->lookAt(double3{cx, cy, away}, double3{cx, cy, 0}, double3{0, 1, 0});
+      camera->setProjection(Camera::Projection::ORTHO, -hw, hw, -hh, hh, 0.5, 2 * away);
       updateGrid();
-      if (owner) owner->publishView(*this);
+      if (!owner) return;
+      owner->publishView(*this);
+      if (plane) owner->publishCamera(*this, away);
       return;
     }
     const double aspectW = double(width) / double(std::max(1u, height));
     if (walk) {
       const double wy = walkYaw * kPi / 180.0, wp = walkPitch * kPi / 180.0;
       const double3 look{std::cos(wp) * std::cos(wy), std::cos(wp) * std::sin(wy), std::sin(wp)};
-      camera->lookAt(walkEye, walkEye + look, double3{0, 0, 1});
+      camera->lookAt(walkEye, walkEye + look, upAt(wy, wp));
       camera->setProjection(55.0, aspectW, 20.0, 5e5, Camera::Fov::VERTICAL);  // mm: 2 cm to 500 m
+      if (owner) owner->publishCamera(*this, {walkEye.x, walkEye.y, walkEye.z}, wy, wp, 55.0);
       return;
     }
     const double y = yaw * kPi / 180.0, p = pitch * kPi / 180.0;
     const double3 dir{std::cos(p) * std::cos(y), std::cos(p) * std::sin(y), std::sin(p)};
     const double3 t{target.x, target.y, target.z};
     const double3 eye = t + dir * distance;
-    camera->lookAt(eye, t, double3{0, 0, 1});
-    const double aspect = double(width) / double(std::max(1u, height));
-    const double nearP = std::max(0.01, distance - radius * 4.0);
-    camera->setProjection(35.0, aspect, nearP, distance + radius * 4.0, Camera::Fov::VERTICAL);
+    camera->lookAt(eye, t, upAt(y + kPi, -p));
+    const double toCentre = length(eye - double3{centre.x, centre.y, centre.z});
+    const double farP = toCentre + radius * 4.0;
+    const double nearP = std::max({0.01, farP * 1e-4, toCentre - radius * 4.0});
+    camera->setProjection(kFov, aspectW, nearP, farP, Camera::Fov::VERTICAL);
+    if (owner) owner->publishCamera(*this, {eye.x, eye.y, eye.z}, y + kPi, -p, kFov);
+  }
+  bool faded() const { return dimmed || (mode2d && plane); }
+  // From the sheet's plane to the 2D view, where it is z = 0.
+  mat4 toSheet() const {
+    if (!mode2d || !plane) return mat4{};
+    const double3 o{plane->origin[0], plane->origin[1], plane->origin[2]}, x{plane->x[0], plane->x[1], plane->x[2]},
+        y{plane->y[0], plane->y[1], plane->y[2]}, z = cross(x, y);
+    // Columns: where the axes of space go.
+    return mat4{double4{x.x, y.x, z.x, 0}, double4{x.y, y.y, z.y, 0}, double4{x.z, y.z, z.z, 0},
+                double4{-dot(o, x), -dot(o, y), -dot(o, z), 1}};
+  }
+  // The furthest any solid is from the sheet.
+  double reach() const {
+    const mat4 m = toSheet();
+    double out = 0;
+    for (const auto& [k, it] : items) {
+      if (!it.hasBounds) continue;
+      const Box b = rigidTransform(Box(it.bounds), mat4f(m));
+      out = std::max(out, double(std::abs(b.center.z) + b.halfExtent.z));
+    }
+    return out;
   }
   static float srgbToLinear(float c) {
     c = std::clamp(c, 0.0f, 1.0f);
@@ -293,8 +354,13 @@ struct Viewport::Impl {
   }
 
   void applyStyle(Item& it, const ItemStyle& st) {
+    it.style = st;
     float3 lin{srgbToLinear(st.rgb[0]), srgbToLinear(st.rgb[1]), srgbToLinear(st.rgb[2])};
-    if (it.glass) {
+    const auto fade = [&](float3 c, float by) { return faded() && !st.overlay ? c * (1 - by) + float3{0.70f} * by : c; };
+    lin = fade(lin, 0.55f);
+    if (st.overlay) {
+      it.mi->setParameter("color", float4{lin, std::clamp(st.alpha, 0.0f, 1.0f)});
+    } else if (it.glass) {
       const float a = std::clamp(st.alpha, 0.0f, 1.0f);
       it.mi->setParameter("baseColor", float4{lin * a, a});  // premultiplied
     } else {
@@ -302,11 +368,30 @@ struct Viewport::Impl {
       if (st.alpha < 1.0f) lin = lin * 0.5f + float3{0.5f};
       it.mi->setParameter(unlitMi ? "color" : "baseColor", lin);
     }
+    const float3 e{srgbToLinear(st.edgeRgb[0]), srgbToLinear(st.edgeRgb[1]), srgbToLinear(st.edgeRgb[2])};
+    it.edgeMi->setParameter("color", float4{fade(e, 0.5f), 1.0f});
+    it.edgeMi->setParameter("halfWidth", st.edgeWidthPx * pixelRatio / 2);
     it.visible = st.visible;
     placeItem(it);
   }
   void placeItem(Item& it) {
-    const bool want = it.visible && !mode2d;
+    const bool want = it.visible && (!mode2d || plane);
+    if (want) {
+      auto& tcm = engine->getTransformManager();
+      auto& rm = engine->getRenderableManager();
+      const mat4f m(toSheet());
+      for (utils::Entity e : {it.part, it.edges}) {
+        if (e.isNull()) continue;
+        if (!tcm.hasComponent(e)) tcm.create(e);
+        tcm.setTransform(tcm.getInstance(e), m);
+      }
+      // Under the drawing, but over its grid.
+      const auto priority = [&](utils::Entity e, uint8_t normal) {
+        if (!e.isNull()) rm.setPriority(rm.getInstance(e), mode2d ? 2 : normal);
+      };
+      priority(it.part, 4);
+      priority(it.edges, it.style.overlay ? 6 : 5);
+    }
     if (want == it.inScene) return;
     for (utils::Entity e : {it.part, it.edges}) {
       if (e.isNull()) continue;
@@ -317,6 +402,11 @@ struct Viewport::Impl {
       }
     }
     it.inScene = want;
+  }
+
+  // After the mode or the plane changed.
+  void placeItems() {
+    for (auto& [k, it] : items) applyStyle(it, ItemStyle(it.style));  // some fade
   }
 
   void destroyItem(Item& it) {
@@ -333,6 +423,7 @@ struct Viewport::Impl {
     if (it.edgeVb) engine->destroy(it.edgeVb), it.edgeVb = nullptr;
     if (it.edgeIb) engine->destroy(it.edgeIb), it.edgeIb = nullptr;
     if (it.mi) engine->destroy(it.mi), it.mi = nullptr;
+    if (it.edgeMi) engine->destroy(it.edgeMi), it.edgeMi = nullptr;
   }
 
   // ------------------------------------------------------------- 2D lines
@@ -572,16 +663,17 @@ struct Viewport::Impl {
   void setItem(uint64_t key, geom::Mesh&& m, const ItemStyle& style) {
     removeItem(key);
     Item it;  // applyStyle puts its entities in the scene
-    it.glass = style.alpha < 1.0f && glassMat && !unlitMi;
-    it.mi = it.glass ? glassMat->createInstance() : unlitMi ? edgeMat->createInstance() : litMat->createInstance();
-    it.mi->setPolygonOffset(1.0f, 1.0f);  // keep faces behind their edges
+    it.glass = !style.overlay && style.alpha < 1.0f && glassMat && !unlitMi;
+    it.mi = (style.overlay ? tintMat : it.glass ? glassMat : unlitMi ? edgeMat : litMat)->createInstance();
+    if (!style.overlay) it.mi->setPolygonOffset(1.0f, 1.0f);  // keep faces behind what lies on them
+    it.edgeMi = edge3Mat->createInstance();
     const size_t nv = m.positions.size() / 3;
     auto& em = utils::EntityManager::get();
     const float3 bmin{m.boundsMin[0], m.boundsMin[1], m.boundsMin[2]};
     const float3 bmax{m.boundsMax[0], m.boundsMax[1], m.boundsMax[2]};
     const Box aabb = Box().set(bmin, bmax);
     it.bounds = aabb;
-    it.hasBounds = nv > 0;
+    it.hasBounds = !style.overlay && (nv > 0 || !m.edgePositions.empty());
 
     if (nv > 0) {
       // Tangent frames from normals (required by lit materials).
@@ -625,38 +717,55 @@ struct Viewport::Impl {
           .build(*engine, it.part);
     }
 
-    const size_t ne = m.edgePositions.size() / 3;
-    if (ne >= 2) {
-      auto* epos = new std::vector<float>(std::move(m.edgePositions));
-      auto* eidx = new std::vector<uint32_t>(ne);
-      for (uint32_t k = 0; k < ne; ++k) (*eidx)[k] = k;
+    const size_t segments = style.edgeWidthPx > 0 ? m.edgePositions.size() / 6 : 0;
+    if (segments > 0) {
+      struct V {
+        float at[3], other[3], side;
+      };
+      auto* verts = new std::vector<V>;
+      auto* eidx = new std::vector<uint32_t>;
+      verts->reserve(4 * segments);
+      eidx->reserve(6 * segments);
+      for (size_t k = 0; k < segments; ++k) {
+        const float *a = &m.edgePositions[6 * k], *b = a + 3;
+        const uint32_t v = uint32_t(verts->size());
+        verts->push_back({{a[0], a[1], a[2]}, {b[0], b[1], b[2]}, 1});
+        verts->push_back({{a[0], a[1], a[2]}, {b[0], b[1], b[2]}, -1});
+        verts->push_back({{b[0], b[1], b[2]}, {a[0], a[1], a[2]}, 1});
+        verts->push_back({{b[0], b[1], b[2]}, {a[0], a[1], a[2]}, -1});
+        // Seen from each end the sides are swapped: the quad is 0, 1, 2, 3 around.
+        eidx->insert(eidx->end(), {v, v + 1, v + 2, v, v + 2, v + 3});
+      }
+      const size_t nev = verts->size(), nei = eidx->size();
       it.edgeVb = VertexBuffer::Builder()
-                      .vertexCount(uint32_t(ne))
+                      .vertexCount(uint32_t(nev))
                       .bufferCount(1)
-                      .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
+                      .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3, 0, sizeof(V))
+                      .attribute(VertexAttribute::CUSTOM0, 0, VertexBuffer::AttributeType::FLOAT4, 12, sizeof(V))
                       .build(*engine);
-      it.edgeVb->setBufferAt(*engine, 0,
-                             VertexBuffer::BufferDescriptor(epos->data(), epos->size() * sizeof(float),
-                                                            freeVector<float>, epos));
+      it.edgeVb->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(verts->data(), nev * sizeof(V), freeVector<V>, verts));
       it.edgeIb =
-          IndexBuffer::Builder().indexCount(uint32_t(ne)).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
-      it.edgeIb->setBuffer(*engine, IndexBuffer::BufferDescriptor(eidx->data(), ne * sizeof(uint32_t),
+          IndexBuffer::Builder().indexCount(uint32_t(nei)).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
+      it.edgeIb->setBuffer(*engine, IndexBuffer::BufferDescriptor(eidx->data(), nei * sizeof(uint32_t),
                                                                   freeVector<uint32_t>, eidx));
       it.edges = em.create();
       RenderableManager::Builder(1)
           .boundingBox(aabb)
-          .material(0, edgeMi)
-          .geometry(0, RenderableManager::PrimitiveType::LINES, it.edgeVb, it.edgeIb, 0, ne)
+          .material(0, it.edgeMi)
+          .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, it.edgeVb, it.edgeIb, 0, nei)
           .culling(false)
           .castShadows(false)
           .receiveShadows(false)
+          .priority(style.overlay ? 6 : 5)
           .build(*engine, it.edges);
     }
     applyStyle(it, style);
+    const bool deeper = it.hasBounds && mode2d && plane;
     items.emplace(key, it);
+    if (deeper) updateCamera();  // it may reach further from the sheet
   }
 
-  void fitAll2d() {
+  geom2d::Box2 fitAll2d() {
     geom2d::Box2 b;
     for (const auto& [k, l] : lines) {
       if (l.inScene) b.add(l.bounds);
@@ -664,13 +773,20 @@ struct Viewport::Impl {
     for (const auto& [k, f] : fills) {
       if (f.inScene) b.add(f.bounds);
     }
+    const mat4f sheet(toSheet());
     for (const auto& [k, it] : items) {
       if (!it.hasBounds || !it.visible) continue;
-      const float3 lo = it.bounds.getMin(), hi = it.bounds.getMax();
+      const Box at = rigidTransform(Box(it.bounds), sheet);
+      const float3 lo = at.getMin(), hi = at.getMax();
       b.add(geom2d::Vec2{lo.x, lo.y});
       b.add(geom2d::Vec2{hi.x, hi.y});
     }
     if (b.empty()) b = geom2d::Box2{{-100, -100}, {100, 100}};
+    frame2d(b);
+    return b;
+  }
+
+  void frame2d(const geom2d::Box2& b) {
     const double w = std::max(b.max.x - b.min.x, 1e-3), h = std::max(b.max.y - b.min.y, 1e-3);
     cx = (b.min.x + b.max.x) / 2;
     cy = (b.min.y + b.max.y) / 2;
@@ -682,6 +798,8 @@ struct Viewport::Impl {
   void sizeChanged() {
     if (autoFramed && !mode2d && !walk) {
       fitAll();
+    } else if (framed && mode2d) {
+      frame2d(*framed);
     } else {
       updateCamera();
     }
@@ -689,6 +807,7 @@ struct Viewport::Impl {
 
   void fitAll() {
     if (mode2d) {
+      framed.reset();
       fitAll2d();
       return;
     }
@@ -712,74 +831,83 @@ struct Viewport::Impl {
       lo = float3{-50, -50, -50};
       hi = float3{50, 50, 50};
     }
-    target = (lo + hi) * 0.5f;
+    centre = target = (lo + hi) * 0.5f;
     radius = std::max(1e-3f, length(hi - lo) * 0.5f);
     // The narrower of the two fields of view (35° vertical) decides: tall, narrow panes too.
     const double aspect = double(width) / double(std::max(1u, height));
-    const double half = std::min(35.0 * kPi / 360.0, std::atan(std::tan(35.0 * kPi / 360.0) * aspect));
+    const double half = std::min(kFov * kPi / 360.0, std::atan(std::tan(kFov * kPi / 360.0) * aspect));
     distance = radius / std::sin(half) * 1.15;
     autoFramed = true;
     updateCamera();
   }
 
-  static void onReadback(void*, size_t, void* user) { static_cast<Impl*>(user)->readbackDone = true; }
+  // ------------------------------------------------------------------ frames
+  // More would only show an older camera.
+  static constexpr size_t kInFlight = 2;
+  std::deque<std::unique_ptr<Frame>> flying;
+  std::vector<uint8_t> spare;  // a buffer to use again
+
+  static void onReadback(void*, size_t, void* user) { static_cast<Frame*>(user)->done = true; }
   static void onProbe(void*, size_t, void* user) { static_cast<Impl*>(user)->probeDone = true; }
 
-  // Renders one frame. Returns true if a frame was produced.
-  bool renderFrame() {
-    if (!swapChain) return false;
-    for (int attempt = 0; attempt < 4; ++attempt) {
-      if (renderer->beginFrame(swapChain)) {
-        renderer->render(view);
-        if (offscreen) {
-          readback.resize(size_t(width) * height * 4);
-          readbackDone = false;
-          renderer->readPixels(0, 0, width, height,
-                               backend::PixelBufferDescriptor(readback.data(), readback.size(),
-                                                              backend::PixelDataFormat::RGBA,
-                                                              backend::PixelDataType::UBYTE, &onReadback, this));
-        }
-        const bool probing = !offscreen && probeFrames > 0;
-        if (probing) {
-          probeDone = false;
-          renderer->readPixels(width / 2, height / 2, 1, 1,
-                               backend::PixelBufferDescriptor(probe, sizeof(probe), backend::PixelDataFormat::RGBA,
-                                                              backend::PixelDataType::UBYTE, &onProbe, this));
-        }
-        renderer->endFrame();
-        if (!offscreen && !probing) {
-          // Window mode: wait until the driver has presented (eglSwapBuffers/vkQueuePresent ran), so
-          // the image is in the platform's surface when on_frame tells the UI to redraw. Costs a GPU
-          // sync per frame; acceptable for on-demand rendering (KNOWN_GAPS G15).
-          engine->flushAndWait();
-        }
-        if (probing) {
-          --probeFrames;
-          for (int i = 0; i < 100 && !probeDone; ++i) {
-            engine->flushAndWait();
-            engine->pumpMessageQueues();
-          }
-          if (probeDone) {
-            logInfo("window frame probe: centre pixel rgba(%u,%u,%u,%u) of %ux%u", probe[0], probe[1], probe[2],
-                    probe[3], width, height);
-          } else {
-            logInfo("window frame probe: readback did not complete");
-          }
-        }
-        if (offscreen) {
-          // Wait for the GPU and deliver the readback callback on this thread.
-          for (int i = 0; i < 100 && !readbackDone; ++i) {
-            engine->flushAndWait();
-            engine->pumpMessageQueues();
-          }
-          if (!readbackDone) throw Error(ErrorKind::Render, "readPixels did not complete");
-        }
-        return true;
-      }
-      // Frame skipped (GPU behind): drain and retry.
-      engine->flushAndWait();
+  // Hands a frame to the GPU. False if it has no room for one yet (or there is no surface).
+  bool submit() {
+    if (!swapChain || !renderer->beginFrame(swapChain)) return false;
+    auto f = std::make_unique<Frame>();
+    f->width = width, f->height = height;
+    f->since = std::chrono::steady_clock::now();
+    renderer->render(view);
+    if (offscreen) {
+      f->pixels = std::move(spare);
+      f->pixels.resize(size_t(width) * height * 4);
+      renderer->readPixels(0, 0, width, height,
+                           backend::PixelBufferDescriptor(f->pixels.data(), f->pixels.size(),
+                                                          backend::PixelDataFormat::RGBA,
+                                                          backend::PixelDataType::UBYTE, &onReadback, f.get()));
     }
-    return false;
+    const bool probing = !offscreen && probeFrames > 0;
+    if (probing) {
+      probeDone = false;
+      renderer->readPixels(width / 2, height / 2, 1, 1,
+                           backend::PixelBufferDescriptor(probe, sizeof(probe), backend::PixelDataFormat::RGBA,
+                                                          backend::PixelDataType::UBYTE, &onProbe, this));
+    }
+    renderer->endFrame();
+    // Comes after the driver has presented (eglSwapBuffers or vkQueuePresent ran), so that the image is
+    // in the platform's surface when on_frame tells the UI to redraw.
+    if (!offscreen) f->fence = engine->createFence();
+    engine->flush();
+    flying.push_back(std::move(f));
+    if (probing) {
+      --probeFrames;
+      for (int i = 0; i < 100 && !probeDone; ++i) {
+        engine->flushAndWait();
+        engine->pumpMessageQueues();
+      }
+      if (probeDone) {
+        logInfo("window frame probe: centre pixel rgba(%u,%u,%u,%u) of %ux%u", probe[0], probe[1], probe[2],
+                probe[3], width, height);
+      } else {
+        logInfo("window frame probe: readback did not complete");
+      }
+    }
+    return true;
+  }
+
+  // The oldest frame, if the GPU is done with it.
+  std::unique_ptr<Frame> finished() {
+    if (flying.empty()) return nullptr;
+    engine->pumpMessageQueues();  // calls onReadback
+    Frame& f = *flying.front();
+    if (f.fence && f.fence->wait(Fence::Mode::DONT_FLUSH, 0) != Fence::FenceStatus::TIMEOUT_EXPIRED) {
+      engine->destroy(f.fence);
+      f.fence = nullptr;
+      f.done = true;
+    }
+    if (!f.done) return nullptr;
+    auto out = std::move(flying.front());
+    flying.pop_front();
+    return out;
   }
 };
 
@@ -920,7 +1048,7 @@ void Viewport::setMode2D(bool on) {
   post([on](Impl& i) {
     if (i.mode2d == on) return;
     i.mode2d = on;
-    for (auto& [k, it] : i.items) i.placeItem(it);
+    i.placeItems();
     for (auto& [k, l] : i.lines) i.placeLines(l);
     for (auto& [k, f] : i.fills) i.placeFills(f);
     if (!on) i.updateGrid();  // hides it
@@ -930,11 +1058,31 @@ void Viewport::setMode2D(bool on) {
   requestFrame();
 }
 
+void Viewport::setPlane(std::optional<Plane> plane) {
+  post([plane](Impl& i) {
+    if (i.plane == plane) return;
+    i.plane = plane;
+    if (!i.mode2d) return;
+    i.placeItems();
+    i.updateCamera();
+  });
+  requestFrame();
+}
+
 void Viewport::pan(float dxPx, float dyPx) {
   if (!std::isfinite(dxPx) || !std::isfinite(dyPx)) throw Error(ErrorKind::InvalidArgument, "pan must be finite");
   post([dxPx, dyPx](Impl& i) {
-    if (!i.mode2d) return;
+    if (!i.mode2d) {
+      if (i.walk) return;
+      const part::Camera c = i.owner->camera();
+      const double mm = i.distance / c.pixelsPerUnit;  // per pixel, where the target is
+      for (int k = 0; k < 3; ++k) i.target[size_t(k)] += float((-dxPx * c.right[k] + dyPx * c.up[k]) * mm);
+      i.autoFramed = false;
+      i.updateCamera();
+      return;
+    }
     // Screen y grows downwards, world y upwards.
+    i.framed.reset();
     i.cx -= double(dxPx) * i.mmPerPx;
     i.cy += double(dyPx) * i.mmPerPx;
     i.updateCamera();
@@ -947,9 +1095,21 @@ void Viewport::zoomAt(float factor, float px, float py) {
     throw Error(ErrorKind::InvalidArgument, "zoom factor must be > 0 and the point finite");
   }
   post([factor, px, py](Impl& i) {
-    if (!i.mode2d) return;
+    if (!i.mode2d) {
+      // As in 2D, for what is as far away as the target.
+      if (i.walk) return;
+      const part::Camera c = i.owner->camera();
+      const double before = i.distance;
+      i.distance = std::clamp(before * double(factor), double(i.radius) * 0.02, double(i.radius) * 200.0);
+      const double mm = (before - i.distance) / c.pixelsPerUnit, ox = double(px) - i.width / 2.0, oy = i.height / 2.0 - double(py);
+      for (int k = 0; k < 3; ++k) i.target[size_t(k)] += float((ox * c.right[k] + oy * c.up[k]) * mm);
+      i.autoFramed = false;
+      i.updateCamera();
+      return;
+    }
     // The world point under (px, py) stays there.
     const double ox = double(px) - i.width / 2.0, oy = i.height / 2.0 - double(py);
+    i.framed.reset();
     const double wx = i.cx + ox * i.mmPerPx, wy = i.cy + oy * i.mmPerPx;
     i.mmPerPx = std::clamp(i.mmPerPx * double(factor), 1e-6, 1e7);
     i.cx = wx - ox * i.mmPerPx;
@@ -964,10 +1124,27 @@ void Viewport::setView2D(double cx, double cy, double mmPerPixel) {
     throw Error(ErrorKind::InvalidArgument, "bad 2D view");
   }
   post([cx, cy, mmPerPixel](Impl& i) {
+    i.framed.reset();
     i.cx = cx;
     i.cy = cy;
     i.mmPerPx = mmPerPixel;
     if (i.mode2d) i.updateCamera();
+  });
+  requestFrame();
+}
+
+void Viewport::frameAside(bool on) {
+  post([on](Impl& i) {
+    if (on) {
+      if (!i.aside) i.aside = {i.cx, i.cy, i.mmPerPx};
+      i.framed = i.fitAll2d();
+      return;
+    }
+    i.framed.reset();
+    if (!i.aside) return;
+    std::tie(i.cx, i.cy, i.mmPerPx) = std::tuple((*i.aside)[0], (*i.aside)[1], (*i.aside)[2]);
+    i.aside.reset();
+    i.updateCamera();
   });
   requestFrame();
 }
@@ -994,6 +1171,68 @@ void Viewport::publishView(Impl& i) {
   if (v.active && viewListener_) viewListener_(v);
 }
 
+void Viewport::publishCamera(Impl& i, const double (&eye)[3], double yaw, double pitch, double fov) {
+  part::Camera c;
+  const double cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pitch), sp = std::sin(pitch);
+  const double fwd[3] = {cp * cy, cp * sy, sp}, right[3] = {sy, -cy, 0}, up[3] = {-sp * cy, -sp * sy, cp};
+  for (int k = 0; k < 3; ++k) {
+    c.eye[k] = eye[k];
+    c.forward[k] = fwd[k];
+    c.right[k] = right[k];
+    c.up[k] = up[k];
+  }
+  c.width = i.width;
+  c.height = i.height;
+  c.pixelsPerUnit = i.height / 2.0 / std::tan(fov * kPi / 360.0);
+  std::lock_guard lock(viewMutex_);
+  c.seq = camera_.seq + 1;
+  camera_ = c;
+}
+
+// The 2D view's, square to its plane and `distance` from it.
+void Viewport::publishCamera(Impl& i, double distance) {
+  part::Camera c;
+  const Plane& p = *i.plane;
+  const double n[3] = {p.x[1] * p.y[2] - p.x[2] * p.y[1], p.x[2] * p.y[0] - p.x[0] * p.y[2], p.x[0] * p.y[1] - p.x[1] * p.y[0]};
+  for (int k = 0; k < 3; ++k) {
+    c.eye[k] = p.origin[k] + p.x[k] * i.cx + p.y[k] * i.cy + n[k] * distance;
+    c.forward[k] = -n[k];
+    c.right[k] = p.x[k];
+    c.up[k] = p.y[k];
+  }
+  c.perspective = false;
+  c.pixelsPerUnit = 1 / i.mmPerPx;
+  c.width = i.width;
+  c.height = i.height;
+  std::lock_guard lock(viewMutex_);
+  c.seq = camera_.seq + 1;
+  camera_ = c;
+}
+
+part::Camera Viewport::camera() const {
+  std::lock_guard lock(viewMutex_);
+  return camera_;
+}
+
+void Viewport::setDimmed(bool on) {
+  post([on](Impl& i) {
+    if (i.dimmed == on) return;
+    i.dimmed = on;
+    for (auto& [k, it] : i.items) i.applyStyle(it, ItemStyle(it.style));
+  });
+  requestFrame();
+}
+
+void Viewport::lookFrom(double yawDeg, double pitchDeg) {
+  if (!std::isfinite(yawDeg) || !std::isfinite(pitchDeg)) throw Error(ErrorKind::InvalidArgument, "angles must be finite");
+  post([=](Impl& i) {
+    i.yaw = std::fmod(yawDeg, 360.0);
+    i.pitch = std::clamp(pitchDeg, -90.0, 90.0);
+    if (!i.mode2d && !i.walk) i.fitAll();
+  });
+  requestFrame();
+}
+
 void Viewport::setGrid(bool on) {
   post([on](Impl& i) {
     i.grid = on;
@@ -1007,6 +1246,7 @@ void Viewport::setPixelRatio(float ratio) {
   post([ratio](Impl& i) {
     i.pixelRatio = ratio;
     for (auto& [k, l] : i.lines) i.applyLineStyle(l, l.style);
+    for (auto& [k, it] : i.items) i.applyStyle(it, ItemStyle(it.style));
     if (i.mode2d) i.updateCamera();
   });
   requestFrame();
@@ -1053,7 +1293,7 @@ void Viewport::endWalk() {
 void Viewport::orbit(float yawDeg, float pitchDeg) {
   post([yawDeg, pitchDeg](Impl& i) {
     i.yaw = std::fmod(i.yaw + yawDeg, 360.0);
-    i.pitch = std::clamp(i.pitch + pitchDeg, -89.0, 89.0);
+    i.pitch = std::clamp(i.pitch + pitchDeg, -90.0, 90.0);
     i.autoFramed = false;
     i.updateCamera();
   });
@@ -1114,26 +1354,40 @@ void Viewport::renderSync() {
       std::lock_guard<std::mutex> lock(mutex_);
       framePending_ = false;
     }
-    if (!i.renderFrame()) throw Error(ErrorKind::Render, "no frame could be rendered (no surface?)");
-    publish(i);
+    land(i);
+    if (!i.swapChain) throw Error(ErrorKind::Render, "no frame could be rendered (no surface?)");
+    for (int attempt = 0; !i.submit(); ++attempt) {
+      if (attempt == 4) throw Error(ErrorKind::Render, "no frame could be rendered");
+      i.engine->flushAndWait();  // the GPU is behind
+    }
+    land(i);
   });
 }
 
-void Viewport::publish(Impl& i) {
-  if (i.offscreen) {
-    std::lock_guard<std::mutex> lock(frameMutex_);
-    const size_t row = size_t(i.width) * 4;
-    front_.resize(row * i.height);
-    if (i.readbackBottomUp) {
-      for (uint32_t y = 0; y < i.height; ++y) {
-        std::memcpy(front_.data() + row * y, i.readback.data() + row * (i.height - 1 - y), row);
-      }
-    } else {
-      std::memcpy(front_.data(), i.readback.data(), row * i.height);
-    }
-    frontW_ = i.width;
-    frontH_ = i.height;
+void Viewport::land(Impl& i) {
+  // Waiting for the GPU also lets the backend deliver what was read back.
+  for (int k = 0; k < 100 && !i.flying.empty(); ++k) {
+    i.engine->flushAndWait();
+    while (auto f = i.finished()) publish(i, *f);
   }
+  if (!i.flying.empty()) throw Error(ErrorKind::Render, "a frame did not complete");
+}
+
+void Viewport::publish(Impl& i, Frame& f) {
+  if (!f.pixels.empty()) {
+    if (i.readbackBottomUp) {
+      const size_t row = size_t(f.width) * 4;
+      for (uint32_t y = 0; y < f.height / 2; ++y) {
+        std::swap_ranges(f.pixels.data() + row * y, f.pixels.data() + row * (y + 1),
+                         f.pixels.data() + row * (f.height - 1 - y));
+      }
+    }
+    std::lock_guard<std::mutex> lock(frameMutex_);
+    front_.swap(f.pixels);
+    frontW_ = f.width;
+    frontH_ = f.height;
+  }
+  i.spare = std::move(f.pixels);
   const uint64_t n = ++frames_;
   if (onFrame_) onFrame_(n);
 }
@@ -1215,14 +1469,14 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
     i.edgeMat = Material::Builder().package(AIOCAD_MAT_CAD_EDGE, AIOCAD_MAT_CAD_EDGE_SIZE).build(*i.engine);
     i.lineMat = Material::Builder().package(AIOCAD_MAT_CAD_LINE, AIOCAD_MAT_CAD_LINE_SIZE).build(*i.engine);
     i.fillMat = Material::Builder().package(AIOCAD_MAT_CAD_FILL, AIOCAD_MAT_CAD_FILL_SIZE).build(*i.engine);
+    i.edge3Mat = Material::Builder().package(AIOCAD_MAT_CAD_EDGE3, AIOCAD_MAT_CAD_EDGE3_SIZE).build(*i.engine);
+    i.tintMat = Material::Builder().package(AIOCAD_MAT_CAD_TINT, AIOCAD_MAT_CAD_TINT_SIZE).build(*i.engine);
     if (i.engine->getBackend() != Engine::Backend::OPENGL) {
       i.glassMat = Material::Builder().package(AIOCAD_MAT_CAD_GLASS, AIOCAD_MAT_CAD_GLASS_SIZE).build(*i.engine);
     }
     // Drawings far from the origin (site coordinates): batch origins in double precision.
     i.engine->getTransformManager().setAccurateTranslationsEnabled(true);
-    if (!i.litMat || !i.edgeMat || !i.lineMat || !i.fillMat) throw Error(ErrorKind::Render, "material package rejected (version mismatch?)");
-    i.edgeMi = i.edgeMat->createInstance();
-    i.edgeMi->setParameter("color", float3{0.05f, 0.07f, 0.10f});
+    if (!i.litMat || !i.edgeMat || !i.lineMat || !i.fillMat || !i.edge3Mat || !i.tintMat) throw Error(ErrorKind::Render, "material package rejected (version mismatch?)");
 #if defined(__ANDROID__)
     if (!debugSwitch("debug.aiocad.lit")) {
       i.unlitMi = i.edgeMat->createInstance();  // marker: items use the unlit material
@@ -1254,12 +1508,19 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
   impl_ = std::move(impl);
   ready->set_value();
 
+  using Ms = std::chrono::milliseconds;
+  int refused = 0;  // times in a row that the GPU had no room for a frame
   for (;;) {
     std::deque<std::function<void(Impl&)>> tasks;
-    bool frame = false;
     {
       std::unique_lock<std::mutex> lock(mutex_);
-      cv_.wait(lock, [this] { return quit_ || !queue_.empty() || framePending_; });
+      const bool full = i.flying.size() >= Impl::kInFlight || refused > 0;
+      const auto something = [&] { return quit_ || !queue_.empty() || (framePending_ && !full); };
+      if (i.flying.empty() && refused == 0) {
+        cv_.wait(lock, something);
+      } else {
+        cv_.wait_for(lock, Ms(1), something);  // then see whether the GPU is done
+      }
       if (quit_) break;
       tasks.swap(queue_);
     }
@@ -1270,31 +1531,49 @@ void Viewport::threadMain(ViewportDesc desc, std::promise<void>* ready) {
       } catch (...) {
       }
     }
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      frame = framePending_ && queue_.empty();
-      if (frame) framePending_ = false;
-    }
-    if (frame) {
-      try {
-        if (i.renderFrame()) publish(i);
-      } catch (...) {
-        // Rendering errors are reported via renderSync(); async frames are best effort.
+    // Rendering errors are reported via renderSync(); async frames are best effort.
+    try {
+      while (auto f = i.finished()) publish(i, *f);
+      // Not every backend goes on by itself.
+      if (!i.flying.empty() && std::chrono::steady_clock::now() - i.flying.front()->since > Ms(250)) land(i);
+      bool draw = false;
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        draw = framePending_ && queue_.empty() && i.flying.size() < Impl::kInFlight;
+        if (draw) framePending_ = false;
       }
+      if (draw && !i.submit()) {
+        if (!i.swapChain || ++refused > 100) {
+          refused = 0;  // no surface: there is nothing to draw on
+        } else {
+          if (i.flying.empty()) i.engine->flushAndWait();
+          std::lock_guard<std::mutex> lock(mutex_);
+          framePending_ = true;
+        }
+      } else if (draw) {
+        refused = 0;
+      }
+    } catch (...) {
     }
   }
 
-  // Teardown on the render thread.
+  // Teardown on the render thread. What is still being read back must arrive before its buffers go.
+  onFrame_ = nullptr;
+  try {
+    land(i);
+  } catch (...) {
+  }
   i.clearItems();
   i.clearLines();
   for (auto& g : i.gridLines) i.destroyLines(g);
   Engine* e = i.engine;
   if (i.swapChain) e->destroy(i.swapChain);
-  e->destroy(i.edgeMi);
   if (i.unlitMi) e->destroy(i.unlitMi);
   e->destroy(i.litMat);
   e->destroy(i.edgeMat);
   e->destroy(i.lineMat);
+  e->destroy(i.edge3Mat);
+  e->destroy(i.tintMat);
   e->destroy(i.fillMat);
   if (i.glassMat) e->destroy(i.glassMat);
   e->destroy(i.ibl);

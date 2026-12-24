@@ -13,12 +13,10 @@
 #include <GCPnts_TangentialDeflection.hxx>
 #include <GProp_GProps.hxx>
 #include <IMeshTools_Parameters.hxx>
-#include <Message_ProgressIndicator.hxx>
 #include <Message_ProgressRange.hxx>
 #include <Poly_Triangulation.hxx>
 #include <Standard_Failure.hxx>
 #include <TopExp.hxx>
-#include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
@@ -27,6 +25,7 @@
 #include <gp_Vec.hxx>
 
 #include "error.h"
+#include "geom/occt_progress.h"
 
 namespace aiocad::geom {
 
@@ -39,20 +38,6 @@ void growBounds(Mesh& m, double x, double y, double z) {
     m.boundsMax[i] = std::max(m.boundsMax[i], static_cast<float>(p[i]));
   }
 }
-
-// Bridges OCCT progress reporting and user breaks to aiocad::Progress (meshing is the first
-// 85% of meshShape).
-class OcctProgress : public Message_ProgressIndicator {
- public:
-  explicit OcctProgress(Progress* p) : p_(p) {}
-  Standard_Boolean UserBreak() override { return p_ && p_->cancelled(); }
-  void Show(const Message_ProgressScope&, const Standard_Boolean) override {
-    if (p_) p_->part(0.0, 0.85, GetPosition());
-  }
-
- private:
-  Progress* p_;
-};
 
 void checkFinite(double v, const char* what) {
   if (!std::isfinite(v)) throw Error(ErrorKind::InvalidArgument, std::string(what) + " must be finite");
@@ -113,19 +98,24 @@ Mesh meshShape(const TopoDS_Shape& shape, const MeshParams& params, Progress* pr
     mp.Angle = params.angularDeflection;
     mp.Relative = Standard_False;
     mp.InParallel = Standard_True;
-    Handle(OcctProgress) indicator = new OcctProgress(progress);
+    Handle(OcctProgress) indicator = new OcctProgress(progress, 0.0, 0.85);  // meshing is most of the work
     BRepMesh_IncrementalMesh mesher(shape, mp, indicator->Start());
     checkCancel(progress);
     if (!mesher.IsDone()) throw Error(ErrorKind::Geometry, "meshing failed");
 
     // Faces -> triangles. Vertices are per face so normals stay sharp at face borders.
     int faceCount = 0;
-    for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(shape, TopAbs_FACE, faces);
+    for (int f = 1; f <= faces.Extent(); ++f) {
       if ((++faceCount & 63) == 0) checkCancel(progress);
-      const TopoDS_Face& face = TopoDS::Face(ex.Current());
+      const TopoDS_Face& face = TopoDS::Face(faces(f));
       TopLoc_Location loc;
       Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
-      if (tri.IsNull()) continue;
+      if (tri.IsNull()) {
+        m.faceEnds.push_back(uint32_t(m.triangleCount()));
+        continue;
+      }
       const gp_Trsf trsf = loc.Transformation();
       const bool reversed = face.Orientation() == TopAbs_REVERSED;
       const uint32_t base = static_cast<uint32_t>(m.positions.size() / 3);
@@ -158,6 +148,7 @@ Mesh meshShape(const TopoDS_Shape& shape, const MeshParams& params, Progress* pr
         m.normals.insert(m.normals.end(),
                          {static_cast<float>(n.X()), static_cast<float>(n.Y()), static_cast<float>(n.Z())});
       }
+      m.faceEnds.push_back(uint32_t(m.triangleCount()));
     }
 
     // Edges -> line segments (each topological edge once).
@@ -176,6 +167,7 @@ Mesh meshShape(const TopoDS_Shape& shape, const MeshParams& params, Progress* pr
                                {static_cast<float>(p0.X()), static_cast<float>(p0.Y()), static_cast<float>(p0.Z()),
                                 static_cast<float>(p1.X()), static_cast<float>(p1.Y()), static_cast<float>(p1.Z())});
       }
+      m.edgeEnds.push_back(uint32_t(m.edgeSegmentCount()));
     }
   } catch (const Standard_Failure& e) {
     throw Error(ErrorKind::Geometry, std::string("OCCT: ") + e.GetMessageString());

@@ -4,7 +4,7 @@ name: Deps
 
 on:
   push:
-    paths: ["third_party/versions.env", "tools/build_occt.sh", ".github/actions/occt/**", ".github/workflows/deps.yml"]
+    paths: ["third_party/versions.env", "tools/build_occt.sh", "third_party/patches/occt/**", ".github/actions/occt/**", ".github/workflows/deps.yml"]
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:

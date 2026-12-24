@@ -7,6 +7,7 @@
 #include <map>
 #include <set>
 
+#include "document/anchors.h"
 #include "document/attachments.h"
 #include "document/hatching.h"
 #include "document/geometry.h"
@@ -317,7 +318,7 @@ const Entity requireCurve(const Document& d, EntityId id) {
 
 namespace {
 
-// The entities behind edges().
+// The entities behind edges(). Without ids: every visible curve of the sketch that `exclude` is in.
 std::vector<Entity> edgeObjects(const Document& d, const std::vector<EntityId>& ids, EntityId exclude) {
   std::vector<Entity> out;
   if (!ids.empty()) {
@@ -326,11 +327,12 @@ std::vector<Entity> edgeObjects(const Document& d, const std::vector<EntityId>& 
     }
     return out;
   }
+  const EntityId space = exclude == kNoEntity ? kNoEntity : spaceOf(current(d, exclude));
   for (EntityId id : d.list()) {
     if (id == exclude) continue;
     auto e = d.getPending(id);
     if (!e || !isCurveType(e->type)) continue;
-    if (std::get<Ref>(e->props.at("owner")).id != kNoEntity || !layerVisible(d, *e)) continue;
+    if (spaceOf(*e) != space || !layerVisible(d, *e)) continue;
     out.push_back(std::move(*e));
   }
   return out;

@@ -74,9 +74,11 @@ cd app/packages/aiocad_viewport && dart run ffigen --config ../../../bindings/ff
 - **Android renders with Vulkan when the device has Vulkan 1.1, GLES otherwise** (ADR-006). The emulator's GLES translator renders Filament wrongly (G16). Diagnostic properties (release builds too): `adb shell setprop debug.aiocad.backend opengl|vulkan`, `debug.aiocad.postprocess 0`, `debug.aiocad.colorgrading 0`, `debug.aiocad.lit 0`. Logcat tag `AIO-CAD`.
 - **Filament on Android needs the JavaVM.** `core/src/platform/android_jni.cpp` defines `JNI_OnLoad`, so Kotlin must `System.loadLibrary("aiocad_core")` *before* the JNI shim.
 - Filament prebuilt Linux libs need glibc ≥ 2.38 (Ubuntu 24.04+). See KNOWN_GAPS G4.
+- **OCCT operations may edit the shape they are given**, also when they fail, and earlier steps share those edges. In `core/src/part/features.cpp` go through `unharmed()` or `ownEdges()`. After changing the part engine, fuzz it: build with `-DAIOCAD_WITH_RENDER=OFF -DAIOCAD_BUILD_TESTS=OFF -DAIOCAD_FUZZ=ON`, run `aiocad_part_fuzz` on `core/fuzz/corpus/part`, and add what it finds there.
 - `readPixels` returns the bottom row first; `Viewport::publish` flips it.
 - OCCT's Android build: the Android Gradle plugin packages IMPORTED OCCT `.so` files automatically because they are link dependencies of `aiocad_core`.
 - **Apple: OCCT is static** and linked into `AIOCADCore.framework`, which exports only `ac_*`. The plugin's iOS and macOS code is shared (`darwin/`, SwiftPM binary target plus a CocoaPods podspec). The macOS app is **arm64 only** (G14): Filament ships no Intel Mac libraries.
 - **Windows plugin builds the core inside the Flutter runner's CMake**, which predates policy CMP0091, so `core/CMakeLists.txt` forces `/MD` in its own directory. That lets Debug app builds link the release-built Filament and OCCT.
+- **Don't name anything `near`, `far`, `small`, `interface`, `IN` or `OUT` in code that sees OCCT** (`geom/`, `part/`, `render/`, `capi/` and their tests): on Windows its headers bring in `windows.h`, where those are macros. MSVC then fails on the line with a bare syntax error.
 - No `/dev/kvm` in the cloud dev container: the Android emulator only runs in CI.
 - `flutter` warns about running as root in the container. That's harmless.

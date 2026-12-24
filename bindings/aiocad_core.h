@@ -98,7 +98,8 @@ enum {
   AC_VALUE_POINT = 6,  /* x, y in mm */
   AC_VALUE_POINTS = 7, /* (x, y, w) triples: w is a polyline bulge or a spline weight */
   AC_VALUE_NUMBERS = 8, /* doubles, e.g. spline knots */
-  AC_VALUE_ANCHORS = 9  /* references to parts of entities (ac_document_set_anchors) */
+  AC_VALUE_ANCHORS = 9, /* references to parts of entities (ac_document_set_anchors) */
+  AC_VALUE_SHAPES = 10  /* references to faces, edges and sketch areas (ac_document_set_shapes) */
 };
 
 /* Ids of the entities every document has. */
@@ -142,7 +143,8 @@ AC_API int32_t ac_document_suggest_rules(const ac_document* doc, const uint64_t*
  */
 AC_API int32_t ac_document_add_fitting_rules(ac_document* doc, const char* rules, size_t* out_added);
 /** The part of an entity nearest (x, y), as in anchors: a point of it or, with curve != 0, a
- * line, circle, arc or ellipse. AC_ERR_INVALID_ARGUMENT if it has none. */
+ * line, circle, arc or ellipse. Of a sketch: its origin or the nearer axis. AC_ERR_INVALID_ARGUMENT
+ * if it has none. */
 AC_API int32_t ac_document_nearest_part(const ac_document* doc, uint64_t id, double x, double y, int32_t curve,
                                         char* buf, size_t capacity, size_t* out_len);
 /** 1 if a constraint or driving dimension holds the entity, else 0. */
@@ -162,7 +164,7 @@ AC_API int32_t ac_document_lost_rules(const ac_document* doc, size_t* out_count)
 AC_API int32_t ac_document_conflicts(const ac_document* doc, uint64_t* ids, size_t capacity, size_t* out_count);
 AC_API void ac_document_abort(ac_document* doc);
 
-/** Create an entity with default properties. name may be NULL or "" for an automatic name ("Box 3"). */
+/** Create an entity with default properties. name may be NULL or "" for an automatic name ("Layer 3"). */
 AC_API int32_t ac_document_create_entity(ac_document* doc, const char* type, const char* name, uint64_t* out_id);
 AC_API int32_t ac_document_remove_entity(ac_document* doc, uint64_t id);
 AC_API int32_t ac_document_rename_entity(ac_document* doc, uint64_t id, const char* name);
@@ -177,6 +179,10 @@ AC_API int32_t ac_document_set_ref(ac_document* doc, uint64_t id, const char* pr
 /** Ids of all entities (type NULL or "") or of one type, ascending. Writes min(count, capacity). */
 AC_API int32_t ac_document_list(const ac_document* doc, const char* type, uint64_t* ids, size_t capacity,
                                 size_t* out_count);
+/** As ac_document_list, of what is on a sketch or in a block, or with 0 in the drawing. A constraint
+ * is where the objects it joins are. */
+AC_API int32_t ac_document_list_in(const ac_document* doc, const char* type, uint64_t space, uint64_t* ids,
+                                   size_t capacity, size_t* out_count);
 /** 1 if the entity exists. [any thread] */
 AC_API int32_t ac_document_exists(const ac_document* doc, uint64_t id);
 AC_API int32_t ac_document_entity_type(const ac_document* doc, uint64_t id, char* buf, size_t capacity,
@@ -207,11 +213,19 @@ AC_API int32_t ac_document_get_numbers(const ac_document* doc, uint64_t id, cons
                                        size_t capacity, size_t* out_count);
 /**
  * References to parts of entities (ADR-020), as text: "<id>" or "<id>:<part>", separated by
- * spaces. Parts: start, end, centre, mid, v<n> (a polyline vertex) and s<n> (a polyline segment).
+ * spaces. Parts: start, end, centre, mid, v<n> (a polyline vertex) and s<n> (a polyline segment); of a sketch: origin, xaxis, yaxis.
  */
 AC_API int32_t ac_document_set_anchors(ac_document* doc, uint64_t id, const char* prop, const char* anchors);
 AC_API int32_t ac_document_get_anchors(const ac_document* doc, uint64_t id, const char* prop, char* buf,
                                        size_t capacity, size_t* out_len);
+/**
+ * References to faces, edges and sketch areas (ADR-012), as a JSON list of
+ * {"kind": "face" | "edge" | "area", "of": <body or sketch id>, "name", "around", "hint": [numbers]}.
+ * The texts and numbers come from the engine: store them as they are.
+ */
+AC_API int32_t ac_document_set_shapes(ac_document* doc, uint64_t id, const char* prop, const char* json);
+AC_API int32_t ac_document_get_shapes(const ac_document* doc, uint64_t id, const char* prop, char* buf,
+                                      size_t capacity, size_t* out_len);
 
 /**
  * Bind a number property to an expression (ADR-018), or unbind it with "". The value is computed on
@@ -230,6 +244,13 @@ AC_API int32_t ac_document_undo_label(const ac_document* doc, char* buf, size_t 
 AC_API int32_t ac_document_redo_label(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
 AC_API int32_t ac_document_undo(ac_document* doc);
 AC_API int32_t ac_document_redo(ac_document* doc);
+/** What undo takes back, or 0. The same after what continues it or follows from it. [any thread] */
+AC_API uint64_t ac_document_last_edit(const ac_document* doc);
+/** In an open transaction: it goes on with that edit, as one undo step, instead of being the next.
+ * AC_ERR_STATE if that isn't the last edit. */
+AC_API int32_t ac_document_continue_edit(ac_document* doc, uint64_t edit);
+/** Undoes that edit for good: redo doesn't bring it back. AC_ERR_STATE if it isn't the last. */
+AC_API int32_t ac_document_discard_edit(ac_document* doc, uint64_t edit);
 
 /**
  * Called after every commit, undo and redo, on the thread that made the change, after the
@@ -245,6 +266,82 @@ AC_API void ac_document_remove_listener(ac_document* doc, uint64_t token);
  */
 AC_API int32_t ac_document_changed_since(const ac_document* doc, uint64_t revision, uint64_t* ids,
                                          size_t capacity, size_t* out_count, int32_t* out_complete);
+
+/* ---------------------------------------------------------------- parts (M5, ADR-021) */
+/*
+ * A part is made by steps (sketch, extrude, revolve, fillet, chamfer, shell, combine), entities of
+ * the document with an order. Its solids are derived: the engine rebuilds them on a thread of its
+ * own after every commit, undo and redo. Edits here are one undo step, or part of the open
+ * transaction.
+ */
+
+/** Add a box as a body, a sketch with two dimensions and an extrude. (x, y, z): its corner with
+ * the smallest coordinates. name may be NULL. *out_body: the body. */
+AC_API int32_t ac_document_add_box(ac_document* doc, double x, double y, double z, double width, double depth,
+                                   double height, const char* name, uint64_t* out_body);
+/** Every step in the order it is built, pending ones too. min(count, capacity) ids (may be NULL). */
+AC_API int32_t ac_document_steps(const ac_document* doc, uint64_t* ids, size_t capacity, size_t* out_count);
+/** Move a step to just before another one, or to the end (0). AC_ERR_INVALID_ARGUMENT if it would
+ * come before something it uses, or after something that uses it. */
+AC_API int32_t ac_document_move_step(ac_document* doc, uint64_t step, uint64_t before);
+/** Build up to (not including) this step; 0: everything. */
+AC_API int32_t ac_document_roll_to(ac_document* doc, uint64_t step);
+/** The steps that can't exist without this one, itself included, in order. */
+AC_API int32_t ac_document_steps_with(const ac_document* doc, uint64_t step, uint64_t* ids, size_t capacity,
+                                      size_t* out_count);
+/** Delete ac_document_steps_with(), with what is drawn on its sketches and bodies left empty. */
+AC_API int32_t ac_document_remove_step(ac_document* doc, uint64_t step);
+/** Delete a body with every step on it, and the sketches that only those used. */
+AC_API int32_t ac_document_remove_body(ac_document* doc, uint64_t body);
+/**
+ * Add curves to a sketch that follow edges of the solids, as seen square to its plane: JSON as in
+ * ac_document_set_shapes, of edges, and faces for all of their edges. What the sketch has already
+ * is left out. min(count, capacity) of the new curves (may be NULL). When a rebuild moves an edge,
+ * its curve and what is constrained to it follow, as part of the edit that moved it.
+ * AC_ERR_NOT_FOUND if a shape comes after the sketch, AC_ERR_INVALID_ARGUMENT if only a point of it
+ * would show, AC_ERR_STATE if the sketch isn't built.
+ */
+AC_API int32_t ac_document_project(ac_document* doc, uint64_t sketch, const char* shapes, uint64_t* ids, size_t capacity,
+                                   size_t* out_count);
+
+/**
+ * The last finished build, as JSON: {"revision": of the document, "steps": [{"id", "type", "body",
+ * "status": "built" | "failed" | "suppressed" | "waiting" (after the rollback bar), "message",
+ * "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid],
+ * "triangles": how many they are shown with}.
+ */
+AC_API int32_t ac_part_state(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+/**
+ * What a face or edge (JSON as one item of ac_document_set_shapes) of the last build is, as JSON:
+ * {"type": "plane" | "cylinder" | "cone" | "sphere" | "torus" | "line" | "circle" | "other",
+ * "point": [x, y, z], "direction": [x, y, z], "radius"}. A plane's point is the middle of the face
+ * and its direction leads out of the solid; a line's are its middle and along it; the others' are
+ * their centre and axis. AC_ERR_NOT_FOUND if the solids don't have it.
+ */
+AC_API int32_t ac_part_describe(const ac_document* doc, const char* shape, char* buf, size_t capacity, size_t* out_len);
+/**
+ * Where a handle for a step's main size goes, from the last build, as JSON:
+ * {"kind": "length" | "angle" | "", "property", "point": [x, y, z], "direction": [x, y, z],
+ * "axis": [x, y, z], "scale"}. For a length the handle is `value * scale` from the point along the
+ * direction. For an angle it is the point turned by `value * scale` about the axis, which goes
+ * through "axis" along the direction (right-handed). "" (nothing else is then meant): it has no
+ * such size, or what it works on isn't there.
+ */
+AC_API int32_t ac_part_handle(const ac_document* doc, uint64_t step, char* buf, size_t capacity, size_t* out_len);
+/**
+ * A file that is there while solids are being built (NULL or "": none), so that the next start can
+ * tell that building them ended the program. It holds the document if the build adds a step, and is
+ * empty otherwise. Set it before anything asks for solids: this doesn't start building them.
+ */
+AC_API int32_t ac_part_set_guard(ac_document* doc, const char* path);
+/** 1 while newer solids are on their way; *out_progress (may be NULL): 0 to 1. [any thread] */
+AC_API int32_t ac_part_busy(const ac_document* doc, double* out_progress);
+/** Block until the solids are those of the document (timeout_ms < 0: no limit). AC_ERR_STATE on timeout. */
+AC_API int32_t ac_part_wait_idle(const ac_document* doc, int32_t timeout_ms);
+/** Called after every finished build, on the engine's thread, with the document's revision then. */
+AC_API int32_t ac_part_add_listener(ac_document* doc, ac_document_callback cb, void* user_data, uint64_t* out_token);
+/** Once this returns the listener isn't running and won't be called again. [not from a listener] */
+AC_API void ac_part_remove_listener(ac_document* doc, uint64_t token);
 
 /* ---------------------------------------------------------------- 2D edits (M2) */
 /*
@@ -483,16 +580,24 @@ AC_API int32_t ac_job_commit(ac_document* doc, ac_job_callback cb, void* user_da
 AC_API int32_t ac_job_infer_rules(ac_document* doc, const uint64_t* ids, size_t count, double distance, double angle,
                                   const char* skip, ac_job_callback cb, void* user_data, ac_job** out);
 /**
- * The state of the constraints. The report (ac_job_report) is JSON: "revision", "dof" (degrees of
+ * The state of the constraints on a sketch, or of the drawing's (sketch 0). The report (ac_job_report) is JSON: "revision", "dof" (degrees of
  * freedom), "groups", "skipped" (groups too large to analyse), entity ids in "free", "full" (fully
  * constrained) and "conflict", constraint ids in "broken", "redundant" ([id, [ids that imply
  * it]]) and "glyphs" ([constraint, kind, x, y]; kind "driving" for a
  * driving dimension). Groups that haven't changed since the last call
  * aren't worked out again.
  */
-AC_API int32_t ac_job_rule_state(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
+AC_API int32_t ac_job_rule_state(ac_document* doc, uint64_t sketch, ac_job_callback cb, void* user_data, ac_job** out);
 /** ac_document_serialize as a job; take the result with ac_job_take_bytes. */
 AC_API int32_t ac_job_serialize(ac_document* doc, ac_job_callback cb, void* user_data, ac_job** out);
+
+/**
+ * Measures how long parts take on this device: rebuilds a part of 30 features, the same on every
+ * device, a few times. The report (medians, ms): {"features": 30, "build": from nothing,
+ * "change": after changing its walls, "triangles": n}. The job's document (ac_job_take_document) is
+ * another part, of about 200,000 triangles, to orbit.
+ */
+AC_API int32_t ac_job_measure_speed(ac_job_callback cb, void* user_data, ac_job** out);
 
 /**
  * DXF import (ADR-016): what AIO-CAD models becomes entities; some other entities are kept
@@ -560,6 +665,23 @@ AC_API int32_t ac_job_pdf_preview(ac_document* doc, const char* options, int32_t
  */
 AC_API int32_t ac_job_thumbnail(const char* path, ac_job_callback cb, void* user_data, ac_job** out);
 
+/**
+ * Writes the solids to `path` (replaced atomically), once they are up to date. `options` is JSON:
+ * "format": "stl" (binary, mm) or "step" (AP214, with names and colours); "bodies": ids, or left
+ * out for all that show; "title": of a STEP file; for STL "deviation": the furthest a triangle is
+ * from the surface in mm (0.05), and "angle": the largest turn between neighbours in degrees (15).
+ * The report (ac_job_report): {"bodies": n, "bytes": n, "failed": [ids of steps that failed],
+ * and for STL "triangles": n, "closed": whether it has no gaps}.
+ */
+AC_API int32_t ac_job_export_part(ac_document* doc, const char* path, const char* options, ac_job_callback cb,
+                                  void* user_data, ac_job** out);
+/**
+ * Measures faces, edges and bodies of the solids, given as for a step's references (a body: kind
+ * "body", no name). The report has those that apply: "length", "area", "volume" (sums, if all are of
+ * one kind), "radius", "size": [x, y, z] of bodies; of two "distance" with "from" and "to",
+ * "angle" in degrees, and "axes", between the axes or centres of round ones.
+ */
+AC_API int32_t ac_job_measure(ac_document* doc, const char* shapes, ac_job_callback cb, void* user_data, ac_job** out);
 /** Fraction done, 0..1. [any thread] */
 AC_API double ac_job_progress(const ac_job* job);
 /** Ask the job to stop; it then finishes with AC_ERR_CANCELLED unless it was past the point of no
@@ -629,9 +751,9 @@ AC_API int32_t ac_viewport_set_native_window(ac_viewport* vp, void* native_windo
 AC_API int32_t ac_viewport_resize(ac_viewport* vp, uint32_t width, uint32_t height);
 
 /**
- * Show a document: every box, coloured by its own or its layer's colour, hidden when its layer
- * is hidden. Follows later edits, undo and redo by itself (meshing runs on the worker pool) and
- * frames the scene once the first meshes are in. The viewport keeps its own reference to the
+ * Show a document: its drawing, plan, bodies and sketches. Bodies have their own or their layer's
+ * colour and hide with their layer. Follows later edits, undo and redo by itself and frames the
+ * scene once the first solids are in. The viewport keeps its own reference to the
  * document. doc = NULL clears the scene.
  */
 AC_API int32_t ac_viewport_set_document(ac_viewport* vp, ac_document* doc);
@@ -647,6 +769,41 @@ AC_API int32_t ac_viewport_set_box(ac_viewport* vp, double w, double h, double d
 AC_API int32_t ac_viewport_orbit(ac_viewport* vp, float yaw_deg, float pitch_deg);
 /** Multiply camera distance by factor (>1 zooms out). Schedules a frame. [any thread] */
 AC_API int32_t ac_viewport_zoom(ac_viewport* vp, float factor);
+
+/** Look from this direction and frame the scene. Degrees: yaw from +X anticlockwise, pitch up from
+ * level (90: from above, with +Y up when yaw is -90). */
+AC_API int32_t ac_viewport_look_from(ac_viewport* vp, double yaw_deg, double pitch_deg);
+/** on != 0: solids fade, as they are out of date (see ac_part_busy). */
+AC_API int32_t ac_viewport_set_dimmed(ac_viewport* vp, int32_t on);
+/** Show what is drawn on a sketch in the 2D view instead of the drawing, with the solids as the
+ * sketch finds them (without what comes after it) faded behind. ac_viewport_get_camera and
+ * ac_viewport_pick_3d then go by the 2D view. 0: the drawing. */
+AC_API int32_t ac_viewport_set_sketch(ac_viewport* vp, uint64_t sketch);
+
+/** The 3D camera: a point p shows at width/2 + (p-eye).right / (p-eye).forward * pixels_per_unit,
+ * height/2 - (p-eye).up / (p-eye).forward * pixels_per_unit. Device pixels from the top left.
+ * `parallel` (a sketch's view): without the division. */
+typedef struct ac_camera {
+  double eye[3], forward[3], right[3], up[3];
+  double pixels_per_unit;
+  double width, height;
+  uint32_t seq; /* changes whenever the camera does (wraps) */
+  uint32_t parallel; /* 0 or 1 */
+} ac_camera;
+AC_API int32_t ac_viewport_get_camera(const ac_viewport* vp, ac_camera* out);
+
+/**
+ * What is at pixel (x, y) in 3D, as JSON: [{"ref": as in ac_document_set_shapes, "owner": body or
+ * sketch, "point": [x, y, z], "pixels": beside it}], nearest first. Edges in sight within
+ * `tolerance` pixels come first. Areas and curves of visible sketches are found too: a curve has
+ * the kind "curve", of its entity, and the name "" or "s2" (a polyline's segment).
+ */
+AC_API int32_t ac_viewport_pick_3d(ac_viewport* vp, double x, double y, double tolerance, char* buf, size_t capacity,
+                                   size_t* out_len);
+/** Highlight faces, edges, areas, curves and whole bodies or sketches (kind "body" or "sketch") as
+ * selected and under the pointer: JSON as in ac_document_set_shapes. NULL: none. They stay
+ * highlighted when a rebuild changes them. */
+AC_API int32_t ac_viewport_set_shapes(ac_viewport* vp, const char* selected, const char* hovered);
 
 /* ---- Walking through the plan's 3D preview (M3). The walker is a 200 mm circle that slides
  * along walls and columns and passes through doorways, with the eye 1600 mm above the floor.
@@ -671,9 +828,10 @@ AC_API int32_t ac_viewport_get_walk(const ac_viewport* vp, ac_walk* out);
 
 /** on != 0: orthographic plan view with a grid; 0: the 3D orbit camera. Schedules a frame. */
 AC_API int32_t ac_viewport_set_mode_2d(ac_viewport* vp, int32_t on);
-/** 2D: move the drawing with the pointer by (dx, dy) pixels. */
+/** Move the drawing with the pointer by (dx, dy) pixels; in 3D, the point the camera orbits. */
 AC_API int32_t ac_viewport_pan(ac_viewport* vp, float dx_px, float dy_px);
-/** 2D: multiply mm per pixel by factor (>1 zooms out), keeping the point (px, py) still. */
+/** Multiply mm per pixel by factor (>1 zooms out), keeping the point (px, py) still; in 3D, what is
+ * there as far away as the point the camera orbits. */
 AC_API int32_t ac_viewport_zoom_at(ac_viewport* vp, float factor, float px, float py);
 /** 2D: show world point (cx, cy) at the frame's centre at mm_per_pixel. */
 AC_API int32_t ac_viewport_set_view_2d(ac_viewport* vp, double cx, double cy, double mm_per_pixel);
@@ -729,7 +887,8 @@ typedef struct ac_snap {
  * closest specific snap (a centre also while the cursor is on its circle or arc), else the
  * nearest point on a curve, else the grid point (spacing `grid` mm). Perpendicular and tangent
  * need the previous point: has_from != 0 and (from_x, from_y). Entities on hidden layers are
- * skipped; locked ones still snap. Needs a document.
+ * skipped; locked ones still snap. Showing a sketch, its origin is an endpoint of the sketch's.
+ * Needs a document.
  */
 AC_API int32_t ac_viewport_snap(ac_viewport* vp, double x, double y, double aperture, uint32_t kinds,
                                 int32_t has_from, double from_x, double from_y, double grid, ac_snap* out);

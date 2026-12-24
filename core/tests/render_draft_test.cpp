@@ -586,15 +586,15 @@ TEST_F(RenderDraft, PlanIn3D) {
   EXPECT_NEAR(w.yaw_deg, 270, 1e-9);
   EXPECT_NEAR(w.pitch_deg, 5, 1e-9);
   frame("plan_walk");
-  int near = 0;  // the room is all round: wall pixels everywhere, glass ahead
+  int close = 0;  // the room is all round: wall pixels everywhere, glass ahead
   glass = 0;
   for (uint32_t y = 0; y < H; ++y) {
     for (uint32_t x = 0; x < W; ++x) {
-      near += wallish(at2(x, y));
+      close += wallish(at2(x, y));
       glass += bluish(at2(x, y));
     }
   }
-  EXPECT_GT(near, int(W * H / 4));
+  EXPECT_GT(close, int(W * H / 4));
   EXPECT_GT(glass, 200);
   ASSERT_EQ(ac_viewport_walk_end(vp), AC_OK);
   ASSERT_EQ(ac_viewport_get_walk(vp, &w), AC_OK);

@@ -117,43 +117,6 @@ std::vector<Line> drawing(const draw2d::Scene& scene, const std::vector<const do
   return out;
 }
 
-// Boxes as an isometric wireframe (x to the lower right, y to the lower left, z up).
-std::vector<Line> boxes(const std::vector<const doc::Entity*>& items, const std::map<doc::EntityId, const doc::Entity*>& layers) {
-  std::vector<Line> out;
-  const double c = std::cos(std::numbers::pi / 6), s = 0.5;
-  auto iso = [&](double x, double y, double z) { return Vec2{(x - y) * c, (x + y) * s + z}; };
-  for (const doc::Entity* b : items) {
-    uint32_t rgba = 0;
-    if (auto it = b->props.find("colour"); it != b->props.end()) {
-      if (auto col = std::get_if<doc::Colour>(&it->second)) rgba = col->rgba;
-    }
-    if (const doc::Ref* l = refProp(*b, "layer")) {
-      auto layer = layers.find(l->id);
-      if (layer != layers.end()) {
-        if (auto it = layer->second->props.find("visible"); it != layer->second->props.end()) {
-          if (auto vis = std::get_if<bool>(&it->second); vis && !*vis) continue;
-        }
-        if (rgba == 0) {
-          if (auto it = layer->second->props.find("colour"); it != layer->second->props.end()) {
-            if (auto col = std::get_if<doc::Colour>(&it->second)) rgba = col->rgba;
-          }
-        }
-      }
-    }
-    const uint32_t rgb = rgba == 0 ? 0x303030 : onWhite(rgba);
-    const double x = numberProp(*b, "x"), y = numberProp(*b, "y"), z = numberProp(*b, "z");
-    const double w = numberProp(*b, "width"), d = numberProp(*b, "depth"), h = numberProp(*b, "height");
-    Vec2 p[8];
-    for (int i = 0; i < 8; ++i) p[i] = iso(x + (i & 1 ? w : 0), y + (i & 2 ? d : 0), z + (i & 4 ? h : 0));
-    for (int i = 0; i < 8; ++i) {
-      for (int bit : {1, 2, 4}) {
-        if (!(i & bit)) out.push_back({p[i], p[i | bit], rgb});
-      }
-    }
-  }
-  return out;
-}
-
 double spanOf(const geom2d::Box2& b) { return std::max(b.max.x - b.min.x, b.max.y - b.min.y); }
 
 geom2d::Box2 extent(const std::vector<Line>& lines) {
@@ -178,17 +141,13 @@ std::vector<uint8_t> thumbnailRgb(const std::vector<doc::Entity>& entities, int 
   }
   draw2d::Scene scene;
   std::map<doc::EntityId, bool> layerVisible;
-  std::map<doc::EntityId, const doc::Entity*> layers;
-  std::vector<const doc::Entity*> drawn, solids;
+  std::vector<const doc::Entity*> drawn;
   for (const doc::Entity& e : entities) {
     scene.put(e);
     if (e.type == "layer") {
-      layers[e.id] = &e;
       auto it = e.props.find("visible");
       const bool* vis = it == e.props.end() ? nullptr : std::get_if<bool>(&it->second);
       layerVisible[e.id] = !vis || *vis;
-    } else if (e.type == "box") {
-      solids.push_back(&e);
     } else if (const doc::TypeSpec* t = doc::findType(e.type); t && t->drawable2d) {
       const doc::Ref* owner = refProp(e, "owner");
       if (!owner || owner->id == doc::kNoEntity) drawn.push_back(&e);
@@ -205,7 +164,6 @@ std::vector<uint8_t> thumbnailRgb(const std::vector<doc::Entity>& entities, int 
       if (tol < 0.5) lines = drawing(scene, drawn, layerVisible, tol);
     }
   }
-  if (lines.empty()) lines = boxes(solids, layers);
   const geom2d::Box2 b = extent(lines);
   if (lines.empty() || b.empty()) return {};
 
@@ -222,8 +180,10 @@ std::vector<uint8_t> thumbnailRgb(const std::vector<doc::Entity>& entities, int 
   return canvas.rgb8();
 }
 
-std::vector<uint8_t> thumbnailPng(const std::vector<doc::Entity>& entities, int size) {
-  const std::vector<uint8_t> rgb = thumbnailRgb(entities, size);
+std::vector<uint8_t> thumbnailPng(const std::vector<doc::Entity>& entities, int size,
+                                  const std::vector<ShadedBody>& solids) {
+  std::vector<uint8_t> rgb = shadedRgb(solids, size);
+  if (rgb.empty()) rgb = thumbnailRgb(entities, size);
   if (rgb.empty()) return {};
   size_t len = 0;
   void* png = tdefl_write_image_to_png_file_in_memory_ex(rgb.data(), size, size, 3, &len, MZ_DEFAULT_LEVEL, MZ_FALSE);

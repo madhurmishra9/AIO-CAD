@@ -125,4 +125,6 @@ const std::vector<std::string>& commonDrawingProps() {
   return p;
 }
 
+bool sketchable(std::string_view type) { return type == "point" || type == "dimension" || isCurveType(type); }
+
 }  // namespace aiocad::doc

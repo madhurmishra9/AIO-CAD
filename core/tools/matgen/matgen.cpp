@@ -97,7 +97,7 @@ void material(inout MaterialInputs material) {
       rc = 1;
     }
   }
-  {  // B-rep edges as 1-px lines (wide/dashed lines arrive with the CAD overlay, ADR-007).
+  {  // A plain colour (diagnostics: parts drawn unlit).
     MaterialBuilder b;
     b.name("cad_edge")
         .shading(MaterialBuilder::Shading::UNLIT)
@@ -214,6 +214,90 @@ void material(inout MaterialInputs material) {
     filamat::Package pkg = common(b).build(js);
     if (!pkg.isValid() || !write(out + "/cad_fill.filamat", pkg)) {
       std::fprintf(stderr, "matgen: cad_fill failed\n");
+      rc = 1;
+    }
+  }
+
+  {  // Edges in 3D: lines a constant number of pixels wide, facing the camera.
+    // Each segment is a quad of four vertices at its two endpoints: mesh_custom0 holds the other
+    // endpoint and the side. Lines come a few pixels nearer to the eye along the line of sight, so
+    // that the faces that meet there don't cover half of them.
+    MaterialBuilder b;
+    b.name("cad_edge3")
+        .shading(MaterialBuilder::Shading::UNLIT)
+        .blending(MaterialBuilder::BlendingMode::TRANSPARENT)
+        .depthWrite(false)
+        .doubleSided(true)
+        .require(MaterialBuilder::VertexAttribute::CUSTOM0)
+        .variable(MaterialBuilder::Variable::CUSTOM0, "across")
+        .parameter("color", MaterialBuilder::UniformType::FLOAT4)     // linear, straight alpha
+        .parameter("halfWidth", MaterialBuilder::UniformType::FLOAT)  // pixels
+        .materialVertex(R"GLSL(
+void materialVertex(inout MaterialVertexInputs material) {
+    vec3 here = material.worldPosition.xyz;
+    vec3 there = (getWorldFromModelMatrix() * vec4(mesh_custom0.xyz, 1.0)).xyz;
+    vec4 a = getClipFromWorldMatrix() * vec4(here, 1.0);
+    vec4 b = getClipFromWorldMatrix() * vec4(there, 1.0);
+    // The direction on screen, of the part in front of the eye.
+    float eps = 1e-3;
+    vec4 pa = a.w < eps && b.w > eps ? mix(a, b, (eps - a.w) / (b.w - a.w)) : a;
+    vec4 pb = b.w < eps && a.w > eps ? mix(b, a, (eps - b.w) / (a.w - b.w)) : b;
+    vec2 res = getResolution().xy;
+    vec2 d = (pb.xy / max(pb.w, eps) - pa.xy / max(pa.w, eps)) * res;
+    float len = length(d);
+    vec2 dir = len > 1e-6 ? d / len : vec2(1.0, 0.0);
+    vec2 n = vec2(-dir.y, dir.x);
+    float hw = materialParams.halfWidth + 0.5;  // half a pixel more on each side for anti-aliasing
+    vec2 px = n * (mesh_custom0.w * hw) - dir * min(hw, 1.0);
+    // World units per pixel at this depth, along the camera's right and up.
+    mat4 proj = getClipFromViewMatrix();
+    mat4 cam = getWorldFromViewMatrix();
+    vec2 wpp = 2.0 * max(a.w, eps) / (vec2(proj[0][0], proj[1][1]) * res);
+    here += cam[0].xyz * (px.x * wpp.x) + cam[1].xyz * (px.y * wpp.y);
+    bool parallel = proj[3][3] > 0.5;  // a sketch's view: every line of sight runs the same way
+    vec3 toEye = parallel ? cam[2].xyz : cam[3].xyz - here;
+    float dist = length(toEye);
+    float nearer = parallel ? 2.5 * hw * wpp.y : min(2.5 * hw * wpp.y, 0.5 * dist);
+    material.worldPosition.xyz = here + toEye * (nearer / max(dist, 1e-6));
+    // Both ends must agree on the sign: order them as stored.
+    vec3 p = mesh_position.xyz, q = mesh_custom0.xyz;
+    bool first = p.x != q.x ? p.x < q.x : p.y != q.y ? p.y < q.y : p.z < q.z;
+    material.across = vec4(mesh_custom0.w * hw * (first ? 1.0 : -1.0), 0.0, 0.0, 0.0);
+}
+)GLSL")
+        .material(R"GLSL(
+void material(inout MaterialInputs material) {
+    prepareMaterial(material);
+    vec4 c = materialParams.color;
+    float u = 1.0 - clamp(materialParams.halfWidth + 0.5 - abs(variable_across.x), 0.0, 1.0);
+    float alpha = c.a * (1.0 - u * sqrt(u));  // as cad_line
+    material.baseColor = vec4(c.rgb * alpha, alpha);
+}
+)GLSL");
+    filamat::Package pkg = common(b).build(js);
+    if (!pkg.isValid() || !write(out + "/cad_edge3.filamat", pkg)) {
+      std::fprintf(stderr, "matgen: cad_edge3 failed\n");
+      rc = 1;
+    }
+  }
+  {  // Highlights and sketch areas in 3D: a plain translucent colour, hidden by what is in front.
+    MaterialBuilder b;
+    b.name("cad_tint")
+        .shading(MaterialBuilder::Shading::UNLIT)
+        .blending(MaterialBuilder::BlendingMode::TRANSPARENT)
+        .depthWrite(false)
+        .doubleSided(true)
+        .parameter("color", MaterialBuilder::UniformType::FLOAT4)  // linear, straight alpha
+        .material(R"GLSL(
+void material(inout MaterialInputs material) {
+    prepareMaterial(material);
+    vec4 c = materialParams.color;
+    material.baseColor = vec4(c.rgb * c.a, c.a);
+}
+)GLSL");
+    filamat::Package pkg = common(b).build(js);
+    if (!pkg.isValid() || !write(out + "/cad_tint.filamat", pkg)) {
+      std::fprintf(stderr, "matgen: cad_tint failed\n");
       rc = 1;
     }
   }

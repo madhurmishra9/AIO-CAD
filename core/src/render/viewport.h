@@ -10,12 +10,14 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <optional>
 #include <mutex>
 #include <thread>
 #include <vector>
 
 #include "draw2d/drawing.h"
 #include "geom/mesh.h"
+#include "part/camera.h"
 
 namespace aiocad::render {
 
@@ -28,6 +30,11 @@ struct ItemStyle {
   // wrongly on the emulator (KNOWN_GAPS G16), it is drawn opaque, paler.
   float alpha = 1.0f;
   bool visible = true;
+  float edgeRgb[3] = {0.24f, 0.29f, 0.35f};
+  float edgeWidthPx = 1.3f;  // logical pixels; 0: no edges
+  // A plain colour over what is there (highlights, sketch areas): unlit, in front of faces in the
+  // same place, not counted when framing the scene.
+  bool overlay = false;
   bool operator==(const ItemStyle&) const = default;
 };
 
@@ -98,12 +105,23 @@ class Viewport {
   void setFillStyle(uint64_t key, const FillStyle& style);
   void removeFills(uint64_t key);
 
+  // Where the 2D view's sheet lies in space, for sketches: origin, X and Y (unit, square to each
+  // other). Solids then show behind the drawing, faded, and camera() is square to the sheet. None:
+  // solids don't show in the 2D view.
+  struct Plane {
+    double origin[3] = {0, 0, 0}, x[3] = {1, 0, 0}, y[3] = {0, 1, 0};
+    bool operator==(const Plane&) const = default;
+  };
+  void setPlane(std::optional<Plane> plane);
+
   // 2D mode: an orthographic plan view with a grid, panned and zoomed in pixels. 3D mode is the
   // orbit camera. Both show the same scene.
   void setMode2D(bool on);
-  void pan(float dxPx, float dyPx);               // moves the drawing with the pointer
+  void pan(float dxPx, float dyPx);  // moves the drawing with the pointer; in 3D, what is orbited about
   void zoomAt(float factor, float px, float py);  // mm per pixel × factor, keeping (px, py) still
   void setView2D(double cx, double cy, double mmPerPixel);
+  // On: remembers the 2D view and frames what is shown, or frames again. Off: back to that view.
+  void frameAside(bool on);
   View2D view2d() const;  // as of the last camera change
   void setGrid(bool on);
   void setPixelRatio(float ratio);  // device pixels per logical pixel (line widths)
@@ -111,6 +129,10 @@ class Viewport {
   void setView2DListener(std::function<void(const View2D&)> fn);
 
   void orbit(float yawDeg, float pitchDeg);
+  // Looks from this direction (degrees; yaw from +X anticlockwise, pitch up) and frames the scene.
+  void lookFrom(double yawDeg, double pitchDeg);
+  part::Camera camera() const;  // of the 3D view, or of a 2D view with a plane; as of its last change
+  void setDimmed(bool on);      // solids are out of date: they fade
   // First-person camera (the plan's walk mode): the eye in mm, yaw from +X anticlockwise, pitch
   // up from level, degrees. Orbiting and fitting don't move it; endWalk returns to the orbit.
   void setWalkCamera(double x, double y, double z, double yawDeg, double pitchDeg);
@@ -129,12 +151,16 @@ class Viewport {
 
  private:
   struct Impl;  // Filament objects; touched only on the render thread
+  struct Frame;
 
   void post(std::function<void(Impl&)> task);
   void postAndWait(std::function<void(Impl&)> task);
   void threadMain(ViewportDesc desc, std::promise<void>* ready);
-  void publish(Impl& i);  // render thread only
+  void publish(Impl& i, Frame& f);  // render thread only
+  void land(Impl& i);               // waits until the GPU is done with all frames, and publishes them
   void publishView(Impl& i);  // render thread only
+  void publishCamera(Impl& i, const double (&eye)[3], double yaw, double pitch, double fov);
+  void publishCamera(Impl& i, double distance);
 
   std::function<void(uint64_t)> onFrame_;
 
@@ -156,6 +182,7 @@ class Viewport {
 
   mutable std::mutex viewMutex_;
   View2D view_;
+  part::Camera camera_;
   std::function<void(const View2D&)> viewListener_;  // render thread
 
   std::unique_ptr<Impl> impl_;

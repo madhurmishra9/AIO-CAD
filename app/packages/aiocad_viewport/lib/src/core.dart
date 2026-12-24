@@ -77,17 +77,16 @@ class AiocadCore {
     if (status != AC_OK) throw AiocadCoreException(status, lastError);
   }
 
-  /// Reads a string through the C ABI's string-out convention (buffer, capacity, length).
-  String readString(int Function(Pointer<Char> buf, int capacity, Pointer<Size> outLen) call) {
-    return using((arena) {
-      final len = arena<Size>();
-      check(call(nullptr, 0, len));
-      final cap = len.value + 1;
-      final buf = arena<Char>(cap);
-      check(call(buf, cap, len));
-      return buf.cast<Utf8>().toDartString(length: len.value);
-    });
-  }
+  /// Reads a string through the C ABI's string-out convention (buffer, capacity, length). Another
+  /// thread may give it a longer text between two calls, so it is read until it fits.
+  String readString(int Function(Pointer<Char> buf, int capacity, Pointer<Size> outLen) call) => using((arena) {
+        final len = arena<Size>();
+        for (var capacity = 256;; capacity = len.value + 64) {
+          final buf = arena<Char>(capacity);
+          check(call(buf, capacity, len));
+          if (len.value < capacity) return buf.cast<Utf8>().toDartString(length: len.value);
+        }
+      });
 
   /// Highest `.aiocad` schema this engine reads, and the one it writes.
   int get fileSchemaVersion => raw.ac_file_schema_version();

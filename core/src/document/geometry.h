@@ -39,5 +39,7 @@ GeometryProps propsOf(const geom2d::Polyline& pl);
 
 // Properties every drawing entity has (layer, colour, line type and weight, construction, owner).
 const std::vector<std::string>& commonDrawingProps();
+// Can entities of this type be drawn in a sketch (ADR-021)? Curves, points and dimensions.
+bool sketchable(std::string_view type);
 
 }  // namespace aiocad::doc

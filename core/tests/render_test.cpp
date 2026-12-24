@@ -2,6 +2,9 @@
 // Headless rendering through the public C ABI (offscreen swapchain + readback).
 // On CI/containers this runs on a software Vulkan driver (Mesa lavapipe).
 #include <gtest/gtest.h>
+#include <thread>
+#include <chrono>
+#include <atomic>
 
 #include <cmath>
 #include <cstdio>
@@ -178,6 +181,48 @@ TEST_F(Render, ResizeKeepsACameraTheUserMoved) {
       edge += !(p[0] > 200 && p[1] > 200);
     }
   EXPECT_GT(edge, 50) << "the zoomed camera was reframed by the resize";
+}
+
+// Frames overlap: sizes change and viewports go while some are still on their way.
+TEST(RenderFrames, ResizeAndCloseWhileFramesAreOnTheirWay) {
+  for (int round = 0; round < 6; ++round) {
+    ac_document* doc = nullptr;
+    ASSERT_EQ(ac_document_create(&doc), AC_OK);
+    uint64_t box = 0;
+    ac_document_begin(doc, "Box");
+    ASSERT_EQ(ac_document_add_box(doc, 0, 0, 0, 120, 80, 40, nullptr, &box), AC_OK);
+    ASSERT_EQ(ac_document_commit(doc), AC_OK);
+    struct Seen {
+      std::atomic<uint64_t> last{0};
+      std::atomic<bool> ordered{true};
+    } seen;
+    ac_viewport_desc desc{};
+    desc.width = 300, desc.height = 200;
+    desc.user_data = &seen;
+    desc.on_frame = [](void* user, uint64_t n) {
+      auto* s = static_cast<Seen*>(user);
+      if (s->last.exchange(n) >= n) s->ordered = false;
+    };
+    ac_viewport* vp = nullptr;
+    ASSERT_EQ(ac_viewport_create(&desc, &vp), AC_OK) << ac_last_error();
+    ac_viewport_set_document(vp, doc);
+    for (int k = 0; k < 60; ++k) {
+      ac_viewport_orbit(vp, 3, 0);
+      if (k % 7 == 3) ac_viewport_resize(vp, 200 + k * 5, 300 - k * 2);
+      if (k % 5 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(3));
+    }
+    if (round % 2 == 0) {
+      // The last frame has the last size.
+      ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK) << ac_last_error();
+      uint32_t w = 0, h = 0;
+      ASSERT_EQ(ac_viewport_frame_size(vp, &w, &h), AC_OK);
+      EXPECT_EQ(w, 200u + 59 * 5);  // the last k with k % 7 == 3
+      EXPECT_GT(seen.last, 0u);
+    }
+    ac_viewport_destroy(vp);
+    EXPECT_TRUE(seen.ordered);
+    ac_document_destroy(doc);
+  }
 }
 
 TEST(RenderApi, RejectsBadArguments) {

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/workspace.dart';
+import 'speed_screen.dart';
 
 const appVersion = '0.0.1';
 const sourceUrl = 'https://github.com/madhurmishra9/aio-cad';
@@ -60,6 +61,18 @@ class AboutScreen extends StatelessWidget {
           Text(l.diagnostics, style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
           SelectableText(_diagnostics(l, core), key: const Key('diagnostics'), style: theme.textTheme.bodySmall),
+          const SizedBox(height: 8),
+          if (core != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton(
+                key: const Key('measureSpeed'),
+                onPressed: () => Navigator.of(
+                  context,
+                ).push(MaterialPageRoute<void>(builder: (_) => SpeedScreen(core: core))),
+                child: Text(l.measureSpeed),
+              ),
+            ),
         ],
       ),
     );

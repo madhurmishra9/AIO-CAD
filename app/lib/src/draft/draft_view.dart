@@ -375,7 +375,7 @@ class _CommandBarState extends State<CommandBar> {
                               (tool != null
                                   ? '${tool.name}: ${tool.prompt}'
                                   : rule != null
-                                  ? l.promptRule(ruleLabel(l, d.host.session.document.getString(rule, 'kind')))
+                                  ? l.promptRule(ruleLabel(l, ruleKind(d.host.session.document, rule)))
                                   : l.promptCommand),
                           key: const Key('prompt'),
                           style: d.message != null ? TextStyle(color: theme.colorScheme.error) : null,
@@ -653,6 +653,20 @@ List<(String, List<ToolEntry>)> toolGroups(AppLocalizations l) => [
   (l.groupAnnotate, annotateTools(l)),
   (l.groupMeasure, measureTools(l)),
   (l.groupConstrain, constrainTools(l)),
+];
+
+/// The tools for drawing on a sketch: Draft's without what a sketch can't hold, and Project.
+List<(String, List<ToolEntry>)> sketchToolGroups(AppLocalizations l) => [
+  for (final (name, tools) in toolGroups(l))
+    (
+      name,
+      [
+        for (final t in tools)
+          if (worksOn(t.kind, sketch: true)) t,
+        if (name == l.groupDraw)
+          (kind: DraftToolKind.project, icon: Icons.vertical_align_bottom, label: l.toolProject, tip: l.toolProjectTip),
+      ],
+    ),
 ];
 
 /// Plan mode's Build tools (M3).

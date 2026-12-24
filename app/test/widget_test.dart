@@ -9,6 +9,7 @@ import 'package:aio_cad/src/draft/draft_view.dart';
 import 'package:aio_cad/src/draft/tools.dart';
 import 'package:aio_cad/src/model/session.dart';
 import 'package:aio_cad/src/model/units.dart';
+import 'package:aio_cad/src/part/step_fields.dart';
 import 'package:aio_cad/src/plan/preview_3d.dart';
 import 'package:aio_cad/src/ui/pdf_ui.dart';
 import 'package:aio_cad/l10n/app_localizations.dart';
@@ -19,7 +20,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import 'pumps.dart';
 import 'support.dart';
+
+/// The list of the properties panel (its text fields scroll too).
+Finder get panelScroller =>
+    find.descendant(of: find.byKey(const Key('propertiesPanel')), matching: find.byType(Scrollable)).first;
 
 void main() {
   // Engine tests are skipped when the engine isn't loaded (AIOCAD_CORE_LIB not set).
@@ -69,36 +75,40 @@ void main() {
     await tester.tap(find.byKey(const Key('addBox')));
     await settle(tester);
     final s = app.workspace.active!;
-    final box = s.boxes.single;
+    final box = s.bodies.single;
     expect(s.selected, box);
-    expect(find.byKey(Key('prop-width-$box')), findsOneWidget);
+    final width = find.byKey(Key('prop-length-${boxPart(s.document, box, 'width')}'));
+    expect(width, findsOneWidget);
     expect(find.text('Untitled 1 •'), findsWidgets);
 
     await tester.enterText(
-      find.descendant(of: find.byKey(Key('prop-width-$box')), matching: find.byType(EditableText)),
+      find.descendant(of: width, matching: find.byType(EditableText)),
       '55.5',
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await settle(tester);
-    expect(s.document.getNumber(box, 'width'), 55.5);
+    expect(boxSize(s.document, box, 'width'), 55.5);
 
     await tester.tap(find.byKey(const Key('undo')));
     await settle(tester);
-    expect(s.document.getNumber(box, 'width'), 120);
+    expect(boxSize(s.document, box, 'width'), 120);
     expect(fieldWithText('120'), findsOneWidget);
     await tester.tap(find.byKey(const Key('redo')));
     await settle(tester);
-    expect(s.document.getNumber(box, 'width'), 55.5);
+    expect(boxSize(s.document, box, 'width'), 55.5);
 
     // The engine rejects a zero width; the field shows why and nothing changes.
     await tester.enterText(
-      find.descendant(of: find.byKey(Key('prop-width-$box')), matching: find.byType(EditableText)),
+      find.descendant(of: width, matching: find.byType(EditableText)),
       '0',
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await settle(tester);
-    expect(s.document.getNumber(box, 'width'), 55.5);
-    expect(find.textContaining('width'), findsWidgets);
+    expect(boxSize(s.document, box, 'width'), 55.5);
+    expect(
+      tester.widget<TextField>(find.descendant(of: width, matching: find.byType(TextField))).decoration!.errorText,
+      isNotNull,
+    );
   }, skip: engineSkip);
 
   testWidgets('phone layout: bottom bar, properties sheet, one document at a time', (tester) async {
@@ -109,21 +119,23 @@ void main() {
     await tester.tap(find.byKey(const Key('addBox')));
     await settle(tester);
     final s = app.workspace.active!;
-    final box = s.boxes.single;
+    final box = s.bodies.single;
     await tester.tap(find.byKey(const Key('propertiesSheet')));
     await tester.pumpAndSettle(
       const Duration(milliseconds: 100),
       EnginePhase.sendSemanticsUpdate,
       const Duration(seconds: 2),
     );
-    expect(find.byKey(Key('prop-height-$box')), findsOneWidget);
+    final height = find.byKey(Key('prop-length-${boxPart(s.document, box, 'height')}'));
+    await tester.scrollUntilVisible(height, 100, scrollable: panelScroller);
+    expect(height, findsOneWidget);
     await tester.enterText(
-      find.descendant(of: find.byKey(Key('prop-height-$box')), matching: find.byType(EditableText)),
+      find.descendant(of: height, matching: find.byType(EditableText)),
       '7',
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await settle(tester);
-    expect(s.document.getNumber(box, 'height'), 7);
+    expect(boxSize(s.document, box, 'height'), 7);
 
     // Saving on a phone goes into the app's own storage, under a name the user gives.
     await tester.tapAt(const Offset(195, 60)); // dismiss the sheet
@@ -150,14 +162,14 @@ void main() {
     await tester.tap(find.byKey(const Key('addBox')));
     await settle(tester);
     final s = app.workspace.active!;
-    final box = s.boxes.single;
+    final box = s.bodies.single;
     final name = find.descendant(of: find.byKey(Key('prop-name-$box')), matching: find.byType(EditableText));
     await tester.tap(name);
     await settle(tester);
     for (final key in [LogicalKeyboardKey.backspace, LogicalKeyboardKey.delete]) {
       await tester.sendKeyEvent(key);
       await settle(tester);
-      expect(s.boxes, [box], reason: '${key.keyLabel} in a text field must not delete the box');
+      expect(s.bodies, [box], reason: '${key.keyLabel} in a text field must not delete the box');
     }
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
@@ -170,12 +182,42 @@ void main() {
     await settle(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.delete);
     await settle(tester);
-    expect(s.boxes, isEmpty);
+    expect(s.bodies, isEmpty);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await settle(tester);
-    expect(s.boxes, [box]);
+    expect(s.bodies, [box]);
+  }, skip: engineSkip);
+
+  testWidgets('a step that fails says why in the properties; the file opens in Part mode', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('addBox')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final body = s.bodies.single;
+    expect(stepsOf(s.document, body), s.document.steps);
+    final fillet = s.edit('Fillet', () {
+      final id = s.document.createEntity('fillet');
+      s.document.setRef(id, 'body', EntityRef(body));
+      s.document.setShapes(id, 'edges', [ShapeRef(kind: 'edge', of: body, name: 'gone')]);
+      return id;
+    });
+    final error = find.byKey(Key('step-error-$fillet'), skipOffstage: false);
+    await settleUntil(tester, () => s.document.partState.step(fillet)?.status == StepStatus.failed, 'the rebuild');
+    await settle(tester);
+    await tester.scrollUntilVisible(error, 100, scrollable: panelScroller);
+    expect(tester.widget<Text>(error).data, s.document.partState.step(fillet)!.message);
+
+    // Gone with its body, and back with it.
+    s.remove('Delete', body);
+    await settle(tester);
+    expect(s.hasPart, isFalse);
+    s.undo();
+    await settle(tester);
+    expect(s.document.steps.length, 3);
   }, skip: engineSkip);
 
   testWidgets('units change how lengths are shown; layers can be added and hidden', (tester) async {
@@ -212,7 +254,7 @@ void main() {
     await tester.tap(find.byKey(const Key('addBox')));
     await settle(tester);
     final s = app.workspace.active!;
-    s.setLength('Change width', s.boxes.single, 'width', 42);
+    s.setLength('Change width', boxPart(s.document, s.bodies.single, 'width'), 'length', 42);
 
     dialogs.nextSavePath = p.join(root.path, 'part.aiocad');
     await tester.tap(find.byKey(const Key('save')));
@@ -233,7 +275,7 @@ void main() {
     await tester.tap(find.text('part'));
     await settleUntil(tester, () => app.workspace.active != null, 'the document to open');
     final reopened = app.workspace.active!;
-    expect(reopened.document.getNumber(reopened.boxes.single, 'width'), 42);
+    expect(boxSize(reopened.document, reopened.bodies.single, 'width'), 42);
     expect(reopened.isDirty, isFalse);
   }, skip: engineSkip);
 
@@ -356,7 +398,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const Key('addBox')));
     await settle(tester);
-    app.workspace.active!.setLength('Change depth', app.workspace.active!.boxes.single, 'depth', 33);
+    final edited = app.workspace.active!;
+    edited.setLength('Change depth', boxPart(edited.document, edited.bodies.single, 'depth'), 'length', 33);
     await tester.runAsync(app.workspace.autosaveAll);
 
     // "Crash": the app goes away without closing its documents.
@@ -367,7 +410,7 @@ void main() {
     await tester.tap(find.byKey(Key('recover-${entry.key}')));
     await settle(tester);
     final s = again.workspace.active!;
-    expect(s.document.getNumber(s.boxes.single, 'depth'), 33);
+    expect(boxSize(s.document, s.bodies.single, 'depth'), 33);
     expect(s.isDirty, isTrue);
   }, skip: engineSkip);
 
@@ -1435,37 +1478,4 @@ void main() {
     expect(s.document.list('polyline'), hasLength(1));
     expect(s.document.getBool(s.document.list('polyline').single, 'closed'), isTrue);
   }, skip: engineSkip);
-}
-
-Finder fieldWithText(String text) => find.byWidgetPredicate((w) => w is EditableText && w.controller.text == text);
-
-/// Lets engine jobs and native callbacks (real threads) finish, then rebuilds.
-/// A tab change animates for longer than [settle] pumps.
-Future<void> tabs(WidgetTester tester) async {
-  for (var i = 0; i < 8; i++) {
-    await tester.pump(const Duration(milliseconds: 60));
-  }
-  await settle(tester);
-}
-
-/// Pumps until [done] holds (engine jobs and file I/O finish in real time), failing after [timeout].
-Future<void> settleUntil(
-  WidgetTester tester,
-  bool Function() done,
-  String what, {
-  Duration timeout = const Duration(seconds: 20),
-}) async {
-  final end = DateTime.now().add(timeout);
-  while (!done()) {
-    if (DateTime.now().isAfter(end)) fail('timed out waiting for $what');
-    await settle(tester);
-  }
-  await settle(tester);
-}
-
-Future<void> settle(WidgetTester tester) async {
-  for (var i = 0; i < 5; i++) {
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-    await tester.pump(const Duration(milliseconds: 50));
-  }
 }

@@ -51,6 +51,24 @@ jobs:
           cmake --build build/core
           ctest --test-dir build/core --output-on-failure
           build/core/tests/model/aiocad_model_tests --gtest_filter=Dwg.Corpus | grep '\[ corpus \]' | tee -a "$GITHUB_STEP_SUMMARY"
+      # The same trees every time: OCCT is far from free of mistakes, and a new one shouldn't turn up
+      # in a commit that has nothing to do with it. Look for those by hand (core/fuzz/CMakeLists.txt).
+      - name: Random feature trees (libFuzzer, ASan and UBSan)
+        env: { CC: clang, CXX: clang++, ASAN_OPTIONS: "alloc_dealloc_mismatch=0:detect_leaks=0" }
+        run: |
+          cmake -S core -B build/part-fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DAIOCAD_WITH_RENDER=OFF \
+            -DAIOCAD_BUILD_TESTS=OFF -DAIOCAD_FUZZ=ON -DAIOCAD_SANITIZE=address,undefined
+          cmake --build build/part-fuzz --target aiocad_part_fuzz
+          mkdir -p part-fuzz-work linux-part-fuzz
+          build/part-fuzz/fuzz/aiocad_part_fuzz -runs=0 core/fuzz/corpus/part
+          build/part-fuzz/fuzz/aiocad_part_fuzz -seed=1 -len_control=0 -max_len=400 -timeout=60 -runs=120 \
+            -artifact_prefix=linux-part-fuzz/ part-fuzz-work core/fuzz/corpus/part
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: linux-part-fuzz
+          path: linux-part-fuzz/
+          if-no-files-found: ignore
       - name: Benchmarks, 50k-entity draft (lavapipe, a CPU rasteriser), a 200-wall plan and the constraint solver (recorded in the job summary)
         run: |
           build/core/tests/aiocad_core_tests --gtest_filter=RenderDraft.FiftyThousandEntities \
@@ -137,9 +155,23 @@ jobs:
           xvfb-run -a flutter test integration_test/constraint_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
           VK_ICD_FILENAMES=/nonexistent/icd.json VK_DRIVER_FILES=/nonexistent/icd.json \
             xvfb-run -a flutter test integration_test/constraint_flow_test.dart -d linux --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+      - name: Linux part flow (desktop, phone, and no Vulkan driver)
+        working-directory: app
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          xvfb-run -a flutter test integration_test/part_flow_test.dart -d linux --dart-define=AIOCAD_SAVE_PART_TO="$RUNNER_TEMP/part"
+          xvfb-run -a flutter test integration_test/part_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
+          VK_ICD_FILENAMES=/nonexistent/icd.json VK_DRIVER_FILES=/nonexistent/icd.json \
+            xvfb-run -a flutter test integration_test/part_flow_test.dart -d linux --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+      - name: The enclosure's STL and STEP read back by independent readers (closed, one solid, its volume)
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libglu1-mesa libxcursor1 libxinerama1 libxft2
+          python3 -m venv "$RUNNER_TEMP/gmsh"
+          "$RUNNER_TEMP/gmsh/bin/pip" install -q gmsh==5.0.0
+          "$RUNNER_TEMP/gmsh/bin/python" -I tools/ci/check_part_exports.py "$RUNNER_TEMP/part"
       - name: Linux C++ runtime check (engine errors are reported, not fatal)
         run: tools/ci/linux_runtime_check.sh app/build/linux/x64/release/bundle linux-evidence
-      - name: Linux app screenshot check (a box, orbit changes it; a drawing; its constraints; a plan in 2D and in 3D)
+      - name: Linux app screenshot check (a box, orbit changes it; a drawing; its constraints; a plan in 2D and in 3D; a part)
         run: tools/ci/linux_screenshot_check.sh app/build/linux/x64/release/bundle linux-evidence
       - name: Linux kill test (kill -9 after the autosave, restart, recover)
         run: tools/ci/linux_kill_test.sh app/build/linux/x64/release/bundle linux-evidence
@@ -318,7 +350,7 @@ jobs:
         # on macOS as "no tests ran" (exit 79) too.
         run: |
           rc=0
-          for t in cube_test document_flow_test draft_flow_test plan_flow_test constraint_flow_test; do
+          for t in cube_test document_flow_test draft_flow_test plan_flow_test constraint_flow_test part_flow_test; do
             flutter drive --driver=test_driver/integration_test.dart --target=integration_test/$t.dart -d macos \
               || { rc=1; echo "::error::$t failed on macOS"; }
           done
@@ -356,7 +388,7 @@ jobs:
             kill "$watchdog" 2>/dev/null || true
             return "$r"
           }
-          for t in document_flow_test draft_flow_test plan_flow_test constraint_flow_test cube_test; do
+          for t in document_flow_test draft_flow_test plan_flow_test constraint_flow_test part_flow_test cube_test; do
             drive "$t" && continue
             if [ -f "$RUNNER_TEMP/drive_timeout" ]; then
               echo "::warning::$t timed out on the iOS simulator; trying once more"
@@ -422,3 +454,4 @@ jobs:
           flutter test integration_test/draft_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
           flutter test integration_test/plan_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
           flutter test integration_test/constraint_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+          flutter test integration_test/part_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true

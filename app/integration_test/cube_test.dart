@@ -67,6 +67,28 @@ void main() {
     await tester.drag(find.byKey(const Key('viewport')), const Offset(120, 40));
     await waitFor(() => controller.frameCount > before, 'frame after orbit');
 
+    // Tapping the box picks its face there, and its body; tapping beside it lets go.
+    final session = tester.state<AiocadAppState>(find.byType(AiocadApp)).workspace.active!;
+    await waitFor(() => !session.document.partBusy, 'the solid');
+    await tester.tap(find.byKey(const Key('viewFrom')));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byKey(const Key('view-top')));
+    await tester.pump(const Duration(milliseconds: 500));
+    final view = find.byKey(const Key('viewport'));
+    final top = controller.camera!.project((x: 60, y: 40, z: 40))!;
+    final hits = controller.pick3d(top);
+    expect(hits.first.ref.kind, 'face');
+    expect(hits.first.owner, session.bodies.single);
+    expect(hits.first.point.z, closeTo(40, 1e-3));
+    await tester.tapAt(tester.getTopLeft(view) + const Offset(4, 4));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(session.selected, isNull);
+    await tester.tapAt(tester.getTopLeft(view) + top);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(session.selected, session.bodies.single);
+    final corner = controller.camera!.project((x: 0, y: 40, z: 40))!;
+    expect(controller.pick3d(corner).first.ref.kind, 'edge');
+
     // ignore: avoid_print
     print('AIOCAD_M1 backend=${controller.backendName} frames=${controller.frameCount}');
     await tester.pumpWidget(const SizedBox());

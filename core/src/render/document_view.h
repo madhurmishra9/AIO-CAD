@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Keeps a Viewport in step with a Document (M1 step 5). Listens for commits, undo and redo;
-// meshes new or reshaped boxes on the worker pool and restyles the rest (colour, layer
-// visibility) without remeshing. Results that are out of date when they arrive are dropped.
+// Keeps a Viewport in step with a Document (M1 step 5). Listens for commits, undo and redo, and to
+// the part engine (M5), whose bodies and sketches it shows: only new ones are sent to the
+// viewport, the rest are restyled (colour, visibility).
 // 2D entities (M2) are drawn as styled strokes (draw2d), batched per layer and style; only the
 // changed entities are redrawn, and curves are regenerated when zooming in past their
 // tessellation tolerance. Picking and selection highlights work on the drawn strokes.
@@ -18,15 +18,17 @@
 #include "draw2d/drawing.h"
 #include "draw2d/snap.h"
 #include "jobs/job.h"
+#include "part/engine.h"
 #include "render/viewport.h"
 
 namespace aiocad::render {
 
 class DocumentView {
  public:
-  // Shows `doc` in `viewport` and frames it once the first meshes are in. The viewport must
-  // outlive this object.
-  DocumentView(Viewport& viewport, std::shared_ptr<doc::Document> doc, jobs::Pool& pool = jobs::Pool::shared());
+  // Shows `doc`, with the solids `parts` makes of it, in `viewport` and frames it once they are in.
+  // The viewport must outlive this object.
+  DocumentView(Viewport& viewport, std::shared_ptr<doc::Document> doc, std::shared_ptr<part::Engine> parts,
+               jobs::Pool& pool = jobs::Pool::shared());
   // Detaches: once this returns, the viewport is never touched again. Running jobs are cancelled.
   ~DocumentView();
   DocumentView(const DocumentView&) = delete;
@@ -35,8 +37,22 @@ class DocumentView {
   // Blocks until the viewport shows the document's current committed state (tests). Returns
   // false on timeout.
   bool waitIdle(std::chrono::milliseconds timeout);
-  // Meshing failures so far (a box that can't be meshed is left out, the rest still show).
-  uint64_t failures() const;
+
+  // Shows what is drawn on a sketch in the 2D view, instead of the drawing and the plan, with the
+  // bodies as the sketch finds them behind it. 0: the drawing. Other sketches' shapes don't show.
+  void setSketch(doc::EntityId sketch);
+
+  // --- 3D, and what is behind a sketch (pixels from the top left of the frame).
+  struct Hit {
+    doc::ShapeRef ref;  // a face or edge of a body, or an area or curve of a sketch
+    doc::EntityId owner = 0;  // the body or the sketch
+    double point[3] = {0, 0, 0};
+    double pixels = 0;  // edges and curves: beside the point
+  };
+  // What is at (x, y) in the 3D view, nearest first; edges in sight within `tolerance` come first.
+  std::vector<Hit> pick3d(double x, double y, double tolerance) const;
+  // Highlights these; a reference of kind "body" means all of it. What isn't there is left out.
+  void setShapes(doc::Shapes selected, doc::Shapes hovered);
 
   // --- 2D (world mm). Entities on hidden or locked layers can't be picked.
   // The entity whose strokes pass nearest to (x, y), within `tolerance`; kNoEntity if none.
@@ -71,7 +87,7 @@ class DocumentView {
 
  private:
   std::shared_ptr<State> state_;
-  uint64_t listener_ = 0;
+  uint64_t listener_ = 0, partListener_ = 0;
 };
 
 }  // namespace aiocad::render

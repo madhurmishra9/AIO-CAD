@@ -29,7 +29,7 @@ start() { (cd "$BUNDLE" && HOME="$WORK" XDG_DATA_HOME= exec ./aio_cad "$@") >> "
 cp "$ROOT/tests/fixtures/one_box.aiocad" "$WORK/one_box.aiocad"
 start "$WORK/one_box.aiocad"
 sleep 10
-xdotool mousemove 36 130 click 1   # the Box tool in the desktop tool rail
+xdotool mousemove 36 190 click 1   # the Box tool in the desktop tool rail
 sleep 2
 shot kill-test-1-edited.png
 echo "waiting for the 30 s autosave"
@@ -48,7 +48,7 @@ else
   boxes="$(python3 -I -c '
 import json, sys, zipfile
 doc = json.loads(zipfile.ZipFile(sys.argv[1]).read("document.json"))
-print(sum(1 for e in doc["entities"] if e["type"] == "box"))' "$copy")"
+print(sum(1 for e in doc["entities"] if e["type"] == "body"))' "$copy")"
   echo "recovery copy $(basename "$copy"): $boxes boxes"
   [[ "$boxes" == 2 ]] || { echo "FAIL: expected 2 boxes (the fixture's and the unsaved one)"; rc=1; }
 fi

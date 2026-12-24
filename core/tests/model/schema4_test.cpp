@@ -17,10 +17,10 @@ using namespace aiocad::doc;
 
 namespace {
 
-struct Shapes {
+struct Things {
   Document d;
   EntityId line, other, circle, arc, corner, point, spline;
-  Shapes() {
+  Things() {
     d.begin("shapes");
     line = d.create("line");
     other = d.create("line");
@@ -72,7 +72,7 @@ TEST(Schema4, AnchorsAsText) {
 }
 
 TEST(Schema4, WhereAnchorsAre) {
-  Shapes s;
+  Things s;
   const auto at = [&](EntityId id, const char* part) { return anchorPoint(*s.d.get(id), *parsePart(part)); };
   EXPECT_EQ(*at(s.line, "mid"), (geom2d::Vec2{50, 0}));
   EXPECT_EQ(*at(s.arc, "start"), (geom2d::Vec2{50, 0}));
@@ -90,7 +90,7 @@ TEST(Schema4, WhereAnchorsAre) {
 }
 
 TEST(Schema4, EachConstraintTakesWhatFits) {
-  Shapes s;
+  Things s;
   const auto ok = [&](const char* kind, Anchors a) { EXPECT_EQ(s.refuse(kind, a), "") << kind; };
   ok("coincident", {{s.line, "start"}, {s.corner, "v0"}});
   ok("point_on_curve", {{s.point, ""}, {s.circle, ""}});
@@ -120,7 +120,7 @@ TEST(Schema4, EachConstraintTakesWhatFits) {
 }
 
 TEST(Schema4, DrivingDimensions) {
-  Shapes s;
+  Things s;
   const auto dim = [&](const char* kind, Anchors a, double length, double angle, double rotation = 0) -> std::string {
     s.d.begin("dim");
     try {
@@ -153,7 +153,7 @@ TEST(Schema4, DrivingDimensions) {
 }
 
 TEST(Schema4, DeletingTakesWhatIsAttached) {
-  Shapes s;
+  Things s;
   const EntityId c1 = s.add("parallel", {{s.line, ""}, {s.corner, "s0"}});
   const EntityId c2 = s.add("tangent", {{s.corner, "s0"}, {s.corner, "s1"}});
   s.d.begin("dims");
@@ -184,7 +184,7 @@ TEST(Schema4, DeletingTakesWhatIsAttached) {
 }
 
 TEST(Schema4, AnchorsThatNoLongerFitAreDropped) {
-  Shapes s;
+  Things s;
   const EntityId c = s.add("perpendicular", {{s.corner, "s0"}, {s.corner, "s2"}});
   s.d.begin("dim");
   const EntityId dim = s.d.create("dimension");
@@ -207,7 +207,7 @@ TEST(Schema4, AnchorsThatNoLongerFitAreDropped) {
 }
 
 TEST(Schema4, CopiesArentAttached) {
-  Shapes s;
+  Things s;
   s.d.begin("hatch");
   const EntityId hatch = s.d.create("hatch");
   s.d.set(hatch, "anchors", Anchors{{s.circle, ""}});
@@ -217,7 +217,7 @@ TEST(Schema4, CopiesArentAttached) {
 }
 
 TEST(Schema4, SavedAndReadBack) {
-  Shapes s;
+  Things s;
   s.add("coincident", {{s.line, "start"}, {s.corner, "v0"}});
   const auto bytes = io::serialize(s.d.snapshotForSave());
   auto back = io::deserialize(bytes.data(), bytes.size());
@@ -231,7 +231,7 @@ TEST(Schema4, SavedAndReadBack) {
 }
 
 TEST(Schema4, DamagedAnchorsAreRefused) {
-  Shapes s;
+  Things s;
   s.add("coincident", {{s.line, "start"}, {s.corner, "v0"}});
   const std::string good = io::documentJson(s.d.snapshotForSave());
   EXPECT_NO_THROW(io::documentFromJson(good, io::kSchemaVersion));

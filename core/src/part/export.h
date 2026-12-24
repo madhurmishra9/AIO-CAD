@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Solids for other programs: STL for printing, STEP for other CAD.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "part/build.h"
+
+namespace aiocad::part {
+
+struct ExportBody {
+  EntityId id = 0;
+  std::string name;
+  uint32_t rgba = 0;  // what it is shown in: its own colour or its layer's
+  SolidPtr solid;
+};
+
+// The bodies that show (they and their layers are visible), or only those listed, shown or not.
+std::vector<ExportBody> exportBodies(const std::vector<doc::Entity>& entities, const PartState& state,
+                                     const std::vector<EntityId>& only = {});
+
+// Copies of their own, so that the originals can be rebuilt and meshed meanwhile. Call this where
+// nothing else uses the originals (Engine::exclusively); the rest works on the copies.
+std::vector<ExportBody> copies(std::vector<ExportBody> bodies);
+
+struct StlResult {
+  std::vector<uint8_t> bytes;
+  size_t triangles = 0;
+  bool closed = true;  // each edge of each triangle has exactly one neighbour the other way round
+};
+// Binary STL in mm. `deviation`: the furthest a triangle is from the surface, in mm; `angle`: the
+// largest turn between neighbours, in radians. Throws Error(Geometry), Error(Cancelled).
+StlResult toStl(const std::vector<ExportBody>& bodies, double deviation, double angle, Progress* progress = nullptr);
+
+// STEP AP214 in mm, each body with its name and colour. Throws Error(Geometry), Error(Cancelled).
+std::string toStep(const std::vector<ExportBody>& bodies, const std::string& title, Progress* progress = nullptr);
+
+}  // namespace aiocad::part

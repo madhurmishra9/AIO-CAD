@@ -58,7 +58,7 @@ for attempt in 1 2; do
 done
 
 # The plan flow holds the screen at its 2D plan and its 3D preview (the constraint flow at its
-# constrained box), with the view's name in a file
+# constrained box and the part flow at its finished enclosure), with the view's name in a file
 # `aiocad_shot` in its test folder, until that file is gone. The watcher takes the screenshot, then
 # deletes the file. (`flutter test` relays the device's printed output only when the test ends.) The
 # test's folder is under the app's own storage, readable with run-as since this build is debuggable,
@@ -77,7 +77,7 @@ shot_watch() {  # shot_watch PREFIX LOG
     sleep 0.5
   done
 }
-rm -f "$OUT"/plan-*.png "$OUT/constraints.png"
+rm -f "$OUT"/plan-*.png "$OUT/constraints.png" "$OUT/part.png"
 : > "$OUT/emulator-plan-test.log"
 shot_watch plan- "$OUT/emulator-plan-test.log" &
 shot_watcher=$!
@@ -106,6 +106,20 @@ for attempt in 1 2; do
 done
 kill "$shot_watcher" 2>/dev/null || true
 
+: > "$OUT/emulator-part-test.log"
+shot_watch "" "$OUT/emulator-part-test.log" &
+shot_watcher=$!
+part_rc=1
+for attempt in 1 2; do
+  echo "== part flow test, attempt $attempt" | tee -a "$OUT/emulator-part-test.log"
+  timeout -k 30 900 flutter test integration_test/part_flow_test.dart -d "$DEV" --timeout 10m \
+    --dart-define=AIOCAD_SCREENSHOTS=true 2>&1 | tee -a "$OUT/emulator-part-test.log"
+  part_rc=${PIPESTATUS[0]}
+  [[ "$part_rc" == 0 ]] && break
+  adb -s "$DEV" shell am force-stop "$APP_ID" || true
+done
+kill "$shot_watcher" 2>/dev/null || true
+
 # Release build, installed once; the variants relaunch it with different debug properties.
 timeout -k 30 900 flutter run --release -d "$DEV" --no-resident > "$OUT/run-release.log" 2>&1 || true
 
@@ -129,9 +143,14 @@ tap() {  # tap STEP LABEL [LABEL...]
   echo "'$1' not found on screen (see ui-$step.xml)"
   return 1
 }
-# A new document with one box, through the UI.
+# A new document with one box, through the UI. The new box is selected (orange): a tap beside it, in
+# the upper part of the view, shows it in its own colour.
 new_box() {  # new_box STEP
-  tap "$1-new" New && sleep 3 && tap "$1-box" Box "Add a box (M1 test primitive)"
+  tap "$1-new" New && sleep 3 && tap "$1-box" Box || return 1
+  sleep 2
+  local size
+  size="$(adb -s "$DEV" shell wm size | sed -n 's/.*: //p' | tail -1 | tr -d '\r')"
+  adb -s "$DEV" shell input tap $(( ${size%x*} / 2 )) $(( ${size#*x} * 27 / 100 ))
 }
 
 PROPS=(postprocess colorgrading lit backend)
@@ -204,10 +223,15 @@ kill_rc=$?
   fi
   echo "plan-3d: exit $rc3"
   echo "constraint flow test exit code: $rules_rc"
+  echo "part flow test exit code: $part_rc"
   # The constrained box, in the colour of what can't move.
   python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/constraints.png" \
     --region 0.05,0.15,0.95,0.8 --colour 1F9D55 --min-fraction 0.001 --min-columns 0.3
   echo "constraints: exit $?"
+  # The enclosure of acceptance test 2, shaded.
+  python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/part.png" \
+    --region 0.05,0.2,0.95,0.8 --shaded --min-fraction 0.1 --min-columns 0.5
+  echo "part: exit $?"
   echo "kill test exit code: $kill_rc"
   for name in "${VARIANTS[@]}"; do
     python3 -I "$ROOT/tools/ci/check_cube_png.py" "$OUT/screen-$name.png"
@@ -219,6 +243,8 @@ default_rc=$(sed -n 's/^default: exit //p' "$OUT/summary.txt")
 plan2d_rc=$(sed -n 's/^plan-2d: exit //p' "$OUT/summary.txt")
 plan3d_rc=$(sed -n 's/^plan-3d: exit //p' "$OUT/summary.txt")
 constraints_rc=$(sed -n 's/^constraints: exit //p' "$OUT/summary.txt")
+partshot_rc=$(sed -n 's/^part: exit //p' "$OUT/summary.txt")
 
 [[ "$test_rc" == 0 && "$flow_rc" == 0 && "$draft_rc" == 0 && "$plan_rc" == 0 && "$kill_rc" == 0 && "$default_rc" == 0 \
-   && "$plan2d_rc" == 0 && "$plan3d_rc" == 0 && "$rules_rc" == 0 && "$constraints_rc" == 0 ]]
+   && "$plan2d_rc" == 0 && "$plan3d_rc" == 0 && "$rules_rc" == 0 && "$part_rc" == 0 \
+   && "$constraints_rc" == 0 && "$partshot_rc" == 0 ]]

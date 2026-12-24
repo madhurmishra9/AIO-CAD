@@ -34,6 +34,9 @@ LineAnchor? lineAnchorAt(AiocadDocument doc, int id, Point2 at) {
     case 'polyline':
       final (anchor, a, b) = _segment(doc, id, at);
       return a.w == 0 ? (anchor: anchor, a: Point2(a.x, a.y), b: Point2(b.x, b.y)) : null;
+    case 'sketch':
+      final axis = doc.nearestPart(id, at, curve: true);
+      return (anchor: axis, a: Point2.zero, b: axis.part == 'xaxis' ? const Point2(1, 0) : const Point2(0, 1));
     default:
       return null;
   }
@@ -119,7 +122,7 @@ abstract class DimTool extends DraftTool {
     if (drive && anchors.isEmpty) throw StateError(l.dimNeedsObjects);
     try {
       final id = host.session.edit(name, strict: drive, () {
-        final id = doc.createEntity('dimension');
+        final id = newEntity('dimension');
         set(id);
         doc.setAnchors(id, 'anchors', anchors);
         if (drive) setDriving(doc, id, true);

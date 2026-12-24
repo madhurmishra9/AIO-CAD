@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "io/aiocad_file.h"
 
+#include "document/box.h"
+
 #include <algorithm>
 #include <cinttypes>
 #include <cstdio>
@@ -12,6 +14,7 @@
 #include <miniz.h>
 #include <nlohmann/json.hpp>
 
+#include "document/shapes.h"
 #include "error.h"
 #include "io/atomic_file.h"
 #include "io/thumbnail.h"
@@ -36,6 +39,7 @@ constexpr MZ_TIME_T kMemberTime = 1577836800;  // 2020-01-01
 using Upgrade = void (*)(json& document);
 // Add one entry per new schema; documentFromJson runs them in order.
 json encodeValue(const doc::Value& v);
+doc::Value decodeValue(const json& j, const std::string& where);
 
 // 1 → 2 (M2): the document and layers gained properties (drawing settings, dimension style,
 // layer line types and weights); give them their defaults. New entity types need nothing.
@@ -78,7 +82,66 @@ void upgrade2to3(json& d) { addDefaults(d, {"document", "dxf_raw", "block"}); }
 // 3 → 4 (M4, ADR-020): dimensions and hatches can be attached to geometry; old ones aren't.
 void upgrade3to4(json& d) { addDefaults(d, {"dimension", "hatch"}); }
 
-constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3, upgrade3to4};
+// 4 → 5 (M5, ADR-021): the document gained the rollback bar, and boxes became parts: the body
+// keeps the box's id, name, layer and colour. A box that isn't right stays and is refused later.
+void upgrade4to5(json& d) {
+  addDefaults(d, {"document"});
+  if (!d.is_object() || !d.contains("entities") || !d["entities"].is_array()) return;
+  if (!d.contains("next_id") || !d["next_id"].is_number_unsigned()) return;
+  uint64_t next = d["next_id"].get<uint64_t>();
+  json added = json::array();
+  int boxes = 0;
+  double order = 0;
+  for (json& e : d["entities"]) {
+    if (!e.is_object() || !e.contains("type") || e["type"] != "box" || !e.contains("props") || !e["props"].is_object()) continue;
+    if (!e.contains("id") || !e["id"].is_number_unsigned() || next > (uint64_t(1) << 62)) continue;
+    doc::BoxShape b;
+    std::map<std::string, double*> numbers{{"x", &b.x},         {"y", &b.y},         {"z", &b.z},
+                                           {"width", &b.width}, {"depth", &b.depth}, {"height", &b.height}};
+    const json& props = e["props"];
+    bool good = props.size() == numbers.size() + 2 && props.contains("layer") && props.contains("colour");
+    for (const auto& [name, to] : numbers) {
+      if (!props.contains(name)) good = false;
+      if (!good) break;
+      const doc::Value v = decodeValue(props[name], "box property '" + name + "'");
+      good = std::holds_alternative<double>(v);
+      if (good) *to = std::get<double>(v);
+    }
+    std::map<std::string, std::string, std::less<>> exprs;
+    if (good && e.contains("exprs")) {
+      good = e["exprs"].is_object();
+      for (const auto& [prop, text] : e["exprs"].items()) {
+        good = good && numbers.contains(prop) && text.is_string();
+        if (good) exprs[prop] = text.get<std::string>();
+      }
+    }
+    if (!good || !(b.width > 0 && b.depth > 0 && b.height > 0)) continue;
+    ++boxes;
+    const json layer = props["layer"], colour = props["colour"];
+    for (const doc::Entity& part : doc::boxParts(e["id"].get<uint64_t>(), next, b, exprs)) {
+      const doc::TypeSpec* t = doc::findType(part.type);
+      json own = json::object();
+      for (const auto& ps : t->props) {
+        const auto it = part.props.find(ps.name);
+        own[ps.name] = encodeValue(it == part.props.end() ? ps.def : it->second);
+      }
+      if (own.contains("layer")) own["layer"] = layer;
+      if (t->step) own["order"] = encodeValue(++order);
+      json je = {{"id", part.id}, {"type", part.type}, {"props", std::move(own)}};
+      je["name"] = t->step ? t->displayName + " " + std::to_string(boxes) : "";
+      if (!part.exprs.empty()) je["exprs"] = part.exprs;
+      added.push_back(std::move(je));
+      ++next;
+    }
+    e["type"] = "body";
+    e["props"] = {{"layer", layer}, {"colour", colour}, {"visible", encodeValue(true)}};
+    e.erase("exprs");
+  }
+  for (json& e : added) d["entities"].push_back(std::move(e));
+  d["next_id"] = next;
+}
+
+constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5};
 static_assert(std::size(kUpgrades) == kSchemaVersion - 1);
 
 json encodeValue(const doc::Value& v) {
@@ -107,6 +170,11 @@ json encodeValue(const doc::Value& v) {
       json a = json::array();
       for (const auto& x : std::get<doc::Anchors>(v)) a.push_back({x.id, x.part});
       return {{"anchors", std::move(a)}};
+    }
+    case doc::ValueKind::Shapes: {
+      json a = json::array();
+      for (const auto& s : std::get<doc::Shapes>(v)) a.push_back({s.kind, s.of, s.name, s.around, s.hint});
+      return {{"shapes", std::move(a)}};
     }
   }
   return nullptr;
@@ -192,6 +260,22 @@ doc::Value decodeValue(const json& j, const std::string& where) {
         bad(where + ": an anchor is an entity id and a part");
       }
       out.push_back({a[0].get<uint64_t>(), a[1].get<std::string>()});
+    }
+    return out;
+  }
+  if (kind == "shapes") {
+    if (!v.is_array()) bad(where + ": 'shapes' must be an array");
+    if (v.size() > doc::kMaxShapeRefs) bad(where + ": too many shapes");
+    doc::Shapes out;
+    out.reserve(v.size());
+    for (const json& s : v) {
+      if (!s.is_array() || s.size() != 5 || !s[0].is_string() || !s[1].is_number_unsigned() || !s[2].is_string() ||
+          !s[3].is_string()) {
+        bad(where + ": a shape is a kind, an entity id, two names and numbers");
+      }
+      if (s[4].is_array() && s[4].size() > doc::kShapeHintSize) bad(where + ": a shape has too many numbers");
+      out.push_back({s[0].get<std::string>(), s[1].get<uint64_t>(), s[2].get<std::string>(), s[3].get<std::string>(),
+                     numbersOf(s[4], 0, "shapes")});
     }
     return out;
   }
@@ -344,7 +428,8 @@ std::unique_ptr<doc::Document> documentFromJson(std::string_view text, int schem
   return result;
 }
 
-std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress) {
+std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress,
+                               const std::vector<ShadedBody>& solids) {
   const std::string manifest =
       json{{"format", kFormatName}, {"schema", kSchemaVersion}, {"app", AIOCAD_VERSION}}.dump();
   const std::string document = documentJson(snap, progress);
@@ -361,7 +446,7 @@ std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress
     // The thumbnail is a convenience: a drawing it can't render still saves.
     std::vector<uint8_t> thumb;
     try {
-      thumb = thumbnailPng(snap.entities);
+      thumb = thumbnailPng(snap.entities, kThumbnailSize, solids);
     } catch (const Error&) {
     }
     if (!thumb.empty()) addMember(zip, kThumbnail, std::string(thumb.begin(), thumb.end()));
@@ -403,9 +488,10 @@ std::unique_ptr<doc::Document> deserialize(const uint8_t* data, size_t size, con
   return documentFromJson(document, int(schema), limits, progress);
 }
 
-void saveFile(doc::Document& d, const std::string& path, Progress* progress) {
+void saveFile(doc::Document& d, const std::string& path, Progress* progress,
+              const std::vector<ShadedBody>& solids) {
   const doc::SaveSnapshot snap = d.snapshotForSave();
-  const std::vector<uint8_t> bytes = serialize(snap, progress);
+  const std::vector<uint8_t> bytes = serialize(snap, progress, solids);
   checkCancel(progress);  // last point at which a save can be cancelled
   writeFileAtomically(path, bytes);
   d.markSavedAt(snap.seq);

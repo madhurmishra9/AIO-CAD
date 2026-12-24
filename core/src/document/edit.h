@@ -71,7 +71,7 @@ EntityId hatchObjects(Document& d, const std::vector<EntityId>& ids, double tole
                       const std::string& label = "Hatch");
 
 // The kernel curves of entities, for cutting edges and boundaries: `ids`, or (empty) every
-// drawing entity in model space on a visible layer, except `exclude`.
+// curve on a visible layer in the same space (the model, or a sketch) as `exclude`, without it.
 std::vector<geom2d::Curve> edges(const Document& d, const std::vector<EntityId>& ids, EntityId exclude);
 
 }  // namespace aiocad::doc::edit

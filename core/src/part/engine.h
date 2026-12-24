@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Keeps a document's solids up to date on a thread of its own. An edit is stored at once and its
+// solids follow; an edit made in the meantime cancels the build under way, whose finished steps
+// are reused.
+#pragma once
+
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <thread>
+
+#include "document/document.h"
+#include "part/build.h"
+
+namespace aiocad::part {
+
+class Engine {
+ public:
+  // Runs on the engine's thread around every build: before it with what it adds, steps not in the
+  // last finished one, and after it. OCCT can bring the whole program down, and this lets the next
+  // start know what did.
+  enum class Moment { BeforeAdding, Before, After };
+  using Guard = std::function<void(Moment)>;
+
+  explicit Engine(std::shared_ptr<doc::Document> document, Guard guard = {});
+  // Cancels and waits for the thread.
+  ~Engine();
+  Engine(const Engine&) = delete;
+  Engine& operator=(const Engine&) = delete;
+
+  // Which sketch is being drawn on (0: none): PartState::behind then has the bodies as it finds
+  // them, without what comes after it.
+  void setSketch(EntityId sketch);
+
+  // The last finished build; never null.
+  PartPtr state() const;
+  // Is a newer one on its way?
+  bool busy() const;
+  double progress() const;
+  // Until the solids are those of the document. False on timeout.
+  bool waitIdle(std::chrono::milliseconds timeout) const;
+
+  // Runs on the engine's thread, after every finished build.
+  using Listener = std::function<void(const PartPtr&)>;
+  uint64_t addListener(Listener fn);
+  // Once this returns the listener isn't running and won't be called again (don't call it from one).
+  void removeListener(uint64_t token);
+
+  // Runs `f` on a state's shapes while nothing else uses OCCT on them: it keeps meshes inside
+  // shapes, so even exports aren't plain reads.
+  void exclusively(const std::function<void()>& f) const;
+
+ private:
+  void changed(const std::vector<EntityId>& ids);
+  void run();
+  template <class F>
+  BodyMeshPtr meshOf(EntityId id, std::shared_ptr<const void> source, Progress* progress, F make);
+
+  const std::shared_ptr<doc::Document> document_;
+  const Guard guard_;
+  uint64_t token_ = 0;
+
+  mutable std::mutex mutex_;  // everything below up to work_
+  mutable std::condition_variable wake_;
+  EntityId sketch_ = 0;
+  bool wanted_ = false, building_ = false, stop_ = false;
+  std::shared_ptr<Progress> progress_;
+  PartPtr state_ = std::make_shared<const PartState>();
+  std::thread thread_;  // started when there is something to build
+
+  mutable std::mutex work_;
+  Builder builder_;  // on the thread
+  struct Meshed {
+    std::shared_ptr<const void> source;  // what it was made from: never changed
+    EntityId id;
+    BodyMeshPtr mesh;
+  };
+  std::deque<Meshed> meshed_;  // on the thread: the latest, newest first
+
+  std::mutex listenerMutex_;
+  std::map<uint64_t, Listener> listeners_;
+  uint64_t nextListener_ = 1;
+};
+
+}  // namespace aiocad::part

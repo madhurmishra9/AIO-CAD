@@ -1,21 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // C ABI: background jobs (bindings/aiocad_core.h, "jobs"; ADR-009).
 #include <chrono>
+#include <algorithm>
+#include <chrono>
 #include <memory>
+#include <numbers>
 #include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include "aiocad_core.h"
 #include "capi/guard.h"
 #include "capi/handles.h"
 #include "document/infer.h"
+#include "document/shapes.h"
 #include "io/aiocad_file.h"
+#include "io/atomic_file.h"
 #include "io/dxf.h"
 #include "io/pdf.h"
 #include "io/thumbnail.h"
 #include "jobs/job.h"
+#include "part/engine.h"
+#include "part/export.h"
+#include "part/measure.h"
+#include "part/sample.h"
 
 using aiocad::Progress;
 using aiocad::capi::copyOut;
@@ -63,8 +74,8 @@ int32_t ac_job_save(ac_document* d, const char* path, ac_job_callback cb, void* 
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
   if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
   return startJob(
-      [docRef = d->impl, p = std::string(path)](ac_job_state&, Progress& progress) {
-        io::saveFile(*docRef, p, &progress);
+      [docRef = d->impl, parts = d->partsIfAny(), p = std::string(path)](ac_job_state&, Progress& progress) {
+        io::saveFile(*docRef, p, &progress, thumbnailSolids(parts, docRef->snapshot()));
       },
       cb, user, out);
 }
@@ -90,6 +101,57 @@ int32_t ac_job_load_bytes(const uint8_t* data, size_t size, ac_job_callback cb, 
       cb, user, out);
 }
 
+int32_t ac_job_measure_speed(ac_job_callback cb, void* user, ac_job** out) {
+  return startJob(
+      [](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        namespace part = aiocad::part;
+        const auto d = std::make_shared<doc::Document>();
+        d->begin("sample");
+        part::addFeatureSample(*d);
+        d->commit();
+        const doc::EntityId wall = d->list("variable").at(0);
+        std::vector<double> build, change;
+        nlohmann::json report;
+        const auto timed = [&](part::Engine& e, std::chrono::steady_clock::time_point since) {
+          while (!e.waitIdle(std::chrono::milliseconds(20))) progress.check();
+          return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count();
+        };
+        constexpr int kRuns = 5;
+        for (int i = 0; i < kRuns; ++i) {
+          auto since = std::chrono::steady_clock::now();
+          part::Engine e(d);  // a new one remembers nothing
+          build.push_back(timed(e, since));
+          d->begin("wall");
+          d->set(wall, "expression", std::string(i % 2 ? "2 mm" : "3 mm"));
+          since = std::chrono::steady_clock::now();
+          d->commit();
+          change.push_back(timed(e, since));
+          if (i == 0) {
+            int features = 0;
+            size_t triangles = 0;
+            for (const auto& step : e.state()->steps) {
+              features += step.type != "sketch" && step.status == part::StepState::Built;
+            }
+            for (const auto& [_, m] : e.state()->meshes) triangles += m->mesh.triangleCount();
+            report["features"] = features, report["triangles"] = triangles;
+          }
+          progress.set(double(i + 1) / (kRuns + 1));
+        }
+        const auto median = [](std::vector<double>& v) {
+          std::sort(v.begin(), v.end());
+          return v[v.size() / 2];
+        };
+        report["build"] = median(build), report["change"] = median(change);
+        s.document = std::make_unique<doc::Document>();
+        s.document->begin("sample");
+        part::addTriangleSample(*s.document);
+        s.document->commit();
+        s.report = report.dump();
+      },
+      cb, user, out);
+}
+
 int32_t ac_job_commit(ac_document* d, ac_job_callback cb, void* user, ac_job** out) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
   return startJob(
@@ -99,12 +161,12 @@ int32_t ac_job_commit(ac_document* d, ac_job_callback cb, void* user, ac_job** o
       cb, user, out);
 }
 
-int32_t ac_job_rule_state(ac_document* d, ac_job_callback cb, void* user, ac_job** out) {
+int32_t ac_job_rule_state(ac_document* d, uint64_t sketch, ac_job_callback cb, void* user, ac_job** out) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
   return startJob(
-      [docRef = d->impl, rules = d->rules](ac_job_state& s, Progress& progress) {
+      [docRef = d->impl, rules = d->rules, sketch](ac_job_state& s, Progress& progress) {
         s.hasReport = true;
-        s.report = doc::toJson(rules->analyse(*docRef, [&] { return progress.cancelled(); }));
+        s.report = doc::toJson(rules->analyse(*docRef, [&] { return progress.cancelled(); }, sketch));
       },
       cb, user, out);
 }
@@ -134,10 +196,10 @@ int32_t ac_job_infer_rules(ac_document* d, const uint64_t* ids, size_t count, do
 int32_t ac_job_serialize(ac_document* d, ac_job_callback cb, void* user, ac_job** out) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
   return startJob(
-      [docRef = d->impl](ac_job_state& s, Progress& progress) {
+      [docRef = d->impl, parts = d->partsIfAny()](ac_job_state& s, Progress& progress) {
         const doc::SaveSnapshot snap = docRef->snapshotForSave();
         auto b = std::make_unique<ac_bytes>();
-        b->data = io::serialize(snap, &progress);
+        b->data = io::serialize(snap, &progress, thumbnailSolids(parts, snap.entities));
         s.saveToken = snap.seq;
         s.bytes = std::move(b);
       },
@@ -272,10 +334,94 @@ int32_t ac_job_pdf_preview(ac_document* d, const char* options, int32_t width, a
       cb, user, out);
 }
 
+int32_t ac_job_export_part(ac_document* d, const char* path, const char* options, ac_job_callback cb, void* user,
+                           ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  using nlohmann::json;
+  struct {
+    bool step = false;
+    double deviation = 0.05, angle = 0.26;
+    std::string title;
+    std::vector<doc::EntityId> bodies;
+  } o;
+  const int32_t st = guarded([&] {
+    const auto bad = [](const char* m) { throw aiocad::Error(aiocad::ErrorKind::InvalidArgument, m); };
+    const json j = json::parse(options ? options : "", nullptr, false);
+    if (!j.is_object()) bad("options must be a JSON object");
+    for (const auto& [key, v] : j.items()) {
+      if (key == "format" && (v == "stl" || v == "step")) o.step = v == "step";
+      else if (key == "deviation" && v.is_number()) o.deviation = v.get<double>();
+      else if (key == "angle" && v.is_number()) o.angle = v.get<double>() * std::numbers::pi / 180;
+      else if (key == "title" && v.is_string()) o.title = v.get<std::string>();
+      else if (key == "bodies" && v.is_array()) {
+        for (const json& id : v) {
+          if (!id.is_number_unsigned()) bad("bodies must be ids");
+          o.bodies.push_back(id.get<doc::EntityId>());
+        }
+      } else {
+        bad("an export option that isn't known");
+      }
+    }
+  });
+  if (st != AC_OK) return st;
+  return startJob(
+      [docRef = d->impl, parts = d->partsIfAny(), p = std::string(path), o](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        aiocad::part::PartPtr state;
+        std::vector<aiocad::part::ExportBody> bodies;
+        if (parts) {
+          while (!parts->waitIdle(std::chrono::milliseconds(50))) progress.check();
+          state = parts->state();
+          parts->exclusively([&] {
+            bodies = aiocad::part::copies(aiocad::part::exportBodies(docRef->snapshot(), *state, o.bodies));
+          });
+        }
+        if (bodies.empty()) throw aiocad::Error(aiocad::ErrorKind::State, "there is no solid to export that shows");
+        json report{{"bodies", bodies.size()}};
+        std::vector<uint8_t> bytes;
+        if (o.step) {
+          const std::string text = aiocad::part::toStep(bodies, o.title, &progress);
+          bytes.assign(text.begin(), text.end());
+        } else {
+          auto stl = aiocad::part::toStl(bodies, o.deviation, o.angle, &progress);
+          bytes = std::move(stl.bytes);
+          report["triangles"] = stl.triangles, report["closed"] = stl.closed;
+        }
+        progress.check();
+        report["bytes"] = bytes.size();
+        json failed = json::array();
+        for (const auto& step : state->steps) {
+          if (step.status == aiocad::part::StepState::Failed) failed.push_back(step.id);
+        }
+        report["failed"] = failed;
+        io::writeFileAtomically(p, bytes);
+        s.report = report.dump();
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_measure(ac_document* d, const char* shapes, ac_job_callback cb, void* user, ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  if (!shapes) return fail(AC_ERR_INVALID_ARGUMENT, "null shapes");
+  doc::Shapes refs;
+  if (int32_t st = guarded([&] { refs = doc::parseShapes(shapes); }); st != AC_OK) return st;
+  return startJob(
+      [parts = d->partsIfAny(), refs = std::move(refs)](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        if (!parts) throw aiocad::Error(aiocad::ErrorKind::NotFound, "there is no solid");
+        parts->exclusively([&] {
+          progress.check();
+          s.report = aiocad::part::toJson(aiocad::part::measure(*parts->state(), refs));
+        });
+      },
+      cb, user, out);
+}
+
 int32_t ac_job_report(const ac_job* j, char* buf, size_t capacity, size_t* out_len) {
   if (!j) return fail(AC_ERR_INVALID_ARGUMENT, "null job");
   if (!j->job->finished()) return fail(AC_ERR_STATE, "job still running");
-  if (!j->state->hasReport) return fail(AC_ERR_STATE, "not a DXF, DWG or PDF job");
+  if (!j->state->hasReport) return fail(AC_ERR_STATE, "not a job with a report");
   copyOut(finalStatus(j) == AC_OK ? j->state->report : std::string(), buf, capacity, out_len);
   return AC_OK;
 }

@@ -76,7 +76,7 @@ add_library(aiocad_document STATIC
   src/document/document.cpp
   src/document/geometry.cpp src/document/anchors.cpp src/document/edit.cpp
   src/document/measure.cpp src/document/constraints.cpp src/document/attachments.cpp
-  src/document/rule_state.cpp src/document/suggest.cpp src/document/drag.cpp src/document/infer.cpp src/document/hatching.cpp
+  src/document/rule_state.cpp src/document/suggest.cpp src/document/shapes.cpp src/document/steps.cpp src/document/box.cpp src/document/drag.cpp src/document/infer.cpp src/document/hatching.cpp
 )
 target_link_libraries(aiocad_document PUBLIC aiocad_geom2d aiocad_expr PRIVATE aiocad_solver)
 target_include_directories(aiocad_document PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
@@ -93,7 +93,7 @@ endif()
 add_library(aiocad_io STATIC
   src/io/atomic_file.cpp
   src/io/aiocad_file.cpp
-  src/io/thumbnail.cpp)
+  src/io/thumbnail.cpp src/io/shaded_image.cpp)
 target_include_directories(aiocad_io SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 target_link_libraries(aiocad_io PUBLIC aiocad_document PRIVATE aiocad_miniz aiocad_draw2d aiocad_plan)  # plan: thumbnails of plans
 target_compile_definitions(aiocad_io PRIVATE AIOCAD_VERSION="${PROJECT_VERSION}")
@@ -198,7 +198,8 @@ endif()
 set(OpenCASCADE_DIR "${OCCT_PREFIX}/lib/cmake/opencascade")
 find_package(OpenCASCADE CONFIG REQUIRED NO_DEFAULT_PATH PATHS "${OpenCASCADE_DIR}" NO_CMAKE_FIND_ROOT_PATH)
 set(AIOCAD_OCCT_LIBS TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo TKPrim TKBO TKMesh
-                      TKShHealing TKXSBase TKDE TKDESTEP)
+                      TKShHealing TKXSBase TKDE TKDESTEP TKBool TKFillet TKOffset
+                      TKXCAF TKLCAF TKCAF TKCDF)  # STEP with names and colours
 set(AIOCAD_OCCT_LIB_DIR "${OCCT_PREFIX}/lib" CACHE INTERNAL "")
 set(AIOCAD_OCCT_BIN_DIR "${OCCT_PREFIX}/bin" CACHE INTERNAL "")  # Windows DLLs
 
@@ -212,6 +213,14 @@ target_include_directories(aiocad_geom SYSTEM PUBLIC "${OpenCASCADE_INCLUDE_DIR}
 target_link_libraries(aiocad_geom PUBLIC ${AIOCAD_OCCT_LIBS})
 set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
+# ---------------------------------------------------------------- parts: solids from sketches and features (ADR-021)
+add_library(aiocad_part STATIC src/part/solid.cpp src/part/sketch.cpp src/part/features.cpp src/part/build.cpp
+  src/part/engine.cpp src/part/pick.cpp src/part/describe.cpp
+  src/part/project.cpp src/part/export.cpp src/part/measure.cpp src/part/sample.cpp)
+target_include_directories(aiocad_part SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
+target_link_libraries(aiocad_part PUBLIC aiocad_geom aiocad_document Threads::Threads)
+set_target_properties(aiocad_part PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+
 # ---------------------------------------------------------------- core library (the C ABI)
 add_library(aiocad_core SHARED
   src/capi/aiocad_capi.cpp
@@ -219,12 +228,13 @@ add_library(aiocad_core SHARED
   src/capi/drag_capi.cpp
   src/capi/edit_capi.cpp
   src/capi/plan_capi.cpp
+  src/capi/part_capi.cpp
   src/capi/job_capi.cpp
 )
 target_include_directories(aiocad_core
   PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../bindings"
   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src")
-target_link_libraries(aiocad_core PRIVATE aiocad_geom aiocad_io aiocad_draw2d aiocad_plan aiocad_dxf aiocad_pdf aiocad_jobs ${CMAKE_DL_LIBS})
+target_link_libraries(aiocad_core PRIVATE aiocad_part aiocad_geom aiocad_io aiocad_draw2d aiocad_plan aiocad_dxf aiocad_pdf aiocad_jobs ${CMAKE_DL_LIBS})
 target_include_directories(aiocad_core SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 target_compile_definitions(aiocad_core PRIVATE AIOCAD_CORE_BUILD AIOCAD_VERSION="${PROJECT_VERSION}")
 set_target_properties(aiocad_core PROPERTIES
@@ -268,7 +278,7 @@ endif()
 if(AIOCAD_WITH_RENDER)
   include(Filament)
   set(AIOCAD_MATERIALS_DIR "${AIOCAD_DEPS_DIR}/materials/${FILAMENT_VERSION}" CACHE PATH "Compiled .filamat")
-  set(_mats "${AIOCAD_MATERIALS_DIR}/cad_lit.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge.filamat;${AIOCAD_MATERIALS_DIR}/cad_line.filamat;${AIOCAD_MATERIALS_DIR}/cad_fill.filamat;${AIOCAD_MATERIALS_DIR}/cad_glass.filamat")
+  set(_mats "${AIOCAD_MATERIALS_DIR}/cad_lit.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge.filamat;${AIOCAD_MATERIALS_DIR}/cad_line.filamat;${AIOCAD_MATERIALS_DIR}/cad_fill.filamat;${AIOCAD_MATERIALS_DIR}/cad_glass.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge3.filamat;${AIOCAD_MATERIALS_DIR}/cad_tint.filamat")
   foreach(_m IN LISTS _mats)
     if(NOT EXISTS "${_m}")
       message(FATAL_ERROR "Material ${_m} missing. Run: tools/build_materials.sh")
@@ -299,7 +309,7 @@ if(AIOCAD_WITH_RENDER)
   add_custom_command(
     OUTPUT "${_gen}/aiocad_materials.c" "${_gen}/aiocad_materials.h"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_gen}"
-    COMMAND ${CMAKE_COMMAND} "-DINPUTS=${_mats}" "-DNAMES=AIOCAD_MAT_CAD_LIT;AIOCAD_MAT_CAD_EDGE;AIOCAD_MAT_CAD_LINE;AIOCAD_MAT_CAD_FILL;AIOCAD_MAT_CAD_GLASS"
+    COMMAND ${CMAKE_COMMAND} "-DINPUTS=${_mats}" "-DNAMES=AIOCAD_MAT_CAD_LIT;AIOCAD_MAT_CAD_EDGE;AIOCAD_MAT_CAD_LINE;AIOCAD_MAT_CAD_FILL;AIOCAD_MAT_CAD_GLASS;AIOCAD_MAT_CAD_EDGE3;AIOCAD_MAT_CAD_TINT"
             "-DOUT_C=${_gen}/aiocad_materials.c" "-DOUT_H=${_gen}/aiocad_materials.h"
             "-DEXTRA_H=#define AIOCAD_FILAMENT_VERSION \"${FILAMENT_VERSION}\""
             -P "${CMAKE_CURRENT_LIST_DIR}/cmake/bin2c.cmake"

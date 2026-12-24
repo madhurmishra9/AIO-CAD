@@ -2,6 +2,7 @@
 // DXF import (ADR-016). libdxfrw reads the file and calls back with what it models; a token
 // pre-pass over the same bytes keeps everything else verbatim as dxf_raw entities.
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -900,12 +901,20 @@ class Reader final : public DRW_Interface {
     if (dwg_) report_.leftOut[d.m_name.empty() ? std::string("DWG data section") : d.m_name]++;
   }
 
+  // libdxfrw takes any number in a file for an alignment. Reading one that isn't any is undefined.
+  template <class T>
+  static T known(const T& read, T last, T otherwise) {
+    return std::bit_cast<unsigned>(read) <= static_cast<unsigned>(last) ? read : otherwise;
+  }
+
   bool textProps(const DRW_Text& d, Entity& e) {
+    const auto alignH = known(d.alignH, DRW_Text::HFit, DRW_Text::HLeft);
+    const auto alignV = known(d.alignV, DRW_Text::VTop, DRW_Text::VBaseLine);
     const std::string s = dxf::validUtf8(plainText(d.text));
     if (s.empty()) return false;
     // Left-baseline text is placed at its first point; every other alignment at the second.
-    const bool fitted = d.alignH == DRW_Text::HAligned || d.alignH == DRW_Text::HFit;
-    const bool aligned = d.alignH != DRW_Text::HLeft || d.alignV != DRW_Text::VBaseLine;
+    const bool fitted = alignH == DRW_Text::HAligned || alignH == DRW_Text::HFit;
+    const bool aligned = alignH != DRW_Text::HLeft || alignV != DRW_Text::VBaseLine;
     Point p = pt(aligned && !fitted ? d.secPoint : d.basePoint);
     double rot = d.angle;
     if (fitted) {
@@ -917,14 +926,14 @@ class Reader final : public DRW_Interface {
       rot = 180 - rot;
     }
     std::string h = "left", v = "baseline";
-    switch (d.alignH) {
+    switch (alignH) {
       case DRW_Text::HCenter: h = "center"; break;
       case DRW_Text::HRight: h = "right"; break;
       case DRW_Text::HMiddle: h = "center"; v = "middle"; break;
       default: break;
     }
-    if (d.alignH != DRW_Text::HMiddle && !fitted) {
-      switch (d.alignV) {
+    if (alignH != DRW_Text::HMiddle && !fitted) {
+      switch (alignV) {
         case DRW_Text::VBottom: v = "bottom"; break;
         case DRW_Text::VMiddle: v = "middle"; break;
         case DRW_Text::VTop: v = "top"; break;

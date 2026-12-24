@@ -17,7 +17,7 @@ namespace {
 
 EntityId addBox(Document& d, double w = 10) {
   d.begin("Add box");
-  const EntityId id = d.create("box");
+  const EntityId id = d.create("column");
   d.set(id, "width", w);
   d.commit();
   return id;
@@ -51,12 +51,16 @@ TEST(Document, CreateUsesDefaultsAutoNameAndCurrentLayer) {
   const EntityId a = addBox(d);
   const EntityId b = addBox(d);
   const Entity box = *d.get(a);
-  EXPECT_EQ(box.name, "Box 1");
-  EXPECT_EQ(d.get(b)->name, "Box 2");
+  EXPECT_EQ(box.name, "");  // plan objects have none of their own; bodies and layers do
+  d.begin("bodies");
+  const EntityId one = d.create("body"), two = d.create("body");
+  EXPECT_EQ(d.getPending(one)->name, "Body 1");
+  EXPECT_EQ(d.getPending(two)->name, "Body 2");
+  d.abort();
   EXPECT_DOUBLE_EQ(std::get<double>(box.props.at("width")), 10);
-  EXPECT_DOUBLE_EQ(std::get<double>(box.props.at("depth")), 80);
+  EXPECT_DOUBLE_EQ(std::get<double>(box.props.at("depth")), 300);
   EXPECT_EQ(std::get<Ref>(box.props.at("layer")).id, kDefaultLayer);
-  EXPECT_EQ(d.list("box"), (std::vector<EntityId>{a, b}));
+  EXPECT_EQ(d.list("column"), (std::vector<EntityId>{a, b}));
   EXPECT_EQ(d.revision(), 2u);
   EXPECT_TRUE(d.dirty());
   EXPECT_EQ(d.undoLabel(), "Add box");
@@ -69,9 +73,60 @@ TEST(Document, IdsAreNeverReused) {
   const EntityId b = addBox(d);
   EXPECT_GT(b, a);
   d.begin("aborted");
-  const EntityId c = d.create("box");
+  const EntityId c = d.create("column");
   d.abort();
   EXPECT_GT(addBox(d), c);
+}
+
+TEST(Document, AnEditCanGoOnAndBeTakenBackForGood) {
+  Document d;
+  const EntityId other = addBox(d);
+  const auto start = d.snapshot();
+  const uint64_t before = d.lastEdit();
+  const EntityId id = addBox(d, 10);
+  const uint64_t edit = d.lastEdit();
+  EXPECT_NE(edit, before);
+  const std::string label = d.undoLabel();
+  const auto width = [&](EntityId which, double w, uint64_t on) {
+    d.begin("Change width");
+    if (on) d.continueEdit(on);
+    d.set(which, "width", w);
+    d.commit();
+  };
+  for (double w : {11.0, 12.0, 13.0}) width(id, w, edit);
+  width(other, 99, edit);
+  EXPECT_EQ(d.lastEdit(), edit);
+  EXPECT_EQ(d.undoLabel(), label);
+  const auto after = d.snapshot();
+  d.undo();
+  EXPECT_EQ(d.snapshot(), start);
+  EXPECT_EQ(d.lastEdit(), before);
+  d.redo();
+  EXPECT_EQ(d.snapshot(), after);
+  EXPECT_EQ(d.lastEdit(), edit);
+
+  // Only the last edit goes on.
+  width(id, 20, 0);
+  EXPECT_NE(d.lastEdit(), edit);
+  EXPECT_EQ(kindOfError([&] { width(id, 21, edit); }), ErrorKind::State);
+  d.abort();
+  EXPECT_EQ(kindOfError([&] { d.continueEdit(edit); }), ErrorKind::State);  // nothing is open
+  EXPECT_EQ(kindOfError([&] { d.discardEdit(edit); }), ErrorKind::State);
+
+  // Back at what it was, there is nothing left to undo, and the file is as saved.
+  d.undo();
+  d.markSaved();
+  width(id, 30, 0);
+  EXPECT_TRUE(d.dirty());
+  width(id, 13, d.lastEdit());
+  EXPECT_EQ(d.lastEdit(), edit);
+  EXPECT_FALSE(d.dirty());
+
+  // For good: nothing to redo.
+  d.discardEdit(edit);
+  EXPECT_EQ(d.snapshot(), start);
+  EXPECT_FALSE(d.canRedo());
+  EXPECT_TRUE(d.dirty());
 }
 
 TEST(Document, UndoRedoRestoreExactState) {
@@ -191,7 +246,7 @@ TEST(Document, TransactionRules) {
 TEST(Document, PendingStateIsPrivateUntilCommit) {
   Document d;
   d.begin("add");
-  const EntityId id = d.create("box", "Pending");
+  const EntityId id = d.create("column", "Pending");
   EXPECT_FALSE(d.get(id));
   ASSERT_TRUE(d.getPending(id));
   EXPECT_EQ(d.getPending(id)->name, "Pending");
@@ -264,7 +319,10 @@ TEST(Document, FromEntitiesRoundTripAndRejects) {
 
 TEST(Document, ConcurrentReadersSeeCommittedStates) {
   Document d;
-  const EntityId id = addBox(d, 40);  // width == height == 40
+  const EntityId id = addBox(d, 40);
+  d.begin("both");
+  d.set(id, "height", 40.0);  // equal before the reader starts, too
+  d.commit();
   std::atomic<bool> stop{false};
   std::atomic<int> torn{0};
   std::atomic<int> reads{0};

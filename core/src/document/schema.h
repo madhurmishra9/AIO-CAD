@@ -18,12 +18,14 @@ struct PropSpec {
   Value def;                           // default for new entities
   Unit unit = Unit::None;              // Number only
   std::optional<double> minExclusive;  // Number only
-  std::string refType;                 // Ref only: required type of the target
-  std::vector<std::string> choices;    // String only: allowed values (empty = any)
+  std::string refType;                 // Ref only: required type of the target; several: "block|sketch"
+  std::vector<std::string> choices;    // String: allowed values (empty = any); Shapes: allowed kinds
   std::optional<double> minInclusive;  // Number and Int
   std::optional<double> maxInclusive;  // Number and Int
   bool nullable = false;               // Ref only: kNoEntity allowed
-  size_t maxItems = 0;                 // String (bytes), Points, Numbers, Anchors: 0 = the default limit
+  size_t maxItems = 0;                 // String (bytes), Points, Numbers, Anchors, Shapes: 0 = the default limit
+
+  bool accepts(std::string_view type) const;  // Ref only: may it point to an entity of this type?
 };
 
 struct TypeSpec {
@@ -36,6 +38,7 @@ struct TypeSpec {
   void (*check)(const Entity&) = nullptr;
   bool drawable2d = false;  // a 2D drawing entity: has layer, colour, linetype, lineweight, block
   bool plan = false;        // a Plan mode object (ADR-019): has layer and colour; geometry is derived
+  bool step = false;        // a step of a part's history (ADR-021): has order and suppressed
 
   const PropSpec* prop(std::string_view n) const;
 };
@@ -51,6 +54,10 @@ constexpr size_t kMaxListItems = 1'000'000;
 constexpr size_t kMaxStringBytes = size_t(16) << 20;
 // Constraints and driving dimensions in one document (ADR-020).
 constexpr size_t kMaxConstraints = 100'000;
+// Sketches and features in one document, and what one feature may refer to (ADR-021).
+constexpr size_t kMaxSteps = 10'000;
+constexpr size_t kMaxShapeRefs = 10'000;
+constexpr size_t kMaxShapeName = 1024;  // bytes
 
 // The built-in line types (ADR-007); "" on an entity means "by layer".
 const std::vector<std::string>& lineTypes();

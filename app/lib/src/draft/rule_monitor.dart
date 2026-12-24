@@ -53,18 +53,24 @@ class RuleMonitor extends ChangeNotifier {
     notifyListeners();
   }
 
-  int _revision = -1;
+  int _revision = -1, _sketch = 0;
   AiocadJob<RuleState>? _job;
   bool _disposed = false;
 
   void _check() {
     if (_disposed || _job != null || _session.document.isDisposed) return;
     final revision = _session.document.revision;
-    if (revision == _revision) return;
+    final sketch = _session.sketch;
+    if (revision == _revision && sketch == _sketch) return;
+    // What is shown now has nothing to do with the state so far.
+    if (sketch != _sketch) {
+      _sketch = sketch;
+      _show(const RuleState());
+    }
     _revision = revision;
     final AiocadJob<RuleState> job;
     try {
-      job = _session.document.ruleState();
+      job = _session.document.ruleState(sketch: sketch);
     } on AiocadCoreException {
       return;
     }
@@ -81,14 +87,18 @@ class RuleMonitor extends ChangeNotifier {
   void _done(AiocadJob<RuleState> job, RuleState state) {
     if (_disposed || job != _job) return;
     _job = null;
+    if (_session.sketch != _sketch) state = const RuleState(); // of what isn't shown any more
+    _show(state);
+    _check(); // it changed meanwhile
+  }
+
+  void _show(RuleState state) {
     bool nothing(RuleState s) => s.groups == 0 && s.glyphs.isEmpty;
     final quiet = nothing(state) && nothing(_state);
     _state = state;
-    if (!quiet) {
-      _tint();
-      notifyListeners();
-    }
-    _check(); // it changed meanwhile
+    if (quiet) return;
+    _tint();
+    notifyListeners();
   }
 
   void _tint() => viewport.setTints({

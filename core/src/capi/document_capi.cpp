@@ -7,6 +7,7 @@
 #include "capi/handles.h"
 #include "document/anchors.h"
 #include "document/infer.h"
+#include "document/shapes.h"
 #include "document/suggest.h"
 #include "draw2d/dimension.h"
 #include "expr/expr.h"
@@ -205,6 +206,16 @@ int32_t ac_document_set_ref(ac_document* d, uint64_t id, const char* prop, uint6
   return setValue(d, id, prop, doc::Ref{target});
 }
 
+int32_t ac_document_list_in(const ac_document* d, const char* type, uint64_t space, uint64_t* ids, size_t capacity,
+                            size_t* out_count) {
+  if (!type || !out_count) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] {
+    const auto all = d->impl->listIn(type, space);
+    *out_count = all.size();
+    for (size_t i = 0; ids && i < all.size() && i < capacity; ++i) ids[i] = all[i];
+  });
+}
+
 int32_t ac_document_list(const ac_document* d, const char* type, uint64_t* ids, size_t capacity, size_t* out_count) {
   if (!out_count) return fail(AC_ERR_INVALID_ARGUMENT, "out_count is null");
   return withDoc(d, [&] {
@@ -336,6 +347,18 @@ int32_t ac_document_get_anchors(const ac_document* d, uint64_t id, const char* p
   });
 }
 
+int32_t ac_document_set_shapes(ac_document* d, uint64_t id, const char* prop, const char* json) {
+  if (!prop || !json) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] { d->impl->set(id, prop, doc::parseShapes(json)); });
+}
+int32_t ac_document_get_shapes(const ac_document* d, uint64_t id, const char* prop, char* buf, size_t capacity,
+                               size_t* out_len) {
+  return withDoc(d, [&] {
+    const doc::Entity e = entity(d, id);
+    copyOut(doc::shapesText(std::get<doc::Shapes>(value(e, prop, doc::ValueKind::Shapes))), buf, capacity, out_len);
+  });
+}
+
 int32_t ac_document_set_expression(ac_document* d, uint64_t id, const char* prop, const char* text) {
   if (!prop || !text) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
   return withDoc(d, [&] { d->impl->setExpression(id, prop, text); });
@@ -408,6 +431,13 @@ int32_t ac_document_redo_label(const ac_document* d, char* buf, size_t capacity,
 int32_t ac_document_undo(ac_document* d) {
   return withDoc(d, [&] { d->impl->undo(); });
 }
+uint64_t ac_document_last_edit(const ac_document* d) { return d ? d->impl->lastEdit() : 0; }
+int32_t ac_document_continue_edit(ac_document* d, uint64_t edit) {
+  return withDoc(d, [&] { d->impl->continueEdit(edit); });
+}
+int32_t ac_document_discard_edit(ac_document* d, uint64_t edit) {
+  return withDoc(d, [&] { d->impl->discardEdit(edit); });
+}
 int32_t ac_document_redo(ac_document* d) {
   return withDoc(d, [&] { d->impl->redo(); });
 }
@@ -443,7 +473,9 @@ int32_t ac_file_schema_version(void) { return aiocad::io::kSchemaVersion; }
 
 int32_t ac_document_save(ac_document* d, const char* path) {
   if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
-  return withDoc(d, [&] { aiocad::io::saveFile(*d->impl, path); });
+  return withDoc(d, [&] {
+    aiocad::io::saveFile(*d->impl, path, nullptr, thumbnailSolids(d->partsIfAny(), d->impl->snapshot()));
+  });
 }
 
 int32_t ac_document_load(const char* path, ac_document** out) {
@@ -471,7 +503,7 @@ int32_t ac_document_serialize(ac_document* d, ac_bytes** out, uint64_t* out_save
   return withDoc(d, [&] {
     const doc::SaveSnapshot snap = d->impl->snapshotForSave();
     auto b = std::make_unique<ac_bytes>();
-    b->data = aiocad::io::serialize(snap);
+    b->data = aiocad::io::serialize(snap, nullptr, thumbnailSolids(d->partsIfAny(), snap.entities));
     *out_save_token = snap.seq;
     *out = b.release();
   });

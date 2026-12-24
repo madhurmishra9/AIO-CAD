@@ -65,7 +65,10 @@ std::optional<Anchor> survivor(const Entity& old, const Part& part, const std::v
   const Entity& main = pieces[0];
   const auto same = [&] { return Anchor{main.id, partName(part)}; };
   switch (part.kind) {
-    case PartKind::Whole: return same();
+    case PartKind::Whole:
+    case PartKind::Origin:
+    case PartKind::XAxis:
+    case PartKind::YAxis: return same();
     case PartKind::Centre:
     case PartKind::Mid: return anchorPoint(main, part) ? std::optional(same()) : std::nullopt;
     case PartKind::Segment: {
