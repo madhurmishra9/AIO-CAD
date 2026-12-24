@@ -79,6 +79,8 @@ class RowMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => GestureDetector(
+    // The menu button in the row says the same.
+    excludeFromSemantics: true,
     onSecondaryTap: () => _open(context),
     onLongPress: () {
       Feedback.forLongPress(context);
@@ -87,6 +89,9 @@ class RowMenu extends StatelessWidget {
     child: child,
   );
 }
+
+/// The least size of a button: 48 for fingers; on desktops the theme is denser.
+double tapSize(BuildContext context) => 48 + Theme.of(context).visualDensity.baseSizeAdjustment.dy;
 
 /// A menu at [global]. An item's [run] is called once the menu is closed.
 typedef MenuEntry = ({String key, IconData? icon, String text, String? keys, VoidCallback? run});

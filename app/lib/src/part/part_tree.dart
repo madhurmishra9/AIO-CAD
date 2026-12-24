@@ -172,7 +172,6 @@ class _PartTreeState extends State<PartTree> {
     final on = _doc.getBool(id, 'visible'), name = _s.nameOf(id);
     return IconButton(
       key: Key('visible-$id'),
-      visualDensity: VisualDensity.compact,
       tooltip: on ? l.opHide(name) : l.opShow(name),
       icon: Icon(on ? Icons.visibility_outlined : Icons.visibility_off_outlined),
       onPressed: () => _try(() => _s.edit(on ? l.opHide(name) : l.opShow(name), () => _doc.setBool(id, 'visible', !on))),

@@ -7,6 +7,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../ui/gestures.dart' show tapSize;
 import '../model/session.dart';
 import 'dim_tools.dart';
 import 'draft_controller.dart';
@@ -419,7 +420,8 @@ class ConstraintStateChip extends StatelessWidget {
                 child: InkWell(
                   key: const Key('rulesChip'),
                   onTap: ids.isEmpty ? null : () => draft.select(ids.toList()..sort()),
-                  child: Padding(
+                  child: Container(
+                    constraints: BoxConstraints(minHeight: tapSize(context) - 8 > 32 ? 48 : 32),
                     padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
                     child: Row(
                       children: [
@@ -434,7 +436,6 @@ class ConstraintStateChip extends StatelessWidget {
               IconButton(
                 key: const Key('rulesShown'),
                 tooltip: monitor.shown ? l.rulesHide : l.rulesShow,
-                visualDensity: VisualDensity.compact,
                 iconSize: 18,
                 icon: Icon(monitor.shown ? Icons.visibility_outlined : Icons.visibility_off_outlined),
                 onPressed: () => monitor.shown = !monitor.shown,
@@ -482,7 +483,6 @@ class ConstrainBar extends StatelessWidget {
       padding: const EdgeInsets.only(left: 4),
       child: ActionChip(
         key: key,
-        visualDensity: VisualDensity.compact,
         avatar: avatar,
         label: Text(label),
         onPressed: onPressed,

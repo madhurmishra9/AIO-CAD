@@ -59,7 +59,7 @@ class SheetTabs extends StatelessWidget {
       return Material(
         color: scheme.surfaceContainer,
         child: SizedBox(
-          height: 40,
+          height: tapSize(context),
           child: Row(
             children: [
               ?floors,
@@ -89,6 +89,7 @@ class SheetTabs extends StatelessWidget {
           key: Key('sheetTab-$id'),
           onTap: () => _show(id),
           child: Container(
+            constraints: const BoxConstraints(minWidth: 48),
             padding: EdgeInsets.only(left: 12, right: on && id != 0 ? 0 : 12),
             decoration: BoxDecoration(
               color: on ? scheme.surface : null,
@@ -110,7 +111,7 @@ class SheetTabs extends StatelessWidget {
     return Material(
       color: scheme.surfaceContainer,
       child: SizedBox(
-        height: 36,
+        height: tapSize(context) == 48 ? 50 : 36,
         child: ListView(
           key: const Key('sheetTabs'),
           scrollDirection: Axis.horizontal,
@@ -122,7 +123,6 @@ class SheetTabs extends StatelessWidget {
             if (s.mode == WorkMode.part && s.bodies.isNotEmpty)
               IconButton(
                 key: const Key('newAssembly'),
-                visualDensity: VisualDensity.compact,
                 iconSize: 18,
                 tooltip: l.newAssembly,
                 icon: const Icon(Icons.extension_outlined),
@@ -130,7 +130,6 @@ class SheetTabs extends StatelessWidget {
               ),
             IconButton(
               key: const Key('newSheet'),
-              visualDensity: VisualDensity.compact,
               iconSize: 18,
               tooltip: l.newSheet,
               icon: const Icon(Icons.note_add_outlined),

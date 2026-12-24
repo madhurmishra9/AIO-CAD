@@ -660,7 +660,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
                 child: Center(
-                  child: ModeSwitcher(compact: true, mode: s.mode, onChanged: _setMode),
+                  child: ModeSwitcher(mode: s.mode, onChanged: _setMode),
                 ),
               ),
             if (s.importReport != null) DxfImportBanner(session: s),
@@ -953,9 +953,8 @@ class _CommandAction extends Action<_Command> {
 
 /// Part / Draft / Plan.
 class ModeSwitcher extends StatelessWidget {
-  const ModeSwitcher({super.key, this.compact = false, required this.mode, required this.onChanged});
+  const ModeSwitcher({super.key, required this.mode, required this.onChanged});
 
-  final bool compact;
   final WorkMode mode;
   final ValueChanged<WorkMode> onChanged;
 
@@ -965,7 +964,6 @@ class ModeSwitcher extends StatelessWidget {
     return SegmentedButton<String>(
       key: const Key('modes'),
       showSelectedIcon: false,
-      style: compact ? const ButtonStyle(visualDensity: VisualDensity.compact) : null,
       segments: [
         ButtonSegment(value: 'part', icon: const Icon(Icons.view_in_ar_outlined), label: Text(l.modePart)),
         ButtonSegment(value: 'draft', icon: const Icon(Icons.architecture), label: Text(l.modeDraft)),
@@ -991,7 +989,7 @@ class _DocumentTabs extends StatelessWidget {
     return Material(
       color: scheme.surfaceContainer,
       child: SizedBox(
-        height: 40,
+        height: tapSize(context) + 2, // the line below the one that shows
         child: Row(
           children: [
             Expanded(
@@ -1028,7 +1026,6 @@ class _DocumentTabs extends StatelessWidget {
                             children: [
                               Text(o.isDirty ? '${o.title} •' : o.title),
                               IconButton(
-                                visualDensity: VisualDensity.compact,
                                 iconSize: 16,
                                 tooltip: l.closeWhat(o.title),
                                 icon: const Icon(Icons.close),
@@ -1074,6 +1071,7 @@ class _ToolRail extends StatelessWidget {
       child: SizedBox(
         width: 72,
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const SizedBox(height: 8),
             if (assembly)
@@ -1145,7 +1143,11 @@ class _ToolButton extends StatelessWidget {
             children: [
               icon,
               const SizedBox(height: 4),
-              Text(label, style: Theme.of(context).textTheme.labelSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+              // Whole words, smaller where there is no room for large ones.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label, style: Theme.of(context).textTheme.labelSmall, maxLines: 1),
+              ),
             ],
           ),
         ),
@@ -1186,7 +1188,7 @@ class _PhoneBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return BottomAppBar(
-      height: 72,
+      height: 56 + MediaQuery.textScalerOf(context).scale(16),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -1460,7 +1462,6 @@ class _DraftRail extends StatelessWidget {
                                 margin: const EdgeInsets.all(1),
                                 child: IconButton(
                                   key: Key('tool-${t.kind.name}'),
-                                  visualDensity: VisualDensity.compact,
                                   tooltip: t.tip,
                                   icon: toolIcon(t),
                                   onPressed: () => onTool(t.kind),

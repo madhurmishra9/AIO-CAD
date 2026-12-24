@@ -1480,8 +1480,8 @@ void main() {
     final s = app.workspace.active!;
     await tester.tap(find.text('Draft'));
     await settle(tester);
-    expect(find.byKey(const Key('tool-dimLinear')), findsOneWidget);
-    final rail = find.ancestor(of: find.byKey(const Key('tool-dimLinear')), matching: find.byType(Scrollable));
+    final rail = find.ancestor(of: find.byKey(const Key('tool-line')), matching: find.byType(Scrollable));
+    await tester.scrollUntilVisible(find.byKey(const Key('tool-dimLinear')), 100, scrollable: rail.first);
     await tester.scrollUntilVisible(find.byKey(const Key('tool-measure')), 100, scrollable: rail.first);
     await tester.tap(find.byIcon(Icons.more_vert));
     await settle(tester);

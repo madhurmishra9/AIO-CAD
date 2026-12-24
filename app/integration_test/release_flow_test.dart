@@ -140,6 +140,7 @@ void main() {
       await tap('newSheet');
     }
     await tester.ensureVisible(find.byKey(const Key('sheetCreate')));
+    await settle();
     await tester.tap(find.byKey(const Key('sheetCreate')));
     await settle();
     await waitFor(() => s.sheet != 0, 'the sheet');
@@ -164,6 +165,7 @@ void main() {
     var state = await f.page();
     Future<void> choose(String field, String value) async {
       await tester.ensureVisible(find.byKey(Key(field)));
+      await settle();
       await tester.tap(find.byKey(Key(field)));
       await settle();
       await tester.tap(find.text(value).last);
@@ -172,6 +174,7 @@ void main() {
 
     await choose('pdf-scale', '1:1');
     await tester.ensureVisible(find.byKey(const Key('pdf-tiles')));
+    await settle();
     await tester.tap(find.byKey(const Key('pdf-tiles')));
     await waitFor(() => find.byKey(const Key('pdf-next')).evaluate().isNotEmpty, 'several pages');
     final pages = state.preview!.layout.pages;

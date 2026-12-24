@@ -438,7 +438,6 @@ class AssemblyTree extends StatelessWidget {
         children: [
           IconButton(
             key: Key('visible-$id'),
-            visualDensity: VisualDensity.compact,
             tooltip: on ? l.opHide(name) : l.opShow(name),
             icon: Icon(on ? Icons.visibility_outlined : Icons.visibility_off_outlined),
             onPressed: () =>

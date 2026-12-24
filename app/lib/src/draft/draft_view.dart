@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../ui/gestures.dart' show tapSize;
 import '../model/session.dart' show DrawnOn;
 import '../model/units.dart';
 import 'constraint_ui.dart';
@@ -406,7 +407,7 @@ class _CommandBarState extends State<CommandBar> {
                 // At least as tall as its chips and buttons: were it to grow with them, the drawing would
                 // shift under the pointer between two clicks.
                 ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 40),
+                  constraints: BoxConstraints(minHeight: tapSize(context)),
                   child: LayoutBuilder(
                     builder: (context, box) => Row(
                     children: [
@@ -439,7 +440,6 @@ class _CommandBarState extends State<CommandBar> {
                                   padding: const EdgeInsets.only(left: 4),
                                   child: ActionChip(
                                     key: Key('option-${o.keyword}'),
-                                    visualDensity: VisualDensity.compact,
                                     label: Text(o.label),
                                     onPressed: () => d.submit(o.keyword),
                                   ),
@@ -451,14 +451,12 @@ class _CommandBarState extends State<CommandBar> {
                         IconButton(
                           key: const Key('finishTool'),
                           tooltip: l.finishTool,
-                          visualDensity: VisualDensity.compact,
                           icon: const Icon(Icons.check),
                           onPressed: d.enter,
                         ),
                         IconButton(
                           key: const Key('cancelTool'),
                           tooltip: l.cancelTool,
-                          visualDensity: VisualDensity.compact,
                           icon: const Icon(Icons.close),
                           onPressed: d.escape,
                         ),
@@ -508,7 +506,7 @@ class _CommandBarState extends State<CommandBar> {
                         onChanged: (v) => d.toggle(auto: v),
                       ),
                     ];
-                    final fixed = (widget.compact ? 48.0 : 0.0) + toggles.length * 40.0;
+                    final fixed = (widget.compact ? 48.0 : 0.0) + toggles.length * tapSize(context);
                     final readout = showField && !widget.compact && box.maxWidth - fixed - 170 >= 120;
                     final scroll = box.maxWidth - fixed < 120;
                     return Row(
@@ -523,7 +521,7 @@ class _CommandBarState extends State<CommandBar> {
                               enableSuggestions: false,
                               textInputAction: TextInputAction.done,
                               decoration: InputDecoration(
-                                isDense: true,
+                                isDense: tapSize(context) < 48,
                                 hintText: l.commandBarHint,
                                 semanticCounterText: l.commandBar,
                                 prefixText: '› ',
@@ -607,7 +605,6 @@ class _Toggle extends StatelessWidget {
     key: Key('toggle-$keyName'),
     tooltip: tooltip,
     isSelected: on,
-    visualDensity: VisualDensity.compact,
     icon: Icon(icon),
     onPressed: () => onChanged(!on),
   );

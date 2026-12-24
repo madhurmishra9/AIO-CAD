@@ -39,7 +39,6 @@ class FloorSwitcher extends StatelessWidget {
     final at = floors.indexWhere((f) => f.id == s.floor);
     Widget step(String key, IconData icon, String tip, int to) => IconButton(
       key: Key(key),
-      visualDensity: VisualDensity.compact,
       iconSize: 18,
       tooltip: tip,
       icon: Icon(icon),
