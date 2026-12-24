@@ -3,6 +3,7 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../draft/tools.dart' show DraftToolKind;
 import '../model/session.dart';
 import '../model/workspace.dart';
 import '../part/part_controller.dart';
@@ -22,10 +23,14 @@ class SidePanels extends StatelessWidget {
     this.drafting = false,
     this.planning = false,
     required this.part,
+    this.onTool,
   });
 
   final DocumentSession session;
   final Workspace workspace;
+
+  /// Starts a tool for the selection.
+  final ValueChanged<DraftToolKind>? onTool;
   final bool drafting;
   final bool planning;
   final PartController part;
@@ -58,7 +63,7 @@ class SidePanels extends StatelessWidget {
           Expanded(
             child: TabBarView(
               children: [
-                if (drafting) DraftPropertiesPanel(session: session, part: part) else PropertiesPanel(session: session, part: part),
+                if (drafting) DraftPropertiesPanel(session: session, part: part, onTool: onTool) else PropertiesPanel(session: session, part: part),
                 if (drafting) DraftObjectsPanel(session: session) else PartTree(session: session, part: part),
                 LayersPanel(session: session),
                 VariablesPanel(session: session),
@@ -261,6 +266,8 @@ class ValueFieldState extends State<ValueField> {
         focusNode: _focus,
         keyboardType: widget.numeric
             ? const TextInputType.numberWithOptions(decimal: true, signed: true)
+            : widget.multiline
+            ? TextInputType.multiline
             : TextInputType.text,
         textInputAction: widget.multiline ? TextInputAction.newline : TextInputAction.done,
         minLines: 1,
