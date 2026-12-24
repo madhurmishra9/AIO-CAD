@@ -77,7 +77,7 @@ jobs:
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           dbus-run-session packaging/linux/make_all.sh --flatpak app/build/linux/x64/release/bundle dist ${{ needs.version.outputs.version }}
       - name: The AppImage starts and shows a document
-        run: xvfb-run -a -s "-screen 0 1280x720x24" tools/ci/package_check.sh dist/*.AppImage
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1280x720x24" tools/ci/package_check.sh dist/*.AppImage
       - uses: actions/upload-artifact@v4
         with: { name: release-linux, path: dist, if-no-files-found: error }
 

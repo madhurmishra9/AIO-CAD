@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Starts an AppImage as somebody would who downloaded it, from another folder, with a document, and looks at the
-# screen. Run it under xvfb-run. It needs no FUSE.
+# screen. Run it under dbus-run-session and xvfb-run. It needs no FUSE.
+# The session bus of its own matters where a desktop portal is installed but can't run, as on a CI machine: Flutter
+# asks it for the settings at the start, and would wait for minutes.
 set -euo pipefail
 IMAGE="$(readlink -f "$1")"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -17,7 +19,7 @@ for _ in $(seq 40); do
   colours=$(xwd -root -silent | xwdtopnm 2>/dev/null | ppmhist -noheader 2>/dev/null | wc -l)
   [[ "$colours" -gt 60 ]] && break
 done
-session="$(find data -name session.log -exec cat {} +)"
+session="$(find data -name session.log -exec cat {} + 2>/dev/null || true)"
 kill "$APP"; wait "$APP" 2>/dev/null || true
 echo "$colours colours on the screen"; echo "$session"
 [[ "$colours" -gt 60 ]] || { cat log.txt; echo "nothing to see" >&2; exit 1; }

@@ -23,6 +23,7 @@ Every tool also has a short name to type, the same as in other CAD programs: `l`
 
 - **Line**, **Polyline**, **Circle**, **Arc**, **Rectangle**, **Ellipse**, **Spline**, **Polygon**, **Slot**, **Point**, **Text**.
 - **Move**, **Copy**, **Rotate**, **Scale**, **Mirror**: select first or when asked, then follow the prompts.
+- There is no clipboard, so Ctrl+C and Ctrl+V do nothing. **Copy** works within a document; **Linked drawing** shows another one in this one.
 - **Offset** draws the same shape a distance away. **Trim** cuts pieces off at other objects, **Extend** lengthens them, and **Fillet** rounds a corner.
 - Drag the squares on a selected object to change its shape.
 - **Hatch** fills a closed area. The hatch follows when you change the area.
