@@ -4752,6 +4752,420 @@ abstract class AppLocalizations {
   /// **'Longest wait for a frame: {ms} ms'**
   String speedWorst(int ms);
 
+  /// No description provided for @sheetModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Model'**
+  String get sheetModel;
+
+  /// No description provided for @newSheet.
+  ///
+  /// In en, this message translates to:
+  /// **'New sheet'**
+  String get newSheet;
+
+  /// No description provided for @newSheetMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'New drawing sheet…'**
+  String get newSheetMenu;
+
+  /// No description provided for @sheetMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Sheet'**
+  String get sheetMenu;
+
+  /// No description provided for @renameSheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename sheet'**
+  String get renameSheet;
+
+  /// No description provided for @copySheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy sheet'**
+  String get copySheet;
+
+  /// No description provided for @moveSheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Move sheet'**
+  String get moveSheet;
+
+  /// No description provided for @sheetEarlier.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to the left'**
+  String get sheetEarlier;
+
+  /// No description provided for @sheetLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to the right'**
+  String get sheetLater;
+
+  /// No description provided for @deleteSheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete sheet'**
+  String get deleteSheet;
+
+  /// No description provided for @sheetNameHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Sheet 1, 2…'**
+  String get sheetNameHint;
+
+  /// No description provided for @sheetContent.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows'**
+  String get sheetContent;
+
+  /// No description provided for @sheetContentPart.
+  ///
+  /// In en, this message translates to:
+  /// **'The part: three views and a 3D view'**
+  String get sheetContentPart;
+
+  /// No description provided for @sheetContentModel.
+  ///
+  /// In en, this message translates to:
+  /// **'The drawing or plan'**
+  String get sheetContentModel;
+
+  /// No description provided for @sheetContentNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing yet'**
+  String get sheetContentNone;
+
+  /// No description provided for @sheetPaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Paper'**
+  String get sheetPaper;
+
+  /// No description provided for @sheetOrientation.
+  ///
+  /// In en, this message translates to:
+  /// **'Orientation'**
+  String get sheetOrientation;
+
+  /// No description provided for @sheetLandscape.
+  ///
+  /// In en, this message translates to:
+  /// **'Landscape'**
+  String get sheetLandscape;
+
+  /// No description provided for @sheetPortrait.
+  ///
+  /// In en, this message translates to:
+  /// **'Portrait'**
+  String get sheetPortrait;
+
+  /// No description provided for @sheetScale.
+  ///
+  /// In en, this message translates to:
+  /// **'Scale'**
+  String get sheetScale;
+
+  /// No description provided for @sheetScaleFit.
+  ///
+  /// In en, this message translates to:
+  /// **'Largest that fits'**
+  String get sheetScaleFit;
+
+  /// No description provided for @scaleFormat.
+  ///
+  /// In en, this message translates to:
+  /// **'Type a scale as 1:50 or 2:1'**
+  String get scaleFormat;
+
+  /// No description provided for @sheetProjection.
+  ///
+  /// In en, this message translates to:
+  /// **'Projection'**
+  String get sheetProjection;
+
+  /// No description provided for @projectionFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'First angle (ISO)'**
+  String get projectionFirst;
+
+  /// No description provided for @projectionThird.
+  ///
+  /// In en, this message translates to:
+  /// **'Third angle (US)'**
+  String get projectionThird;
+
+  /// No description provided for @sheetTitleBlock.
+  ///
+  /// In en, this message translates to:
+  /// **'Title block'**
+  String get sheetTitleBlock;
+
+  /// No description provided for @titleBlockNone.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get titleBlockNone;
+
+  /// No description provided for @titleBlockIsoLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'ISO, large'**
+  String get titleBlockIsoLarge;
+
+  /// No description provided for @titleBlockIsoSmall.
+  ///
+  /// In en, this message translates to:
+  /// **'ISO, small'**
+  String get titleBlockIsoSmall;
+
+  /// No description provided for @titleBlockUsLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'US, large'**
+  String get titleBlockUsLarge;
+
+  /// No description provided for @titleBlockUsSmall.
+  ///
+  /// In en, this message translates to:
+  /// **'US, small'**
+  String get titleBlockUsSmall;
+
+  /// No description provided for @sheetFrame.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame'**
+  String get sheetFrame;
+
+  /// No description provided for @sheetCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Create'**
+  String get sheetCreate;
+
+  /// No description provided for @sheetEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a view tool to show the part or the drawing on this sheet.'**
+  String get sheetEmptyHint;
+
+  /// No description provided for @sheetNoPart.
+  ///
+  /// In en, this message translates to:
+  /// **'There is no part to show yet: make one in Part mode'**
+  String get sheetNoPart;
+
+  /// No description provided for @groupViews.
+  ///
+  /// In en, this message translates to:
+  /// **'Views'**
+  String get groupViews;
+
+  /// No description provided for @view3d.
+  ///
+  /// In en, this message translates to:
+  /// **'3D view'**
+  String get view3d;
+
+  /// No description provided for @toolPartView.
+  ///
+  /// In en, this message translates to:
+  /// **'Part view'**
+  String get toolPartView;
+
+  /// No description provided for @toolPartViewTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the part from a side, or in 3D (VIEWBASE, VB)'**
+  String get toolPartViewTip;
+
+  /// No description provided for @toolProjectView.
+  ///
+  /// In en, this message translates to:
+  /// **'Project'**
+  String get toolProjectView;
+
+  /// No description provided for @toolProjectViewTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the part from another side, in line with a view (VIEWPROJ, VP)'**
+  String get toolProjectViewTip;
+
+  /// No description provided for @toolSectionView.
+  ///
+  /// In en, this message translates to:
+  /// **'Section'**
+  String get toolSectionView;
+
+  /// No description provided for @toolSectionViewTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the part cut along a line (VIEWSECTION, VS)'**
+  String get toolSectionViewTip;
+
+  /// No description provided for @toolDrawingView.
+  ///
+  /// In en, this message translates to:
+  /// **'Drawing view'**
+  String get toolDrawingView;
+
+  /// No description provided for @toolDrawingViewTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the drawing or plan at a scale (MVIEW, MV)'**
+  String get toolDrawingViewTip;
+
+  /// No description provided for @promptPartView.
+  ///
+  /// In en, this message translates to:
+  /// **'{direction}: click where its middle goes'**
+  String promptPartView(String direction);
+
+  /// No description provided for @promptDrawingView.
+  ///
+  /// In en, this message translates to:
+  /// **'Click where its middle goes'**
+  String get promptDrawingView;
+
+  /// No description provided for @promptProjectFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the view to start from'**
+  String get promptProjectFrom;
+
+  /// No description provided for @promptProjectTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Click beside or above or below it; Enter ends'**
+  String get promptProjectTo;
+
+  /// No description provided for @promptSectionFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the view to cut'**
+  String get promptSectionFrom;
+
+  /// No description provided for @promptSectionStart.
+  ///
+  /// In en, this message translates to:
+  /// **'First point of the cutting line'**
+  String get promptSectionStart;
+
+  /// No description provided for @promptSectionEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Second point of the cutting line'**
+  String get promptSectionEnd;
+
+  /// No description provided for @promptSectionPlace.
+  ///
+  /// In en, this message translates to:
+  /// **'Click where the section goes'**
+  String get promptSectionPlace;
+
+  /// No description provided for @pickPartView.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a view of the part'**
+  String get pickPartView;
+
+  /// No description provided for @onlyOnSheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Open or make a drawing sheet first'**
+  String get onlyOnSheet;
+
+  /// No description provided for @notOnSheet.
+  ///
+  /// In en, this message translates to:
+  /// **'That belongs in the drawing or plan, not on a sheet'**
+  String get notOnSheet;
+
+  /// No description provided for @typeSheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Sheet'**
+  String get typeSheet;
+
+  /// No description provided for @typeView.
+  ///
+  /// In en, this message translates to:
+  /// **'View'**
+  String get typeView;
+
+  /// No description provided for @typeLeader.
+  ///
+  /// In en, this message translates to:
+  /// **'Leader'**
+  String get typeLeader;
+
+  /// No description provided for @typeCentreMark.
+  ///
+  /// In en, this message translates to:
+  /// **'Centre mark'**
+  String get typeCentreMark;
+
+  /// No description provided for @typeTable.
+  ///
+  /// In en, this message translates to:
+  /// **'Table'**
+  String get typeTable;
+
+  /// No description provided for @viewUnalign.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop keeping it in line'**
+  String get viewUnalign;
+
+  /// No description provided for @viewHiddenLines.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden lines, dashed'**
+  String get viewHiddenLines;
+
+  /// No description provided for @viewTangentEdges.
+  ///
+  /// In en, this message translates to:
+  /// **'Edges where faces run on smoothly'**
+  String get viewTangentEdges;
+
+  /// No description provided for @viewLetter.
+  ///
+  /// In en, this message translates to:
+  /// **'Letter'**
+  String get viewLetter;
+
+  /// No description provided for @viewFlip.
+  ///
+  /// In en, this message translates to:
+  /// **'Look the other way'**
+  String get viewFlip;
+
+  /// No description provided for @viewCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'Name and scale below it'**
+  String get viewCaption;
+
+  /// No description provided for @viewBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Bodies it shows'**
+  String get viewBodies;
+
+  /// No description provided for @viewLayers.
+  ///
+  /// In en, this message translates to:
+  /// **'Layers it shows'**
+  String get viewLayers;
+
   /// No description provided for @speedView.
   ///
   /// In en, this message translates to:

@@ -34,7 +34,7 @@ class SidePanels extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return DefaultTabController(
-      key: ValueKey((drafting, planning, session.sketch)),
+      key: ValueKey((drafting, planning, session.space)),
       length: planning ? 5 : 4,
       child: Column(
         children: [

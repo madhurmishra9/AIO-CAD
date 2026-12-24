@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../model/session.dart' show DrawnOn;
 import '../model/units.dart';
 import 'constraint_ui.dart';
 import 'draft_controller.dart';
@@ -662,11 +663,46 @@ List<(String, List<ToolEntry>)> sketchToolGroups(AppLocalizations l) => [
       name,
       [
         for (final t in tools)
-          if (worksOn(t.kind, sketch: true)) t,
+          if (worksOn(t.kind, DrawnOn.sketch)) t,
         if (name == l.groupDraw)
           (kind: DraftToolKind.project, icon: Icons.vertical_align_bottom, label: l.toolProject, tip: l.toolProjectTip),
       ],
     ),
+];
+
+/// The tools for a sheet: views, and Draft's for what is drawn over them.
+List<(String, List<ToolEntry>)> sheetToolGroups(AppLocalizations l) => [
+  (
+    l.groupViews,
+    [
+      (kind: DraftToolKind.partView, icon: Icons.view_in_ar_outlined, label: l.toolPartView, tip: l.toolPartViewTip),
+      (
+        kind: DraftToolKind.projectView,
+        icon: Icons.flip_outlined,
+        label: l.toolProjectView,
+        tip: l.toolProjectViewTip,
+      ),
+      (
+        kind: DraftToolKind.sectionView,
+        icon: Icons.content_cut,
+        label: l.toolSectionView,
+        tip: l.toolSectionViewTip,
+      ),
+      (
+        kind: DraftToolKind.drawingView,
+        icon: Icons.picture_in_picture_outlined,
+        label: l.toolDrawingView,
+        tip: l.toolDrawingViewTip,
+      ),
+    ],
+  ),
+  for (final (name, tools) in toolGroups(l))
+    if ([
+          for (final t in tools)
+            if (worksOn(t.kind, DrawnOn.sheet)) t,
+        ]
+        case final here when here.isNotEmpty)
+      (name, here),
 ];
 
 /// Plan mode's Build tools (M3).

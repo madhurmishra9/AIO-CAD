@@ -137,6 +137,8 @@ List<Grip> gripsOf(AiocadDocument doc, int id) {
             ]),
           ),
       ];
+    case 'view':
+      return _viewGrips(doc, id);
     case 'wall':
       return _wallGrips(doc, id);
     case 'opening':
@@ -178,6 +180,42 @@ List<Grip> gripsOf(AiocadDocument doc, int id) {
     default:
       return const [];
   }
+}
+
+/// A view's middle, and the corners of a view of the drawing: they show more or less of it, without
+/// moving what is on the paper.
+List<Grip> _viewGrips(AiocadDocument doc, int id) {
+  final area = doc.viewArea(id);
+  final mid = (area.min + area.max) * 0.5;
+  return [
+    _mover(id, mid, (v) => [viewOutline(area, v)]),
+    if (doc.getString(id, 'kind') == 'model')
+      for (final (corner, other) in [
+        (area.min, area.max),
+        (Point2(area.max.x, area.min.y), Point2(area.min.x, area.max.y)),
+        (area.max, area.min),
+        (Point2(area.min.x, area.max.y), Point2(area.max.x, area.min.y)),
+      ])
+        Grip(
+          id,
+          corner,
+          (to) => [
+            viewOutline((
+              min: Point2(math.min(to.x, other.x), math.min(to.y, other.y)),
+              max: Point2(math.max(to.x, other.x), math.max(to.y, other.y)),
+            )),
+          ],
+          (d, to) {
+            final at = d.getPoint(id, 'position'), target = d.getPoint(id, 'target');
+            final centre = (to + other) * 0.5;
+            d
+              ..setPoint(id, 'position', centre)
+              ..setPoint(id, 'target', target + (centre - at) * d.getNumber(id, 'scale'))
+              ..setNumber(id, 'width', math.max((to.x - other.x).abs(), 1))
+              ..setNumber(id, 'height', math.max((to.y - other.y).abs(), 1));
+          },
+        ),
+  ];
 }
 
 /// A wall's ends and middle. An end's grip takes the other walls' ends at that corner along, so

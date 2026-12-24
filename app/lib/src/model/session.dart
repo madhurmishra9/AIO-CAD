@@ -23,6 +23,9 @@ const draftTypes = [
 /// Plan mode objects (ADR-019).
 const planTypes = ['wall', 'opening', 'room', 'column', 'plot', 'north_arrow'];
 
+/// Where drawing tools draw: in the drawing or plan, on a sketch, or on a sheet.
+enum DrawnOn { drawing, sketch, sheet }
+
 /// One open document: the engine document plus what the UI tracks about it (file, title,
 /// selection, autosave state). Every edit method is one undoable transaction.
 class DocumentSession extends ChangeNotifier {
@@ -78,11 +81,11 @@ class DocumentSession extends ChangeNotifier {
       ? WorkMode.draft
       : WorkMode.part;
   set mode(WorkMode m) {
-    if (m == _mode && _sketch == 0) return;
+    if (m == _mode && space == 0) return;
     // Solids and their steps are on no drawing, and a drawing's objects on no solid.
-    if (_sketch != 0 || m.is2d != mode.is2d) _selection = const [];
+    if (space != 0 || m.is2d != mode.is2d) _selection = const [];
     _mode = m;
-    _sketch = 0;
+    _sketch = _sheet = 0;
     _changed();
   }
 
@@ -94,21 +97,47 @@ class DocumentSession extends ChangeNotifier {
   set sketch(int id) {
     if (id == _sketch) return;
     _sketch = id;
+    _sheet = 0;
     _selection = const [];
     _changed();
   }
 
-  /// Something is drawn in 2D: Draft, Plan, or a sketch.
-  bool get draws2d => mode.is2d || _sketch != 0;
+  int _sheet = 0;
 
-  /// Entities of a type where the user is drawing: on the sketch, or in the drawing.
-  List<int> here(String type) => document.listIn(type, _sketch);
+  /// The sheet that shows (ADR-022), or 0 for the drawing, plan or part itself.
+  int get sheet => _sheet;
+  set sheet(int id) {
+    if (id == _sheet) return;
+    _sheet = id;
+    _sketch = 0;
+    _selection = const [];
+    _changed();
+  }
+
+  /// The sketch or sheet that is drawn on, or 0: what is drawn has it as its owner.
+  int get space => _sketch != 0 ? _sketch : _sheet;
+
+  DrawnOn get drawnOn => _sketch != 0
+      ? DrawnOn.sketch
+      : _sheet != 0
+      ? DrawnOn.sheet
+      : DrawnOn.drawing;
+
+  /// The plan itself shows, not a sheet.
+  bool get plans => mode == WorkMode.plan && _sheet == 0;
+
+  /// Something is drawn in 2D: Draft, Plan, a sketch or a sheet.
+  bool get draws2d => mode.is2d || space != 0;
+
+  /// Entities of a type where the user is drawing: on the sketch or sheet, or in the drawing.
+  List<int> here(String type) => document.listIn(type, space);
 
   bool _disposed = false;
 
   void _changed() {
     if (_disposed) return;
     if (_sketch != 0 && !document.exists(_sketch)) _sketch = 0;
+    if (_sheet != 0 && !document.exists(_sheet)) _sheet = 0;
     notifyListeners();
   }
 

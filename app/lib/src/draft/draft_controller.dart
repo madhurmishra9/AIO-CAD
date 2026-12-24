@@ -7,7 +7,7 @@ import 'dart:ui' show Offset;
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/foundation.dart';
 
-import '../model/session.dart' show WorkMode;
+import '../model/session.dart' show DrawnOn;
 import 'constraint_ui.dart' show isRule;
 import 'coords.dart';
 import 'grips.dart';
@@ -137,6 +137,14 @@ const toolAliases = {
   'ad': DraftToolKind.autoDimensions,
   'project': DraftToolKind.project,
   'prj': DraftToolKind.project,
+  'viewbase': DraftToolKind.partView,
+  'vb': DraftToolKind.partView,
+  'viewproj': DraftToolKind.projectView,
+  'vp': DraftToolKind.projectView,
+  'viewsection': DraftToolKind.sectionView,
+  'vs': DraftToolKind.sectionView,
+  'mview': DraftToolKind.drawingView,
+  'mv': DraftToolKind.drawingView,
 };
 
 /// A selection box being dragged (world mm). Left to right selects what is inside (window);
@@ -170,8 +178,12 @@ class DraftController extends ChangeNotifier {
   bool ortho = false;
 
   /// Keep what drawing implies as constraints. In a drawing off unless asked for: most shouldn't
-  /// resist being edited. On in sketches, whose sizes are meant to be changed.
-  bool get auto => host.session.sketch != 0 ? _autoSketch : _autoDrawing;
+  /// resist being edited. On in sketches, whose sizes are meant to be changed. Sheets have none.
+  bool get auto => switch (host.session.drawnOn) {
+    DrawnOn.sketch => _autoSketch,
+    DrawnOn.sheet => false,
+    DrawnOn.drawing => _autoDrawing,
+  };
   set auto(bool on) => host.session.sketch != 0 ? _autoSketch = on : _autoDrawing = on;
   bool _autoDrawing = false, _autoSketch = true;
   bool polar = false;
@@ -261,9 +273,9 @@ class DraftController extends ChangeNotifier {
     message = null;
     box = null;
     _dropDrag();
-    if (!worksOn(kind, sketch: host.session.sketch != 0)) {
+    if (!worksOn(kind, host.session.drawnOn)) {
       _tool = null;
-      message = host.session.sketch != 0 ? host.strings.notInSketch : host.strings.onlyInSketch;
+      message = worksElsewhere(host.strings, kind, host.session.drawnOn);
       _hoverShape(null);
       notifyListeners();
       return;
@@ -375,7 +387,7 @@ class DraftController extends ChangeNotifier {
 
   bool _suggest() {
     final sel = host.session.selection;
-    if (_tool != null || sel.isEmpty || sel.length > maxGripEntities) return false;
+    if (_tool != null || sel.isEmpty || sel.length > maxGripEntities || host.session.sheet != 0) return false;
     final doc = host.session.document;
     final key = (doc.revision, sel);
     final last = _suggestedFor;
@@ -519,7 +531,7 @@ class DraftController extends ChangeNotifier {
         _select([id], remove: shift);
       } else if (t == null && !shift) {
         host.session.selection = const [];
-        if (host.session.mode == WorkMode.plan) _tapDimension();
+        if (host.session.plans) _tapDimension();
       }
     }
     _settle();

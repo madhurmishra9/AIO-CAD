@@ -24,6 +24,7 @@ import '../part/part_tree.dart';
 import '../part/sketch_ui.dart';
 import '../plan/preview_3d.dart';
 import '../plan/library_sheet.dart';
+import '../sheet/sheet_tabs.dart';
 import 'about_screen.dart';
 import 'dialogs.dart';
 import 'dialogs.dart' as dialogs show askText;
@@ -73,7 +74,9 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
 
   /// The tool groups of the current mode.
   List<(String, List<ToolEntry>)> _groups(AppLocalizations l) =>
-      s.mode == WorkMode.plan
+      s.sheet != 0
+      ? sheetToolGroups(l)
+      : s.mode == WorkMode.plan
       ? planToolGroups(l)
       : s.sketch != 0
       ? sketchToolGroups(l)
@@ -121,7 +124,9 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   void initState() {
     super.initState();
     _viewport.document = s.document;
-    _viewport.sketch = _shownSketch = s.sketch;
+    _viewport.sketch = s.sketch;
+    _viewport.sheet = s.sheet;
+    _shownSpace = s.space;
     _viewport.mode2d = _drafting;
     _rules = RuleMonitor(s, viewport: _viewport);
     _part = PartController(s, viewport: _viewport);
@@ -136,8 +141,11 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       _draft.escape();
       s.addListener(_rebuild);
       _viewport.sketch = 0; // the other document's
+      _viewport.sheet = 0;
       _viewport.document = s.document;
-      _viewport.sketch = _shownSketch = s.sketch;
+      _viewport.sketch = s.sketch;
+      _viewport.sheet = s.sheet;
+      _shownSpace = s.space;
       _viewport.mode2d = _drafting;
       _rules.session = s;
       _part.session = s;
@@ -157,13 +165,16 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   }
 
   List<int> _shownSelection = const [];
-  int _shownSketch = 0;
+  int _shownSpace = 0;
 
   void _rebuild() {
     if (!mounted) return;
-    if (s.sketch != _shownSketch) {
-      // Started, finished, or undone: what a tool had begun belongs to where it was.
-      _viewport.sketch = _shownSketch = s.sketch;
+    if (s.space != _shownSpace) {
+      // Another sheet, or a sketch started, finished or undone: what a tool had begun belongs to
+      // where it was.
+      _shownSpace = s.space;
+      _viewport.sketch = s.sketch;
+      _viewport.sheet = s.sheet;
       final selection = s.selection;
       _draft.escape();
       s.selection = selection;
@@ -440,7 +451,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
 
   /// Plan mode's 3D preview is open (beside the drawing, or in its place on phones).
   bool _show3d = false;
-  bool get _preview => _show3d && s.mode == WorkMode.plan;
+  bool get _preview => _show3d && s.plans;
 
   Widget _draftColumn(bool phone) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -499,37 +510,45 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                         ? _DraftRail(draft: _draft, groups: _groups(l), onTool: _startTool)
                         : _ToolRail(onSketch: _startSketch, onBox: _addBox),
                   Expanded(
-                    child: !_drafting
-                        ? LayoutBuilder(
-                            builder: (context, space) => Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Expanded(
-                                  child: _PartPane(controller: _viewport, session: s, part: _part, onProblem: _showProblem),
-                                ),
-                                // A keyboard may leave little: some of it stays for the part.
-                                FeatureBar(part: _part, maxHeight: space.maxHeight * 0.65),
-                              ],
-                            ),
-                          )
-                        : _preview && phone
-                        ? PlanPreview(
-                            key: const Key('planPreview'),
-                            session: s,
-                            onClose: () => setState(() => _show3d = false),
-                          )
-                        : _preview
-                        ? Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(child: _draftColumn(phone)),
-                              const VerticalDivider(width: 1),
-                              Expanded(
-                                child: PlanPreview(key: const Key('planPreview'), session: s),
-                              ),
-                            ],
-                          )
-                        : _draftColumn(phone),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: !_drafting
+                              ? LayoutBuilder(
+                                  builder: (context, space) => Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      Expanded(
+                                        child: _PartPane(controller: _viewport, session: s, part: _part, onProblem: _showProblem),
+                                      ),
+                                      // A keyboard may leave little: some of it stays for the part.
+                                      FeatureBar(part: _part, maxHeight: space.maxHeight * 0.65),
+                                    ],
+                                  ),
+                                )
+                              : _preview && phone
+                              ? PlanPreview(
+                                  key: const Key('planPreview'),
+                                  session: s,
+                                  onClose: () => setState(() => _show3d = false),
+                                )
+                              : _preview
+                              ? Row(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(child: _draftColumn(phone)),
+                                    const VerticalDivider(width: 1),
+                                    Expanded(
+                                      child: PlanPreview(key: const Key('planPreview'), session: s),
+                                    ),
+                                  ],
+                                )
+                              : _draftColumn(phone),
+                        ),
+                        SheetTabs(session: s, phone: phone),
+                      ],
+                    ),
                   ),
                   if (!phone)
                     SizedBox(
@@ -540,7 +559,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           session: s,
                           workspace: ws,
                           drafting: _drafting,
-                          planning: s.mode == WorkMode.plan,
+                          planning: s.plans,
                           part: _part,
                         ),
                       ),
@@ -575,7 +594,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           child: ModeSwitcher(mode: s.mode, onChanged: _setMode),
                         ),
-                      if (s.mode == WorkMode.plan)
+                      if (s.plans)
                         IconButton(
                           key: const Key('toggle3d'),
                           tooltip: _show3d ? l.previewHide : l.previewShow,
@@ -629,6 +648,8 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               unawaited(exportStep(context, ws, s));
                             case 'exportDrawing':
                               ws.exportAsDrawing(s, l.drawingTitle(s.title));
+                            case 'newSheet':
+                              unawaited(newSheet(context, s));
                             case 'documents':
                               unawaited(_switchDocument());
                             case 'units':
@@ -674,13 +695,13 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               child: Text(l.exportStep),
                             ),
                           ],
-                          if (s.mode.is2d) // a sketch isn't a drawing
+                          if (s.mode.is2d && s.sheet == 0) // a sketch isn't a drawing
                             PopupMenuItem(
                               key: const Key('menu-export-pdf'),
                               value: 'exportPdf',
                               child: Text(l.exportPdf),
                             ),
-                          if (s.mode == WorkMode.plan)
+                          if (s.plans)
                             PopupMenuItem(
                               key: const Key('menu-export-drawing'),
                               value: 'exportDrawing',
@@ -688,6 +709,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             ),
                           if (phone && ws.sessions.length > 1)
                             PopupMenuItem(value: 'documents', child: Text(l.switchDocument)),
+                          PopupMenuItem(key: const Key('menu-new-sheet'), value: 'newSheet', child: Text(l.newSheetMenu)),
                           PopupMenuItem(
                             key: const Key('menu-units'),
                             value: 'units',
@@ -723,7 +745,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             (_) => _drafting ? DraftPropertiesPanel(session: s, part: _part) : PropertiesPanel(session: s, part: _part),
                           ),
                           onLayers: () => _showSheet(
-                            (_) => LayersAndVariables(session: s, planning: s.mode == WorkMode.plan),
+                            (_) => LayersAndVariables(session: s, planning: s.plans),
                           ),
                         )
                       : null,
@@ -1262,8 +1284,10 @@ class _DraftPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final plan = session.mode == WorkMode.plan;
-    final empty = [...draftTypes, ...planTypes].every((t) => session.here(t).isEmpty);
+    final plan = session.plans, sheet = session.sheet != 0;
+    final empty = sheet
+        ? session.here('view').isEmpty
+        : [...draftTypes, ...planTypes].every((t) => session.here(t).isEmpty);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -1302,7 +1326,9 @@ class _DraftPane extends StatelessWidget {
                         child: Padding(
                           padding: const EdgeInsets.all(16),
                           child: Text(
-                            plan
+                            sheet
+                                ? l.sheetEmptyHint
+                                : plan
                                 ? l.planEmptyHint
                                 : session.sketch != 0
                                 ? l.sketchEmptyHint

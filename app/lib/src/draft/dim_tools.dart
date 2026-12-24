@@ -139,8 +139,14 @@ abstract class DimTool extends DraftTool {
 
 /// Whether a dimension is on objects, in a direction that can drive them.
 bool canDrive(AiocadDocument doc, int id) =>
+    !_onSheet(doc, id) &&
     doc.getAnchors(id, 'anchors').isNotEmpty &&
     (doc.getString(id, 'kind') != 'linear' || doc.getNumber(id, 'rotation') % 90 == 0);
+
+bool _onSheet(AiocadDocument doc, int id) {
+  final owner = doc.getRef(id, 'owner').id;
+  return owner != 0 && doc.entityType(owner) == 'sheet';
+}
 
 /// The size of a dimension, in the number field with its present value: a number or an expression
 /// makes the drawing follow. Enter leaves it as it is, and so does going on with something else.

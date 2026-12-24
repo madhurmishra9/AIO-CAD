@@ -12,6 +12,7 @@ import '../part/project_tool.dart';
 import '../plan/furnish_tools.dart';
 import '../plan/plan_tools.dart';
 import '../plan/site.dart';
+import '../sheet/sheet_tools.dart';
 import 'annotate_tools.dart';
 import 'auto_rules.dart';
 import 'hatch_tool.dart';
@@ -28,6 +29,7 @@ export '../plan/furnish_tools.dart';
 export '../plan/library.dart';
 export '../plan/plan_tools.dart';
 export '../plan/site.dart';
+export '../sheet/sheet_tools.dart';
 
 /// Rubber-band shapes the overlay draws while a tool runs (world mm).
 sealed class Preview {
@@ -187,6 +189,11 @@ enum DraftToolKind {
   autoDimensions,
   // Sketches (M5)
   project,
+  // Sheets (M6)
+  partView,
+  projectView,
+  sectionView,
+  drawingView,
 }
 
 /// Tools for what a sketch can't hold: it has curves, points, dimensions and constraints.
@@ -210,9 +217,56 @@ const _notInSketches = {
   DraftToolKind.autoDimensions,
 };
 
-/// Whether a tool works where the user is drawing: on a sketch or not.
-bool worksOn(DraftToolKind kind, {required bool sketch}) =>
-    sketch ? !_notInSketches.contains(kind) : kind != DraftToolKind.project;
+const _onlyOnSheets = {
+  DraftToolKind.partView,
+  DraftToolKind.projectView,
+  DraftToolKind.sectionView,
+  DraftToolKind.drawingView,
+};
+
+/// Tools for what a sheet can't hold: it has views, and what is drawn over them. Nothing on it is
+/// held by constraints, and the building is in the plan.
+bool _notOnSheets(DraftToolKind kind) =>
+    ruleOfTool.containsKey(kind) ||
+    const {
+      DraftToolKind.autoConstrain,
+      DraftToolKind.driveLinear,
+      DraftToolKind.driveAligned,
+      DraftToolKind.driveAngular,
+      DraftToolKind.driveRadius,
+      DraftToolKind.driveDiameter,
+      DraftToolKind.printWindow,
+      DraftToolKind.wall,
+      DraftToolKind.door,
+      DraftToolKind.window,
+      DraftToolKind.opening,
+      DraftToolKind.column,
+      DraftToolKind.room,
+      DraftToolKind.library,
+      DraftToolKind.symbols,
+      DraftToolKind.place,
+      DraftToolKind.makeBlock,
+      DraftToolKind.plot,
+      DraftToolKind.setbacks,
+      DraftToolKind.north,
+      DraftToolKind.autoDimensions,
+      DraftToolKind.project,
+    }.contains(kind);
+
+/// Whether a tool works where the user is drawing.
+bool worksOn(DraftToolKind kind, DrawnOn on) => switch (on) {
+  DrawnOn.sketch => !_notInSketches.contains(kind) && !_onlyOnSheets.contains(kind),
+  DrawnOn.sheet => !_notOnSheets(kind),
+  DrawnOn.drawing => kind != DraftToolKind.project && !_onlyOnSheets.contains(kind),
+};
+
+/// Why it doesn't.
+String worksElsewhere(AppLocalizations l, DraftToolKind kind, DrawnOn on) => switch (on) {
+  _ when _onlyOnSheets.contains(kind) => l.onlyOnSheet,
+  DrawnOn.sketch => l.notInSketch,
+  DrawnOn.sheet => l.notOnSheet,
+  DrawnOn.drawing => l.onlyInSketch,
+};
 
 abstract class DraftTool {
   DraftTool(this.host);
@@ -332,10 +386,10 @@ abstract class DraftTool {
 
   List<Preview> preview(Point2 cursor);
 
-  /// In a transaction: a new entity where the user is drawing, on the sketch if there is one.
+  /// In a transaction: a new entity where the user is drawing, on the sketch or sheet if there is one.
   int newEntity(String type) {
     final id = doc.createEntity(type);
-    if (host.session.sketch case final sketch when sketch != 0) doc.setRef(id, 'owner', EntityRef(sketch));
+    if (host.session.space case final space when space != 0) doc.setRef(id, 'owner', EntityRef(space));
     return id;
   }
 
@@ -408,6 +462,10 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.north => NorthTool(host),
   DraftToolKind.autoDimensions => AutoDimensionsTool(host),
   DraftToolKind.project => ProjectTool(host),
+  DraftToolKind.partView => PartViewTool(host),
+  DraftToolKind.projectView => ProjectViewTool(host),
+  DraftToolKind.sectionView => SectionViewTool(host),
+  DraftToolKind.drawingView => DrawingViewTool(host),
 };
 
 /// Consecutive lines, each its own entity and transaction (as AutoCAD's LINE).
@@ -862,7 +920,10 @@ class TextTool extends DraftTool {
     if (_asking) return;
     _asking = true;
     _at = p;
-    final height = doc.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height');
+    final sheet = host.session.sheet;
+    final height = sheet == 0
+        ? doc.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height')
+        : doc.getNumber(sheet, 'text_height');
     pending = host.askText(height).then((r) {
       _asking = false;
       if (r != null && r.text.trim().isNotEmpty) {

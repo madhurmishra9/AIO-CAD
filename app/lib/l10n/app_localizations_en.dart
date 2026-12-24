@@ -2641,6 +2641,215 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get sheetModel => 'Model';
+
+  @override
+  String get newSheet => 'New sheet';
+
+  @override
+  String get newSheetMenu => 'New drawing sheet…';
+
+  @override
+  String get sheetMenu => 'Sheet';
+
+  @override
+  String get renameSheet => 'Rename sheet';
+
+  @override
+  String get copySheet => 'Copy sheet';
+
+  @override
+  String get moveSheet => 'Move sheet';
+
+  @override
+  String get sheetEarlier => 'Move to the left';
+
+  @override
+  String get sheetLater => 'Move to the right';
+
+  @override
+  String get deleteSheet => 'Delete sheet';
+
+  @override
+  String get sheetNameHint => 'Sheet 1, 2…';
+
+  @override
+  String get sheetContent => 'Shows';
+
+  @override
+  String get sheetContentPart => 'The part: three views and a 3D view';
+
+  @override
+  String get sheetContentModel => 'The drawing or plan';
+
+  @override
+  String get sheetContentNone => 'Nothing yet';
+
+  @override
+  String get sheetPaper => 'Paper';
+
+  @override
+  String get sheetOrientation => 'Orientation';
+
+  @override
+  String get sheetLandscape => 'Landscape';
+
+  @override
+  String get sheetPortrait => 'Portrait';
+
+  @override
+  String get sheetScale => 'Scale';
+
+  @override
+  String get sheetScaleFit => 'Largest that fits';
+
+  @override
+  String get scaleFormat => 'Type a scale as 1:50 or 2:1';
+
+  @override
+  String get sheetProjection => 'Projection';
+
+  @override
+  String get projectionFirst => 'First angle (ISO)';
+
+  @override
+  String get projectionThird => 'Third angle (US)';
+
+  @override
+  String get sheetTitleBlock => 'Title block';
+
+  @override
+  String get titleBlockNone => 'None';
+
+  @override
+  String get titleBlockIsoLarge => 'ISO, large';
+
+  @override
+  String get titleBlockIsoSmall => 'ISO, small';
+
+  @override
+  String get titleBlockUsLarge => 'US, large';
+
+  @override
+  String get titleBlockUsSmall => 'US, small';
+
+  @override
+  String get sheetFrame => 'Frame';
+
+  @override
+  String get sheetCreate => 'Create';
+
+  @override
+  String get sheetEmptyHint => 'Pick a view tool to show the part or the drawing on this sheet.';
+
+  @override
+  String get sheetNoPart => 'There is no part to show yet: make one in Part mode';
+
+  @override
+  String get groupViews => 'Views';
+
+  @override
+  String get view3d => '3D view';
+
+  @override
+  String get toolPartView => 'Part view';
+
+  @override
+  String get toolPartViewTip => 'Show the part from a side, or in 3D (VIEWBASE, VB)';
+
+  @override
+  String get toolProjectView => 'Project';
+
+  @override
+  String get toolProjectViewTip => 'Show the part from another side, in line with a view (VIEWPROJ, VP)';
+
+  @override
+  String get toolSectionView => 'Section';
+
+  @override
+  String get toolSectionViewTip => 'Show the part cut along a line (VIEWSECTION, VS)';
+
+  @override
+  String get toolDrawingView => 'Drawing view';
+
+  @override
+  String get toolDrawingViewTip => 'Show the drawing or plan at a scale (MVIEW, MV)';
+
+  @override
+  String promptPartView(String direction) {
+    return '$direction: click where its middle goes';
+  }
+
+  @override
+  String get promptDrawingView => 'Click where its middle goes';
+
+  @override
+  String get promptProjectFrom => 'Pick the view to start from';
+
+  @override
+  String get promptProjectTo => 'Click beside or above or below it; Enter ends';
+
+  @override
+  String get promptSectionFrom => 'Pick the view to cut';
+
+  @override
+  String get promptSectionStart => 'First point of the cutting line';
+
+  @override
+  String get promptSectionEnd => 'Second point of the cutting line';
+
+  @override
+  String get promptSectionPlace => 'Click where the section goes';
+
+  @override
+  String get pickPartView => 'Pick a view of the part';
+
+  @override
+  String get onlyOnSheet => 'Open or make a drawing sheet first';
+
+  @override
+  String get notOnSheet => 'That belongs in the drawing or plan, not on a sheet';
+
+  @override
+  String get typeSheet => 'Sheet';
+
+  @override
+  String get typeView => 'View';
+
+  @override
+  String get typeLeader => 'Leader';
+
+  @override
+  String get typeCentreMark => 'Centre mark';
+
+  @override
+  String get typeTable => 'Table';
+
+  @override
+  String get viewUnalign => 'Stop keeping it in line';
+
+  @override
+  String get viewHiddenLines => 'Hidden lines, dashed';
+
+  @override
+  String get viewTangentEdges => 'Edges where faces run on smoothly';
+
+  @override
+  String get viewLetter => 'Letter';
+
+  @override
+  String get viewFlip => 'Look the other way';
+
+  @override
+  String get viewCaption => 'Name and scale below it';
+
+  @override
+  String get viewBodies => 'Bodies it shows';
+
+  @override
+  String get viewLayers => 'Layers it shows';
+
+  @override
   String speedView(String backend, int width, int height) {
     return '$backend, $width × $height pixels';
   }

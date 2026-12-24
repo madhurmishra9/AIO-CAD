@@ -15,6 +15,7 @@ import '../part/step_fields.dart';
 import '../plan/plan_panels.dart';
 import '../plan/site.dart';
 import '../plan/plan_tools.dart' show openingKindLabel;
+import '../sheet/sheet_panels.dart';
 import '../model/units.dart';
 import 'dialogs.dart';
 import 'panels.dart';
@@ -69,6 +70,11 @@ String typeLabel(AppLocalizations l, String type) => switch (type) {
   'room' => l.typeRoom,
   'plot' => l.typePlot,
   'north_arrow' => l.typeNorthArrow,
+  'sheet' => l.typeSheet,
+  'view' => l.typeView,
+  'leader' => l.typeLeader,
+  'centre_mark' => l.typeCentreMark,
+  'table' => l.typeTable,
   _ => type,
 };
 
@@ -187,6 +193,7 @@ class DraftPropertiesPanel extends StatelessWidget {
     final l = AppLocalizations.of(context);
     final s = session;
     final sel = s.selection;
+    if (sel.isEmpty && s.sheet != 0) return SheetProperties(session: s);
     if (sel.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(16),
@@ -230,7 +237,7 @@ class DraftPropertiesPanel extends StatelessWidget {
       children.add(Text(l.objectsSelected(sel.length), style: theme.textTheme.labelMedium));
       children.add(const SizedBox(height: 8));
     }
-    children.addAll(_style(context, l, sel));
+    children.addAll(sel.any((id) => doc.entityType(id) == 'view') ? _layerOf(context, l, sel) : _style(context, l, sel));
     return ListView(key: const Key('propertiesPanel'), padding: const EdgeInsets.all(16), children: children);
   }
 
@@ -324,7 +331,10 @@ class DraftPropertiesPanel extends StatelessWidget {
           num('scale_x', l.propScaleX, ExprExpect.number),
           num('scale_y', l.propScaleY, ExprExpect.number),
           num('rotation', l.propRotation, ExprExpect.angle),
+          ...blockFieldEditors(context, s, id),
         ];
+      case 'view':
+        return viewProperties(context, s, id);
       case 'dimension':
         final measured = doc.dimensionText(id);
         final driving = doc.getBool(id, 'driving');
@@ -573,6 +583,32 @@ class DraftPropertiesPanel extends StatelessWidget {
     ];
   }
 
+  List<Widget> _layerOf(BuildContext context, AppLocalizations l, List<int> ids) {
+    final s = session, doc = s.document;
+    final layer = doc.getRef(ids.first, 'layer').id;
+    final same = ids.every((id) => doc.getRef(id, 'layer').id == layer) && s.layers.contains(layer);
+    return [
+      const SizedBox(height: 8),
+      DropdownButtonFormField<int>(
+        key: const Key('prop-layer'),
+        initialValue: same ? layer : null,
+        decoration: InputDecoration(labelText: l.propLayer, isDense: true),
+        items: [for (final ly in s.layers) DropdownMenuItem(value: ly, child: Text(s.nameOf(ly)))],
+        onChanged: (ly) {
+          if (ly == null) return;
+          _guard(
+            context,
+            () => s.edit(l.opLayer, () {
+              for (final id in ids) {
+                doc.setRef(id, 'layer', EntityRef(ly));
+              }
+            }),
+          );
+        },
+      ),
+    ];
+  }
+
   /// Layer, colour, line type, line weight and construction, for one or many entities.
   List<Widget> _style(BuildContext context, AppLocalizations l, List<int> ids) {
     final s = session;
@@ -584,7 +620,6 @@ class DraftPropertiesPanel extends StatelessWidget {
 
     void setAll(String label, void Function(int id) set) =>
         _guard(context, () => s.edit(label, () => ids.forEach(set)));
-    final layer = common((id) => doc.getRef(id, 'layer').id);
     final colour = common((id) => doc.getColour(id, 'colour'));
     // Plan objects have a layer and a colour only: their lines come from the plan's style.
     final drawing = ids.every((id) => !planTypes.contains(doc.entityType(id)));
@@ -592,16 +627,7 @@ class DraftPropertiesPanel extends StatelessWidget {
     final lw = drawing ? common((id) => doc.getInt(id, 'lineweight')) : null;
     final construction = drawing ? common((id) => doc.getBool(id, 'construction')) : null;
     return [
-      const SizedBox(height: 8),
-      DropdownButtonFormField<int>(
-        key: const Key('prop-layer'),
-        initialValue: layer != null && s.layers.contains(layer) ? layer : null,
-        decoration: InputDecoration(labelText: l.propLayer, isDense: true),
-        items: [for (final ly in s.layers) DropdownMenuItem(value: ly, child: Text(s.nameOf(ly)))],
-        onChanged: (ly) {
-          if (ly != null) setAll(l.opLayer, (id) => doc.setRef(id, 'layer', EntityRef(ly)));
-        },
-      ),
+      ..._layerOf(context, l, ids),
       ListTile(
         key: const Key('prop-colour'),
         contentPadding: EdgeInsets.zero,
@@ -676,7 +702,7 @@ class _DraftObjectsPanelState extends State<DraftObjectsPanel> {
     final s = widget.session;
     final doc = s.document;
     final counts = [
-      for (final t in draftTypes)
+      for (final t in [if (s.sheet != 0) ...sheetTypes, ...draftTypes])
         if (s.here(t) case final ids when ids.isNotEmpty) (type: t, ids: ids),
     ];
     if (counts.isEmpty) return ListView(padding: const EdgeInsets.all(16), children: [Text(l.draftNoObjects)]);
