@@ -4306,7 +4306,8 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// A view of the drawing or plan between these corners (mm in the drawing).
+  /// A view of the drawing or plan between these corners (mm in the drawing), or of all of it if they
+  /// hold nothing. scale 0: one that fits.
   int ac_sheet_add_drawing_view(
     ffi.Pointer<ac_document> doc,
     int sheet,
@@ -4640,6 +4641,30 @@ class AiocadCoreBindings {
   late final _ac_sheet_set_title_block = _ac_sheet_set_title_blockPtr
       .asFunction<
         int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Char>)
+      >();
+
+  /// What a view takes up of its sheet: min x, min y, max x, max y in mm of paper.
+  int ac_sheet_view_area(
+    ffi.Pointer<ac_document> doc,
+    int view,
+    ffi.Pointer<ffi.Double> out4,
+  ) {
+    return _ac_sheet_view_area(doc, view, out4);
+  }
+
+  late final _ac_sheet_view_areaPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Double>,
+          )
+        >
+      >('ac_sheet_view_area');
+  late final _ac_sheet_view_area = _ac_sheet_view_areaPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Double>)
       >();
 
   /// Engine version string, e.g. "0.0.1". Static storage. [any thread]

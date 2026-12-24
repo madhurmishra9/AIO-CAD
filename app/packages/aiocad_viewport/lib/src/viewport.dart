@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
-import 'dart:convert' show jsonEncode;
+import 'dart:convert' show jsonDecode, jsonEncode;
 import 'dart:ffi' as ffi show Size;
 import 'dart:ffi' show AbiSpecificIntegerPointer, AllocatorAlloc, Pointer, StructPointer, Uint32, Uint32Pointer, Uint64, Uint64Pointer, nullptr;
 
@@ -148,8 +148,50 @@ class AiocadViewportController extends ChangeNotifier {
   set sketch(int id) {
     if (id == _sketch) return;
     _sketch = id;
+    if (id != 0) _sheet = 0;
     _applySketch();
     notifyListeners();
+  }
+
+  int _sheet = 0;
+
+  /// 2D: the sheet to show instead of the drawing (0: the drawing). World coordinates are then mm of
+  /// its paper. A sketch ends it, and it ends a sketch.
+  int get sheet => _sheet;
+  set sheet(int id) {
+    if (id == _sheet) return;
+    _sheet = id;
+    if (id != 0) _sketch = 0;
+    _applySheet();
+    notifyListeners();
+  }
+
+  void _applySheet() {
+    if (_vp == nullptr || _document == null) return;
+    AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_sheet(_vp, _sheet));
+    if (_mode2d) _followView();
+  }
+
+  /// The view of the sheet at a point of it, or 0.
+  int viewAt(Point2 paper) {
+    if (_vp == nullptr || _document == null) return 0;
+    final core = AiocadCore.instance!;
+    return using((arena) {
+      final out = arena<Uint64>();
+      core.check(core.raw.ac_viewport_view_at(_vp, paper.x, paper.y, out));
+      return out.value;
+    });
+  }
+
+  /// The corner, edge or round face of a part drawn nearest to a point of the sheet, within
+  /// [tolerance] mm of paper, and the view it is in.
+  ({int view, ShapeRef ref})? sheetShapeAt(Point2 paper, double tolerance) {
+    if (_vp == nullptr || _document == null) return null;
+    final core = AiocadCore.instance!;
+    final j = jsonDecode(core.readString((buf, cap, len) =>
+        core.raw.ac_viewport_shape_at(_vp, paper.x, paper.y, tolerance, buf, cap, len))) as Map<String, Object?>?;
+    if (j == null) return null;
+    return (view: j['view']! as int, ref: ShapeRef.fromJson(j['ref']! as Map<String, Object?>));
   }
 
   void _applySketch() {
@@ -496,6 +538,7 @@ class AiocadViewportController extends ChangeNotifier {
     final doc = _document;
     core.check(core.raw.ac_viewport_set_document(_vp, doc == null || doc.isDisposed ? nullptr : doc.handle));
     if (_sketch != 0) _applySketch();
+    if (_sheet != 0) _applySheet();
     if (_tints.isNotEmpty) setTints(_tints);
     if (_selectedShapes.isNotEmpty || _hoveredShapes.isNotEmpty) _applyShapes();
     if (_mode2d) _followView(); // framed once drawn

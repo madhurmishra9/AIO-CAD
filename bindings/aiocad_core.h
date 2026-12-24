@@ -328,7 +328,8 @@ AC_API int32_t ac_sheet_add(ac_document* doc, const char* options, uint64_t* out
  * (x, y). scale 0: that of the sheet's other views, or one that fits. */
 AC_API int32_t ac_sheet_add_view(ac_document* doc, uint64_t sheet, const char* direction, double x, double y, double scale,
                                  uint64_t* out_view);
-/** A view of the drawing or plan between these corners (mm in the drawing). */
+/** A view of the drawing or plan between these corners (mm in the drawing), or of all of it if they
+ * hold nothing. scale 0: one that fits. */
 AC_API int32_t ac_sheet_add_drawing_view(ac_document* doc, uint64_t sheet, double min_x, double min_y, double max_x,
                                          double max_y, double x, double y, double scale, uint64_t* out_view);
 /** The part from the side of `view` that (x, y) lies on, in line with it. */
@@ -336,6 +337,8 @@ AC_API int32_t ac_sheet_project_view(ac_document* doc, uint64_t view, double x, 
 /** The part cut along a line over `view`, placed at (x, y): that side also decides which way it looks. */
 AC_API int32_t ac_sheet_section_view(ac_document* doc, uint64_t view, double ax, double ay, double bx, double by, double x,
                                      double y, uint64_t* out_view);
+/** What a view takes up of its sheet: min x, min y, max x, max y in mm of paper. */
+AC_API int32_t ac_sheet_view_area(const ac_document* doc, uint64_t view, double* out4);
 /** Replace the title block (as in ac_sheet_add); fields of the same name keep their text. */
 AC_API int32_t ac_sheet_set_title_block(ac_document* doc, uint64_t sheet, const char* title);
 /** Another paper size; the title block stays in its corner. */

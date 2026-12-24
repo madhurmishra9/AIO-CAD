@@ -163,6 +163,10 @@ TEST(SheetCApi, ProjectAndCut) {
   EXPECT_NEAR(t.point(v, "position").second, 200, 1e-9);
   EXPECT_NEAR(t.point(v, "position").first, 300, 1e-9);
   EXPECT_EQ(t.number(v, "scale"), 2);
+  double area[4];
+  ASSERT_EQ(ac_sheet_view_area(t.d, v, area), AC_OK);
+  EXPECT_NEAR(area[2] - area[0], 40, 1e-4);
+  EXPECT_NEAR(area[3] - area[1], 20, 1e-4);
   t.edit([&] { ASSERT_EQ(ac_document_set_number(t.d, front, "scale", 1), AC_OK); });
   EXPECT_EQ(t.number(v, "scale"), 1);
   // An upright cut through its middle, put on the right: it looks to the right.
@@ -202,6 +206,21 @@ TEST(SheetCApi, OfADrawing) {
   EXPECT_EQ(t.number(v, "scale"), 50);  // 240 x 180 on 380 x 226
   EXPECT_NEAR(t.number(v, "width"), 250, 1e-6);
   EXPECT_NEAR(t.point(v, "target").first, 6000, 1e-6);
+  // One more, of all of it and of a part.
+  const uint64_t s = t.info()["sheets"][0]["id"];
+  uint64_t all = 0, part = 0;
+  double area[4];
+  ASSERT_EQ(ac_sheet_add_drawing_view(t.d, s, 0, 0, 0, 0, 100, 100, 0, &all), AC_OK) << ac_last_error();
+  EXPECT_EQ(t.number(all, "scale"), 100);  // 120 x 90 on half of 390 x 277
+  ASSERT_EQ(ac_sheet_view_area(t.d, all, area), AC_OK);
+  EXPECT_NEAR(area[0], 100 - 62, 1e-6);
+  EXPECT_NEAR(area[3], 100 + 47, 1e-6);
+  ASSERT_EQ(ac_sheet_add_drawing_view(t.d, s, 0, 0, 5000, 4000, 100, 100, 100, &part), AC_OK) << ac_last_error();
+  EXPECT_EQ(t.number(part, "width"), 50);
+  Doc empty;
+  const uint64_t e = empty.sheet({{"content", "model"}});  // nothing to show: just the sheet
+  EXPECT_TRUE(empty.list("view").empty());
+  EXPECT_EQ(ac_sheet_add_drawing_view(empty.d, e, 0, 0, 0, 0, 100, 100, 0, &all), AC_ERR_INVALID_ARGUMENT);
 }
 
 TEST(SheetCApi, CopyAndOrder) {

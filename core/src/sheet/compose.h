@@ -54,12 +54,16 @@ geom2d::Box2 modelBox(const doc::Document& d);
 // `at`: the view's middle on paper. scale 0: like the sheet's other views, or what fits half of it.
 EntityId addPartView(doc::Document& d, EntityId sheet, const std::string& direction, geom2d::Vec2 at, double scale,
                      const std::optional<Extents>& part);
+// An empty window: all of the drawing. scale 0: one that fits half the sheet.
 EntityId addModelView(doc::Document& d, EntityId sheet, const geom2d::Box2& window, geom2d::Vec2 at, double scale);
 // The part from the side of `parent` that `to` is on, in line with it.
 EntityId projectView(doc::Document& d, EntityId parent, geom2d::Vec2 to, const std::optional<Extents>& part);
 // The part cut along a → b (on paper, over `parent`), seen the way `to` lies.
 EntityId sectionView(doc::Document& d, EntityId parent, geom2d::Vec2 a, geom2d::Vec2 b, geom2d::Vec2 to,
                      const std::optional<Extents>& part);
+
+// What the view takes up of its sheet; a view of a part without solids is a point.
+geom2d::Box2 areaOf(const doc::Entity& view, const std::optional<Extents>& part);
 
 // A sheet with everything on it, behind the original.
 EntityId copySheet(doc::Document& d, EntityId sheet);

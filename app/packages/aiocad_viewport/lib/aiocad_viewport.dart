@@ -7,6 +7,7 @@
 /// - [DrawingEdits]: move, copy, rotate, scale, mirror, trim, extend, offset and fillet.
 /// - [DocumentRules]: constraints that fit a selection, and degrees of freedom.
 /// - [DocumentParts]: steps, bodies and the state of their solids.
+/// - [DocumentSheets]: drawing sheets and the views on them.
 /// - [AiocadJob]: long engine operations as Futures with progress and cancel.
 /// - [AiocadViewport] / [AiocadViewportController]: the native viewport shown through a
 ///   Flutter [Texture] (ADR-006): the 3D orbit view, or Draft mode's plan view ([View2D]).
@@ -24,6 +25,7 @@ export 'src/pdf.dart';
 export 'src/plan.dart';
 export 'src/rule_drag.dart';
 export 'src/rules.dart';
+export 'src/sheet.dart';
 export 'src/snap.dart';
 export 'src/view2d.dart';
 export 'src/viewport.dart';

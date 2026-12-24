@@ -414,11 +414,18 @@ EntityId addPartView(Document& d, EntityId sheet, const std::string& direction, 
   });
 }
 
-EntityId addModelView(Document& d, EntityId sheet, const Box2& window, Vec2 at, double scale) {
-  if (window.empty() || !(scale > 0)) bad("a view of the drawing needs a part of it and a scale");
+EntityId addModelView(Document& d, EntityId sheet, const Box2& shown, Vec2 at, double wanted) {
   return inTransaction(d, "Add view", [&] {
-    need(d, sheet, "sheet");
-    const Vec2 c = window.centre(), size = sizeOf(window) / scale;
+    const Entity s = need(d, sheet, "sheet");
+    const Box2 window = shown.empty() ? modelBox(d) : shown;
+    if (window.empty()) bad("nothing is drawn yet that a view could show");
+    double scale = wanted;
+    if (!(scale > 0)) {
+      const Vec2 all = sizeOf(window), room = sizeOf(doc::sheetFrame(s)) / 2;
+      scale = standardScale(std::max({all.x / room.x, all.y / room.y, 1e-6}));
+    }
+    const Vec2 c = window.centre(), size = Vec2{std::max(window.max.x - window.min.x, 1e-6), std::max(window.max.y - window.min.y, 1e-6)} / scale +
+                      (shown.empty() ? Vec2{4, 4} : Vec2{});
     const EntityId v = make(d, "view", {{"owner", Ref{sheet}}, {"kind", std::string("model")}, {"scale", scale}, {"position", Point{at.x, at.y}},
                                         {"target", Point{c.x, c.y}}, {"width", size.x}, {"height", size.y}});
     d.rename(v, freeName(d, "view", "Drawing"));
@@ -493,6 +500,15 @@ EntityId sectionView(Document& d, EntityId parent, Vec2 a, Vec2 b, Vec2 to, cons
     d.rename(v, "Section " + letter + "-" + letter);
     return v;
   });
+}
+
+Box2 areaOf(const Entity& view, const std::optional<Extents>& part) {
+  const doc::ViewMap map = doc::mapOf(view);
+  const Vec2 half = Vec2{prop<double>(view, "width"), prop<double>(view, "height")} / 2;
+  if (half.x > 0) return {map.position - half, map.position + half};
+  if (prop<std::string>(view, "kind") != "part" || !part) return {map.position, map.position};
+  const Box2 b = partBox(*part, view);
+  return {map.toSheet(b.min), map.toSheet(b.max)};
 }
 
 EntityId copySheet(Document& d, EntityId id) {

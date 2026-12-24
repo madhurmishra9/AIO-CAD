@@ -103,7 +103,9 @@ int32_t ac_sheet_add_drawing_view(ac_document* d, uint64_t id, double min_x, dou
                                   double y, double scale, uint64_t* out) {
   return made(d, out, [&] {
     finite({min_x, min_y, max_x, max_y, x, y, scale});
-    return sheet::addModelView(*d->impl, id, {{min_x, min_y}, {max_x, max_y}}, {x, y}, scale);
+    aiocad::geom2d::Box2 window;
+    if (min_x < max_x && min_y < max_y) window = {{min_x, min_y}, {max_x, max_y}};
+    return sheet::addModelView(*d->impl, id, window, {x, y}, scale);
   });
 }
 
@@ -139,6 +141,16 @@ int32_t ac_sheet_copy(ac_document* d, uint64_t id, uint64_t* out) {
 int32_t ac_sheet_move(ac_document* d, uint64_t id, uint64_t before) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
   return guarded([&] { sheet::moveSheet(*d->impl, id, before); });
+}
+
+int32_t ac_sheet_view_area(const ac_document* d, uint64_t view, double* out) {
+  if (!d || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return guarded([&] {
+    const auto e = d->impl->getPending(view);
+    if (!e || e->type != "view") throw aiocad::Error(aiocad::ErrorKind::NotFound, "no view #" + std::to_string(view));
+    const auto b = sheet::areaOf(*e, extentsOf(d));
+    out[0] = b.min.x, out[1] = b.min.y, out[2] = b.max.x, out[3] = b.max.y;
+  });
 }
 
 int32_t ac_sheet_info(const ac_document* d, char* buf, size_t capacity, size_t* out_len) {
