@@ -25,7 +25,7 @@ rm -rf "$WORK/occt/.git"
 mv "$WORK/occt" "$TREE/third_party/source/occt"
 cat > "$TREE/third_party/source/README.md" <<TXT
 The libraries this release was built from: OCCT $OCCT_TAG (the patches in ../patches/occt are applied by
-tools/build_occt.sh, not here), libdxfrw, PlaneGCS (patched) and Eigen, HarfBuzz and SheenBidi.
+tools/build_occt.sh, not here), libdxfrw and PlaneGCS (both patched), Eigen, HarfBuzz and SheenBidi.
 
 tools/build_occt.sh uses occt from here. To build without fetching the others, copy libdxfrw, planegcs and
 text into .deps/ at the top of this archive.

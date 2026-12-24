@@ -49,6 +49,9 @@ endif()
 # can't see which inputs reach new parser code.
 if(AIOCAD_FUZZ)
   add_compile_options(-fsanitize=fuzzer-no-link)
+  # Variables that are read before they are set hold a pattern, not by luck a harmless zero (a bool of 0xAA is an
+  # error to UBSan). ASan does the same for the heap.
+  add_compile_options(-ftrivial-auto-var-init=pattern)
 endif()
 if(AIOCAD_SANITIZE)
   add_compile_options(-fsanitize=${AIOCAD_SANITIZE} -fno-omit-frame-pointer -fno-sanitize-recover=all)

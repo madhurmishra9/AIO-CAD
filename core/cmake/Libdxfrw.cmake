@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# libdxfrw (LibreCAD's in-tree copy, GPL-2.0-or-later; ADR-016), fetched by tools/fetch_libdxfrw.sh
+# libdxfrw (LibreCAD's in-tree copy, GPL-2.0-or-later; ADR-016), fetched and patched by tools/fetch_libdxfrw.sh
 # and built here as a static library with the core's flags. Defines target aiocad_dxfrw.
 set(AIOCAD_LIBDXFRW_DIR "${AIOCAD_DEPS_DIR}/libdxfrw" CACHE PATH "libdxfrw sources (tools/fetch_libdxfrw.sh)")
 set(_stamp "${AIOCAD_LIBDXFRW_DIR}/.aiocad-version")
@@ -8,11 +8,23 @@ if(NOT EXISTS "${_stamp}")
 endif()
 file(READ "${_stamp}" _have)
 string(STRIP "${_have}" _have)
-if(NOT _have STREQUAL LIBDXFRW_LIBRECAD_COMMIT)
-  message(FATAL_ERROR "libdxfrw in ${AIOCAD_LIBDXFRW_DIR} is LibreCAD ${_have}, but third_party/versions.env "
-                      "pins ${LIBDXFRW_LIBRECAD_COMMIT}. Run tools/fetch_libdxfrw.sh.")
+# The commit, and a hash of our patches without carriage returns, as tools/fetch_libdxfrw.sh writes them.
+file(GLOB _patches "${CMAKE_CURRENT_LIST_DIR}/../../third_party/patches/libdxfrw/*.patch")
+list(SORT _patches)
+set(_all "")
+foreach(_p IN LISTS _patches)
+  file(READ "${_p}" _one)
+  string(APPEND _all "${_one}")
+endforeach()
+string(REPLACE "\r" "" _all "${_all}")
+string(SHA256 _hash "${_all}")
+string(SUBSTRING "${_hash}" 0 16 _hash)
+set(_want "${LIBDXFRW_LIBRECAD_COMMIT}+${_hash}")
+if(NOT _have STREQUAL _want)
+  message(FATAL_ERROR "libdxfrw in ${AIOCAD_LIBDXFRW_DIR} is ${_have}, but third_party/versions.env and "
+                      "third_party/patches/libdxfrw make ${_want}. Run tools/fetch_libdxfrw.sh.")
 endif()
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_stamp}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_stamp}" ${_patches})
 
 include("${AIOCAD_LIBDXFRW_DIR}/libdxfrw_sources.cmake")
 add_library(aiocad_dxfrw STATIC ${LIBDXFRW_SOURCES})

@@ -17,7 +17,7 @@ runs:
     - uses: actions/cache@v4
       with:
         path: .deps/libdxfrw
-        key: libdxfrw-${{ steps.ver.outputs.libdxfrw }}
+        key: libdxfrw-${{ hashFiles('tools/fetch_libdxfrw.sh', 'third_party/patches/libdxfrw/*') }}-${{ steps.ver.outputs.libdxfrw }}
     - shell: bash
       run: tools/fetch_libdxfrw.sh
     - uses: actions/cache@v4

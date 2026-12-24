@@ -324,6 +324,17 @@ TEST(Dxf, InchesAndCodePage) {
   EXPECT_NEAR(p<Point>(lines[0], "end").x, 100 * 25.4, 1e-9);
 }
 
+// A hatch whose group 72 comes without the group 92 before it is damaged, and libdxfrw refuses the file. It read a
+// member it had never set on the way (third_party/patches/libdxfrw); the fuzz build replays this file and stops there.
+TEST(Dxf, HatchWithoutPathType) {
+  try {
+    io::importDxfFile(kDir + "hatch_without_path_type.dxf");
+    FAIL() << "read a damaged hatch";
+  } catch (const Error& e) {
+    EXPECT_NE(std::string(e.what()).find("not a readable DXF file"), std::string::npos) << e.what();
+  }
+}
+
 TEST(Dxf, ImportR12) {
   const auto r = io::importDxfFile(kDir + "basic_r12.dxf");
   const auto n = countTypes(*r.document);
