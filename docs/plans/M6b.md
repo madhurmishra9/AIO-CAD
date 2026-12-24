@@ -64,7 +64,7 @@ Plan mode has one storey, no stairs, no roof, and furniture drawn as boxes in 3D
 12. `building_flow_test`, fuzzing, CI, docs, `docs/demos/M6b.md`.
 
 ## Risks and fallbacks
-- **Roofs over odd outlines** can make the skeleton fail. Every result is checked: the faces' areas must add up to the outline's. If they don't, the roof says so and shows flat. A fuzzer compares it on random outlines.
+- **Roofs over odd outlines** can make the skeleton fail. Every result is checked: the faces' areas must add up to the outline's. If they don't, the roof says so and shows flat. A fuzzer compares it on random outlines. A prototype closed all of 5,000 test outlines: 2,000 random ones as hips, and 3,000 house shapes (rectangles, L, T, U and Z, stretched and turned) with random gables.
 - **The renderer has one place for a plan's meshes.** Floors multiply them; the 50,000-entity benchmark is repeated with three floors.
 - **Pictures are large.** At most 40 megapixels and 32 MB each. They are shrunk for the view, never in the file.
 
