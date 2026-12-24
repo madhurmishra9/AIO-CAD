@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Makes the packages. A tag "v1.2.3" makes a *draft* release with them, which a person looks through and
-# publishes. Started by hand, or by a change to the packaging, it makes them for a look and releases nothing. docs/RELEASING.md says how.
+# publishes. Started by hand, or by a change to the packaging, it makes them for a look and releases nothing.
+# docs/RELEASING.md says how.
 #
 # Signing needs keys that only the owner has. A package without its key is still made, so that this workflow can
 # be tried, but it goes into an artifact named "test-…" and never into a release.

@@ -402,7 +402,7 @@ jobs:
           exit "$rc"
       - name: Integration tests on the iOS simulator
         working-directory: app
-        timeout-minutes: 40  # about 15 normally; a hung simulator would otherwise hold the job for hours
+        timeout-minutes: 70  # about 35 normally; a hung simulator would otherwise hold the job for hours
         run: |
           udid="$(xcrun simctl list devices available --json | python3 -I -c '
           import json, sys

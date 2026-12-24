@@ -278,14 +278,22 @@ void main() {
     // --- About: what the engine says of itself, and the log of this session
     await tap('menu');
     await tap('menu-about');
+    // On a small screen both are further down, and there only once they are scrolled to.
+    Future<void> scrollTo(Key key) async {
+      await tester.scrollUntilVisible(find.byKey(key), 150, scrollable: find.byType(Scrollable).first);
+      await settle();
+    }
+
+    await scrollTo(const Key('diagnostics'));
     final diagnostics = tester.widget<SelectableText>(find.byKey(const Key('diagnostics'))).data!;
     expect(diagnostics, contains(AiocadCore.instance!.version));
+    await scrollTo(const Key('showLog'));
     await tap('showLog');
     const log = Key('logText');
     await waitFor(() => find.byKey(log).evaluate().isNotEmpty, 'the log');
     await f.shot('log');
     await back(log);
-    await back(const Key('diagnostics'));
+    await back(const Key('showLog'));
     expect(tester.takeException(), isNull);
     debugPrint('release_flow: done');
   });
