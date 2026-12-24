@@ -306,6 +306,7 @@ Now that the app is GPL-3.0-or-later (ADR-004), LibreDWG can be linked in-proces
 | M4 | Constraints (PlaneGCS) (brief's M3) |
 | M5 | Part mode v1 (brief's M4) |
 | M6 | Drawings & layouts |
+| **M6b** | Building elements: floors, stairs, beams, slabs, roofs, 3D furniture, images and linked drawings as underlays (owner decision, 2026-12-24) |
 | M7 | Advanced 3D |
 | M8 | Polish & release |
 
