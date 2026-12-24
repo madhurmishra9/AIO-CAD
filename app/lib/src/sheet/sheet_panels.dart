@@ -238,6 +238,14 @@ List<Widget> viewProperties(BuildContext context, DocumentSession s, int id) {
         ),
       ),
     if (!part) ...[
+      if (doc.floors case final floors when floors.length > 1)
+        _choice(
+          'prop-floor',
+          l.floorShown,
+          '${doc.getRef(id, 'floor').id}',
+          [for (final f in floors) ('${f.id}', f.name)],
+          (v) => set(l.floorShown, () => doc.setRef(id, 'floor', EntityRef(int.parse(v)))),
+        ),
       NumberPropField(session: s, id: id, prop: 'width', label: l.propWidth),
       NumberPropField(session: s, id: id, prop: 'height', label: l.propHeight),
     ],

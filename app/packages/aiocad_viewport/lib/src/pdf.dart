@@ -51,6 +51,7 @@ final class PdfOptions {
     this.title = '',
     this.date = '',
     this.schedule = true,
+    this.floor = 0,
   });
   final String paper;
   final bool landscape;
@@ -62,6 +63,7 @@ final class PdfOptions {
   final bool monochrome;
   final String title, date;
   final bool schedule; // a plan's room schedule beside the drawing
+  final int floor; // a level, or 0 for the ground floor
 
   PdfOptions copyWith({
     String? paper,
@@ -75,6 +77,7 @@ final class PdfOptions {
     String? title,
     String? date,
     bool? schedule,
+    int? floor,
   }) =>
       PdfOptions(
         paper: paper ?? this.paper,
@@ -88,6 +91,7 @@ final class PdfOptions {
         title: title ?? this.title,
         date: date ?? this.date,
         schedule: schedule ?? this.schedule,
+        floor: floor ?? this.floor,
       );
 
   String toJson() => jsonEncode({
@@ -102,6 +106,7 @@ final class PdfOptions {
         'title': title,
         'date': date,
         'schedule': schedule,
+        'floor': floor,
       });
 }
 

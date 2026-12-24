@@ -274,7 +274,7 @@ List<Grip> _wallGrips(AiocadDocument doc, int id) {
   final w = WallInfo.of(doc, id);
   final mid = (w.a + w.b) * 0.5;
   Grip end(String prop, Point2 at, Point2 other) {
-    final joined = endsAt(doc, at, except: id);
+    final joined = endsAt(doc, doc.getRef(id, 'owner').id, at, except: id);
     final others = [for (final (j, p) in joined) (p == 'start' ? doc.getPoint(j, 'end') : doc.getPoint(j, 'start'))];
     return Grip(id, at, (to) => [PreviewLine(to, other), for (final o in others) PreviewLine(to, o)], (d, to) {
       d.setPoint(id, prop, to);

@@ -57,8 +57,8 @@ class RuleMonitor extends ChangeNotifier {
   AiocadJob<RuleState>? _job;
   bool _disposed = false;
 
-  /// The sketch, 0 for the drawing, or -1 on a sheet: nothing on it has constraints.
-  int get _shownSketch => _session.sheet != 0 ? -1 : _session.sketch;
+  /// The sketch or floor, 0 for the drawing, or -1 on a sheet: nothing on it has constraints.
+  int get _shownSketch => _session.sheet != 0 ? -1 : _session.space;
 
   void _check() {
     if (_disposed || _job != null || _session.document.isDisposed) return;

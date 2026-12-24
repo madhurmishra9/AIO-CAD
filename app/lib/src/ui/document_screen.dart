@@ -129,6 +129,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     _viewport.document = s.document;
     _viewport.sketch = s.sketch;
     _viewport.sheet = s.sheet;
+    _showFloor();
     _shownSpace = s.space;
     _viewport.mode2d = _drafting;
     _rules = RuleMonitor(s, viewport: _viewport);
@@ -145,9 +146,11 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       s.addListener(_rebuild);
       _viewport.sketch = 0; // the other document's
       _viewport.sheet = 0;
+      _viewport.setFloor(0, upTo: false);
       _viewport.document = s.document;
       _viewport.sketch = s.sketch;
       _viewport.sheet = s.sheet;
+      _showFloor();
       _shownSpace = s.space;
       _viewport.mode2d = _drafting;
       _rules.session = s;
@@ -170,10 +173,13 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   List<int> _shownSelection = const [];
   int _shownSpace = 0;
 
+  void _showFloor() => _viewport.setFloor(s.floor, upTo: s.upToFloor);
+
   void _rebuild() {
     if (!mounted) return;
+    _showFloor();
     if (s.space != _shownSpace) {
-      // Another sheet, or a sketch started, finished or undone: what a tool had begun belongs to
+      // Another sheet or floor, or a sketch started, finished or undone: what a tool had begun belongs to
       // where it was.
       _shownSpace = s.space;
       _viewport.sketch = s.sketch;

@@ -20,8 +20,10 @@ const draftTypes = [
   'line', 'circle', 'arc', 'ellipse', 'spline', 'polyline', 'point', 'text', 'dimension', 'hatch', 'insert', //
 ];
 
-/// Plan mode objects (ADR-019).
-const planTypes = ['wall', 'opening', 'room', 'column', 'plot', 'north_arrow'];
+/// Plan mode objects (ADR-019, ADR-023).
+const planTypes = [
+  'wall', 'opening', 'room', 'column', 'stair', 'slab', 'beam', 'roof', 'plot', 'north_arrow', //
+];
 
 /// Where drawing tools draw: in the drawing or plan, on a sketch, or on a sheet.
 enum DrawnOn { drawing, sketch, sheet }
@@ -75,15 +77,16 @@ class DocumentSession extends ChangeNotifier {
   /// Draft with drawing entities, else Part.
   WorkMode get mode => _mode ??= hasPart
       ? WorkMode.part
-      : planTypes.any((t) => document.list(t).isNotEmpty)
+      : planTypes.any((t) => document.list(t).isNotEmpty) || document.list('level').isNotEmpty
       ? WorkMode.plan
       : draftTypes.any((t) => document.list(t).isNotEmpty)
       ? WorkMode.draft
       : WorkMode.part;
   set mode(WorkMode m) {
-    if (m == _mode && space == 0) return;
+    final elsewhere = _sketch != 0 || _sheet != 0;
+    if (m == _mode && !elsewhere) return;
     // Solids and their steps are on no drawing, and a drawing's objects on no solid.
-    if (space != 0 || m.is2d != mode.is2d) _selection = const [];
+    if (elsewhere || m.is2d != mode.is2d) _selection = const [];
     _mode = m;
     _sketch = _sheet = 0;
     _changed();
@@ -114,8 +117,36 @@ class DocumentSession extends ChangeNotifier {
     _changed();
   }
 
-  /// The sketch or sheet that is drawn on, or 0: what is drawn has it as its owner.
-  int get space => _sketch != 0 ? _sketch : _sheet;
+  int _floor = 0;
+
+  /// The floor that Draft and Plan draw on (ADR-023): a level, or 0 for the ground floor, which is the
+  /// drawing itself. It stays while a sheet shows.
+  int get floor => _floor;
+  set floor(int id) {
+    if (id == _floor) return;
+    _floor = id;
+    if (space == id) _selection = const [];
+    _changed();
+  }
+
+  bool _upToFloor = false;
+
+  /// 3D leaves out the floors above [floor].
+  bool get upToFloor => _upToFloor;
+  set upToFloor(bool on) {
+    if (on == _upToFloor) return;
+    _upToFloor = on;
+    _changed();
+  }
+
+  /// The sketch, sheet or level that is drawn on, or 0: what is drawn has it as its owner.
+  int get space => _sketch != 0
+      ? _sketch
+      : _sheet != 0
+      ? _sheet
+      : mode.is2d
+      ? _floor
+      : 0;
 
   DrawnOn get drawnOn => _sketch != 0
       ? DrawnOn.sketch
@@ -127,9 +158,9 @@ class DocumentSession extends ChangeNotifier {
   bool get plans => mode == WorkMode.plan && _sheet == 0;
 
   /// Something is drawn in 2D: Draft, Plan, a sketch or a sheet.
-  bool get draws2d => mode.is2d || space != 0;
+  bool get draws2d => mode.is2d || _sketch != 0 || _sheet != 0;
 
-  /// Entities of a type where the user is drawing: on the sketch or sheet, or in the drawing.
+  /// Entities of a type where the user is drawing: on the sketch or sheet, or on the floor.
   List<int> here(String type) => document.listIn(type, space);
 
   bool _disposed = false;
@@ -138,6 +169,7 @@ class DocumentSession extends ChangeNotifier {
     if (_disposed) return;
     if (_sketch != 0 && !document.exists(_sketch)) _sketch = 0;
     if (_sheet != 0 && !document.exists(_sheet)) _sheet = 0;
+    if (_floor != 0 && !document.exists(_floor)) _floor = 0;
     notifyListeners();
   }
 

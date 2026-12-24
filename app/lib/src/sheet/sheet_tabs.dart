@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
 import '../model/units.dart';
+import '../plan/floors.dart';
 import '../ui/dialogs.dart';
 
 String titleBlockLabel(AppLocalizations l, String title) => switch (title) {
@@ -44,15 +45,21 @@ class SheetTabs extends StatelessWidget {
     final s = session;
     final sheets = s.document.sheetsInfo.sheets;
     final scheme = Theme.of(context).colorScheme;
+    // The floors belong to the drawing: in Plan always, in Draft once there are any.
+    final floors =
+        s.mode.is2d && s.sheet == 0 && (s.mode == WorkMode.plan || s.document.list('level').isNotEmpty)
+        ? FloorSwitcher(session: s, phone: phone)
+        : null;
     if (phone) {
-      if (sheets.isEmpty) return const SizedBox();
+      if (sheets.isEmpty && floors == null) return const SizedBox();
       return Material(
         color: scheme.surfaceContainer,
         child: SizedBox(
           height: 40,
           child: Row(
             children: [
-              Expanded(
+              ?floors,
+              if (sheets.isNotEmpty) Expanded(
                 child: TextButton.icon(
                   key: const Key('sheetList'),
                   icon: const Icon(Icons.expand_less),
@@ -99,6 +106,7 @@ class SheetTabs extends StatelessWidget {
           key: const Key('sheetTabs'),
           scrollDirection: Axis.horizontal,
           children: [
+            if (floors != null) ...[floors, const VerticalDivider(width: 9, indent: 6, endIndent: 6)],
             tab(0, l.sheetModel),
             for (final sheet in sheets) tab(sheet.id, sheet.name),
             IconButton(
@@ -230,6 +238,8 @@ class _NewSheetDialogState extends State<_NewSheetDialog> {
   late String _paper, _projection, _title, _content;
   late bool _landscape;
   double _scale = 0;
+  late final List<FloorInfo> _floors = widget.session.document.floors;
+  late final Set<int> _shown = {for (final f in _floors) f.id};
   bool _busy = false;
   String? _error;
 
@@ -266,7 +276,8 @@ class _NewSheetDialogState extends State<_NewSheetDialog> {
 
   bool get _hasDrawing {
     final doc = widget.session.document;
-    return [...draftTypes, ...planTypes].any((t) => doc.listIn(t, 0).isNotEmpty);
+    return planTypes.any((t) => doc.list(t).isNotEmpty) ||
+        doc.floors.any((f) => draftTypes.any((t) => doc.listIn(t, f.id).isNotEmpty));
   }
 
   @override
@@ -299,6 +310,10 @@ class _NewSheetDialogState extends State<_NewSheetDialog> {
           title: _title,
           content: _content,
           scale: _content.isEmpty ? 0 : _scale,
+          floors: [
+            for (final f in _floors)
+              if (_shown.contains(f.id)) f.id,
+          ],
         ),
       );
       Navigator.of(context).pop(id);
@@ -348,6 +363,28 @@ class _NewSheetDialogState extends State<_NewSheetDialog> {
               if (_hasDrawing) ('model', l.sheetContentModel),
               ('', l.sheetContentNone),
             ], (v) => _content = v),
+            if (_content == 'model' && _floors.length > 1)
+              InputDecorator(
+                decoration: InputDecoration(labelText: l.sheetFloors, isDense: true, border: InputBorder.none),
+                child: Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final f in _floors)
+                      FilterChip(
+                        key: Key('sheet-floor-${f.id}'),
+                        label: Text(f.name),
+                        selected: _shown.contains(f.id),
+                        // One at least: a sheet of no floor is an empty sheet.
+                        onSelected: _busy
+                            ? null
+                            : (on) => setState(() {
+                                on ? _shown.add(f.id) : _shown.remove(f.id);
+                                if (_shown.isEmpty) _shown.add(f.id);
+                              }),
+                      ),
+                  ],
+                ),
+              ),
             choice('paper', l.sheetPaper, _paper, [for (final p in _info.papers) (p, p)], (v) => _paper = v),
             choice('landscape', l.sheetOrientation, _landscape, [
               (true, l.sheetLandscape),

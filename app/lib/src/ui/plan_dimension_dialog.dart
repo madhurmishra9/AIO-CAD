@@ -54,7 +54,7 @@ class _PlanDimensionDialogState extends State<_PlanDimensionDialog> {
     final l = AppLocalizations.of(context);
     try {
       final v = AiocadCore.instance!.evaluate(_text.text, document: s.document, expect: ExprExpect.length).value;
-      s.edit(l.opPlanDimension, () => s.document.setPlanDimension(d, v, moveFrom: _from));
+      s.edit(l.opPlanDimension, () => s.document.setPlanDimension(d, v, moveFrom: _from, floor: s.floor));
       Navigator.of(context).pop();
     } on ExpressionError catch (e) {
       setState(() => _error = e.message);

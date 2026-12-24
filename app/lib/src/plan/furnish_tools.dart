@@ -163,7 +163,7 @@ class PlaceItemTool extends DraftTool {
   ({Point2 at, double rotation}) _placement(Point2 cursor) {
     final item = pick.item;
     if (item != null && item.againstWall) {
-      final w = wallPlacement(wallsOf(doc), cursor, math.max(item.depth, host.pixelSize * 24));
+      final w = wallPlacement(wallsOf(doc, host.session.floor), cursor, math.max(item.depth, host.pixelSize * 24));
       if (w != null) return (at: w.at, rotation: w.rotation + _rotation);
     }
     return (at: cursor, rotation: _rotation);

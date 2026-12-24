@@ -26,7 +26,7 @@ class RoomSchedulePanel extends StatelessWidget {
         final doc = session.document;
         final units = session.units;
         String area(double a) => formatFloorArea(a, units);
-        final info = doc.planInfo();
+        final info = doc.planInfo(floor: session.floor);
         if (info.rows.isEmpty && info.roomProblems.isEmpty) {
           return Padding(padding: const EdgeInsets.all(16), child: Text(l.scheduleEmpty));
         }
@@ -75,6 +75,7 @@ class RoomSchedulePanel extends StatelessWidget {
                               final id = session.edit(l.toolRoom, () {
                                 final id = doc.createEntity('room', name: name);
                                 doc.setPoint(id, 'label', space.interiorPoint);
+                                doc.setRef(id, 'owner', EntityRef(session.floor));
                                 return id;
                               });
                               session.selected = id;

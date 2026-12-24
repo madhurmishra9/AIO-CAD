@@ -39,17 +39,28 @@ class PlanPreviewState extends State<PlanPreview> with SingleTickerProviderState
   void initState() {
     super.initState();
     viewport.document = widget.session.document;
+    _showFloor();
+    widget.session.addListener(_showFloor);
     viewport.addListener(_changed);
   }
 
   @override
   void didUpdateWidget(PlanPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.session != widget.session) viewport.document = widget.session.document;
+    if (oldWidget.session != widget.session) {
+      oldWidget.session.removeListener(_showFloor);
+      widget.session.addListener(_showFloor);
+      viewport.setFloor(0, upTo: false);
+      viewport.document = widget.session.document;
+      _showFloor();
+    }
   }
+
+  void _showFloor() => viewport.setFloor(widget.session.floor, upTo: widget.session.upToFloor);
 
   @override
   void dispose() {
+    widget.session.removeListener(_showFloor);
     _ticker.dispose();
     viewport.removeListener(_changed);
     viewport.dispose();

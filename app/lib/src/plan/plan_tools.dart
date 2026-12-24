@@ -66,13 +66,16 @@ final class WallInfo {
   );
 }
 
-List<WallInfo> wallsOf(AiocadDocument doc) => [for (final id in doc.list('wall')) WallInfo.of(doc, id)];
+/// The walls of a floor: a level's, or with 0 the ground floor's.
+List<WallInfo> wallsOf(AiocadDocument doc, int floor) => [
+  for (final id in doc.listIn('wall', floor)) WallInfo.of(doc, id),
+];
 
-/// The wall whose body is under `p`, within `tolerance` of its faces, nearest first.
-WallInfo? wallAt(AiocadDocument doc, Point2 p, double tolerance) {
+/// The wall of a floor whose body is under `p`, within `tolerance` of its faces, nearest first.
+WallInfo? wallAt(AiocadDocument doc, int floor, Point2 p, double tolerance) {
   WallInfo? best;
   var bestOff = double.infinity;
-  for (final w in wallsOf(doc)) {
+  for (final w in wallsOf(doc, floor)) {
     if (w.length == 0) continue;
     final loc = w.locate(p);
     if (loc.along < -tolerance || loc.along > w.length + tolerance) continue;
@@ -103,9 +106,9 @@ List<double> openingSnaps(List<WallInfo> walls, WallInfo w, double width) {
   return [w.length / 2, startClear, w.length - endClear];
 }
 
-/// The other walls' ends at node `p` (to move with a wall end's grip): (wall, 'start'|'end').
-List<(int, String)> endsAt(AiocadDocument doc, Point2 p, {int except = 0}) => [
-  for (final w in wallsOf(doc))
+/// The other walls' ends of a floor at node `p` (to move with a wall end's grip): (wall, 'start'|'end').
+List<(int, String)> endsAt(AiocadDocument doc, int floor, Point2 p, {int except = 0}) => [
+  for (final w in wallsOf(doc, floor))
     if (w.id != except) ...[
       if (_dist(w.a, p) <= nodeTolerance) (w.id, 'start'),
       if (_dist(w.b, p) <= nodeTolerance) (w.id, 'end'),
@@ -201,6 +204,7 @@ class WallTool extends DraftTool {
           doc.setPoint(id, 'start', a);
           doc.setPoint(id, 'end', p);
           doc.setString(id, 'justification', _justification);
+          doc.setNumber(id, 'height', 0); // up to the slab above
           final t = _thickness;
           if (t != null) {
             doc.setNumber(id, 'thickness', t);
@@ -352,13 +356,13 @@ class OpeningTool extends DraftTool {
   /// Where an opening would go for the cursor at `p`, or null off every wall.
   ({WallInfo wall, double offset, String side, String hinge})? placement(Point2 p) {
     final tol = host.pixelSize * snapPixels;
-    final w = wallAt(doc, p, tol);
+    final w = wallAt(doc, host.session.floor, p, tol);
     if (w == null) return null;
     final loc = w.locate(p);
     final lo = _width / 2, hi = w.length - _width / 2;
     if (hi < lo) return null; // the wall is shorter than the opening
     var offset = loc.along.clamp(lo, hi).toDouble();
-    for (final s in openingSnaps(wallsOf(doc), w, _width)) {
+    for (final s in openingSnaps(wallsOf(doc, host.session.floor), w, _width)) {
       if ((s - offset).abs() <= tol && s >= lo && s <= hi) {
         offset = s;
         break;
@@ -495,6 +499,7 @@ class ColumnTool extends DraftTool {
       doc.setString(id, 'shape', _shape);
       doc.setNumber(id, 'width', _size);
       doc.setNumber(id, 'depth', _size);
+      doc.setNumber(id, 'height', 0); // up to the slab above
     });
   }
 
@@ -547,7 +552,7 @@ class RoomTool extends DraftTool {
 
   bool _asking = false;
   PlanInfo? _info;
-  int _infoRevision = -1;
+  int _infoRevision = -1, _infoFloor = 0;
 
   /// Completes when the room has been named or the dialog cancelled (tests await it).
   Future<void>? pending;
@@ -564,8 +569,10 @@ class RoomTool extends DraftTool {
   bool get snaps => false;
 
   PlanInfo get _plan {
-    if (_info == null || _infoRevision != doc.revision) {
-      _info = doc.planInfo();
+    final floor = host.session.floor;
+    if (_info == null || _infoRevision != doc.revision || _infoFloor != floor) {
+      _info = doc.planInfo(floor: floor);
+      _infoFloor = floor;
       _infoRevision = doc.revision;
     }
     return _info!;

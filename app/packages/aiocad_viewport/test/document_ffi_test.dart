@@ -172,6 +172,31 @@ void main() {
       doc.dispose();
     });
 
+    test('floors: added, copied, moved, with their own rooms', () {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      expect(doc.floors.single.id, 0);
+      expect(doc.floors.single.name, 'Ground floor');
+      doc.edit('walls', () {
+        const c = [Point2(0, 0), Point2(5000, 0), Point2(5000, 4000), Point2(0, 4000)];
+        for (var i = 0; i < 4; ++i) {
+          final w = doc.createEntity('wall');
+          doc.setPoint(w, 'start', c[i]);
+          doc.setPoint(w, 'end', c[(i + 1) % 4]);
+        }
+        doc.setPoint(doc.createEntity('room', name: 'Hall'), 'label', const Point2(2500, 2000));
+      });
+      final first = doc.edit('copy', () => doc.copyFloor(0, 'First', rooms: true));
+      expect(doc.listIn('wall', first), hasLength(4));
+      expect(doc.planInfo(floor: first).rows.single.name, 'Hall');
+      final cellar = doc.edit('add', () => doc.addFloor('Cellar', above: false));
+      expect([for (final f in doc.floors) (f.id, f.order, f.floor)], [(cellar, -1, -3150), (0, 0, 0), (first, 1, 3150)]);
+      doc.edit('move', () => doc.moveFloor(cellar, 2));
+      expect([for (final f in doc.floors) f.id], [0, first, cellar]);
+      expect(doc.planInfo(floor: cellar).rows, isEmpty);
+      expect(() => doc.planInfo(floor: 9999), throwsA(isA<AiocadCoreException>()));
+    });
+
     test('job errors are exceptions with the engine message', () async {
       await expectLater(
         AiocadDocument.load(core, '${tmp.path}/missing.aiocad').result,
@@ -190,7 +215,7 @@ void main() {
         throwsA(isA<AiocadCoreException>()
             .having((e) => e.status, 'status', anyOf(AC_ERR_CANCELLED, AC_ERR_FORMAT))),
       );
-      expect(core.fileSchemaVersion, 6);
+      expect(core.fileSchemaVersion, 7);
     });
 
     test('drawing values, variables and expressions', () {

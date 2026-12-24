@@ -563,7 +563,11 @@ class DraftController extends ChangeNotifier {
 
   /// The plan's automatic dimensions aren't objects: tapping one asks for its length.
   void _tapDimension() {
-    final d = host.session.document.planDimensionAt(cursor, aperture / 2 * host.pixelSize);
+    final d = host.session.document.planDimensionAt(
+      cursor,
+      aperture / 2 * host.pixelSize,
+      floor: host.session.floor,
+    );
     if (d == null) return;
     if (d.from == PlanDimensionEdit.none && d.to == PlanDimensionEdit.none) {
       message = host.strings.planDimensionFixed;

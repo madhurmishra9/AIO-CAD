@@ -5988,6 +5988,14 @@ const int AC_EXPECT_LENGTH = 2;
 
 const int AC_EXPECT_NUMBER = 1;
 
+const int AC_FLOOR_DRAWING = 4;
+
+const int AC_FLOOR_ROOFS_UP = 8;
+
+const int AC_FLOOR_ROOMS = 1;
+
+const int AC_FLOOR_STAIRS = 2;
+
 const int AC_OK = 0;
 
 const int AC_SWAPCHAIN_APPLE_CVPIXELBUFFER = 1;

@@ -159,7 +159,13 @@ class PdfExportDialogState extends State<PdfExportDialog> {
     // Plans print at 1:100 in black and grey; other drawings fit the page in colour.
     options =
         widget.initial ??
-        PdfOptions(scale: _plan ? 100 : 0, monochrome: _plan, title: widget.session.title, date: _today());
+        PdfOptions(
+          scale: _plan ? 100 : 0,
+          monochrome: _plan,
+          title: widget.session.title,
+          date: _today(),
+          floor: widget.session.floor,
+        );
     _refresh();
   }
 
@@ -204,6 +210,17 @@ class PdfExportDialogState extends State<PdfExportDialog> {
       shrinkWrap: narrow,
       padding: const EdgeInsets.all(16),
       children: [
+        if (widget.session.document.floors case final floors when floors.length > 1) ...[
+          DropdownButtonFormField<int>(
+            key: const Key('pdf-floor'),
+            isExpanded: true,
+            initialValue: options.floor,
+            decoration: InputDecoration(labelText: l.floorShown),
+            items: [for (final f in floors) DropdownMenuItem(value: f.id, child: Text(f.name))],
+            onChanged: (v) => _set(options.copyWith(floor: v)),
+          ),
+          const SizedBox(height: 12),
+        ],
         DropdownButtonFormField<String>(
           key: const Key('pdf-paper'),
           isExpanded: true,

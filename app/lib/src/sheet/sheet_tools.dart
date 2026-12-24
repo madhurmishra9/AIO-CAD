@@ -92,9 +92,27 @@ class DrawingViewTool extends _PlaceTool {
   @override
   String get prompt => l.promptDrawingView;
 
+  late int _floor = host.session.floor;
+  late final List<FloorInfo> _floors = doc.floors;
+
+  @override
+  String? get info => _floors.length < 2 ? null : _floors.firstWhere((f) => f.id == _floor).name;
+  @override
+  List<ToolOption> get options => [if (_floors.length > 1) ToolOption('Floor', l.optionFloor)];
+
+  @override
+  bool option(String text) {
+    for (final o in options) {
+      if (!o.matches(text)) continue;
+      _floor = _floors[(_floors.indexWhere((f) => f.id == _floor) + 1) % _floors.length].id;
+      return true;
+    }
+    return false;
+  }
+
   @override
   void point(Point2 p) {
-    place(() => doc.addDrawingView(host.session.sheet, p));
+    place(() => doc.addDrawingView(host.session.sheet, p, floor: _floor));
     finish();
   }
 

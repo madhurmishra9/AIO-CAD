@@ -5610,6 +5610,216 @@ abstract class AppLocalizations {
   /// **'Layers it shows'**
   String get viewLayers;
 
+  /// No description provided for @floors.
+  ///
+  /// In en, this message translates to:
+  /// **'Floors'**
+  String get floors;
+
+  /// No description provided for @floorUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Floor above'**
+  String get floorUp;
+
+  /// No description provided for @floorDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Floor below'**
+  String get floorDown;
+
+  /// No description provided for @floorNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Floor {n}'**
+  String floorNumber(int n);
+
+  /// No description provided for @floorBasement.
+  ///
+  /// In en, this message translates to:
+  /// **'Basement {n}'**
+  String floorBasement(int n);
+
+  /// No description provided for @floorHeights.
+  ///
+  /// In en, this message translates to:
+  /// **'At {at} · {height} high'**
+  String floorHeights(String at, String height);
+
+  /// No description provided for @floorHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Height to the next floor'**
+  String get floorHeight;
+
+  /// No description provided for @floorSlab.
+  ///
+  /// In en, this message translates to:
+  /// **'Slab thickness'**
+  String get floorSlab;
+
+  /// No description provided for @floorShowBelow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the floor below, faintly'**
+  String get floorShowBelow;
+
+  /// No description provided for @floorUpTo.
+  ///
+  /// In en, this message translates to:
+  /// **'3D: leave out the floors above'**
+  String get floorUpTo;
+
+  /// No description provided for @floorAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add'**
+  String get floorAdd;
+
+  /// No description provided for @floorAddAbove.
+  ///
+  /// In en, this message translates to:
+  /// **'Add above'**
+  String get floorAddAbove;
+
+  /// No description provided for @floorAddBelow.
+  ///
+  /// In en, this message translates to:
+  /// **'Add below'**
+  String get floorAddBelow;
+
+  /// No description provided for @floorCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy up…'**
+  String get floorCopy;
+
+  /// No description provided for @floorCopyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy “{name}” to a floor above it'**
+  String floorCopyTitle(String name);
+
+  /// No description provided for @floorCopyAlways.
+  ///
+  /// In en, this message translates to:
+  /// **'Walls, doors, windows, columns, beams and slabs are copied. Also copy:'**
+  String get floorCopyAlways;
+
+  /// No description provided for @floorCopyRooms.
+  ///
+  /// In en, this message translates to:
+  /// **'Room names'**
+  String get floorCopyRooms;
+
+  /// No description provided for @floorCopyStairs.
+  ///
+  /// In en, this message translates to:
+  /// **'Stairs'**
+  String get floorCopyStairs;
+
+  /// No description provided for @floorCopyDrawing.
+  ///
+  /// In en, this message translates to:
+  /// **'Furniture, lines, text and dimensions'**
+  String get floorCopyDrawing;
+
+  /// No description provided for @floorCopyRoofs.
+  ///
+  /// In en, this message translates to:
+  /// **'Move the roof up to the new floor'**
+  String get floorCopyRoofs;
+
+  /// No description provided for @floorCopyDo.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get floorCopyDo;
+
+  /// No description provided for @floorMoveUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Move this floor up'**
+  String get floorMoveUp;
+
+  /// No description provided for @floorMoveDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Move this floor down'**
+  String get floorMoveDown;
+
+  /// No description provided for @floorDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this floor'**
+  String get floorDelete;
+
+  /// No description provided for @floorDeleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete “{name}”?'**
+  String floorDeleteTitle(String name);
+
+  /// No description provided for @floorDeleteMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{The object on it goes too.} other{The {n} objects on it go too.}} You can undo this.'**
+  String floorDeleteMessage(int n);
+
+  /// No description provided for @floorShown.
+  ///
+  /// In en, this message translates to:
+  /// **'Floor'**
+  String get floorShown;
+
+  /// No description provided for @sheetFloors.
+  ///
+  /// In en, this message translates to:
+  /// **'Floors it shows'**
+  String get sheetFloors;
+
+  /// No description provided for @opFloorAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add floor'**
+  String get opFloorAdd;
+
+  /// No description provided for @opFloorCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy floor'**
+  String get opFloorCopy;
+
+  /// No description provided for @opFloorMove.
+  ///
+  /// In en, this message translates to:
+  /// **'Move floor'**
+  String get opFloorMove;
+
+  /// No description provided for @opFloorDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete floor'**
+  String get opFloorDelete;
+
+  /// No description provided for @opFloorRename.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename floor'**
+  String get opFloorRename;
+
+  /// No description provided for @propHeightToSlab.
+  ///
+  /// In en, this message translates to:
+  /// **'Height (0: up to the slab above)'**
+  String get propHeightToSlab;
+
+  /// No description provided for @optionFloor.
+  ///
+  /// In en, this message translates to:
+  /// **'Floor'**
+  String get optionFloor;
+
   /// No description provided for @speedView.
   ///
   /// In en, this message translates to:

@@ -3089,6 +3089,129 @@ class AppLocalizationsEn extends AppLocalizations {
   String get viewLayers => 'Layers it shows';
 
   @override
+  String get floors => 'Floors';
+
+  @override
+  String get floorUp => 'Floor above';
+
+  @override
+  String get floorDown => 'Floor below';
+
+  @override
+  String floorNumber(int n) {
+    return 'Floor $n';
+  }
+
+  @override
+  String floorBasement(int n) {
+    return 'Basement $n';
+  }
+
+  @override
+  String floorHeights(String at, String height) {
+    return 'At $at · $height high';
+  }
+
+  @override
+  String get floorHeight => 'Height to the next floor';
+
+  @override
+  String get floorSlab => 'Slab thickness';
+
+  @override
+  String get floorShowBelow => 'Show the floor below, faintly';
+
+  @override
+  String get floorUpTo => '3D: leave out the floors above';
+
+  @override
+  String get floorAdd => 'Add';
+
+  @override
+  String get floorAddAbove => 'Add above';
+
+  @override
+  String get floorAddBelow => 'Add below';
+
+  @override
+  String get floorCopy => 'Copy up…';
+
+  @override
+  String floorCopyTitle(String name) {
+    return 'Copy “$name” to a floor above it';
+  }
+
+  @override
+  String get floorCopyAlways => 'Walls, doors, windows, columns, beams and slabs are copied. Also copy:';
+
+  @override
+  String get floorCopyRooms => 'Room names';
+
+  @override
+  String get floorCopyStairs => 'Stairs';
+
+  @override
+  String get floorCopyDrawing => 'Furniture, lines, text and dimensions';
+
+  @override
+  String get floorCopyRoofs => 'Move the roof up to the new floor';
+
+  @override
+  String get floorCopyDo => 'Copy';
+
+  @override
+  String get floorMoveUp => 'Move this floor up';
+
+  @override
+  String get floorMoveDown => 'Move this floor down';
+
+  @override
+  String get floorDelete => 'Delete this floor';
+
+  @override
+  String floorDeleteTitle(String name) {
+    return 'Delete “$name”?';
+  }
+
+  @override
+  String floorDeleteMessage(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'The $n objects on it go too.',
+      one: 'The object on it goes too.',
+    );
+    return '$_temp0 You can undo this.';
+  }
+
+  @override
+  String get floorShown => 'Floor';
+
+  @override
+  String get sheetFloors => 'Floors it shows';
+
+  @override
+  String get opFloorAdd => 'Add floor';
+
+  @override
+  String get opFloorCopy => 'Copy floor';
+
+  @override
+  String get opFloorMove => 'Move floor';
+
+  @override
+  String get opFloorDelete => 'Delete floor';
+
+  @override
+  String get opFloorRename => 'Rename floor';
+
+  @override
+  String get propHeightToSlab => 'Height (0: up to the slab above)';
+
+  @override
+  String get optionFloor => 'Floor';
+
+  @override
   String speedView(String backend, int width, int height) {
     return '$backend, $width × $height pixels';
   }

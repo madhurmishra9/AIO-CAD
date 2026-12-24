@@ -469,7 +469,7 @@ class DraftPropertiesPanel extends StatelessWidget {
           pt('end', l.propEnd),
           info('${l.propLength}: ${formatLength(len, s.units)} ${unitSuffix(s.units)}'),
           num('thickness', l.propThickness),
-          num('height', l.propHeight),
+          num('height', l.propHeightToSlab),
           choice(
             'justification',
             l.propJustification,
@@ -512,7 +512,7 @@ class DraftPropertiesPanel extends StatelessWidget {
           num('width', l.propWidth),
           num('depth', l.propDepth),
           num('rotation', l.propRotation, ExprExpect.angle),
-          num('height', l.propHeight),
+          num('height', l.propHeightToSlab),
         ];
       case 'room':
         return [
@@ -800,7 +800,7 @@ class _DraftObjectsPanelState extends State<DraftObjectsPanel> {
     final s = widget.session;
     final doc = s.document;
     final counts = [
-      for (final t in [if (s.sheet != 0) ...sheetTypes, ...draftTypes])
+      for (final t in [if (s.sheet != 0) ...sheetTypes, if (s.plans) ...planTypes, ...draftTypes])
         if (s.here(t) case final ids when ids.isNotEmpty) (type: t, ids: ids),
     ];
     if (counts.isEmpty) return ListView(padding: const EdgeInsets.all(16), children: [Text(l.draftNoObjects)]);
