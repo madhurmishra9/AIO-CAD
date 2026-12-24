@@ -874,11 +874,32 @@ sheet::PartViewPtr Views::draw(const std::vector<ViewBody>& bodies, const doc::A
     for (size_t k = 1; k < c.size(); ++k) {
       const double len = lengthOf(p, from, c[k]);
       if (len < 2.5 * eps && (k + 1 < c.size() || (len < 1e-9 && from > 0))) continue;
-      int in = 0;
-      const double beside = std::min(wide, len / 6);
-      for (const double f : {0.2, 0.5, 0.8}) in += cover.sees(along(p, from + (c[k] - from) * f), beside, slack);
-      pieces.push_back({i, from, c[k], in < 2, along(p, (from + c[k]) / 2).z});
-      from = c[k];
+      const double beside = std::min(wide, len / 6), to = c[k];
+      const auto sees = [&](double t) { return cover.sees(along(p, t), beside, slack); };
+      const auto put = [&](double t0, double t1, bool hidden) { pieces.push_back({i, t0, t1, hidden, along(p, (t0 + t1) / 2).z}); };
+      if (models.size() > 1 && len > 40 * eps) {
+        // Bodies may pass through each other: a line then comes in sight where no other crosses it.
+        static constexpr double kLook[] = {0.03, 0.12, 0.25, 0.4, 0.6, 0.75, 0.88, 0.97};
+        double start = from, last = from;
+        bool was = false;
+        for (const double f : kLook) {
+          const double t = from + (to - from) * f;
+          const bool now = sees(t);
+          if (f != kLook[0] && now != was) {
+            double a = last, b = t;
+            for (int n = 0; n < 20; ++n) (sees((a + b) / 2) == was ? a : b) = (a + b) / 2;
+            put(start, a, !was);
+            start = a;
+          }
+          was = now, last = t;
+        }
+        put(start, to, !was);
+      } else {
+        int in = 0;
+        for (const double f : {0.2, 0.5, 0.8}) in += sees(from + (to - from) * f);
+        put(from, to, in < 2);
+      }
+      from = to;
     }
   }
 

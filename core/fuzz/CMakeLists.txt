@@ -52,14 +52,16 @@ target_link_options(aiocad_region_fuzz PRIVATE -fsanitize=fuzzer)
 #   ASAN_OPTIONS=alloc_dealloc_mismatch=0:detect_leaks=0 build/part-fuzz/fuzz/aiocad_part_fuzz \
 #     -len_control=0 -max_len=400 -timeout=60 -max_total_time=600 work-dir core/fuzz/corpus/part
 if(TARGET aiocad_part)
-  add_executable(aiocad_part_fuzz part_fuzz.cpp)
-  target_link_libraries(aiocad_part_fuzz PRIVATE aiocad_part aiocad_document)
-  target_compile_options(aiocad_part_fuzz PRIVATE -fsanitize=fuzzer)
-  target_link_options(aiocad_part_fuzz PRIVATE -fsanitize=fuzzer)
-  if(UNIX AND NOT APPLE)  # clang's libFuzzer is built with libstdc++; ours comes first, for exceptions
-    target_link_libraries(aiocad_part_fuzz PRIVATE c++abi c++ -l:libstdc++.so.6)  # clang reads -lstdc++ as -lc++
-  endif()
-  set_target_properties(aiocad_part_fuzz PROPERTIES BUILD_RPATH "${AIOCAD_OCCT_LIB_DIR}")
+  foreach(_t part view)
+    add_executable(aiocad_${_t}_fuzz ${_t}_fuzz.cpp)
+    target_link_libraries(aiocad_${_t}_fuzz PRIVATE aiocad_part aiocad_document)
+    target_compile_options(aiocad_${_t}_fuzz PRIVATE -fsanitize=fuzzer)
+    target_link_options(aiocad_${_t}_fuzz PRIVATE -fsanitize=fuzzer)
+    if(UNIX AND NOT APPLE)  # clang's libFuzzer is built with libstdc++; ours comes first, for exceptions
+      target_link_libraries(aiocad_${_t}_fuzz PRIVATE c++abi c++ -l:libstdc++.so.6)  # clang reads -lstdc++ as -lc++
+    endif()
+    set_target_properties(aiocad_${_t}_fuzz PROPERTIES BUILD_RPATH "${AIOCAD_OCCT_LIB_DIR}")
+  endforeach()
 endif()
 
 # Writes the seed corpus (valid files); its output is committed under corpus/.

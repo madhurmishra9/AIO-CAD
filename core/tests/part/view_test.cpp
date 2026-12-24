@@ -147,6 +147,24 @@ TEST(PartView, WhatStandsBeforeHides) {
   EXPECT_TRUE(straight(*back, {-30, 10}, {-60, 10})->hidden);
 }
 
+TEST(PartView, BodiesThroughEachOther) {
+  // A bar comes out of a wedge's slanted face, where no edge crosses its own.
+  std::vector<SketchCurve> wedge;
+  const Vec2 corner[] = {{0, 0}, {60, 30}, {0, 30}};
+  for (int i = 0; i < 3; ++i) wedge.push_back({std::to_string(i + 1), geom2d::Line{corner[i], corner[(i + 1) % 3]}});
+  const auto bar = shared(raise(rect(5, 10, 55, 40), 10, 10, 8));
+  Views views;
+  const auto v = views.draw({{1, shared(raise(wedge, 0, 30, 7))}, {2, bar}}, axes("front"), {});
+  for (const bool hidden : {true, false}) {
+    const double from = hidden ? 5 : 20, to = hidden ? 20 : 55;
+    EXPECT_TRUE(std::any_of(v->lines.begin(), v->lines.end(), [&](const PartLine& l) {
+      const auto p = l.stroke(0.01);
+      const double x0 = std::min(p.front().x, p.back().x), x1 = std::max(p.front().x, p.back().x);
+      return l.hidden == hidden && std::abs(p.front().y - 20) < 1e-6 && std::abs(p.back().y - 20) < 1e-6 && std::abs(x0 - from) < 0.2 && std::abs(x1 - to) < 0.2;
+    })) << hidden;
+  }
+}
+
 TEST(PartView, SmoothEdgesAreTold) {
   Views views;
   const Solid block = raise(rect(0, 0, 60, 40), 0, 20, 7);
