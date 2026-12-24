@@ -36,7 +36,9 @@ TopoDS_Shape plate() {  // 40 x 20 x 10 with a hole of 6 and a round corner
 }
 
 std::string written(const std::function<void(const std::string&)>& write) {
-  const std::string path = (std::filesystem::path(testing::TempDir()) / "aiocad_import_test").string();
+  // ctest runs the tests at the same time, each in its own process.
+  const std::string name = testing::UnitTest::GetInstance()->current_test_info()->name();
+  const std::string path = (std::filesystem::path(testing::TempDir()) / ("aiocad_import_" + name)).string();
   write(path);
   std::ifstream in(path, std::ios::binary);
   std::stringstream all;
