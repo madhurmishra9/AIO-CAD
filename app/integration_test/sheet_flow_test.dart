@@ -172,6 +172,8 @@ void main() {
     await f.selectView(front);
     final from = f.middle(front), to = from + const Point2(5, -10);
     if (f.hasViewport) {
+      // On a phone's small sheet the way is shorter than it snaps.
+      f.draft.toggle(osnap: false);
       final drag = await tester.startGesture(f.onScreen(from), kind: PointerDeviceKind.mouse);
       await tester.pump(const Duration(milliseconds: 50));
       await drag.moveTo(f.onScreen(from + const Point2(3, -4)));
@@ -181,9 +183,8 @@ void main() {
       await drag.up();
       await f.settle();
       final moved = f.middle(front);
-      // It snaps to points nearby.
-      expect((moved.x - to.x).abs() + (moved.y - to.y).abs(), lessThan(8));
-      expect(moved.y, lessThan(from.y - 3));
+      f.draft.toggle(osnap: true);
+      expect((moved.x - to.x).abs() + (moved.y - to.y).abs(), lessThan(1));
     }
     expect(f.middle(side).y, closeTo(f.middle(front).y, 1e-6));
     expect(f.middle(top).x, closeTo(f.middle(front).x, 1e-6));
@@ -274,6 +275,7 @@ void main() {
     await f.app.workspace.close(s);
     await f.app.workspace.openPath(path, 'Opening');
     await f.waitFor(() => !f.doc.partBusy && f.doc.partState.bodies.isNotEmpty, 'the part from the file');
+    await f.waitFor(() => find.byType(SnackBar).evaluate().isEmpty, 'the message to go'); // it covers the sheets on phones
     if (f.phone) await f.tap('sheetList');
     await f.tap('sheetTab-$sheet');
     expect(f.s.sheet, sheet);
