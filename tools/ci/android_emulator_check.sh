@@ -219,6 +219,8 @@ shot() {  # shot NAME POSTPROCESS COLORGRADING LIT BACKEND  (debug.aiocad.* valu
   done
   adb -s "$DEV" logcat -c || true
   adb -s "$DEV" shell am start -W -n "$APP_ID/.MainActivity" > "$OUT/start-$name.log" 2>&1 || true
+  # Only noted: an emulator without a GPU says little about a phone (the brief wants 2.5 s there).
+  echo "$name: the start took $(sed -n 's/^TotalTime: *//p' "$OUT/start-$name.log" | tr -d '\r') ms" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
   sleep 10
   new_box "$name" || true
   sleep 10

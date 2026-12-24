@@ -94,7 +94,7 @@ Materials are compiled at build time (`tools/build_materials.sh` → `core/tools
 | Android (per ABI) | `libaiocad_core.so` (core + Filament static), `libaiocad_viewport_jni.so`, `libTK*.so` (OCCT), `libc++_shared.so` |
 | iOS, macOS | `AIOCADCore.framework` (core + OCCT + Filament static, exports only `ac_*`) from `AIOCADCore.xcframework`, as a SwiftPM binary target or a CocoaPods vendored framework |
 | Windows | `aiocad_core.dll` (built inside the Flutter runner's CMake), the OCCT DLLs and the Visual C++ runtime next to the exe |
-| Linux bundle `lib/` | `libaiocad_core.so`, `libaiocad_viewport_plugin.so`, `libTK*.so*`, `libc++.so.1`, `libc++abi.so.1` , `libunwind.so.1`, all found through the `DT_RPATH` of the runner |
+| Linux bundle `lib/` | `libaiocad_core.so`, `libaiocad_viewport_plugin.so`, `libTK*.so*`, `libc++.so.1`, `libc++abi.so.1`, `libunwind.so.1`, all found through the `DT_RPATH` of the runner |
 
 The Linux core is built with clang + libc++ (Filament's prebuilts require it). The Flutter runner and the GTK plugin use the system C++ runtime and talk to the core only through the C ABI. All of them share one process symbol scope, though, and libstdc++ and libc++abi define the same Itanium ABI names (`__cxa_throw`, the personality routine, `std::exception_ptr`). So the runner links libc++abi and libc++ as its first dependencies, and every C++ exception, the engine's and the runner's, goes through libc++abi.
 

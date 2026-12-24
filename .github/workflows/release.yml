@@ -303,6 +303,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
+          python3 -I tools/ci/check_speed.py size dist/*
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
           awk -v v="## $VERSION" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
           # It may be there already, from an earlier try that lacked a package.

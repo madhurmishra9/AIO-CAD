@@ -71,14 +71,8 @@ jobs:
           name: linux-part-fuzz
           path: linux-part-fuzz/
           if-no-files-found: ignore
-      - name: Benchmarks, 50k-entity draft (lavapipe, a CPU rasteriser), a 200-wall plan and the constraint solver (recorded in the job summary)
-        run: |
-          build/core/tests/aiocad_core_tests --gtest_filter=RenderDraft.FiftyThousandEntities \
-            | grep '\[ benchmark \]' | tee -a "$GITHUB_STEP_SUMMARY"
-          build/core/tests/model/aiocad_model_tests --gtest_filter=PlanAreas.TwoHundredWallsBuildQuickly \
-            | grep '\[ benchmark \]' | tee -a "$GITHUB_STEP_SUMMARY"
-          build/core/tests/model/aiocad_model_tests --gtest_filter='SolverBenchmark.*' \
-            | grep '\[ benchmark \]' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Speed of the engine (limits in tools/ci/check_speed.py)
+        run: python3 -I tools/ci/check_speed.py tests build/core
       - name: DXF exports read back by an independent reader (ezdxf audit)
         run: |
           python3 -m venv "$RUNNER_TEMP/ezdxf"
@@ -216,6 +210,10 @@ jobs:
         run: tools/ci/linux_screenshot_check.sh app/build/linux/x64/release/bundle linux-evidence
       - name: Linux kill test (kill -9 after the autosave, restart, recover)
         run: tools/ci/linux_kill_test.sh app/build/linux/x64/release/bundle linux-evidence
+      - name: How long the app takes to start
+        run: |
+          command -v compare > /dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends imagemagick
+          python3 -I tools/ci/check_speed.py start app/build/linux/x64/release/bundle
       - uses: actions/upload-artifact@v4
         if: always()
         with:
