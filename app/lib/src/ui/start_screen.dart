@@ -153,7 +153,7 @@ class StartScreen extends StatelessWidget {
   Future<void> _open(BuildContext context, String path) async {
     final l = AppLocalizations.of(context);
     try {
-      await workspace.openPath(path, l.opening);
+      await workspace.openPath(path, l);
     } on Object catch (e) {
       if (context.mounted) showError(context, e);
     }
@@ -173,8 +173,10 @@ Future<void> openDocument(BuildContext context, Workspace ws) async {
         path: picked.path,
         bytes: picked.path == null ? picked.bytes : null,
       );
+    } else if (ModelFile.formatOf(picked.name) != null) {
+      await ws.openModel(picked.name, l, path: picked.path, bytes: picked.path == null ? picked.bytes : null);
     } else if (picked.path != null) {
-      await ws.openPath(picked.path!, l.opening);
+      await ws.openPath(picked.path!, l);
     } else if (picked.bytes != null) {
       await ws.openBytes(picked.name, picked.bytes!, l.opening);
     }

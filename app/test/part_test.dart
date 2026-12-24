@@ -3,7 +3,9 @@
 // viewport, so nothing can be picked on the screen here (integration_test/ does that).
 import 'dart:math' as math;
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:aio_cad/l10n/app_localizations.dart';
 import 'package:aio_cad/main.dart';
 import 'package:aio_cad/src/draft/draft_controller.dart';
 import 'package:aio_cad/src/draft/draft_view.dart';
@@ -13,6 +15,7 @@ import 'package:aio_cad/src/part/feature_editor.dart';
 import 'package:aio_cad/src/part/feature_ui.dart';
 import 'package:aio_cad/src/part/measure_ui.dart';
 import 'package:aio_cad/src/part/part_controller.dart';
+import 'package:aio_cad/src/services/file_dialogs.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -885,7 +888,7 @@ void main() {
     expect((entry.title, entry.unfinished, entry.originalPath), ('Bracket', true, saved));
 
     // Its own file is no safer to open.
-    s = (await tester.runAsync(() => ws.openPath(saved, '')))!;
+    s = (await tester.runAsync<DocumentSession?>(() => ws.openPath(saved, lookupAppLocalizations(const Locale('en')))))!;
     expect(s.document.rollback, s.document.steps.first);
     await tester.runAsync(() => ws.close(s));
 
@@ -905,6 +908,100 @@ void main() {
     expect(find.byKey(const Key('unfinishedBuild')), findsNothing);
     await tester.runAsync(() => ws.close(s));
     expect(recovery.listSync().where((f) => p.basename(f.path).startsWith(entry.key)), isEmpty);
+  }, skip: engineSkip);
+
+  testWidgets('import chooses among the parts of a STEP file', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final s = await start(tester, dialogs: dialogs);
+    final doc = s.document;
+    for (var i = 0; i < 3; i++) {
+      await tap(tester, 'addBox');
+    }
+    s.rename('name', s.bodies[1], 'Bracket');
+    await settleUntil(tester, () => !doc.partBusy, 'the solids');
+    final path = p.join(root.path, 'boxes.stp');
+    await tester.runAsync(() => doc.exportStep(path, title: 'x', bodies: s.bodies.sublist(1)).result);
+
+    Future<void> import(PickedDocument file) async {
+      dialogs.nextModel = file;
+      await tap(tester, 'menu');
+      await tap(tester, 'menu-import-model');
+      await settleUntil(tester, () => find.byKey(const Key('importDialog')).evaluate().isNotEmpty, 'the dialog');
+      await tabs(tester);
+    }
+
+    await import(PickedDocument(name: 'boxes.stp', path: path));
+    expect(find.text('Import boxes.stp'), findsOneWidget);
+    expect(find.text('Bracket'), findsWidgets);
+    expect(find.text('All 2 parts'), findsOneWidget);
+    await tap(tester, 'importAll'); // none
+    expect(tester.widget<FilledButton>(find.byKey(const Key('importGo'))).onPressed, isNull);
+    await tap(tester, 'importPart-0');
+    await tap(tester, 'importCentre');
+    await tap(tester, 'importGo');
+    expect(s.bodies, hasLength(4));
+    final body = s.selected!, step = doc.steps.last;
+    expect(s.nameOf(body), 'Bracket 2');
+    expect(doc.entityType(step), 'imported');
+    expect(doc.getString(step, 'file'), 'boxes.stp');
+    expect(doc.undoLabel, 'Import boxes.stp');
+    await settleUntil(tester, () => !doc.partBusy && doc.partState.bodies.contains(body), 'the solid');
+    expect(find.text('From boxes.stp'), findsOneWidget);
+    await tester.enterText(find.byKey(Key('prop-scale-$step')), '2');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    expect(doc.getNumber(step, 'scale'), 2);
+
+    await import(PickedDocument(name: 'boxes.stp', path: path)); // and cancelled
+    await tester.tap(find.text('Cancel'));
+    await tabs(tester);
+    expect(s.bodies, hasLength(4));
+  }, skip: engineSkip);
+
+  testWidgets('a mesh asks for its unit, and is listed, measured and deleted', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final s = await start(tester, dialogs: dialogs);
+    final doc = s.document;
+    const tent = 'v 0 0 0\nv 2 0 0\nv 2 2 0\nv 0 2 0\nv 1 1 3\nf 4 3 2 1\nf 1 2 5\nf 2 3 5\nf 3 4 5\nf 4 1 5\n';
+    dialogs.nextModel = PickedDocument(name: 'tent.obj', bytes: Uint8List.fromList(tent.codeUnits));
+    await tap(tester, 'menu');
+    await tap(tester, 'menu-import-model');
+    await settleUntil(tester, () => find.byKey(const Key('importDialog')).evaluate().isNotEmpty, 'the dialog');
+    await tabs(tester);
+    expect(find.text('2 × 2 × 3 mm'), findsOneWidget);
+    await tap(tester, 'importUnit');
+    await tester.tap(find.text('in').last);
+    await tabs(tester);
+    expect(find.text('50.8 × 50.8 × 76.2 mm'), findsOneWidget);
+    await tap(tester, 'importGo');
+    final mesh = s.meshes.single;
+    expect(s.selected, mesh);
+    await tester.tap(find.text('Tree'));
+    await tabs(tester);
+    expect(find.text('Meshes'), findsOneWidget);
+    expect(find.byKey(Key('object-$mesh')), findsOneWidget);
+    await settleUntil(tester, () => !doc.partBusy, 'the mesh');
+    final part = tester.widget<FeatureOffers>(find.byType(FeatureOffers)).part;
+    await settleUntil(tester, () => part.measurement != null, 'its sizes');
+    expect(part.measurement!.volume, closeTo(4 * 25.4 * 25.4 * 25.4, 0.1));
+    await tester.tap(find.byTooltip(lookupAppLocalizations(const Locale('en')).deleteWhat('tent')));
+    await settle(tester);
+    expect(s.meshes, isEmpty);
+
+    // One that can't be read says why, and leaves nothing behind.
+    dialogs.nextModel = PickedDocument(name: 'x.stl', bytes: Uint8List.fromList('hello'.codeUnits));
+    await tap(tester, 'menu');
+    await tap(tester, 'menu-import-model');
+    await settleUntil(tester, () => find.text("this isn't an STL file").evaluate().isNotEmpty, 'the reason');
+    // Opened from the start screen it is a document of its own.
+    final ws = tester.state<AiocadAppState>(find.byType(AiocadApp)).workspace;
+    final path = p.join(root.path, 'Tent.OBJ');
+    File(path).writeAsStringSync(tent);
+    ws.chooseModel = (_, _, _) async => null;
+    expect(await tester.runAsync(() => ws.openPath(path, lookupAppLocalizations(const Locale('en')))), isNull);
+    expect(ws.sessions, hasLength(1));
+    ws.chooseModel = (_, _, _) async => const ModelChoice();
+    final other = await tester.runAsync(() => ws.openPath(path, lookupAppLocalizations(const Locale('en'))));
+    expect((other!.title, other.mode, other.isDirty, other.meshes.length), ('Tent', WorkMode.part, true, 1));
   }, skip: engineSkip);
 
   testWidgets('on a small phone with its keyboard open the bar still fits', (tester) async {

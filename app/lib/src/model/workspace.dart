@@ -18,6 +18,9 @@ import 'session.dart';
 /// its result. The default just waits.
 typedef JobPresenter = Future<T> Function<T>(AiocadJob<T> job, String label);
 
+/// Asks what to import of a file called `name`, with sizes in `units`. Null: nothing.
+typedef ModelChooser = Future<ModelChoice?> Function(ModelFile file, String name, String units);
+
 Future<T> _waitForJob<T>(AiocadJob<T> job, String label) => job.result;
 
 /// The open documents, the start screen's lists, saving, autosave and crash recovery.
@@ -26,6 +29,7 @@ class Workspace extends ChangeNotifier {
 
   final AppServices services;
   JobPresenter presentJob = _waitForJob;
+  ModelChooser chooseModel = (_, _, _) async => const ModelChoice();
 
   /// The undo step of opening a document rolled back.
   String rollbackLabel = 'Move rollback bar';
@@ -116,8 +120,10 @@ class Workspace extends ChangeNotifier {
   }
 
   /// Opens a file, or switches to it if it is already open.
-  Future<DocumentSession> openPath(String path, String loadingLabel) async {
+  Future<DocumentSession?> openPath(String path, AppLocalizations l) async {
+    final loadingLabel = l.opening;
     if (isDrawingName(path)) return importDrawing(p.basename(path), loadingLabel, path: path);
+    if (ModelFile.formatOf(path) != null) return openModel(p.basename(path), l, path: path);
     final absolute = p.absolute(path);
     for (final s in sessions) {
       if (s.path == absolute) {
@@ -166,6 +172,36 @@ class Workspace extends ChangeNotifier {
         importFormat: dwg ? 'DWG' : 'DXF',
       ),
     );
+  }
+
+  /// Reads a 3D file and adds what the user chooses of it to [s]: its solids as bodies, or its mesh.
+  /// What was added is selected. False if the user cancelled. Autosaved first, as when importing a
+  /// drawing.
+  Future<bool> importModel(DocumentSession s, String name, AppLocalizations l, {String? path, Uint8List? bytes}) async {
+    final format = ModelFile.formatOf(name);
+    if (format == null) throw StateError(l.importUnknown(name));
+    await autosaveAll();
+    final file = await presentJob(ModelFile.read(core, path: path, bytes: bytes, format: format, name: name), l.importReading);
+    try {
+      final choice = await chooseModel(file, name, s.units);
+      if (choice == null || s.document.isDisposed) return false;
+      s.addModel(l.opImport(name), file, choice, l.importUnnamedPart);
+      return true;
+    } finally {
+      file.dispose();
+    }
+  }
+
+  /// Opens a 3D file as a new, unsaved document named after it. Null if the user cancelled.
+  Future<DocumentSession?> openModel(String name, AppLocalizations l, {String? path, Uint8List? bytes}) async {
+    final s = DocumentSession(document: AiocadDocument.create(core), title: p.basenameWithoutExtension(name));
+    var used = false;
+    try {
+      used = await importModel(s, name, l, path: path, bytes: bytes);
+    } finally {
+      if (!used) s.dispose();
+    }
+    return used ? _add(s) : null;
   }
 
   /// Reads a drawing for [s] to link to: from [path], or a file the user picks (null: cancelled).
@@ -217,12 +253,14 @@ class Workspace extends ChangeNotifier {
   /// A file the OS asked the app to open ([OpenedFiles]). A private copy (Android, iOS) opens
   /// like Import…, as a document with no path, and is deleted once read; a file opened in place
   /// (macOS) opens like Open….
-  Future<DocumentSession> openFromOs(OpenedFile f, String loadingLabel) async {
+  Future<DocumentSession?> openFromOs(OpenedFile f, AppLocalizations l) async {
+    final loadingLabel = l.opening;
     final path = f.path;
     if (path == null) throw FileSystemException(f.error ?? 'no data', f.name);
-    if (!f.isCopy) return openPath(path, loadingLabel);
+    if (!f.isCopy) return openPath(path, l);
     try {
       if (isDrawingName(f.name)) return await importDrawing(f.name, loadingLabel, path: path);
+      if (ModelFile.formatOf(f.name) != null) return await openModel(f.name, l, path: path);
       final doc = await presentJob(AiocadDocument.load(core, p.absolute(path)), loadingLabel);
       return _add(DocumentSession(document: doc, title: p.basenameWithoutExtension(f.name)));
     } finally {

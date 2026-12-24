@@ -26,7 +26,7 @@ Future<void> exportStep(BuildContext context, Workspace ws, DocumentSession s) =
 
 List<int> _selectedBodies(DocumentSession s) => [
   for (final id in s.selection)
-    if (s.document.exists(id) && s.document.entityType(id) == 'body') id,
+    if (s.document.exists(id) && const ['body', 'mesh'].contains(s.document.entityType(id))) id,
 ];
 
 Future<void> _export(

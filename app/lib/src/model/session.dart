@@ -7,6 +7,16 @@ import 'package:flutter/foundation.dart';
 import '../services/recovery_store.dart';
 import 'units.dart';
 
+/// What to import of a 3D file.
+class ModelChoice {
+  const ModelChoice({this.parts, this.scale = 1, this.centre = false});
+
+  /// Which of [ModelFile.parts]; null: all that can be used.
+  final List<int>? parts;
+  final double scale;
+  final bool centre;
+}
+
 /// Part (3D bodies), Draft (2D drawing) and Plan (walls, openings and rooms, drawn in 2D).
 enum WorkMode { part, draft, plan }
 
@@ -202,8 +212,11 @@ class DocumentSession extends ChangeNotifier {
 
   List<int> get bodies => document.list('body');
 
+  /// Meshes from files.
+  List<int> get meshes => document.list('mesh');
+
   /// Whether anything of a part was made.
-  bool get hasPart => bodies.isNotEmpty || document.list('sketch').isNotEmpty;
+  bool get hasPart => bodies.isNotEmpty || meshes.isNotEmpty || document.list('sketch').isNotEmpty;
   List<int> get layers => document.list('layer');
   int get currentLayer => document.getRef(AC_ENTITY_DOCUMENT, 'current_layer').id;
   String get units => document.getString(AC_ENTITY_DOCUMENT, 'units');
@@ -240,6 +253,14 @@ class DocumentSession extends ChangeNotifier {
     return id;
   }
 
+  /// Adds what was chosen of a 3D file, and selects it.
+  void addModel(String label, ModelFile file, ModelChoice choice, String unnamed) {
+    final ids = file.addTo(document,
+        which: choice.parts, scale: choice.scale, centre: choice.centre, unnamed: unnamed, label: label);
+    if (!document.isDisposed) mode = WorkMode.part;
+    selection = ids;
+  }
+
   /// Starts a sketch on a base plane (`xy`, `xz` or `yz`), moved off it by `offset` (a length or a
   /// formula), or on a flat face, and goes on to draw on it. Throws if the offset can't be read.
   int addSketch(String label, {String plane = 'xy', String offset = '', ShapeRef? face}) {
@@ -274,11 +295,18 @@ class DocumentSession extends ChangeNotifier {
   void setLayer(String label, int id, int layer) =>
       _edit(label, () => document.setRef(id, 'layer', EntityRef(layer)));
 
-  /// Deletes a body with everything that made it, or a step with those that need it.
+  /// Deletes a body with everything that made it, a mesh, or a step with those that need it.
   void remove(String label, int id) {
     _edit(label, () {
       final used = _sketchesUsed();
-      document.entityType(id) == 'body' ? document.removeBody(id) : document.removeStep(id);
+      switch (document.entityType(id)) {
+        case 'body':
+          document.removeBody(id);
+        case 'mesh':
+          document.removeEntity(id);
+        default:
+          document.removeStep(id);
+      }
       // Making a feature hid its sketch. Left with none, it shows again.
       for (final sketch in used.difference(_sketchesUsed())) {
         if (document.exists(sketch)) document.setBool(sketch, 'visible', true);

@@ -201,6 +201,7 @@ class PartController extends ChangeNotifier {
               if (r != hit.ref) r,
           ]
         : [..._shapes, hit.ref];
+    if (hit.ref.kind == 'body') return selectAt(hit.ref, add: add); // a mesh from a file has no faces
     if (!add) _owners.clear();
     _owners[hit.ref] = hit.owner;
     _select(next);
@@ -251,7 +252,7 @@ class PartController extends ChangeNotifier {
         if (add && _shapes.isEmpty)
           for (final id in _session.selection)
             if (id != ref.of) id,
-        ref.of,
+        if (!add || _shapes.isNotEmpty || !_session.selection.contains(ref.of)) ref.of,
       ]);
     }
     _select([
@@ -285,7 +286,7 @@ class PartController extends ChangeNotifier {
       return _shapes.every((r) => r.kind == 'face' || r.kind == 'edge') ? _shapes : const [];
     }
     final ids = _session.selection;
-    return ids.every((id) => doc.exists(id) && doc.entityType(id) == 'body' && _state.bodies.contains(id))
+    return ids.every((id) => doc.exists(id) && (_state.bodies.contains(id) || doc.entityType(id) == 'mesh' && !_state.meshProblems.containsKey(id)))
         ? [for (final id in ids) bodyRef(id)]
         : const [];
   }
@@ -325,7 +326,7 @@ class PartController extends ChangeNotifier {
           : [
               for (final id in _shownSelection)
                 if (doc.exists(id))
-                  if (doc.entityType(id) case final t && ('body' || 'sketch')) ShapeRef(kind: t, of: id, name: ''),
+                  if (doc.entityType(id) case final t && ('body' || 'sketch' || 'mesh')) ShapeRef(kind: t == 'mesh' ? 'body' : t, of: id, name: ''),
             ],
       hovered: [?_hovered],
     );

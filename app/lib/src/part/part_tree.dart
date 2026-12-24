@@ -125,7 +125,7 @@ class _PartTreeState extends State<PartTree> {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final steps = _doc.steps;
-    if (steps.isEmpty) {
+    if (steps.isEmpty && _s.meshes.isEmpty) {
       return ListView(padding: const EdgeInsets.all(16), children: [Text(l.noObjects)]);
     }
     final rows = _rows;
@@ -141,6 +141,8 @@ class _PartTreeState extends State<PartTree> {
         children: [
           if (_s.bodies.isNotEmpty) heading(l.treeBodies),
           for (final id in _s.bodies) _body(l, id),
+          if (_s.meshes.isNotEmpty) heading(l.treeMeshes),
+          for (final id in _s.meshes) _body(l, id),
           heading(l.treeSteps),
           if (_refused case final refused?)
             Padding(
@@ -173,13 +175,16 @@ class _PartTreeState extends State<PartTree> {
 
   Widget _body(AppLocalizations l, int id) {
     final layer = _doc.getRef(id, 'layer').id;
+    final problem = widget.part.state.meshProblems[id];
     return ListTile(
       key: Key('object-$id'),
       contentPadding: const EdgeInsets.only(left: 16, right: 4),
       selected: id == _s.selected,
       leading: CircleAvatar(radius: 10, backgroundColor: colourOf(_s.displayColour(id))),
       title: Text(_s.nameOf(id), overflow: TextOverflow.ellipsis),
-      subtitle: Text(_doc.exists(layer) ? _s.nameOf(layer) : ''),
+      subtitle: problem != null
+          ? Text(problem, style: TextStyle(color: Theme.of(context).colorScheme.error))
+          : Text(_doc.exists(layer) ? _s.nameOf(layer) : ''),
       onTap: () => _s.selected = id,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,

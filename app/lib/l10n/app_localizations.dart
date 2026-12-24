@@ -4926,6 +4926,120 @@ abstract class AppLocalizations {
   /// **'Hide {name}'**
   String opHide(String name);
 
+  /// No description provided for @importModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Import a 3D file…'**
+  String get importModel;
+
+  /// No description provided for @importReading.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading the file…'**
+  String get importReading;
+
+  /// No description provided for @importTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Import {name}'**
+  String importTitle(String name);
+
+  /// No description provided for @importAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Import'**
+  String get importAction;
+
+  /// No description provided for @importAllParts.
+  ///
+  /// In en, this message translates to:
+  /// **'All {n} parts'**
+  String importAllParts(int n);
+
+  /// No description provided for @importUnnamed.
+  ///
+  /// In en, this message translates to:
+  /// **'Part {n}'**
+  String importUnnamed(int n);
+
+  /// No description provided for @importUnnamedPart.
+  ///
+  /// In en, this message translates to:
+  /// **'Part'**
+  String get importUnnamedPart;
+
+  /// No description provided for @importDamaged.
+  ///
+  /// In en, this message translates to:
+  /// **'Damaged in the file: it can’t be imported'**
+  String get importDamaged;
+
+  /// No description provided for @importCentre.
+  ///
+  /// In en, this message translates to:
+  /// **'Put it over the origin'**
+  String get importCentre;
+
+  /// No description provided for @importCentreNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Standing on the ground. Otherwise it goes where the file has it.'**
+  String get importCentreNote;
+
+  /// No description provided for @importLoose.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 surface encloses nothing and is left out.} other{{n} surfaces enclose nothing and are left out.}}'**
+  String importLoose(int n);
+
+  /// No description provided for @importMeshNote.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{A mesh of 1 triangle.} other{A mesh of {n} triangles.}} You can place, measure and export it, but not cut it or round its edges.'**
+  String importMeshNote(int n);
+
+  /// No description provided for @importMeshOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'It has gaps, so it has no volume. Most slicers can repair that.'**
+  String get importMeshOpen;
+
+  /// No description provided for @importUnit.
+  ///
+  /// In en, this message translates to:
+  /// **'Unit of the file'**
+  String get importUnit;
+
+  /// No description provided for @importUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is not a STEP, IGES, STL or OBJ file'**
+  String importUnknown(String name);
+
+  /// No description provided for @opImport.
+  ///
+  /// In en, this message translates to:
+  /// **'Import {name}'**
+  String opImport(String name);
+
+  /// No description provided for @importedFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'From {file}'**
+  String importedFrom(String file);
+
+  /// No description provided for @typeMesh.
+  ///
+  /// In en, this message translates to:
+  /// **'Mesh'**
+  String get typeMesh;
+
+  /// No description provided for @treeMeshes.
+  ///
+  /// In en, this message translates to:
+  /// **'Meshes'**
+  String get treeMeshes;
+
   /// No description provided for @exportStl.
   ///
   /// In en, this message translates to:

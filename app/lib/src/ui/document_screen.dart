@@ -21,6 +21,7 @@ import '../model/workspace.dart';
 import '../part/feature_ui.dart';
 import '../part/measure_ui.dart';
 import '../part/part_controller.dart';
+import '../part/import_ui.dart';
 import '../part/part_export_ui.dart';
 import '../part/part_tree.dart';
 import '../part/sketch_ui.dart';
@@ -414,6 +415,12 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     }
   }
 
+  Future<void> _importModel() async {
+    final before = s.document.revision;
+    await importModel(context, ws, s);
+    if (mounted && !s.document.isDisposed && s.document.revision != before) _viewport.fitAll();
+  }
+
   Future<void> _exportCopy() async {
     try {
       await ws.exportCopy(s, AppLocalizations.of(context).saving);
@@ -676,6 +683,9 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               } else {
                                 unawaited(exportSheetsPdf(context, ws, s));
                               }
+                            case 'importModel':
+                              _part.editor.done();
+                              unawaited(_importModel());
                             case 'exportStl':
                               _part.editor.done();
                               unawaited(exportStl(context, ws, s));
@@ -707,6 +717,12 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                         itemBuilder: (context) => [
                           PopupMenuItem(value: 'new', child: Text(l.newDocument)),
                           PopupMenuItem(value: 'open', child: Text(mobileStorage ? l.importDocument : l.openDocument)),
+                          if (!s.mode.is2d)
+                            PopupMenuItem(
+                              key: const Key('menu-import-model'),
+                              value: 'importModel',
+                              child: Text(l.importModel),
+                            ),
                           PopupMenuItem(value: 'saveAs', child: Text(l.saveAs)),
                           if (mobileStorage) PopupMenuItem(value: 'export', child: Text(l.exportCopy)),
                           PopupMenuItem(
@@ -719,7 +735,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             value: 'exportDwg',
                             child: Text(l.exportDwg),
                           ),
-                          if (s.mode == WorkMode.part && s.bodies.isNotEmpty) ...[
+                          if (s.mode == WorkMode.part && (s.bodies.isNotEmpty || s.meshes.isNotEmpty)) ...[
                             PopupMenuItem(
                               key: const Key('menu-export-stl'),
                               value: 'exportStl',
@@ -1190,7 +1206,7 @@ class _PartPane extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (session.bodies.isNotEmpty) ...[
+              if (session.bodies.isNotEmpty || session.meshes.isNotEmpty) ...[
                 ListenableBuilder(
                   listenable: part,
                   builder: (context, _) => IconButton(

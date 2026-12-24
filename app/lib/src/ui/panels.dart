@@ -114,7 +114,7 @@ class PropertiesPanel extends StatelessWidget {
             ),
     );
     final type = doc.entityType(id);
-    if (type != 'body') {
+    if (type != 'body' && type != 'mesh') {
       return ListView(
         key: const Key('propertiesPanel'),
         padding: const EdgeInsets.all(16),
@@ -130,7 +130,7 @@ class PropertiesPanel extends StatelessWidget {
       key: const Key('propertiesPanel'),
       padding: const EdgeInsets.all(16),
       children: [
-        Text(l.typeBody, style: Theme.of(context).textTheme.labelMedium),
+        Text(type == 'mesh' ? l.typeMesh : l.typeBody, style: Theme.of(context).textTheme.labelMedium),
         const SizedBox(height: 8),
         ValueField(
           key: Key('prop-name-$id'),
@@ -160,6 +160,7 @@ class PropertiesPanel extends StatelessWidget {
             if (c != null && c != own && context.mounted) _guard(context, () => s.setColour(l.opColour, id, c));
           },
         ),
+        if (type == 'mesh') fields(id),
         for (final step in stepsOf(doc, id)) fields(step),
       ],
     );

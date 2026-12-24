@@ -2690,6 +2690,91 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get importModel => 'Import a 3D file…';
+
+  @override
+  String get importReading => 'Reading the file…';
+
+  @override
+  String importTitle(String name) {
+    return 'Import $name';
+  }
+
+  @override
+  String get importAction => 'Import';
+
+  @override
+  String importAllParts(int n) {
+    return 'All $n parts';
+  }
+
+  @override
+  String importUnnamed(int n) {
+    return 'Part $n';
+  }
+
+  @override
+  String get importUnnamedPart => 'Part';
+
+  @override
+  String get importDamaged => 'Damaged in the file: it can’t be imported';
+
+  @override
+  String get importCentre => 'Put it over the origin';
+
+  @override
+  String get importCentreNote => 'Standing on the ground. Otherwise it goes where the file has it.';
+
+  @override
+  String importLoose(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n surfaces enclose nothing and are left out.',
+      one: '1 surface encloses nothing and is left out.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importMeshNote(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'A mesh of $n triangles.',
+      one: 'A mesh of 1 triangle.',
+    );
+    return '$_temp0 You can place, measure and export it, but not cut it or round its edges.';
+  }
+
+  @override
+  String get importMeshOpen => 'It has gaps, so it has no volume. Most slicers can repair that.';
+
+  @override
+  String get importUnit => 'Unit of the file';
+
+  @override
+  String importUnknown(String name) {
+    return '$name is not a STEP, IGES, STL or OBJ file';
+  }
+
+  @override
+  String opImport(String name) {
+    return 'Import $name';
+  }
+
+  @override
+  String importedFrom(String file) {
+    return 'From $file';
+  }
+
+  @override
+  String get typeMesh => 'Mesh';
+
+  @override
+  String get treeMeshes => 'Meshes';
+
+  @override
   String get exportStl => 'Export as STL…';
 
   @override

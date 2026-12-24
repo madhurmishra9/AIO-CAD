@@ -26,6 +26,7 @@ String stepLabel(AppLocalizations l, String type) => switch (type) {
   'pattern' => l.typePattern,
   'mirror' => l.toolMirror,
   'imported' => l.typeImported,
+  'mesh' => l.typeMesh,
   _ => type,
 };
 
@@ -201,7 +202,11 @@ class StepFields extends StatelessWidget {
           ],
           'mirror' => [num(step, 'offset', l.propPlaneOffset)],
           'draft' => [num(step, 'angle', l.propAngle, ExprExpect.angle), toggle('reverse', l.propReverse)],
-          'imported' => [
+          'imported' || 'mesh' => [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(l.importedFrom(doc.getString(step, 'file')), key: Key('importedFrom-$step')),
+            ),
             for (final (prop, label) in placeFields(l))
               num(
                 step,

@@ -8,6 +8,7 @@
 //   xvfb-run -a flutter test integration_test/sheet_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
 import 'dart:io';
 
+import 'package:aio_cad/l10n/app_localizations.dart';
 import 'package:aio_cad/src/draft/draft_controller.dart';
 import 'package:aio_cad/src/draft/draft_view.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
@@ -273,7 +274,7 @@ void main() {
     final areas = {for (final v in doc.list('view')) v: doc.viewArea(v)};
     final texts = {for (final d in doc.list('dimension')) d: doc.dimensionText(d).text};
     await f.app.workspace.close(s);
-    await f.app.workspace.openPath(path, 'Opening');
+    await f.app.workspace.openPath(path, lookupAppLocalizations(const Locale('en')));
     await f.waitFor(() => !f.doc.partBusy && f.doc.partState.bodies.isNotEmpty, 'the part from the file');
     await f.waitFor(() => find.byType(SnackBar).evaluate().isEmpty, 'the message to go'); // it covers the sheets on phones
     if (f.phone) await f.tap('sheetList');

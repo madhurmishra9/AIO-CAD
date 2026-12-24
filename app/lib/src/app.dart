@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import 'model/workspace.dart';
+import 'part/import_ui.dart';
 import 'services/app_services.dart';
 import 'ui/dialogs.dart';
 import 'ui/document_screen.dart';
@@ -44,6 +45,7 @@ class AiocadAppState extends State<AiocadApp> {
   void initState() {
     super.initState();
     workspace.presentJob = <T>(job, label) => presentJob(_navigator, job, label);
+    workspace.chooseModel = (file, name, units) => chooseModel(_navigator, file, name, units);
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) {
         // The OS may kill a backgrounded app without warning: save recovery copies now.
@@ -63,7 +65,7 @@ class AiocadAppState extends State<AiocadApp> {
     workspace.rollbackLabel = l.opRollback;
     for (final path in widget.initialPaths) {
       try {
-        await workspace.openPath(path, l.opening);
+        await workspace.openPath(path, l);
       } on Object catch (e) {
         _messenger.currentState?.showSnackBar(SnackBar(content: Text('$path: $e')));
       }
@@ -71,7 +73,7 @@ class AiocadAppState extends State<AiocadApp> {
     // "Open with" on Android, document types on iOS and macOS.
     await OpenedFiles.listen((f) async {
       try {
-        await workspace.openFromOs(f, l.opening);
+        await workspace.openFromOs(f, l);
       } on Object catch (e) {
         final reason = e is FileSystemException ? e.message : '$e';
         _messenger.currentState?.showSnackBar(SnackBar(content: Text('${f.name}: $reason')));

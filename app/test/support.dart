@@ -30,6 +30,12 @@ class FakeFileDialogs implements FileDialogs {
   @override
   Future<PickedDocument?> pickDocument() async => nextPick;
 
+  /// The 3D file picked next (null: cancelled).
+  PickedDocument? nextModel;
+
+  @override
+  Future<PickedDocument?> pickModel() async => nextModel;
+
   /// The picture picked next (null: cancelled).
   PickedDocument? nextPicture;
 
