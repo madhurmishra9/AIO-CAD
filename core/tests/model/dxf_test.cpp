@@ -13,6 +13,7 @@
 
 #include "document/document.h"
 #include "document/schema.h"
+#include "draw2d/dimension.h"
 #include "draw2d/drawing.h"
 #include "draw2d/fill.h"
 #include "draw2d/patterns.h"
@@ -646,4 +647,100 @@ TEST(Dxf, ConstraintsStayBehindAndAreReported) {
     EXPECT_EQ(back.document->list(type).size(), d->list(type).size()) << type;
   }
   EXPECT_TRUE(back.document->list("constraint").empty());
+}
+
+TEST(Dxf, DimensionStyles) {
+  Document d;
+  d.begin("drawing");
+  d.set(kDocumentEntity, "units", std::string("m"));
+  d.set(kDocumentEntity, "dim_suffix", std::string(" m"));
+  const EntityId style = d.create("dim_style", "Architect");
+  const EntityId clash = d.create("dim_style", "standard");
+  for (const auto& [k, v] : std::map<std::string, Value>{{"dim_text_height", 180.0}, {"dim_arrow_size", 120.0},
+                                                         {"dim_tip", std::string("tick")}, {"dim_precision", int64_t{1}},
+                                                         {"dim_rounding", 50.0}, {"dim_factor", 2.0}, {"dim_suffix", std::string(" ca.")}}) {
+    d.set(style, k, v);
+  }
+  d.set(clash, "dim_tip", std::string("tick"));
+  d.set(clash, "dim_arrow_size", 9.0);
+  for (EntityId s : {EntityId{0}, style, clash}) {
+    const EntityId dim = d.create("dimension");
+    d.set(dim, "points", Points{{0, 0, 0}, {4030, 0, 0}, {2000, 500, 0}});
+    d.set(dim, "style", Ref{s});
+  }
+  d.commit();
+  const auto check = [&](const Document& b, bool dwg) {
+    const auto styles = ofType(b, "dim_style");
+    std::map<std::string, Entity> byName;
+    for (const Entity& s : styles) byName[s.name] = s;
+    ASSERT_EQ(byName.count("Architect"), 1u);
+    ASSERT_EQ(byName.count("Style standard"), 1u);
+    const Entity made = *d.get(style);
+    for (const auto& [k, v] : made.props) {
+      const Value& now = byName.at("Architect").props.at(k);
+      if (const double* x = std::get_if<double>(&v)) {
+        EXPECT_NEAR(std::get<double>(now), *x, 1e-6) << k;
+      } else {
+        EXPECT_TRUE(now == v) << k << (std::holds_alternative<std::string>(now) ? ": " + std::get<std::string>(now) : "");
+      }
+    }
+    const auto dims = ofType(b, "dimension");
+    ASSERT_EQ(dims.size(), 3u);
+    EXPECT_NEAR(std::get<Points>(dims[0].props.at("points"))[1].x, 4030, 1e-6);  // DWG was once read as mm
+    EXPECT_EQ(std::get<std::string>(b.get(kDocumentEntity)->props.at("units")), "m");
+    EXPECT_EQ(std::get<Ref>(dims[0].props.at("style")), Ref{});
+    EXPECT_EQ(std::get<Ref>(dims[1].props.at("style")).id, byName.at("Architect").id);
+    EXPECT_EQ(std::get<Ref>(dims[2].props.at("style")).id, byName.at("Style standard").id);
+    const Entity settings = *b.get(kDocumentEntity);
+    if (!dwg) EXPECT_EQ(std::get<std::string>(settings.props.at("dim_suffix")), " m");
+    const draw2d::DimStyle usual = draw2d::DimStyle::of(&settings);
+    const auto says = [&](const Entity& e) {
+      return draw2d::dimensionText(e, draw2d::dimStyleOf(e, usual, [&](EntityId id) {
+        for (const Entity& s : styles) {
+          if (s.id == id) return &s;
+        }
+        return static_cast<const Entity*>(nullptr);
+      }));
+    };
+    EXPECT_EQ(says(dims[1]), "8.1 ca.");
+    if (!dwg) EXPECT_EQ(says(dims[0]), "4.03 m");
+  };
+  for (const char* version : {"AC1015", "AC1027", "AC1032"}) {
+    SCOPED_TRACE(version);
+    io::exportDxf(d, tmpPath("styles.dxf"), version);
+    check(*io::importDxfFile(tmpPath("styles.dxf")).document, false);
+    io::exportDwg(d, tmpPath("styles.dwg"), version);
+    check(*io::importDwgFile(tmpPath("styles.dwg")).document, true);
+  }
+}
+
+TEST(Dxf, Groups) {
+  Document d;
+  d.begin("drawing");
+  std::vector<EntityId> ids;
+  for (int i = 0; i < 6; ++i) {
+    ids.push_back(d.create(i % 2 ? "circle" : "text"));
+    if (i % 2) d.set(ids.back(), "radius", 10.0 + i);
+  }
+  const EntityId named = d.create("group", "Table and chairs"), plain = d.create("group", "Two");
+  d.set(named, "members", Refs{ids[0], ids[1], ids[2]});
+  d.set(plain, "members", Refs{ids[4], ids[5]});
+  d.commit();
+  for (const char* version : {"AC1015", "AC1027", "AC1032"}) {
+    SCOPED_TRACE(version);
+    const auto rep = io::exportDxf(d, tmpPath("groups.dxf"), version);
+    EXPECT_TRUE(rep.leftOut.empty());
+    const auto b = io::importDxfFile(tmpPath("groups.dxf"));
+    const auto groups = ofType(*b.document, "group");
+    ASSERT_EQ(groups.size(), 2u);
+    for (const Entity& r : ofType(*b.document, "dxf_raw")) EXPECT_NE(std::get<std::string>(r.props.at("record")), "GROUP");
+    for (const Entity& g : groups) {
+      const Refs m = std::get<Refs>(g.props.at("members"));
+      EXPECT_EQ(m.size(), g.name == "Two" ? 2u : 3u) << g.name;
+      EXPECT_EQ(b.document->get(m[0])->type, "text");
+      EXPECT_EQ(std::get<double>(b.document->get(m[1])->props.at("radius")), g.name == "Two" ? 15 : 11);
+    }
+  }
+  EXPECT_EQ(io::exportDwg(d, tmpPath("groups.dwg"), "AC1027").leftOut.at("group"), 2u);
+  EXPECT_TRUE(ofType(*io::importDwgFile(tmpPath("groups.dwg")).document, "group").empty());
 }

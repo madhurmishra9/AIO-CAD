@@ -73,7 +73,7 @@ struct ac_drag {
       if (drag) {
         try {
           Changed next = drag->move(to);
-          std::vector<double> lines = outlineOf(next, style, tolerance);
+          std::vector<double> lines = outlineOf(*document, next, style, tolerance);
           std::lock_guard lock(mutex);
           changed = std::move(next);
           outline = std::move(lines);
@@ -87,12 +87,14 @@ struct ac_drag {
     }
   }
 
-  static std::vector<double> outlineOf(const Changed& changed, const aiocad::draw2d::DimStyle& style, double tolerance) {
+  static std::vector<double> outlineOf(const doc::Document& d, const Changed& changed, const aiocad::draw2d::DimStyle& style, double tolerance) {
     std::vector<double> out;
     const auto end = [&] { out.insert(out.end(), 2, std::numeric_limits<double>::quiet_NaN()); };
     for (const auto& [_, e] : changed) {
       if (e.type == "dimension") {
-        for (const auto& s : aiocad::draw2d::dimensionStrokes(e, style, tolerance)) {
+        const auto own = d.get(std::get<doc::Ref>(e.props.at("style")).id);
+        const auto look = aiocad::draw2d::dimStyleOf(e, style, [&](doc::EntityId) { return own ? &*own : nullptr; });
+        for (const auto& s : aiocad::draw2d::dimensionStrokes(e, look, tolerance)) {
           for (const auto& p : s) out.insert(out.end(), {p.x, p.y});
           end();
         }

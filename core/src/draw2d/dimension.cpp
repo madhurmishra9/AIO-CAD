@@ -69,10 +69,32 @@ class Builder {
 
   void line(Vec2 a, Vec2 b) { out_.push_back({a, b}); }
 
-  // A closed filled arrowhead with its tip at `tip`, pointing along `dir`.
+  // What marks the end of a dimension line at `tip`, pointing along `dir`: a closed filled
+  // arrowhead, a slanted stroke, a dot or nothing.
   void arrow(Vec2 tip, Vec2 dir) {
     dir = geom2d::unit(dir);
-    if (dir == Vec2{} || !(s_.arrow > 0)) return;
+    if (dir == Vec2{} || !(s_.arrow > 0) || s_.tip == "none") return;
+    if (s_.tip == "tick") {
+      // Rising to the right as one reads along the line, a little bold.
+      const Vec2 along = geom2d::polar(readable(geom2d::angleOf(dir)) + kPi / 4), across = geom2d::perp(along);
+      const double half = s_.arrow / 2, thick = s_.arrow / 12;
+      const int k = std::clamp(static_cast<int>(std::ceil(thick / (4 * tol_))), 1, 12);
+      for (int i = 0; i <= k; ++i) {
+        const Vec2 on = tip + across * (thick * (double(i) / k - 0.5));
+        out_.push_back({on - along * half, on + along * half});
+      }
+      return;
+    }
+    if (s_.tip == "dot") {
+      const double r = s_.arrow / 5;
+      arc(tip, r, 0, 2 * kPi);
+      const int k = std::clamp(static_cast<int>(std::ceil(2 * r / (4 * tol_))), 1, 48);
+      for (int i = 1; i < k; ++i) {
+        const double y = r * (2.0 * i / k - 1), x = std::sqrt(std::max(0.0, r * r - y * y));
+        out_.push_back({tip + Vec2{-x, y}, tip + Vec2{x, y}});
+      }
+      return;
+    }
     const Vec2 n = geom2d::perp(dir) * (s_.arrow / 6);
     const Vec2 base = tip - dir * s_.arrow;
     out_.push_back({tip, base + n, base - n, tip});
@@ -114,7 +136,7 @@ class Builder {
     e.props["multiline"] = false;
     e.props["halign"] = std::string("center");
     e.props["valign"] = std::string(below ? "top" : "bottom");
-    e.props["font"] = std::string("standard");
+    e.props["font"] = s_.font;
     e.props["width"] = 0.0;
     const Vec2 off = up * (below ? -s_.textGap : s_.textGap);
     e.props["position"] = doc::Point{on.x + off.x, on.y + off.y};
@@ -134,7 +156,7 @@ class Builder {
     e.type = "text";
     e.props = {{"height", s_.textHeight}, {"rotation", a / doc::kDegToRad}, {"text", t}, {"multiline", false},
                {"halign", std::string(left ? "left" : "right")}, {"valign", std::string("middle")},
-               {"font", std::string("standard")}, {"width", 0.0}};
+               {"font", s_.font}, {"width", 0.0}};
     const Vec2 on = end + geom2d::unit(dir) * s_.textGap;
     e.props["position"] = doc::Point{on.x, on.y};
     if (texts_) {
@@ -145,7 +167,7 @@ class Builder {
   }
 
   double widthOf(const std::string& t) const {
-    return StrokeFont::named("standard").lineWidth(utf32(t)) * s_.textHeight / StrokeFont::kCapHeight;
+    return StrokeFont::named(s_.font).lineWidth(utf32(t)) * s_.textHeight / StrokeFont::kCapHeight;
   }
 
   std::vector<Stroke> take() { return std::move(out_); }
@@ -159,15 +181,19 @@ class Builder {
 
 }  // namespace
 
-DimStyle DimStyle::of(const doc::Entity* d) {
+DimStyle DimStyle::of(const doc::Entity* document, const doc::Entity* style) {
   DimStyle s;
+  const doc::Entity* d = style ? style : document;
   s.textHeight = numOr(d, "dim_text_height", s.textHeight);
   s.arrow = numOr(d, "dim_arrow_size", s.arrow);
   s.extOffset = numOr(d, "dim_ext_offset", s.extOffset);
   s.extBeyond = numOr(d, "dim_ext_beyond", s.extBeyond);
   s.textGap = numOr(d, "dim_text_gap", s.textGap);
   s.precision = static_cast<int>(numOr(d, "dim_precision", s.precision));
-  if (d) s.units = strOr(*d, "units", "mm");
+  s.rounding = numOr(d, "dim_rounding", s.rounding);
+  s.factor = numOr(d, "dim_factor", s.factor);
+  if (d) s.tip = strOr(*d, "dim_tip", "arrow"), s.suffix = strOr(*d, "dim_suffix", ""), s.font = strOr(*d, "dim_font", "standard");
+  if (document) s.units = strOr(*document, "units", "mm");
   return s;
 }
 
@@ -200,8 +226,15 @@ double dimTextOffset(double row, bool above, double height) {
 
 std::string dimensionText(const doc::Entity& e, const DimStyle& s) {
   const std::string kind = strOr(e, "kind", "aligned");
-  const double v = dimensionValue(e);
-  std::string measured = kind == "angular" ? formatAngle(v, s.precision) : formatLength(v, s.units, s.precision);
+  double v = dimensionValue(e);
+  std::string measured;
+  if (kind == "angular") {
+    measured = formatAngle(v, s.precision);
+  } else {
+    v *= s.factor;
+    if (s.rounding > 0) v = std::round(v / s.rounding) * s.rounding;
+    measured = formatLength(v, s.units, s.precision) + s.suffix;
+  }
   if (kind == "radial") measured = "R" + measured;
   if (kind == "diameter") measured = "\u00D8" + measured;
   const std::string over = strOr(e, "text", "");

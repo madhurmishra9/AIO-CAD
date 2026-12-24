@@ -197,6 +197,7 @@ class Document {
   void followGeometry(Pending& p) const;         // attached dimensions
   // What was on a sheet or view that is gone goes too, and views follow the ones they belong to.
   void followSheets(Pending& p) const;
+  void followGroups(Pending& p) const;
   void index(const Entity& e, bool add);         // keeps holders_ and constraints_
   void applyLocked(const std::vector<Change>& changes, bool forward);
   void notify(uint64_t revision, const std::vector<EntityId>& changed);

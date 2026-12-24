@@ -133,6 +133,10 @@ EntityId link(doc::Document& d, EntityId block, const std::string& name, const s
     return id;
   };
   const auto putDimension = [&](const Entity& e, EntityId on) {
+    const draw2d::DimStyle look = draw2d::dimStyleOf(e, dims, [&](EntityId id) {
+      const auto it = byId.find(id);
+      return it == byId.end() ? nullptr : it->second;
+    });
     std::vector<Entity> texts;
     const EntityId layer = layerOf(refOf(e, "layer"));
     const auto style = [&](EntityId id) {
@@ -141,7 +145,7 @@ EntityId link(doc::Document& d, EntityId block, const std::string& name, const s
       d.set(id, "colour", e.props.at("colour"));
       d.set(id, "lineweight", e.props.at("lineweight"));
     };
-    for (const auto& s : draw2d::dimensionStrokes(e, dims, std::max(dims.arrow / 20, 1e-3), &texts)) {
+    for (const auto& s : draw2d::dimensionStrokes(e, look, std::max(look.arrow / 20, 1e-3), &texts)) {
       if (s.size() < 2 || (s.size() == 2 && s[0].x == s[1].x && s[0].y == s[1].y)) continue;
       const EntityId id = d.create("polyline");
       doc::Points v;

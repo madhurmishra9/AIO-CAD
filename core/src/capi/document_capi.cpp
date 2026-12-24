@@ -277,7 +277,9 @@ int32_t ac_dimension_text(const ac_document* d, uint64_t id, char* buf, size_t c
       }
     }
     const std::optional<doc::Entity> settings = d->impl->get(doc::kDocumentEntity);
-    const aiocad::draw2d::DimStyle style = aiocad::draw2d::DimStyle::of(settings ? &*settings : nullptr);
+    const std::optional<doc::Entity> own = d->impl->get(std::get<doc::Ref>(e.props.at("style")).id);
+    const aiocad::draw2d::DimStyle style = aiocad::draw2d::dimStyleOf(
+        e, aiocad::draw2d::DimStyle::of(settings ? &*settings : nullptr), [&](uint64_t) { return own ? &*own : nullptr; });
     copyOut(aiocad::draw2d::dimensionText(e, style), buf, capacity, out_len);
     if (out_value) *out_value = aiocad::draw2d::dimensionValue(e);
   });

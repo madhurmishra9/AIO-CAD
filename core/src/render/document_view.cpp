@@ -332,6 +332,8 @@ struct DocumentView::State {
           furnish = furnish || type == "insert";
         } else if (type == "block" || (member && type != "level")) {
           redrawAll = true;  // inserts show it (M2: all redrawn; blocks are rarely edited)
+        } else if (type == "dim_style" || type == "font") {
+          redrawAll = true;
         } else if (type == "document") {
           redrawAll = redrawAll || !old || !now || !(old->props == now->props);
         } else if (type == "level") {

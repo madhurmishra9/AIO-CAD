@@ -320,7 +320,8 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
     }
     return;
   } else if (e.type == "dimension") {
-    strokes = dimensionStrokes(e, opt.dims ? *opt.dims : DimStyle::of(scene.find(doc::kDocumentEntity)), tol);
+    const DimStyle usual = opt.dims ? *opt.dims : DimStyle::of(scene.find(doc::kDocumentEntity));
+    strokes = dimensionStrokes(e, dimStyleOf(e, usual, [&](EntityId id) { return scene.find(id); }), tol);
   } else if (e.type == "field") {
     strokes = fieldStrokes(e, fields, opt.texts, tol);
   } else if (e.type == "table") {

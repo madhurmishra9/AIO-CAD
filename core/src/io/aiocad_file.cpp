@@ -169,8 +169,11 @@ void upgrade6to7(json& d) {
 // 7 → 8 (M7, ADR-024): bodies have a material, views may show an assembly.
 void upgrade7to8(json& d) { addDefaults(d, {"body", "view", "leader", "table"}); }
 
+// 8 → 9 (M8, ADR-025): dimension styles, fonts in leaders and tables.
+void upgrade8to9(json& d) { addDefaults(d, {"document", "dimension", "leader", "table"}); }
+
 constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5, upgrade5to6,
-                                  upgrade6to7, upgrade7to8};
+                                  upgrade6to7, upgrade7to8, upgrade8to9};
 static_assert(std::size(kUpgrades) == kSchemaVersion - 1);
 
 json encodeValue(const doc::Value& v) {
@@ -427,7 +430,7 @@ void readMedia(ZipReader& zip, doc::Document& d, const LoadLimits& limits) {
   each({"image"}, media::kMaxPictureBytes, limits.maxPictureBytes, [&](const std::string& id, std::string bytes) {
     if (auto p = media::readPicture({bytes.begin(), bytes.end()}); p->id == id) d.addPicture(std::move(p));
   });
-  each({"imported", "mesh"}, media::kMaxFileBytes, limits.maxImportedBytes, [&](const std::string& id, std::string bytes) {
+  each({"imported", "mesh", "font"}, media::kMaxFileBytes, limits.maxImportedBytes, [&](const std::string& id, std::string bytes) {
     if (auto f = media::keepFile(std::move(bytes)); f->id == id) d.addFile(std::move(f));
   });
 }

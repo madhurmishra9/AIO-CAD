@@ -335,8 +335,25 @@ PropSpec ratio() {
   return r;
 }
 
+// How dimensions look: the document has these for those without a style, and so has each style.
+std::vector<PropSpec> dimensionLook() {
+  return {string("dim_tip", "arrow", {"arrow", "tick", "dot", "none"}),
+          nonNegativeLength("dim_rounding", 0),   // to multiples of this, in mm; 0: only to its decimals
+          number("dim_factor", 1, 1e-6, 1e6),     // what lengths are multiplied by before they are written
+          string("dim_suffix", "", {}, 64), string("dim_font", "standard", {}, 64)};
+}
+
+void checkFont(const Entity& e) {
+  const std::string& m = std::get<std::string>(e.props.at("media"));
+  if (m.empty()) return;  // none yet: its texts look as without it
+  if (m.size() != 64 || m.find_first_not_of("0123456789abcdef") != std::string::npos) bad("its file has no valid name");
+}
+
 std::vector<TypeSpec> makeTypes() {
   std::vector<TypeSpec> t;
+  const std::vector<PropSpec> dimensionSizes{length("dim_text_height", 2.5, true), length("dim_arrow_size", 2.5, true),
+                                             nonNegativeLength("dim_ext_offset", 0.625), nonNegativeLength("dim_ext_beyond", 1.25),
+                                             nonNegativeLength("dim_text_gap", 0.625), integer("dim_precision", 2, 0, 8)};
   t.push_back({"document",
                "Document",
                true,
@@ -346,12 +363,8 @@ std::vector<TypeSpec> makeTypes() {
                    // schema 2: drawing settings and the dimension style (one per document in M2)
                    length("grid", 10.0, true),
                    number("ltscale", 1.0, 1e-6, 1e6),
-                   length("dim_text_height", 2.5, true),
-                   length("dim_arrow_size", 2.5, true),
-                   nonNegativeLength("dim_ext_offset", 0.625),
-                   nonNegativeLength("dim_ext_beyond", 1.25),
-                   nonNegativeLength("dim_text_gap", 0.625),
-                   integer("dim_precision", 2, 0, 8),
+                   dimensionSizes[0], dimensionSizes[1], dimensionSizes[2], dimensionSizes[3], dimensionSizes[4],
+                   dimensionSizes[5],
                    // schema 3: Plan mode (ADR-019)
                    angle("north_angle", 90),  // the direction of north, from +X anticlockwise
                    length("wall_height", 3000, true),
@@ -363,6 +376,13 @@ std::vector<TypeSpec> makeTypes() {
                    // schema 7: the ground floor (ADR-023)
                    string("ground_name", "Ground floor", {}, 255), length("storey_height", 3150, true),
                }});
+  for (PropSpec& p : dimensionLook()) t.back().props.push_back(std::move(p));  // schema 9
+  // schema 9 (ADR-025): another look for dimensions. The entity name is the style's name.
+  std::vector<PropSpec> look = dimensionSizes;
+  for (PropSpec& p : dimensionLook()) look.push_back(std::move(p));
+  t.push_back({"dim_style", "Dimension style", false, std::move(look)});
+  // schema 9: a font file kept in the document. Texts name it by the entity's name.
+  t.push_back({"font", "Font", false, {string("media", "", {}, 64), string("file", "", {}, 255)}, checkFont});
   t.push_back({"layer",
                "Layer",
                false,
@@ -414,7 +434,8 @@ std::vector<TypeSpec> makeTypes() {
                         // schema 6 (ADR-022): the view it is on (its points are then in the
                         // view's coordinates), what it measures there, and whether that was deleted
                         ref("view", "view", true), shapes("shapes", {"edge", "vertex", "face"}, 2),
-                        boolean("lost", false)},
+                        boolean("lost", false),
+                        ref("style", "dim_style", true)},  // schema 9; 0: the document's own
                        checkDimension));
   t.push_back(drawable("insert", "Insert",
                        {ref("block", "block", false), point("position", {0, 0}), number("scale_x", 1, -1e6, 1e6),
@@ -717,7 +738,8 @@ std::vector<TypeSpec> makeTypes() {
                        {points("points", {{0, 0, 0}, {10, 10, 0}}), string("text", "", {}, 65536),
                         length("height", 2.5, true), string("tip", "arrow", {"arrow", "dot", "none"}),
                         string("note", "", {"", "hole"}),  // schema 8: its text says what the hole is
-                        ref("view", "view", true), shapes("shapes", {"edge", "vertex", "face"}, 1)},
+                        ref("view", "view", true), shapes("shapes", {"edge", "vertex", "face"}, 1),
+                        string("font", "standard", {}, 64)},  // schema 9
                        checkLeader));
   t.push_back(drawable("centre_mark", "Centre mark",
                        {string("kind", "mark", {"mark", "line"}),
@@ -733,7 +755,8 @@ std::vector<TypeSpec> makeTypes() {
                         std::move(columns), std::move(rows), std::move(cells),  // row by row
                         length("height", 2.5, true), boolean("header", true),
                         string("source", "", {"", "rooms", "bodies", "assembly"}),  // filled in from these, or by hand
-                        ref("of", "assembly", true)},  // schema 8: whose parts it lists
+                        ref("of", "assembly", true),  // schema 8: whose parts it lists
+                        string("font", "standard", {}, 64)},  // schema 9
                        checkTable));
   // A named value for expressions (ADR-018). The entity name is the variable name.
   t.push_back({"variable",
@@ -745,6 +768,12 @@ std::vector<TypeSpec> makeTypes() {
                    integer("length", 0, -6, 6),
                    integer("angle", 0, -6, 6),
                }});
+  // schema 9 (ADR-025): objects that are selected and moved as one. Each is in one group at most.
+  std::string groupable = "view";
+  for (const TypeSpec& s : t) {
+    if (s.drawable2d || s.plan) groupable += "|" + s.name;
+  }
+  t.push_back({"group", "Group", false, {refs("members", groupable, 100'000)}});
   return t;
 }
 

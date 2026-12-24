@@ -545,7 +545,8 @@ Placed placedOnSheet(const Scene& scene, const doc::Entity& sheet, const doc::En
   }
   if (given.type == "dimension") {
     // What it says is measured in true size.
-    std::string says = draw2d::dimensionText(out.entity, dimStyle(scene, sheet));
+    std::string says = draw2d::dimensionText(
+        out.entity, draw2d::dimStyleOf(given, dimStyle(scene, sheet), [&](EntityId id) { return scene.find(id); }));
     if (out.lost) says += " (?)";
     out.entity.props["text"] = std::move(says);
   }

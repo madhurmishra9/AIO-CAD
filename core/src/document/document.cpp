@@ -72,6 +72,12 @@ bool validUtf8(std::string_view s) {
   return true;
 }
 
+// Types whose names tell their entities apart, for DXF and for expressions and texts that name them.
+bool isNamed(const std::string& type) {
+  return type == "layer" || type == "block" || type == "variable" || type == "dim_style" || type == "font";
+}
+std::string noun(const std::string& type) { return type == "dim_style" ? "dimension style" : type; }
+
 std::string describe(const Entity& e) {
   if (e.name.empty()) return e.type + " #" + std::to_string(e.id);
   return e.type + " '" + e.name + "' (#" + std::to_string(e.id) + ")";
@@ -724,6 +730,42 @@ void Document::keepRules(Pending& p, const std::function<bool()>& cancelled) con
   }
 }
 
+// What is deleted leaves its group, and a group of one is none. Dimensions go back to the document's look when
+// their style goes.
+void Document::followGroups(Pending& p) const {
+  std::set<EntityId> gone;
+  for (const auto& [id, e] : p.touched) {
+    if (!e && entities_.count(id)) gone.insert(id);
+  }
+  if (gone.empty()) return;
+  std::vector<Entity> changed;
+  const auto look = [&](const Entity& e) {
+    if (e.type == "group") {
+      const Refs& m = std::get<Refs>(e.props.at("members"));
+      if (std::none_of(m.begin(), m.end(), [&](EntityId id) { return gone.count(id) > 0; })) return;
+      changed.push_back(e);
+      std::erase_if(std::get<Refs>(changed.back().props.at("members")), [&](EntityId id) { return gone.count(id) > 0; });
+    } else if (e.type == "dimension" && gone.count(std::get<Ref>(e.props.at("style")).id)) {
+      changed.push_back(e);
+      changed.back().props["style"] = Ref{};
+    }
+  };
+  for (const auto& [id, e] : entities_) {
+    if (!p.touched.count(id)) look(e);
+  }
+  for (const auto& [id, e] : p.touched) {
+    if (e) look(*e);
+  }
+  for (Entity& e : changed) {
+    const EntityId id = e.id;
+    if (e.type == "group" && std::get<Refs>(e.props.at("members")).size() < 2) {
+      p.touched[id].reset();
+    } else {
+      p.touched[id] = std::move(e);
+    }
+  }
+}
+
 void Document::followSheets(Pending& p) const {
   std::set<EntityId> gone;
   bool views = false;
@@ -1077,7 +1119,7 @@ void Document::validate(const Pending& p) const {
     }
     const Entity& e = *pe;
     if (e.id != id) invalid("entity id mismatch for #" + std::to_string(id));
-    if (e.type == "layer" || e.type == "block" || e.type == "variable") layersTouched = true;
+    if (isNamed(e.type)) layersTouched = true;
     validateEntity(e, find);
   }
 
@@ -1115,15 +1157,15 @@ void Document::validate(const Pending& p) const {
   if (rules > kMaxConstraints) invalid("a document can hold at most " + std::to_string(kMaxConstraints) + " constraints");
 
   if (layersTouched) {
-    // Layer, block and variable names are unique and non-empty (DXF requires it for layers and
+    // Layer, block, variable, style and font names are unique and non-empty (DXF requires it for layers and
     // blocks; expressions need it for variables); at least one layer remains.
     std::set<std::pair<std::string, std::string>> names;
     size_t layers = 0;
     auto checkLayer = [&](const Entity& e) {
-      if (e.type != "layer" && e.type != "block" && e.type != "variable") return;
+      if (!isNamed(e.type)) return;
       if (e.type == "layer") ++layers;
-      if (e.name.empty()) invalid(e.type + " names can't be empty");
-      if (!names.insert({e.type, e.name}).second) invalid("there is already a " + e.type + " named '" + e.name + "'");
+      if (e.name.empty()) invalid("a " + noun(e.type) + " needs a name");
+      if (!names.insert({e.type, e.name}).second) invalid("there is already a " + noun(e.type) + " named '" + e.name + "'");
     };
     for (const auto& [id, e] : entities_) {
       if (!p.touched.count(id)) checkLayer(e);
@@ -1226,6 +1268,7 @@ void Document::commit(const std::function<bool()>& cancelled) {
     resolveExpressions(p);
     dropLostAnchors(p);
     followSheets(p);
+    followGroups(p);
     const bool attached = !holders_.empty() || std::any_of(p.touched.begin(), p.touched.end(), [](const auto& t) {
       const Anchors* as = t.second ? anchorsOf(*t.second) : nullptr;
       return as && !as->empty();

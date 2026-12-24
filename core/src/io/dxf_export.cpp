@@ -147,8 +147,25 @@ class Writer final : public DRW_Interface {
     s_ = 1.0 / dxf::mmPerUnit(insunits_);
     style_ = draw2d::DimStyle::of(&de);
     paperUnit_ = units_ == "in" || units_ == "ft-in" ? 1 / 25.4 : 1;
+    std::set<std::string> taken{"STANDARD"};
+    for (const auto& [id, e] : ents_) {
+      if (e.type != "dim_style") continue;
+      const auto capitals = [](std::string n) {
+        for (char& c : n) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return n;
+      };
+      std::string name = e.name;
+      for (int i = 2; !taken.insert(capitals(name)).second || capitals(name).starts_with("SHEET "); ++i) {
+        name = "Style " + e.name + (i > 2 ? " " + std::to_string(i) : "");
+      }
+      dimStyles_.emplace(id, name);
+    }
     for (const auto& [id, e] : ents_) {
       if (e.type == "layer") layers_.push_back(id);
+      if (e.type == "group") {
+        ownGroups_.push_back(id);
+        for (EntityId m : std::get<doc::Refs>(e.props.at("members"))) memberOf_[m].push_back(id);
+      }
       if (e.type == "block") {
         if (dxf::iequals(e.name, "*Paper_Space") && !paperBlock_) {
           paperBlock_ = id;  // the active layout: written in ENTITIES with group 67 set
@@ -415,12 +432,15 @@ class Writer final : public DRW_Interface {
       const double drawing = num(w.ents_.at(doc::kDocumentEntity), "ltscale", 1);
       w.blockScale_ = w.paperUnit_ / s_;
       w.lineTypeScale_ = drawing > 0 ? sheet::kPatternScale / drawing * w.blockScale_ : 1;
+      w.modelScale_ = s_;
+      w.onPaper_ = true;
       w.s_ = w.paperUnit_;
       w.style_ = d.dims;
       w.dimStyle_ = dimStyleName(d);
     }
     ~OnPaper() {
       w_.s_ = s_;
+      w_.onPaper_ = false;
       w_.style_ = style_;
       w_.dimStyle_ = "Standard";
       w_.lineTypeScale_ = w_.blockScale_ = 1;
@@ -446,6 +466,10 @@ class Writer final : public DRW_Interface {
     h.addDouble("$DIMEXE", style_.extBeyond * s_, 40);
     h.addDouble("$DIMGAP", style_.textGap * s_, 40);
     h.addInt("$DIMDEC", style_.precision, 70);
+    if (style_.tip == "tick") h.addDouble("$DIMTSZ", style_.arrow * s_ / kTickSize, 40);
+    if (style_.rounding > 0) h.addDouble("$DIMRND", style_.rounding * s_, 40);
+    if (style_.factor != 1) h.addDouble("$DIMLFAC", style_.factor, 40);
+    if (!style_.suffix.empty()) h.addStr("$DIMPOST", "<>" + style_.suffix, 1);
     // Line types look on paper as they do on the sheet, where the units allow it.
     if (!sheets_.empty() && !r12_) h.addInt("$PSLTSCALE", s_ == paperUnit_ ? 1 : 0, 70);
     const EntityId cl = refOf(ents_.at(doc::kDocumentEntity), "current_layer");
@@ -600,29 +624,67 @@ class Writer final : public DRW_Interface {
   void writeVports() override {}
   void writeDimstyles() override {
     if constexpr (!kDwg) {
-      if (r12_ || sheets_.empty()) return;
+      if (sheets_.empty() && dimStyles_.empty()) return;
       std::set<std::string> written;
       const auto write = [&](const std::string& name) {
         if (!written.insert(name).second) return;
-        DRW_Dimstyle d;
-        d.name = name;
-        d.dimtxt = style_.textHeight * s_;
-        d.dimasz = style_.arrow * s_;
-        d.dimexo = style_.extOffset * s_;
-        d.dimexe = style_.extBeyond * s_;
-        d.dimgap = style_.textGap * s_;
-        d.dimdec = style_.precision;
-        d.dimtad = 1;
-        d.dimtih = d.dimtoh = 0;
-        d.dimzin = 8;
+        DRW_Dimstyle d = styleRecord(name, style_);
         w->writeDimstyle(&d);
       };
       write("Standard");
+      for (const auto& [id, name] : dimStyles_) {
+        DRW_Dimstyle d = styleRecord(name, draw2d::DimStyle::of(nullptr, &ents_.at(id)));
+        w->writeDimstyle(&d);
+        if (!sheets_.empty() && s_ != paperUnit_) {
+          OnPaper on(*this, *sheets_.front().drawing);
+          d = styleRecord(name + kOnPaper, draw2d::DimStyle::of(nullptr, &ents_.at(id)));
+          w->writeDimstyle(&d);
+        }
+      }
       for (const Sheet& s : sheets_) {
         OnPaper on(*this, *s.drawing);
         write(dimStyle_);
       }
+    } else {
+      DRW_Dimstyle standard = styleRecord("Standard", style_);
+      w->addDimstyle(&standard);
+      for (const auto& [id, name] : dimStyles_) {
+        DRW_Dimstyle d = styleRecord(name, draw2d::DimStyle::of(nullptr, &ents_.at(id)));
+        if (w->addDimstyle(&d)) styleHandles_[name] = d.handle;
+      }
     }
+  }
+  static constexpr const char* kOnPaper = " (paper)";  // a style's sizes in the units of the paper
+  static constexpr double kTickSize = 2.8284271247461903;  // a slanted stroke's length, for its size in DXF
+  DRW_Dimstyle styleRecord(const std::string& name, const draw2d::DimStyle& s) const {
+    DRW_Dimstyle d;
+    d.name = name;
+    d.dimtxt = s.textHeight * s_;
+    d.dimasz = s.arrow * s_;
+    d.dimexo = s.extOffset * s_;
+    d.dimexe = s.extBeyond * s_;
+    d.dimgap = s.textGap * s_;
+    d.dimdec = s.precision;
+    d.dimrnd = s.rounding * s_;
+    d.dimlfac = s.factor;
+    if (!s.suffix.empty()) d.dimpost = "<>" + s.suffix;
+    if (s.tip == "tick") d.dimtsz = d.dimasz / kTickSize;
+    d.dimtad = 1;
+    d.dimtih = d.dimtoh = 0;
+    d.dimzin = 8;
+    return d;
+  }
+  // The style a dimension has in the document, and its name in the file.
+  draw2d::DimStyle lookOf(const Entity& e) const {
+    return draw2d::dimStyleOf(e, style_, [&](EntityId id) {
+      const auto it = ents_.find(id);
+      return it == ents_.end() ? nullptr : &it->second;
+    });
+  }
+  std::string styleNameOf(const Entity& e) const {
+    const auto it = dimStyles_.find(refOf(e, "style"));
+    if (it == dimStyles_.end()) return dimStyle_;
+    return onPaper_ && modelScale_ != paperUnit_ ? it->second + kOnPaper : it->second;
   }
   void writeAppId() override {
     if (r12_ || kDwg) return;
@@ -694,8 +756,9 @@ class Writer final : public DRW_Interface {
       if (!openBlock(name, Point{}, true)) continue;
       owner_ = name;
       std::vector<Entity> texts;
-      const double tol = std::max(style_.arrow / 20, 1e-3);
-      for (const auto& st : draw2d::dimensionStrokes(dim, style_, tol, &texts)) {
+      const draw2d::DimStyle look = lookOf(dim);
+      const double tol = std::max(look.arrow / 20, 1e-3);
+      for (const auto& st : draw2d::dimensionStrokes(dim, look, tol, &texts)) {
         if (st.size() < 2) continue;
         const Common common = commonOf(dim);
         if (st.size() == 2 || r12_) {
@@ -780,7 +843,30 @@ class Writer final : public DRW_Interface {
     paper_ = false;
   }
 
+  // The document's groups, of what was written.
+  std::vector<DRW_Group> ownGroups() {
+    std::vector<DRW_Group> out;
+    std::set<std::string> names;
+    int n = 0;
+    for (EntityId id : ownGroups_) {
+      const Entity& e = ents_.at(id);
+      DRW_Group g;
+      for (EntityId m : std::get<doc::Refs>(e.props.at("members"))) {
+        if (const auto it = emitted_.find(m); it != emitted_.end()) g.m_entityHandles.push_back(it->second);
+      }
+      if (g.m_entityHandles.size() < 2) continue;
+      std::string key = e.name;
+      for (char& c : key) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+      g.m_isUnnamed = e.name.empty() || e.name[0] == '*' || !names.insert(key).second;
+      g.name = g.m_isUnnamed ? "*A" + std::to_string(++n + groups_.size()) : e.name;
+      if constexpr (!kDwg) g.handle = groupHandle(id);
+      out.push_back(std::move(g));
+    }
+    return out;
+  }
+
   void writeGroupsAndRoot() {
+    if (r12_ && !ownGroups_.empty()) rep_.leftOut["group"] += ownGroups_.size();
     if (r12_) return;
     // The OBJECTS section's dictionaries and groups, which libdxfrw writes: now that every
     // entity has its handle.
@@ -801,6 +887,13 @@ class Writer final : public DRW_Interface {
         w->bindSourceEntityHandle(h, h);  // libdxfrw writes the members it knows
       }
       if (g.name.empty()) g.name = "*A" + std::to_string(groups.size() + 1);
+      groups.push_back(std::move(g));
+    }
+    for (DRW_Group& g : ownGroups()) {
+      if (std::any_of(groups.begin(), groups.end(), [&](const auto& x) { return dxf::iequals(x.name, g.name); })) {
+        g.name = "*A" + std::to_string(groups.size() + 1), g.m_isUnnamed = true;
+      }
+      for (uint32_t h : g.m_entityHandles) w->bindSourceEntityHandle(h, h);
       groups.push_back(std::move(g));
     }
     w->setGroups(groups);
@@ -927,6 +1020,8 @@ class Writer final : public DRW_Interface {
         writeLayout(nullptr, 0);
       }
       for (const Sheet& s : sheets_) writeLayout(&s, tab++);
+    } else if (!ownGroups_.empty()) {
+      rep_.leftOut["group"] += ownGroups_.size();  // libdxfrw writes them without the list that names them
     }
   }
 
@@ -1445,6 +1540,11 @@ class Writer final : public DRW_Interface {
     return ok;
   }
 
+  // DWG refers to a dimension's style by handle, which libdxfrw leaves to the class itself.
+  template <class D>
+  struct Styled : D {
+    void refer(uint32_t style) { this->dimStyleH.ref = style; }
+  };
   bool writeDimension(const Entity& e, const Common& c) {
     if (r12_) {
       DRW_Insert in;
@@ -1458,22 +1558,23 @@ class Writer final : public DRW_Interface {
     const Points& p = *prop<Points>(e, "points");
     const std::string kind = str(e, "kind");
     std::vector<Entity> texts;
-    draw2d::dimensionStrokes(e, style_, 1.0, &texts);
+    draw2d::dimensionStrokes(e, lookOf(e), 1.0, &texts);
     const Point tp = texts.empty() ? Point{p.back().x, p.back().y} : *prop<Point>(texts.front(), "position");
     std::string text = str(e, "text");
     // Group 70: the kind, and 32: the block is this dimension's alone.
-    auto fillCommon = [&](DRW_Dimension& d, int type) {
+    auto fillCommon = [&](auto& d, int type) {
       copyCommon(c, d);
       d.type = type | 32;
       d.setName(dimBlock_.at(e.id));
-      d.setStyle(dimStyle_);
+      d.setStyle(styleNameOf(e));
+      if (const auto it = styleHandles_.find(styleNameOf(e)); it != styleHandles_.end()) d.refer(it->second);
       d.setText(text);
       d.setTextPoint(coord(tp));
     };
     if (kind == "linear" || kind == "aligned") {
       if (p.size() < 3) return false;
       if (kind == "linear") {
-        DRW_DimLinear d;
+        Styled<DRW_DimLinear> d;
         fillCommon(d, 0);
         d.setDef1Point(coord(p[0]));
         d.setDef2Point(coord(p[1]));
@@ -1481,7 +1582,7 @@ class Writer final : public DRW_Interface {
         d.setAngle(num(e, "rotation"));
         return noted(w->writeDimension(&d), d);
       }
-      DRW_DimAligned d;
+      Styled<DRW_DimAligned> d;
       fillCommon(d, 1);
       d.setDef1Point(coord(p[0]));
       d.setDef2Point(coord(p[1]));
@@ -1489,14 +1590,14 @@ class Writer final : public DRW_Interface {
       return noted(w->writeDimension(&d), d);
     }
     if (kind == "radial") {
-      DRW_DimRadial d;
+      Styled<DRW_DimRadial> d;
       fillCommon(d, 4);
       d.setCenterPoint(coord(p[0]));
       d.setDiameterPoint(coord(p[1]));
       return noted(w->writeDimension(&d), d);
     }
     if (kind == "diameter") {
-      DRW_DimDiametric d;
+      Styled<DRW_DimDiametric> d;
       fillCommon(d, 3);
       d.setDiameter2Point(coord(p[0]));
       d.setDiameter1Point(coord(p[1]));
@@ -1505,7 +1606,7 @@ class Writer final : public DRW_Interface {
     if (kind == "angular" && p.size() >= 4) {
       // The two-line form (type 2), both lines from the vertex: more readers draw it than the
       // three-point form (LibreCAD 2.2 draws no three-point angular dimensions).
-      DRW_DimAngular d;
+      Styled<DRW_DimAngular> d;
       fillCommon(d, 2);
       d.setFirstLine1(coord(p[0]));
       d.setFirstLine2(coord(p[1]));
@@ -1516,7 +1617,7 @@ class Writer final : public DRW_Interface {
     }
     if (kind == "ordinate" && p.size() >= 3) {
       // Its text says the distance from the origin, whichever way that is measured.
-      DRW_DimOrdinate d;
+      Styled<DRW_DimOrdinate> d;
       const bool across = std::fabs(std::cos(num(e, "rotation") * kDegToRad)) > 0.5;
       fillCommon(d, across ? 6 | 64 : 6);
       d.setOriginPoint(coord(p[0]));
@@ -1673,6 +1774,10 @@ class Writer final : public DRW_Interface {
   double s_ = 1;  // units per mm where it is being written: the drawing's, or the paper's
   double paperUnit_ = 1, blockScale_ = 1, lineTypeScale_ = 1;
   std::string dimStyle_ = "Standard";
+  std::map<EntityId, std::string> dimStyles_;  // the document's, with their names in the file
+  std::map<std::string, uint32_t> styleHandles_;  // DWG
+  bool onPaper_ = false;
+  double modelScale_ = 1;
   std::vector<Sheet> sheets_;
   std::map<EntityId, size_t> dimSheet_;  // dimensions on sheets
   std::map<const Sheet*, uint32_t> paperView_;
@@ -1685,6 +1790,7 @@ class Writer final : public DRW_Interface {
   std::map<uint32_t, EntityId> targets_;   // kept records written, by their original handle
   std::map<std::string, size_t> recordCount_;  // ... by record type
   std::map<uint32_t, EntityId> groupSources_;  // kept groups, by original handle
+  std::vector<EntityId> ownGroups_;          // the document's
   std::map<EntityId, std::vector<EntityId>> memberOf_;  // converted entities' groups
   EntityId currentId_ = doc::kNoEntity;      // the converted entity being written
   std::set<uint32_t> unwritten_;             // kept records not written, by original handle

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Dimensions: what they measure, their text, and their drawn geometry (extension lines,
-// dimension line or arc, arrowheads, text), all from definition points and the document's one
-// dimension style. An attached dimension's points follow its geometry (document/measure.h).
+// dimension line or arc, arrowheads, text), all from definition points and a style: the document's,
+// or one of its own (schema 9). An attached dimension's points follow its geometry (document/measure.h).
 //
 // Definition points (the `points` property) by kind:
 //   linear:   p0, p1 the measured points; p2 on the dimension line. `rotation` is the direction
@@ -26,10 +26,24 @@ struct DimStyle {
   double textHeight = 2.5, arrow = 2.5, extOffset = 0.625, extBeyond = 1.25, textGap = 0.625;  // mm
   int precision = 2;
   std::string units = "mm";  // the document's units: how lengths are written
+  std::string tip = "arrow", suffix, font = "standard";
+  double rounding = 0, factor = 1;  // of lengths: to multiples of this many mm; times this
 
-  // The document entity's dim_* settings and units (defaults if null).
-  static DimStyle of(const doc::Entity* document);
+  // The document entity's dim_* settings and units (defaults if null), or those of a dim_style.
+  static DimStyle of(const doc::Entity* document, const doc::Entity* style = nullptr);
 };
+
+// How a dimension looks: as its own style says, or else as `usual` does.
+template <class Find>
+DimStyle dimStyleOf(const doc::Entity& dim, const DimStyle& usual, Find&& find) {
+  const auto it = dim.props.find(std::string_view("style"));
+  const doc::Ref* r = it == dim.props.end() ? nullptr : std::get_if<doc::Ref>(&it->second);
+  const doc::Entity* style = r && r->id ? find(r->id) : nullptr;
+  if (!style || style->type != "dim_style") return usual;
+  DimStyle s = DimStyle::of(nullptr, style);
+  s.units = usual.units;
+  return s;
+}
 
 // What a dimension measures: a length in mm, or an angle in degrees. NaN if its points are
 // degenerate.
