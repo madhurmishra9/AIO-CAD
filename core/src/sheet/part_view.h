@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What a view of a part shows (ADR-022), as the part engine works it out: lines in the view's
+// coordinates, each with a reference to what it is. No OCCT here.
+#pragma once
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "document/value.h"
+#include "geom2d/geom2d.h"
+
+namespace aiocad::sheet {
+
+struct PartLine {
+  enum Kind : uint8_t {
+    Edge,     // two faces meet at an angle
+    Smooth,   // they go over into each other
+    Outline,  // a curved face turns away from the viewer; the source is the face
+    Cut,      // the edge of a cut face of a section
+  } kind = Edge;
+  bool hidden = false;
+  geom2d::Curve curve;
+  std::vector<geom2d::Vec2> points;  // not empty: it is this polyline instead
+  uint32_t source = 0;               // PartView::sources
+
+  std::vector<geom2d::Vec2> stroke(double tolerance) const {
+    return points.empty() ? geom2d::tessellate(curve, tolerance, 100000) : points;
+  }
+};
+
+// What a reference means in a view: something to measure from.
+struct Target {
+  enum Kind : uint8_t { Point, Line, Circle } kind = Point;
+  geom2d::Vec2 a, b;  // a: the point, or a circle's centre; a to b: the line
+  double radius = 0;  // of a circle; of a line that is the axis of a round face, that face's
+};
+
+struct PartView {
+  std::vector<PartLine> lines;
+  std::vector<doc::ShapeRef> sources;
+  // Corners and centres that can be seen, to snap to.
+  struct Spot {
+    geom2d::Vec2 at;
+    doc::ShapeRef ref;  // a vertex, or a round edge for its centre
+  };
+  std::vector<Spot> spots;
+  struct CutArea {
+    doc::EntityId body = 0;
+    std::vector<std::vector<geom2d::Vec2>> loops;  // closed; even-odd
+  };
+  std::vector<CutArea> cuts;
+  geom2d::Box2 bounds;
+  std::string message;  // what couldn't be shown
+};
+using PartViewPtr = std::shared_ptr<const PartView>;
+
+// Everything on the sheets that were asked for.
+struct PartViews {
+  uint64_t revision = 0;  // of the document
+  std::map<doc::EntityId, PartViewPtr> views;
+  // What dimensions, leaders and centre marks refer to, in the order of their shapes; nothing where
+  // it is gone or can't be told.
+  std::map<doc::EntityId, std::vector<std::optional<Target>>> targets;
+};
+using PartViewsPtr = std::shared_ptr<const PartViews>;
+
+}  // namespace aiocad::sheet

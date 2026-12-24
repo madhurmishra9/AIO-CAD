@@ -25,6 +25,7 @@
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepGProp.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepTools_History.hxx>
@@ -681,6 +682,34 @@ Solid combine(const Solid& body, const Solid& tool, Result result, EntityId id, 
       if (std::abs(before - s.volume()) <= 1e-9 * before) bad("there is nothing to cut: it doesn't reach the body");
     }
     return s;
+  });
+}
+
+std::optional<Solid> behind(const Solid& body, const gp_Ax3& plane, Progress* progress) {
+  const Reach r = reachOf(body.shape(), plane.Location(), gp_Vec(plane.Direction()));
+  const double tiny = 1e-7;
+  if (r.to <= tiny) return body;
+  if (r.from >= -tiny) return std::nullopt;
+  return made("the part can't be cut there", {&body}, [&] {
+    // A block in front of the plane, wide enough for all of it.
+    const double side = 2 * r.across + 10, high = r.to + 5;
+    const gp_Ax2 at(plane.Location().Translated(gp_Vec(plane.XDirection()) * (-side / 2) + gp_Vec(plane.YDirection()) * (-side / 2)),
+                    plane.Direction(), plane.XDirection());
+    BRepPrimAPI_MakeBox box(at, side, side, high);
+    const Solid block(box.Solid(), {{box.BottomFace(), {kCutFace}}}, "0");
+    TopTools_ListOfShape as, bs;
+    const auto solids = subShapes(body.shape(), TopAbs_SOLID);
+    for (int i = 1; i <= solids.Extent(); ++i) as.Append(solids(i));
+    bs.Append(block.shape());
+    BRepAlgoAPI_Cut op;
+    op.SetArguments(as);
+    op.SetTools(bs);
+    op.SetNonDestructive(true);
+    const auto indicator = watch(progress);
+    op.Build(indicator->Start());
+    checkCancel(progress);
+    if (!op.IsDone() || op.HasErrors()) bad("the part can't be cut there");
+    return carry(op, tidy(op.Shape()), {&body, &block}, "0");
   });
 }
 

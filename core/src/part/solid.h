@@ -59,7 +59,7 @@ class Solid {
   double volume() const;
   void learnVolume(const Solid& from) const;
 
-  // A reference to a face or edge.
+  // A reference to a face, edge or vertex.
   ShapeRef refer(const TopoDS_Shape& s, EntityId body) const;
 
   // refer() for every face and edge, in their order.

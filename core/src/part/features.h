@@ -37,6 +37,11 @@ Solid revolve(const ProfileOn& profile, const Frame& frame, const gp_Ax1& axis, 
 enum class Result { Add, Cut, Keep };
 Solid combine(const Solid& body, const Solid& tool, Result result, EntityId step, Progress* progress = nullptr);
 
+// What is left behind a plane, seen from its front (where its normal points). The cut faces are
+// named kCutFace. nullopt: nothing is.
+constexpr const char* kCutFace = "0/cut";
+std::optional<Solid> behind(const Solid& body, const gp_Ax3& plane, Progress* progress = nullptr);
+
 // Edges that couldn't be rounded or cut when tried alone, as indices into `edges`; empty if only
 // all of them together failed.
 class EdgeError : public Error {

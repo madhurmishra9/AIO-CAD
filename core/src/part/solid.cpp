@@ -65,6 +65,10 @@ std::vector<std::string> split(const std::string& name) {
 }
 
 std::vector<double> hintOf(const TopoDS_Shape& s) {
+  if (s.ShapeType() == TopAbs_VERTEX) {
+    const gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(s));
+    return {0, p.X(), p.Y(), p.Z(), 0, 0, 0, 1};
+  }
   GProp_GProps g;
   gp_Vec dir;
   int type = 0;
@@ -238,6 +242,12 @@ std::vector<TopoDS_Shape> Solid::candidates(const ShapeRef& ref) const {
     for (int i : with(ref.name)) out.push_back(faces_(i));
     return out;
   }
+  if (ref.kind == "vertex") {
+    for (int i = 1; i <= vertexFaces_.Extent(); ++i) {
+      if (name(vertexFaces_.FindKey(i)) == ref.name) out.push_back(vertexFaces_.FindKey(i));
+    }
+    return out;
+  }
   std::set<int> found;
   const std::vector<std::string> want = split(ref.name);
   if (want.size() <= 2) {
@@ -264,7 +274,7 @@ std::pair<std::vector<ShapeRef>, std::vector<ShapeRef>> Solid::referAll(EntityId
 }
 
 ShapeRef Solid::refer(const TopoDS_Shape& s, EntityId body) const {
-  ShapeRef r{s.ShapeType() == TopAbs_FACE ? "face" : "edge", body, name(s), {}, {}};
+  ShapeRef r{s.ShapeType() == TopAbs_FACE ? "face" : s.ShapeType() == TopAbs_VERTEX ? "vertex" : "edge", body, name(s), {}, {}};
   if (candidates(r).size() > 1) {
     r.around = around(s);
     r.hint = hintOf(s);
