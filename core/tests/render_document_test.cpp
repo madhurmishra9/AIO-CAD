@@ -264,6 +264,45 @@ TEST_F(RenderDocument, PicksAndHighlightsIn3D) {
 
 // Run by ctest with VK_ICD_FILENAMES/VK_DRIVER_FILES pointing nowhere (Linux): the viewport must
 // fail with an error instead of Filament aborting the process (KNOWN_GAPS G13).
+TEST_F(RenderDocument, ShowsAnAssembly) {
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK);
+  ASSERT_EQ(ac_document_begin(doc, "tower"), AC_OK);
+  const uint64_t body = box(0, 0x20A040FF);
+  uint64_t all = 0, parts[2] = {};
+  ASSERT_EQ(ac_document_create_entity(doc, "assembly", "Tower", &all), AC_OK);
+  for (int k = 0; k < 2; ++k) {
+    ASSERT_EQ(ac_document_create_entity(doc, "instance", nullptr, &parts[k]), AC_OK);
+    ASSERT_EQ(ac_document_set_ref(doc, parts[k], "owner", all), AC_OK);
+    ASSERT_EQ(ac_document_set_ref(doc, parts[k], "body", body), AC_OK);
+    const double place[7] = {2000.0 + 200 * k, 0, 0, 0, 0, 0, 1};
+    ASSERT_EQ(ac_document_set_numbers(doc, parts[k], "place", place, 7), AC_OK);
+  }
+  ASSERT_EQ(ac_document_set_colour(doc, parts[1], "colour", 0xD03020FF), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  Counts c = frame();
+  EXPECT_GT(c.green, 500);
+  EXPECT_EQ(c.red, 0);
+  // Its parts, far away from the body, are framed; one has the body's colour, one its own.
+  ASSERT_EQ(ac_viewport_set_assembly(vp, all), AC_OK);
+  c = frame("assembly");
+  EXPECT_GT(c.green, 500);
+  EXPECT_GT(c.red, 500);
+  size_t len = 0;
+  char hits[4096];
+  ASSERT_EQ(ac_viewport_look_from(vp, -90, 90), AC_OK);
+  frame();
+  ASSERT_EQ(ac_viewport_pick_3d(vp, W * 0.8, H / 2.0, 1, hits, sizeof hits, &len), AC_OK);
+  EXPECT_NE(std::string(hits, len).find("\"owner\":" + std::to_string(parts[1])), std::string::npos) << std::string(hits, len);
+  ASSERT_EQ(ac_document_begin(doc, "hide"), AC_OK);
+  ASSERT_EQ(ac_document_set_bool(doc, parts[1], "visible", 0), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK);
+  EXPECT_EQ(frame().red, 0);
+  ASSERT_EQ(ac_viewport_set_assembly(vp, 0), AC_OK);
+  c = frame();
+  EXPECT_GT(c.green, 500);
+  EXPECT_EQ(c.red, 0);
+}
+
 TEST_F(RenderDocument, ShowsASketchWithTheSolidBehind) {
   ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK);
   ASSERT_EQ(ac_document_begin(doc, "box"), AC_OK);

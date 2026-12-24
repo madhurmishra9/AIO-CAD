@@ -136,11 +136,42 @@ std::vector<ExportBody> exportBodies(const std::vector<doc::Entity>& entities, c
   return out;
 }
 
+std::vector<ExportBody> exportAssembly(const std::vector<doc::Entity>& entities, const PartState& state, EntityId assembly) {
+  const auto a = state.assemblies.find(assembly);
+  if (a == state.assemblies.end()) throw Error(ErrorKind::NotFound, "that assembly isn't there");
+  std::map<EntityId, const doc::Entity*> all;
+  std::vector<EntityId> bodies;
+  for (const auto& e : entities) all[e.id] = &e;
+  for (const auto& [_, i] : a->second->instances) bodies.push_back(i.body);
+  std::map<EntityId, ExportBody> shown;
+  if (!bodies.empty()) {
+    for (auto& b : exportBodies(entities, state, bodies)) shown[b.id] = std::move(b);
+  }
+  std::vector<ExportBody> out;
+  for (const auto& [id, i] : a->second->instances) {
+    const auto e = all.find(id);
+    const auto body = shown.find(i.body);
+    if (e == all.end() || body == shown.end() || !prop(*e->second, "visible", true)) continue;
+    ExportBody b = body->second;
+    b.body = b.id, b.bodyName = b.name, b.id = id, b.place = i.place;
+    if (!e->second->name.empty()) b.name = e->second->name;
+    if (const uint32_t own = prop(*e->second, "colour", doc::Colour{}).rgba) b.rgba = own;
+    out.push_back(std::move(b));
+  }
+  return out;
+}
+
 std::vector<ExportBody> copies(std::vector<ExportBody> bodies) {
+  std::map<EntityId, SolidPtr> made;  // of an assembly: each body once
   try {
     for (auto& b : bodies) {
       if (!b.solid) continue;
-      b.solid = std::make_shared<Solid>(BRepBuilderAPI_Copy(b.solid->shape(), Standard_True, Standard_False).Shape(),
+      SolidPtr& once = made[b.body ? b.body : b.id];
+      if (once) {
+        b.solid = once;
+        continue;
+      }
+      b.solid = once = std::make_shared<Solid>(BRepBuilderAPI_Copy(b.solid->shape(), Standard_True, Standard_False).Shape(),
                                         NamedFaces{});
     }
   } catch (const Standard_Failure& e) {
@@ -162,7 +193,7 @@ StlResult toStl(const std::vector<ExportBody>& bodies, double deviation, double 
   for (const auto& b : bodies) {
     checkCancel(progress);
     geom::Mesh made;
-    if (b.solid) made = geom::meshShape(b.solid->shape(), {deviation, angle}, progress);
+    if (b.solid) made = geom::meshShape(placed(b.solid, b.place)->shape(), {deviation, angle}, progress);
     const geom::Mesh& m = b.solid ? made : b.mesh->shown->mesh;
     double size = 0;
     for (int k = 0; k < 3; ++k) size = std::max({size, std::abs(double(m.boundsMin[k])), std::abs(double(m.boundsMax[k]))});
@@ -208,13 +239,33 @@ std::string toStep(const std::vector<ExportBody>& bodies, const std::string& tit
     XCAFDoc_DocumentTool::SetLengthUnit(d, 0.001);  // the numbers are in mm
     const Handle(XCAFDoc_ShapeTool) shapes = XCAFDoc_DocumentTool::ShapeTool(d->Main());
     const Handle(XCAFDoc_ColorTool) colours = XCAFDoc_DocumentTool::ColorTool(d->Main());
+    const auto call = [](const TDF_Label& at, const std::string& name) {
+      TDataStd_Name::Set(at, TCollection_ExtendedString(name.c_str(), Standard_True));
+    };
+    const auto paint = [&](const TDF_Label& at, uint32_t rgba) {
+      const auto part = [&](int shift) { return double((rgba >> shift) & 0xFF) / 255; };
+      colours->SetColor(at, Quantity_Color(part(24), part(16), part(8), Quantity_TOC_sRGB), XCAFDoc_ColorSurf);
+    };
+    TDF_Label whole;  // of an assembly
+    std::map<EntityId, std::pair<TDF_Label, uint32_t>> parts;
     for (const auto& b : bodies) {
       if (!b.solid) continue;
-      const TDF_Label at = shapes->AddShape(b.solid->shape(), Standard_False);
-      TDataStd_Name::Set(at, TCollection_ExtendedString(b.name.c_str(), Standard_True));
-      const auto part = [&](int shift) { return double((b.rgba >> shift) & 0xFF) / 255; };
-      colours->SetColor(at, Quantity_Color(part(24), part(16), part(8), Quantity_TOC_sRGB), XCAFDoc_ColorSurf);
+      if (!b.body) {
+        const TDF_Label at = shapes->AddShape(b.solid->shape(), Standard_False);
+        call(at, b.name), paint(at, b.rgba);
+        continue;
+      }
+      if (whole.IsNull()) whole = shapes->NewShape(), call(whole, title);
+      auto& [part, rgba] = parts[b.body];
+      if (part.IsNull()) {
+        part = shapes->AddShape(b.solid->shape(), Standard_False), rgba = b.rgba;
+        call(part, b.bodyName), paint(part, b.rgba);
+      }
+      const TDF_Label at = shapes->AddComponent(whole, part, TopLoc_Location(transformOf(b.place)));
+      call(at, b.name);
+      if (b.rgba != rgba) paint(at, b.rgba);
     }
+    if (!whole.IsNull()) shapes->UpdateAssemblies();
     checkCancel(progress);
     STEPCAFControl_Writer writer;
     writer.SetColorMode(Standard_True);

@@ -211,7 +211,7 @@ Solid sweep(const Profile& profile, const std::vector<SketchCurve>& curves, cons
             for (int i = 1; i <= in.Extent(); ++i) faces.push_back(in(i));
           }
           for (size_t i = 0; i < faces.size(); ++i) {
-            const std::string by = faces.size() == path.edges.size() ? path.edges[i].curve : std::to_string(i);
+            const std::string by = faces.size() == path.edges.size() ? path.edges[i].curve : "n" + std::to_string(i);
             names.push_back({faces[i], {step + "/" + e.curve + (path.edges.size() > 1 ? "@" + by : "")}});
           }
         }

@@ -183,7 +183,7 @@ struct Maker {
   void view(const doc::Entity& sheet, const doc::Entity& v, const Shown& shown) {
     const double height = prop<double>(sheet, "text_height");
     const EntityId layer = refOf(v, "layer");
-    if (prop<std::string>(v, "kind") == "part") {
+    if (doc::showsSolids(v)) {
       if (opt.parts) {
         const auto it = opt.parts->views.find(v.id);
         if (it != opt.parts->views.end() && it->second) part(v, *it->second);

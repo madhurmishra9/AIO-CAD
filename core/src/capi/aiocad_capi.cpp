@@ -245,6 +245,12 @@ int32_t ac_viewport_set_sketch(ac_viewport* vp, uint64_t sketch) {
   return guarded([&] { vp->view->setSketch(sketch); });
 }
 
+int32_t ac_viewport_set_assembly(ac_viewport* vp, uint64_t assembly) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] { vp->view->setAssembly(assembly); });
+}
+
 int32_t ac_viewport_set_sheet(ac_viewport* vp, uint64_t sheet) {
   if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
   if (!vp->view) return fail(AC_ERR_STATE, "no document");
@@ -495,6 +501,7 @@ int32_t ac_viewport_pick_3d(ac_viewport*, double, double, double, char*, size_t,
   return fail(AC_ERR_RENDER, "built without rendering");
 }
 int32_t ac_viewport_set_shapes(ac_viewport*, const char*, const char*) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_set_assembly(ac_viewport*, uint64_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_set_sketch(ac_viewport*, uint64_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_set_floor(ac_viewport*, uint64_t, int32_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_set_sheet(ac_viewport*, uint64_t) { return fail(AC_ERR_RENDER, "built without rendering"); }

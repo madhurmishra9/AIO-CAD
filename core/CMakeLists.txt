@@ -233,9 +233,9 @@ set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBI
 # ---------------------------------------------------------------- parts: solids from sketches and features (ADR-021)
 add_library(aiocad_part STATIC src/part/solid.cpp src/part/sketch.cpp src/part/operate.cpp src/part/features.cpp src/part/forms.cpp src/part/repeat.cpp src/part/build.cpp
   src/part/engine.cpp src/part/pick.cpp src/part/describe.cpp
-  src/part/project.cpp src/part/export.cpp src/part/measure.cpp src/part/sample.cpp src/part/view.cpp src/part/import.cpp)
+  src/part/project.cpp src/part/export.cpp src/part/measure.cpp src/part/sample.cpp src/part/view.cpp src/part/import.cpp src/part/assembly.cpp src/part/insert.cpp)
 target_include_directories(aiocad_part SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
-target_link_libraries(aiocad_part PUBLIC aiocad_geom aiocad_document Threads::Threads)
+target_link_libraries(aiocad_part PUBLIC aiocad_geom aiocad_document aiocad_solver Threads::Threads)
 set_target_properties(aiocad_part PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
 # ---------------------------------------------------------------- core library (the C ABI)

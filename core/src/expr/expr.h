@@ -67,6 +67,9 @@ double evaluateFor(std::string_view text, Expect expect, const Context& ctx = {}
 // ExprError on a syntax error).
 std::vector<std::string> variablesIn(std::string_view text);
 
+// `text` with other names for variables; `to` gives the new one, or nothing to leave it.
+std::string renameVariables(std::string_view text, const std::function<std::optional<std::string>(std::string_view)>& to);
+
 // True if `name` can name a variable: an identifier that isn't a unit, constant or function.
 bool validVariableName(std::string_view name);
 

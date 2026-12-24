@@ -53,6 +53,11 @@ struct Assembled {
 // `size`: about how big the parts are, mm. Throws Error(Cancelled).
 Assembled assemble(const std::vector<MatePart>& parts, const std::vector<Mate>& mates, double size, Progress* progress = nullptr);
 
+// Moves `part` so that `point` of it goes towards `to`, as far as the mates let it, all of which hold.
+// What it is joined to comes along where it must.
+std::vector<Place> pull(const std::vector<MatePart>& parts, const std::vector<Mate>& mates, size_t part, const V3& point,
+                        const V3& to, double size, Progress* progress = nullptr);
+
 // How far a mate is from holding: mm, with angles as what they make at `size`.
 double misfit(const Mate& mate, const Place& a, const Place& b, double size);
 

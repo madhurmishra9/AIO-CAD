@@ -43,6 +43,12 @@ class Engine {
   // Cuts all bodies and meshes open for the 3D view; nullopt: they show whole.
   void setSection(std::optional<SectionPlane> plane);
 
+  // The assembly that shows in 3D (0: none, the bodies do): PartState::placed has its parts.
+  void setAssembly(EntityId assembly);
+  // Drags a part of an assembly, as far as its mates let it. Only the state shows it, until the
+  // places in it are stored in the document; then, or to leave all as it was, nullopt.
+  void setPull(std::optional<PartPull> pull);
+
   // The sheets whose views of parts are kept up to date, in PartState::views.
   void setSheets(std::vector<EntityId> sheets);
   // The same for other sheets, on this thread (exports): waits until the solids are up to date.
@@ -68,6 +74,7 @@ class Engine {
   void exclusively(const std::function<void()>& f) const;
 
  private:
+  void again();  // with mutex_ held: what is asked for changed
   void changed(const std::vector<EntityId>& ids);
   void run();
   sheet::PartViewsPtr drawViews(const std::vector<doc::Entity>& entities, const PartState& state,
@@ -82,7 +89,8 @@ class Engine {
 
   mutable std::mutex mutex_;  // everything below up to work_
   mutable std::condition_variable wake_;
-  EntityId sketch_ = 0;
+  EntityId sketch_ = 0, assembly_ = 0;
+  std::optional<PartPull> pull_;
   std::optional<SectionPlane> section_;
   std::vector<EntityId> sheets_;
   bool wanted_ = false, building_ = false, stop_ = false;
@@ -106,9 +114,19 @@ class Engine {
   };
   std::map<std::string, RawFile> raw_;  // by checksum and format
   std::map<EntityId, std::pair<decltype(doc::Entity::props), FileMeshPtr>> placedFiles_;
+  Assembler assembler_;
+  struct Placed {
+    std::shared_ptr<const void> source;  // the body's mesh or solid
+    solver::Place at;
+    BodyMeshPtr mesh;
+    SolidPtr solid;
+  };
+  std::map<EntityId, Placed> placed_;        // by instance: meshes, for the 3D view
+  std::map<EntityId, Placed> placedSolids_;  // and solids, for sheets
   struct Opened {
     std::shared_ptr<const void> source;
     SectionPlane plane;
+    solver::Place at;
     SolidPtr solid;
     BodyMeshPtr mesh;  // null: nothing is left
     std::string message;

@@ -55,11 +55,17 @@ class Group {
       : places_(places), parts_(parts), mates_(mates), size_(size), progress_(progress) {}
 
   std::vector<size_t> on;  // the mates that count
+  struct Pull {
+    size_t part = 0;
+    V3 point{}, to{};
+  };
+  // Weaker than the mates, and it rather shifts parts than turns them.
+  std::optional<Pull> pull;
 
   // Moves the parts until the mates hold as well as they can together. Do they?
   bool solve() {
     index();
-    if (worst() < strict()) return true;
+    if (!pull && worst() < strict()) return true;
     double r2 = residuals().squaredNorm();
     double damping = 1e-3;
     for (int step = 0; step < 100; ++step) {
@@ -82,7 +88,7 @@ class Group {
         const double now = residuals().squaredNorm();
         if (std::isfinite(now) && now < r2) {
           better = true;
-          const bool done = now > 0.999999 * r2 || worst() < strict() * 1e-3;
+          const bool done = now > 0.999999 * r2 || (!pull && worst() < strict() * 1e-3);
           r2 = now;
           damping = std::max(damping * 0.05, 1e-14);
           if (done) return worst() < loose();
@@ -166,21 +172,31 @@ class Group {
       pivot_.push_back(sum / n);  // they turn about the middle of what holds them
       const double w = parts_[moving_[k]].held ? 100 : 1;
       price_.segment(Eigen::Index(6 * k), 3).setConstant(w);
-      price_.segment(Eigen::Index(6 * k) + 3, 3).setConstant(w * size_);
+      price_.segment(Eigen::Index(6 * k) + 3, 3).setConstant(w * size_ * (pull ? 30 : 1));
     }
   }
 
+  static constexpr double kPull = 0.02;
+  Eigen::Index rows() const { return Eigen::Index(kRows * on.size()) + (pull ? 3 : 0); }
+
   Eigen::VectorXd residuals() const {
-    Eigen::VectorXd r(Eigen::Index(kRows * on.size()));
+    Eigen::VectorXd r(rows());
     for (size_t i = 0; i < on.size(); ++i) {
       const Mate& m = mates_[on[i]];
       r.segment<kRows>(Eigen::Index(kRows * i)) = residual(m, places_[m.a.part], places_[m.b.part], size_);
     }
+    if (pull) r.tail<3>() = kPull * (vec(toWorld(places_[pull->part], pull->point)) - vec(pull->to));
     return r;
   }
 
   Mat jacobian() const {
-    Mat j = Mat::Zero(Eigen::Index(kRows * on.size()), Eigen::Index(6 * moving_.size()));
+    Mat j = Mat::Zero(rows(), Eigen::Index(6 * moving_.size()));
+    if (const auto slot = pull ? slot_.find(pull->part) : slot_.end(); slot != slot_.end()) {
+      const Place& p = places_[pull->part];
+      const Vec arm = vec(toWorld(p, pull->point)) - vec(toWorld(p, arr(pivot_[slot->second])));
+      j.block<3, 3>(rows() - 3, Eigen::Index(6 * slot->second)) = kPull * Eigen::Matrix3d::Identity();
+      j.block<3, 3>(rows() - 3, Eigen::Index(6 * slot->second) + 3) = -kPull * skew(arm);
+    }
     for (size_t i = 0; i < on.size(); ++i) {
       const Mate& m = mates_[on[i]];
       const Place &a = places_[m.a.part], &b = places_[m.b.part];
@@ -247,6 +263,43 @@ V3 toWorld(const Place& p, const V3& point) { return arr(quat(p) * vec(point) + 
 V3 turned(const Place& p, const V3& direction) { return arr(quat(p) * vec(direction)); }
 
 double misfit(const Mate& mate, const Place& a, const Place& b, double size) { return residual(mate, a, b, size).cwiseAbs().maxCoeff(); }
+
+std::vector<Place> pull(const std::vector<MatePart>& parts, const std::vector<Mate>& mates, size_t part, const V3& point,
+                        const V3& to, double size, Progress* progress) {
+  size = std::max(size, 1e-3);
+  std::vector<Place> places;
+  for (const MatePart& p : parts) places.push_back(p.place);
+  if (parts[part].fixed) return places;
+  // What hangs together with it.
+  std::vector<bool> with(parts.size());
+  with[part] = true;
+  std::vector<size_t> on;
+  for (size_t before = 0;;) {
+    on.clear();
+    for (size_t i = 0; i < mates.size(); ++i) {
+      const size_t a = mates[i].a.part, b = mates[i].b.part;
+      if (!(with[a] && !parts[a].fixed) && !(with[b] && !parts[b].fixed)) continue;
+      on.push_back(i);
+      with[a] = with[b] = true;
+    }
+    if (on.size() == before) break;
+    before = on.size();
+  }
+  if (on.empty()) {
+    Place& p = places[part];
+    p.at = arr(vec(p.at) + vec(to) - vec(toWorld(p, point)));
+    return places;
+  }
+  Group g(places, parts, mates, size, progress);
+  g.on = std::move(on);
+  if (!g.solve()) return places;
+  const std::vector<Place> before = places;
+  g.pull = Group::Pull{part, point, to};
+  g.solve();
+  g.pull.reset();
+  if (!g.solve()) places = before;
+  return places;
+}
 
 Assembled assemble(const std::vector<MatePart>& parts, const std::vector<Mate>& mates, double size, Progress* progress) {
   size = std::max(size, 1e-3);

@@ -164,7 +164,21 @@ Solid::Solid(TopoDS_Shape shape, const NamedFaces& faces, const std::string& res
   middle_ = gp_Pnt((a.X() + b.X()) / 2, (a.Y() + b.Y()) / 2, (a.Z() + b.Z()) / 2);
 }
 
+Solid::Solid(std::shared_ptr<const Solid> own, const gp_Trsf& at) : own_(std::move(own)) {
+  shape_ = own_->shape_.Moved(TopLoc_Location(at));
+  faces_ = subShapes(shape_, TopAbs_FACE);
+  const TopTools_IndexedMapOfShape edges = subShapes(shape_, TopAbs_EDGE);
+  for (int i = 1; i <= edges.Extent(); ++i) {
+    if (!BRep_Tool::Degenerated(TopoDS::Edge(edges(i)))) edges_.Add(edges(i));
+  }
+  TopExp::MapShapesAndUniqueAncestors(shape_, TopAbs_EDGE, TopAbs_FACE, edgeFaces_);
+  TopExp::MapShapesAndUniqueAncestors(shape_, TopAbs_VERTEX, TopAbs_FACE, vertexFaces_);
+  for (int i = 1; i <= faces_.Extent(); ++i) names_[faces_(i)] = own_->namesOf(own_->faces_(i));
+  unnamed_ = own_->unnamed_, size_ = own_->size_;
+}
+
 double Solid::volume() const {
+  if (own_) return own_->volume();
   if (volumes_.empty()) origin_ = middle_;
   volumes_.resize(size_t(faces_.Extent()) + 1, std::nan(""));
   double sum = 0;
@@ -189,6 +203,7 @@ double Solid::volume() const {
 }
 
 void Solid::learnVolume(const Solid& from) const {
+  if (own_ || from.own_) return;
   if (!volumes_.empty() || from.volumes_.empty()) return;
   origin_ = from.origin_;
   volumes_.resize(size_t(faces_.Extent()) + 1, std::nan(""));
@@ -274,6 +289,11 @@ std::pair<std::vector<ShapeRef>, std::vector<ShapeRef>> Solid::referAll(EntityId
 }
 
 ShapeRef Solid::refer(const TopoDS_Shape& s, EntityId body) const {
+  if (own_) {
+    if (s.ShapeType() == TopAbs_FACE) return own_->refer(own_->faces_(faces_.FindIndex(s)), body);
+    if (s.ShapeType() == TopAbs_VERTEX) return own_->refer(own_->vertexFaces_.FindKey(vertexFaces_.FindIndex(s)), body);
+    return own_->refer(own_->edges_(edges_.FindIndex(s)), body);
+  }
   ShapeRef r{s.ShapeType() == TopAbs_FACE ? "face" : s.ShapeType() == TopAbs_VERTEX ? "vertex" : "edge", body, name(s), {}, {}};
   if (candidates(r).size() > 1) {
     r.around = around(s);
@@ -283,6 +303,14 @@ ShapeRef Solid::refer(const TopoDS_Shape& s, EntityId body) const {
 }
 
 Solid::Found Solid::find(const ShapeRef& ref) const {
+  if (own_) {
+    Found out = own_->find(ref);
+    for (TopoDS_Shape& s : out.shapes) {
+      const int face = own_->faces_.FindIndex(s), edge = own_->edges_.FindIndex(s);
+      s = face ? faces_(face) : edge ? edges_(edge) : vertexFaces_.FindKey(own_->vertexFaces_.FindIndex(s));
+    }
+    return out;
+  }
   Found out{candidates(ref)};
   // One left, or all the pieces of what used to be one.
   if (out.shapes.size() <= 1 || ref.around.empty()) return out;

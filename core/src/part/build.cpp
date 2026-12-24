@@ -230,9 +230,14 @@ const StepState* PartState::step(EntityId id) const {
 }
 
 SolidPtr solidOf(const PartState& state, const ShapeRef& ref) {
-  const auto& from = state.section && ref.name.find(kCutFace) != std::string::npos ? state.section->bodies : state.bodies;
-  const auto body = from.find(ref.of);
-  return body == from.end() ? nullptr : body->second;
+  const bool cut = state.section && ref.name.find(kCutFace) != std::string::npos;
+  const auto& from = cut ? state.section->bodies : state.bodies;
+  if (const auto body = from.find(ref.of); body != from.end()) return body->second;
+  if (cut) return nullptr;
+  for (const auto& [_, a] : state.assemblies) {
+    if (const auto i = a->instances.find(ref.of); i != a->instances.end()) return placed(i->second.solid, i->second.place);
+  }
+  return nullptr;
 }
 
 Placement placementOf(const doc::Entity& e) {
@@ -246,7 +251,7 @@ decltype(doc::Entity::props) placeOf(const doc::Entity& e) {
 
 bool concernsParts(const doc::Entity& e) {
   // What belongs to a block is redrawn with it, not built; its owner isn't known here.
-  return e.type == "body" || e.type == "mesh" || e.type == "document" || e.type == "projection" || isStep(e) || ref(e, "owner") != 0;
+  return e.type == "body" || e.type == "assembly" || e.type == "mesh" || e.type == "document" || e.type == "projection" || isStep(e) || ref(e, "owner") != 0;
 }
 
 template <class F>

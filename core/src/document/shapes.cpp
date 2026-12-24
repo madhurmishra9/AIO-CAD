@@ -60,6 +60,53 @@ std::vector<EntityId> stepsNamedIn(std::string_view name) {
   return {out.begin(), out.end()};
 }
 
+namespace {
+
+std::string sorted(std::vector<std::string> parts, char between) {
+  std::sort(parts.begin(), parts.end());
+  std::string out;
+  for (const auto& p : parts) out += (out.empty() ? "" : std::string(1, between)) + p;
+  return out;
+}
+
+std::string renamedParts(std::string_view name, char between, const std::function<EntityId(EntityId)>& to) {
+  std::vector<std::string> parts(1);
+  size_t depth = 0, inner = 0;
+  bool id = true;  // digits here are one
+  for (size_t i = 0; i < name.size(); ++i) {
+    const char c = name[i];
+    if (c == '>' && depth > 0 && --depth == 0) {
+      parts.back() += renamedParts(name.substr(inner, i - inner), between, to) + ">";
+      id = false;
+    } else if (c == '<' && depth++ == 0) {
+      parts.back() += c;
+      inner = i + 1;
+    } else if (depth > 0) {
+      continue;
+    } else if (c == between) {
+      parts.emplace_back();
+      id = true;
+    } else if (id && c >= '0' && c <= '9') {
+      EntityId n = 0;
+      size_t k = i;
+      while (k < name.size() && name[k] >= '0' && name[k] <= '9' && k - i < 18) n = n * 10 + EntityId(name[k++] - '0');
+      parts.back() += std::to_string(to(n));
+      i = k - 1, id = false;
+    } else {
+      parts.back() += c;
+      id = c == '/' || c == '@';
+    }
+  }
+  if (depth > 0) parts.back() += name.substr(inner);  // broken: as it is
+  return sorted(std::move(parts), between);
+}
+
+}  // namespace
+
+std::string renamed(std::string_view kind, std::string_view name, const std::function<EntityId(EntityId)>& to) {
+  return renamedParts(name, kind == "area" ? ' ' : '&', to);
+}
+
 std::string shapesText(const Shapes& shapes) {
   json out = json::array();
   for (const ShapeRef& s : shapes) {

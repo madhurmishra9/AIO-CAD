@@ -150,6 +150,8 @@ std::pair<Axes, double> cutAlong(const Axes& of, Vec2 a, Vec2 b, bool flip) {
 
 ViewMap mapOf(const Entity& view) { return {vec(view, "position"), vec(view, "target"), num(view, "scale")}; }
 
+bool showsSolids(const Entity& view) { return std::get<std::string>(view.props.at("kind")) != "model"; }
+
 bool isSection(const Entity& view) { return !std::get<Points>(view.props.at("cut")).empty(); }
 
 std::optional<geom2d::Box2> viewWindow(const Entity& view) {
@@ -199,7 +201,8 @@ void checkOnSheet(const Entity& e, const std::function<const Entity*(EntityId)>&
   if (e.type != "view") return;
   const Entity* parent = find(refOf(e, "parent"));
   if (!parent) return;
-  if (str(*parent, "kind") != "part" || str(e, "kind") != "part") bad("only views of a part belong together");
+  if (!showsSolids(*parent) || !showsSolids(e)) bad("only views of a part belong together");
+  if (std::get<Ref>(parent->props.at("assembly")) != std::get<Ref>(e.props.at("assembly"))) bad("it shows something else than the view it belongs to");
   if (str(e, "align") != "none" && refOf(*parent, "owner") != refOf(e, "owner")) bad("it is in line with a view of another sheet");
   int up = 0;
   for (const Entity* p = parent; p; p = find(refOf(*p, "parent"))) {

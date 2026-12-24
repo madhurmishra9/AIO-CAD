@@ -47,6 +47,9 @@ class DocumentView {
   // 0: the drawing. One of a sketch and a sheet can be shown.
   void setSheet(doc::EntityId sheet);
 
+  // The assembly whose parts 3D shows instead of the bodies; 0: the bodies.
+  void setAssembly(doc::EntityId assembly);
+
   // The floor (ADR-023) that the drawing shows: a level, or 0 for the ground floor. `upTo`: 3D leaves
   // out the floors above it.
   void setFloor(doc::EntityId level, bool upTo);

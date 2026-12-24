@@ -17,8 +17,9 @@ namespace aiocad::sheet {
 
 using doc::EntityId;
 
-struct Extents {  // of the solids, in space
+struct Extents {  // of the solids, or of an assembly's parts, in space
   std::array<double, 3> min{}, max{};
+  EntityId assembly = 0;
 };
 
 struct NewSheet {
@@ -27,7 +28,7 @@ struct NewSheet {
   bool landscape = true;
   std::string projection = "first";
   std::string title = "iso-large";  // a name from titleBlocks(), "#<id>" for a block of one's own, "" for none
-  // The usual views of the solids, or the drawing or plan; "" for none.
+  // "part": the usual views of the solids or the assembly; "model": the drawing or plan; "" for none.
   std::string content;
   std::vector<EntityId> floors;  // of the drawing, side by side; empty: the ground floor
   double scale = 0;  // 1:scale; 0: the largest standard one that fits

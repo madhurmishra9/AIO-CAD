@@ -131,11 +131,14 @@ EntityId partView(Document& d, EntityId sheet, const doc::Axes& axes, Vec2 middl
   const Vec2 c = b.centre();
   // Bodies that are hidden now stay hidden in it.
   doc::Refs hidden;
-  for (EntityId id : d.listPending("body")) {
-    if (const auto e = d.getPending(id); e && !prop<bool>(*e, "visible")) hidden.push_back(id);
+  const EntityId assembly = part ? part->assembly : 0;
+  for (EntityId id : d.listPending(assembly ? "instance" : "body")) {
+    const auto e = d.getPending(id);
+    if (e && !prop<bool>(*e, "visible") && (!assembly || prop<Ref>(*e, "owner").id == assembly)) hidden.push_back(id);
   }
   return make(d, "view", {{"owner", Ref{sheet}}, {"axes", doc::axesValue(axes)}, {"position", Point{middle.x, middle.y}},
-                          {"target", Point{c.x, c.y}}, {"scale", scale}, {"hidden", hidden}});
+                          {"target", Point{c.x, c.y}}, {"scale", scale}, {"hidden", hidden},
+                          {"kind", std::string(assembly ? "assembly" : "part")}, {"assembly", Ref{assembly}}});
 }
 
 // Scales from the largest picture that could fit on.
@@ -271,7 +274,7 @@ double lastOrder(const Document& d) {
 double sheetScale(const Document& d, EntityId sheet) {
   for (EntityId id : d.listPending("view")) {
     const auto e = d.getPending(id);
-    if (e && prop<Ref>(*e, "owner").id == sheet && prop<std::string>(*e, "kind") == "part") return prop<double>(*e, "scale");
+    if (e && prop<Ref>(*e, "owner").id == sheet && doc::showsSolids(*e)) return prop<double>(*e, "scale");
   }
   return 0;
 }
@@ -448,7 +451,7 @@ EntityId addModelView(Document& d, EntityId sheet, const Box2& shown, Vec2 at, d
 EntityId projectView(Document& d, EntityId parent, Vec2 to, const std::optional<Extents>& part) {
   return inTransaction(d, "Project view", [&] {
     const Entity p = need(d, parent, "view");
-    if (prop<std::string>(p, "kind") != "part") bad("only a view of a part has others beside it");
+    if (!doc::showsSolids(p)) bad("only a view of a part has others beside it");
     const Entity sheet = need(d, prop<Ref>(p, "owner").id, "sheet");
     const doc::ViewMap map = doc::mapOf(p);
     const Vec2 from = part ? map.toSheet(partBox(*part, p).centre()) : map.position, off = to - from;
@@ -458,6 +461,7 @@ EntityId projectView(Document& d, EntityId parent, Vec2 to, const std::optional<
     const doc::Axes axes = doc::beside(doc::axesOf(p), side, prop<std::string>(sheet, "projection") == "first");
     const EntityId v = partView(d, sheet.id, axes, to, map.scale, part);
     d.set(v, "parent", Ref{parent});
+    d.set(v, "kind", p.props.at("kind")), d.set(v, "assembly", p.props.at("assembly"));
     d.set(v, "align", std::string(across ? "horizontal" : "vertical"));
     d.set(v, "layer", p.props.at("layer"));
     d.set(v, "hidden", p.props.at("hidden"));
@@ -475,7 +479,7 @@ EntityId sectionView(Document& d, EntityId parent, Vec2 a, Vec2 b, Vec2 to, cons
   if (geom2d::dist(a, b) < 1e-6) bad("a cut needs two different points");
   return inTransaction(d, "Section", [&] {
     const Entity p = need(d, parent, "view");
-    if (prop<std::string>(p, "kind") != "part") bad("only a part can be cut");
+    if (!doc::showsSolids(p)) bad("only a part can be cut");
     const doc::ViewMap map = doc::mapOf(p);
     const Vec2 s = map.toView(a), e = map.toView(b);
     // In first angle it looks towards where it is put, in third angle from there.
@@ -500,6 +504,7 @@ EntityId sectionView(Document& d, EntityId parent, Vec2 a, Vec2 b, Vec2 to, cons
     }
     const EntityId v = partView(d, prop<Ref>(p, "owner").id, axes, to, map.scale, part);
     d.set(v, "parent", Ref{parent});
+    d.set(v, "kind", p.props.at("kind")), d.set(v, "assembly", p.props.at("assembly"));
     d.set(v, "cut", doc::Points{{s.x, s.y, 0}, {e.x, e.y, 0}});
     d.set(v, "flip", flip);
     d.set(v, "letter", letter);
@@ -518,7 +523,7 @@ Box2 areaOf(const Entity& view, const std::optional<Extents>& part) {
   const doc::ViewMap map = doc::mapOf(view);
   const Vec2 half = Vec2{prop<double>(view, "width"), prop<double>(view, "height")} / 2;
   if (half.x > 0) return {map.position - half, map.position + half};
-  if (prop<std::string>(view, "kind") != "part" || !part) return {map.position, map.position};
+  if (!doc::showsSolids(view) || !part) return {map.position, map.position};
   const Box2 b = partBox(*part, view);
   return {map.toSheet(b.min), map.toSheet(b.max)};
 }

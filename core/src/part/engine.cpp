@@ -127,6 +127,11 @@ void Engine::changed(const std::vector<EntityId>& ids) {
     if (!steps || stop_) return;
     thread_ = std::thread([this] { run(); });
   }
+  again();
+}
+
+void Engine::again() {
+  if (!thread_.joinable()) return;  // there is nothing yet
   wanted_ = true;
   if (progress_) progress_->cancel();
   wake_.notify_all();
@@ -136,10 +141,34 @@ void Engine::setSketch(EntityId sketch) {
   std::lock_guard lock(mutex_);
   if (sketch_ == sketch) return;
   sketch_ = sketch;
-  if (!thread_.joinable()) return;  // there is nothing yet
-  wanted_ = true;
-  if (progress_) progress_->cancel();
-  wake_.notify_all();
+  again();
+}
+
+void Engine::setAssembly(EntityId assembly) {
+  std::lock_guard lock(mutex_);
+  if (assembly_ == assembly) return;
+  assembly_ = assembly;
+  again();
+}
+
+void Engine::setPull(std::optional<PartPull> pull) {
+  if (pull) {
+    for (const auto* p : {&pull->from, &pull->to}) {
+      for (const double x : *p) {
+        if (!(std::abs(x) < 1e9)) throw Error(ErrorKind::InvalidArgument, "that isn't a point");
+      }
+    }
+  }
+  std::lock_guard lock(mutex_);
+  if (pull_ == pull) return;
+  pull_ = pull;
+  // A step of a drag doesn't cancel the one before it, or a slow one would never show.
+  if (pull && thread_.joinable()) {
+    wanted_ = true;
+    wake_.notify_all();
+  } else {
+    again();
+  }
 }
 
 void Engine::setSection(std::optional<SectionPlane> plane) {
@@ -155,24 +184,21 @@ void Engine::setSection(std::optional<SectionPlane> plane) {
   std::lock_guard lock(mutex_);
   if (section_ == plane) return;
   section_ = plane;
-  if (!thread_.joinable()) return;
-  wanted_ = true;
-  if (progress_) progress_->cancel();
-  wake_.notify_all();
+  again();
 }
 
 SectionPtr Engine::cutOpen(const PartState& state, const SectionPlane& plane, Progress* progress) {
   auto out = std::make_shared<SectionState>();
-  out->plane = plane;
+  out->plane = plane, out->assembly = state.assembly;
   std::map<EntityId, Opened> now;
-  const auto once = [&](EntityId id, std::shared_ptr<const void> source, auto make) {
+  const auto once = [&](EntityId id, std::shared_ptr<const void> source, const solver::Place& at, auto make) {
     const auto had = opened_.find(id);
     Opened o;
-    if (had != opened_.end() && had->second.source == source && had->second.plane == plane) {
+    if (had != opened_.end() && had->second.source == source && had->second.plane == plane && had->second.at == at) {
       o = had->second;
     } else {
       checkCancel(progress);
-      o.source = source, o.plane = plane;
+      o.source = source, o.plane = plane, o.at = at;
       make(o);
       opened_[id] = o;  // also if the others are cancelled
     }
@@ -181,27 +207,38 @@ SectionPtr Engine::cutOpen(const PartState& state, const SectionPlane& plane, Pr
     if (!o.message.empty()) out->message = o.message;
     now[id] = std::move(o);
   };
-  for (const auto& [id, solid] : state.bodies) {
-    if (!solid) continue;
-    once(id, solid, [&, id = id, solid = solid](Opened& o) {
+  // An instance is cut as its body lies, so that its faces are named the same.
+  const auto open = [&](EntityId id, const SolidPtr& solid, const solver::Place& place, const BodyMeshPtr& whole) {
+    if (!solid) return;
+    once(id, solid, place, [&](Opened& o) {
       try {
-        const gp_Ax3 at(gp_Pnt(plane.point[0], plane.point[1], plane.point[2]),
-                        gp_Dir(plane.normal[0], plane.normal[1], plane.normal[2]));
+        gp_Ax3 at(gp_Pnt(plane.point[0], plane.point[1], plane.point[2]),
+                  gp_Dir(plane.normal[0], plane.normal[1], plane.normal[2]));
+        at.Transform(transformOf(place).Inverted());
         const auto left = behind(*solid, at, progress);
         if (!left) return;
-        o.solid = std::make_shared<const Solid>(*left);
-        auto mesh = ofSolid(*o.solid, id);
+        const auto cut = std::make_shared<const Solid>(*left);
+        auto mesh = ofSolid(*cut, id);
         for (const ShapeRef& f : mesh.faces) mesh.cut.push_back(f.name.find(kCutFace) != std::string::npos);
-        o.mesh = std::make_shared<const BodyMesh>(std::move(mesh));
+        o.solid = placed(cut, place);
+        o.mesh = placed(mesh, place, id);
       } catch (const Error& e) {
         if (e.kind() == ErrorKind::Cancelled) throw;
-        o.solid = solid, o.mesh = state.meshes.at(id), o.message = e.what();
+        o.solid = placed(solid, place), o.mesh = whole, o.message = e.what();
       }
     });
+  };
+  if (state.assembly) {
+    for (const auto& [id, i] : state.assemblies.at(state.assembly)->instances) {
+      if (const auto whole = state.placed.find(id); whole != state.placed.end()) open(id, i.solid, i.place, whole->second);
+    }
+    opened_ = std::move(now);
+    return out;
   }
+  for (const auto& [id, solid] : state.bodies) open(id, solid, {}, solid ? state.meshes.at(id) : nullptr);
   for (const auto& [id, f] : state.files) {
     if (!f->shown) continue;
-    once(id, f, [&, id = id, f = f](Opened& o) {
+    once(id, f, {}, [&, f = f](Opened& o) {
       auto mesh = std::make_shared<BodyMesh>();
       mesh->mesh = geom::behindPlane(f->shown->mesh, plane.point, plane.normal);
       if (mesh->mesh.indices.empty()) return;
@@ -218,10 +255,7 @@ void Engine::setSheets(std::vector<EntityId> sheets) {
   std::lock_guard lock(mutex_);
   if (sheets_ == sheets) return;
   sheets_ = std::move(sheets);
-  if (!thread_.joinable()) return;  // no parts to show
-  wanted_ = true;
-  if (progress_) progress_->cancel();
-  wake_.notify_all();
+  again();
 }
 
 sheet::PartViewsPtr Engine::viewsOn(const std::vector<EntityId>& sheets, Progress* progress) {
@@ -248,14 +282,29 @@ sheet::PartViewsPtr Engine::drawViews(const std::vector<doc::Entity>& entities, 
   };
   std::map<EntityId, View> views;
   for (const auto& e : entities) {
-    if (e.type != "view" || !here(e) || std::get<std::string>(e.props.at("kind")) != "part") continue;
+    if (e.type != "view" || !here(e) || std::get<std::string>(e.props.at("kind")) == "model") continue;
     View& v = views[e.id];
     const doc::Refs& off = std::get<doc::Refs>(e.props.at("hidden"));
     const auto on = [&](EntityId id) { return std::find(off.begin(), off.end(), id) == off.end(); };
-    for (const auto& [id, solid] : state.bodies) {
+    const auto shown = [&](EntityId id) {
       const auto body = byId.find(id);
-      if (!solid || body == byId.end() || !on(id)) continue;
-      if (const EntityId layer = refOf(*body->second, "layer"); on(layer) && shows(layer)) v.bodies.push_back({id, solid});
+      if (body == byId.end()) return false;
+      const EntityId layer = refOf(*body->second, "layer");
+      return on(layer) && shows(layer);
+    };
+    if (const EntityId assembly = refOf(e, "assembly")) {
+      if (const auto a = state.assemblies.find(assembly); a != state.assemblies.end()) {
+        for (const auto& [id, i] : a->second->instances) {
+          if (!i.solid || !on(id) || !shown(i.body)) continue;
+          Placed& p = placedSolids_[id];
+          if (p.source != i.solid || !(p.at == i.place)) p = {i.solid, i.place, nullptr, placed(i.solid, i.place)};
+          v.bodies.push_back({id, p.solid});
+        }
+      }
+    } else {
+      for (const auto& [id, solid] : state.bodies) {
+        if (solid && on(id) && shown(id)) v.bodies.push_back({id, solid});
+      }
     }
     v.axes = doc::axesOf(e);
     if (doc::isSection(e)) v.cut = std::get<double>(e.props.at("cut_at"));
@@ -303,7 +352,8 @@ void Engine::run() {
     wanted_ = false;
     building_ = true;
     const auto progress = progress_ = std::make_shared<Progress>();
-    const EntityId drawing = sketch_;
+    const EntityId drawing = sketch_, assembly = assembly_;
+    const std::optional<PartPull> pull = pull_;
     const std::vector<EntityId> sheets = sheets_;
     const std::optional<SectionPlane> section = section_;
     const PartPtr last = state_;
@@ -348,6 +398,31 @@ void Engine::run() {
           if (f->shown) copy->behind[id] = f->shown;
         }
       }
+      copy->assemblies = assembler_.solve(entities, copy->bodies, pull, progress.get());
+      if (!pull) {
+        for (const auto& e : entities) {
+          if (e.type != "instance") continue;
+          const solver::Place& at = copy->assemblies.at(refOf(e, "owner"))->instances.at(e.id).place;
+          if (at == placeIn(e)) continue;
+          doc::Entity moved = e;
+          moved.props["place"] = toNumbers(at);
+          copy->followed[e.id] = std::move(moved);
+        }
+      }
+      if (const auto a = copy->assemblies.find(assembly); a != copy->assemblies.end()) {
+        copy->assembly = assembly;
+        for (const auto& [id, i] : a->second->instances) {
+          const auto mesh = copy->meshes.find(i.body);
+          if (mesh == copy->meshes.end() || !mesh->second) continue;
+          Placed& p = placed_[id];
+          if (p.source != mesh->second || !(p.at == i.place)) p = {mesh->second, i.place, placed(*mesh->second, i.place, id), nullptr};
+          copy->placed[id] = p.mesh;
+        }
+      }
+      std::erase_if(placed_, [&](const auto& p) { return !copy->placed.contains(p.first); });
+      std::erase_if(placedSolids_, [&](const auto& p) {
+        return std::none_of(copy->assemblies.begin(), copy->assemblies.end(), [&](const auto& a) { return a.second->instances.contains(p.first); });
+      });
       while (meshed_.size() > 2 * (copy->bodies.size() + copy->sketches.size() + copy->behind.size()) + 8) meshed_.pop_back();
       built = std::move(copy);
     } catch (const Error&) {  // cancelled

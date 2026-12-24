@@ -2,13 +2,16 @@
 // Fuzzes feature trees (ADR-021; part_tree.h). A feature may fail, with a message; but then its
 // body is as before it, and every solid there is must be sound: by OCCT's full check, not only the
 // one of what changed. Building only what changed must give what building everything gives, and
-// every face and edge must be found again by its own reference.
+// every face and edge must be found again by its own reference. A copy in another document must
+// come out the same.
 // Needs OCCT, so it isn't in the model-only build.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -17,8 +20,10 @@
 #include <GProp_GProps.hxx>
 
 #include "document/document.h"
+#include "document/steps.h"
 #include "error.h"
 #include "part/build.h"
+#include "part/insert.h"
 #include "part_tree.h"
 
 using namespace aiocad;
@@ -64,6 +69,49 @@ void check(const PartState& state, const PartState& fresh) {
   }
 }
 
+void checkCopy(doc::Document& d) {
+  if (d.inTransaction()) d.abort();
+  doc::steps::rollTo(d, 0);  // copies are of everything
+  const PartsPtr parts = readParts({std::shared_ptr<void>(), &d});
+  std::vector<EntityId> bodies;
+  for (const auto& e : parts->entities) {
+    if (e.type == "body") bodies.push_back(e.id);
+    // Ids inside shortened names can't be changed.
+    for (const auto& [_, v] : e.props) {
+      const auto* shapes = std::get_if<doc::Shapes>(&v);
+      if (shapes && std::any_of(shapes->begin(), shapes->end(), [](const auto& s) { return s.name.find('#') != std::string::npos; })) return;
+    }
+  }
+  if (bodies.empty()) return;
+  doc::Document to;
+  to.begin("other ids");
+  for (int k = 0; k < 95; ++k) to.create("point");
+  to.commit();
+  const std::vector<EntityId> as = insertParts(to, *parts, bodies);
+  const PartPtr copy = Builder().build(to.snapshot());
+  std::map<EntityId, EntityId> of;
+  for (size_t i = 0; i < bodies.size(); ++i) of[bodies[i]] = as[i];
+  std::vector<const StepState*> mine, theirs;
+  for (const StepState& s : parts->state->steps) {
+    if (s.body) mine.push_back(&s);
+  }
+  for (const StepState& s : copy->steps) {
+    if (s.body) theirs.push_back(&s);
+  }
+  if (mine.size() != theirs.size()) wrong("a copy has other steps", 0);
+  for (size_t i = 0; i < mine.size(); ++i) {
+    if (mine[i]->type != theirs[i]->type || of.at(mine[i]->body) != theirs[i]->body) wrong("a copy's steps are in another order", mine[i]->id);
+    if (mine[i]->status != theirs[i]->status) {
+      std::fprintf(stderr, "part_fuzz: '%s', the copy '%s'\n", mine[i]->message.c_str(), theirs[i]->message.c_str());
+      wrong("a copy comes out differently", mine[i]->id);
+    }
+  }
+  for (const auto& [id, solid] : parts->state->bodies) {
+    const double v = volumeOf(solid->shape());
+    if (std::abs(volumeOf(copy->bodies.at(of.at(id))->shape()) - v) > 1e-6 * v) wrong("a copy has another volume", id);
+  }
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
@@ -92,5 +140,6 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   };
   constexpr int kEdits = 12;  // each builds twice
   makeTree(r, d, builder, state, kEdits, change, [&] { check(*state, *Builder().build(d.snapshot())); });
+  checkCopy(d);
   return 0;
 }

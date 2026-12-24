@@ -58,7 +58,7 @@ std::vector<Hole> holesOf(const PartView& part, double eps) {
 
 std::vector<EntityId> autoDimensions(doc::Document& d, EntityId id, const PartView& part) {
   const auto view = d.getPending(id);
-  if (!view || view->type != "view" || std::get<std::string>(view->props.at("kind")) != "part") {
+  if (!view || view->type != "view" || !doc::showsSolids(*view)) {
     throw Error(ErrorKind::InvalidArgument, "that isn't a view of a part");
   }
   const doc::Vec3 z = doc::axesOf(*view).z;

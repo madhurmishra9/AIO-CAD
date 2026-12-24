@@ -59,6 +59,8 @@ struct ViewMap {
   geom2d::Vec2 toView(geom2d::Vec2 p) const { return target + (p - position) * scale; }
 };
 ViewMap mapOf(const Entity& view);
+// Does a view show solids: the bodies, or an assembly's parts?
+bool showsSolids(const Entity& view);
 bool isSection(const Entity& view);
 // The part of the sheet a view with a size shows; none: all of a part.
 std::optional<geom2d::Box2> viewWindow(const Entity& view);

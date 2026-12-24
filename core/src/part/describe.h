@@ -5,6 +5,7 @@
 
 #include <string>
 
+#include <TopoDS_Shape.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
 
@@ -21,6 +22,7 @@ struct ShapeInfo {
   double radius = 0;  // of a cylinder, sphere or circle; of a torus, its tube's
 };
 
+ShapeInfo describe(const TopoDS_Shape& faceOrEdge);
 // Throws Error(NotFound) if the solids don't have it.
 ShapeInfo describe(const PartState& state, const ShapeRef& ref);
 

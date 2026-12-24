@@ -27,11 +27,19 @@ using nlohmann::json;
 
 namespace {
 
-// The solids that show, from the last build.
-std::optional<sheet::Extents> extentsOf(const ac_document* d) {
+// The solids that show, or an assembly's parts, from the last build.
+std::optional<sheet::Extents> extentsOf(const ac_document* d, uint64_t assembly = 0) {
   const auto parts = d->partsIfAny();
   if (!parts) return std::nullopt;
   std::optional<sheet::Extents> out;
+  if (assembly) {
+    const auto shows = [&](doc::EntityId id) {
+      const auto e = d->impl->getPending(id);
+      return e && std::get<bool>(e->props.at("visible"));
+    };
+    if (const auto b = aiocad::part::boxOf(*parts->state(), assembly, shows)) out = sheet::Extents{b->min, b->max, assembly};
+    return out;
+  }
   for (const auto& [id, m] : parts->state()->meshes) {
     const auto e = d->impl->getPending(id);
     if (!m || m->mesh.positions.empty() || !e || !std::get<bool>(e->props.at("visible"))) continue;
@@ -45,6 +53,12 @@ std::optional<sheet::Extents> extentsOf(const ac_document* d) {
     }
   }
   return out;
+}
+
+// Of what a view shows.
+std::optional<sheet::Extents> extentsOfView(const ac_document* d, uint64_t view) {
+  const auto e = d->impl->getPending(view);
+  return extentsOf(d, e && e->type == "view" ? std::get<doc::Ref>(e->props.at("assembly")).id : 0);
 }
 
 json parse(const char* text) {
@@ -89,15 +103,18 @@ int32_t ac_sheet_add(ac_document* d, const char* options, uint64_t* out) {
     s.content = value<std::string>(j, "content", s.content);
     s.scale = value<double>(j, "scale", s.scale);
     s.floors = value<std::vector<uint64_t>>(j, "floors", {});
-    return sheet::addSheet(*d->impl, s, extentsOf(d));
+    return sheet::addSheet(*d->impl, s, extentsOf(d, value<uint64_t>(j, "assembly", 0)));
   });
 }
 
-int32_t ac_sheet_add_view(ac_document* d, uint64_t id, const char* direction, double x, double y, double scale, uint64_t* out) {
+int32_t ac_sheet_add_view(ac_document* d, uint64_t id, uint64_t assembly, const char* direction, double x, double y, double scale,
+                          uint64_t* out) {
   if (!direction) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
   return made(d, out, [&] {
     finite({x, y, scale});
-    return sheet::addPartView(*d->impl, id, direction, {x, y}, scale, extentsOf(d));
+    const auto shown = extentsOf(d, assembly);
+    if (assembly && !shown) throw aiocad::Error(aiocad::ErrorKind::State, "the assembly has nothing to show");
+    return sheet::addPartView(*d->impl, id, direction, {x, y}, scale, shown);
   });
 }
 
@@ -114,7 +131,7 @@ int32_t ac_sheet_add_drawing_view(ac_document* d, uint64_t id, double min_x, dou
 int32_t ac_sheet_project_view(ac_document* d, uint64_t view, double x, double y, uint64_t* out) {
   return made(d, out, [&] {
     finite({x, y});
-    return sheet::projectView(*d->impl, view, {x, y}, extentsOf(d));
+    return sheet::projectView(*d->impl, view, {x, y}, extentsOfView(d, view));
   });
 }
 
@@ -122,7 +139,7 @@ int32_t ac_sheet_section_view(ac_document* d, uint64_t view, double ax, double a
                               uint64_t* out) {
   return made(d, out, [&] {
     finite({ax, ay, bx, by, x, y});
-    return sheet::sectionView(*d->impl, view, {ax, ay}, {bx, by}, {x, y}, extentsOf(d));
+    return sheet::sectionView(*d->impl, view, {ax, ay}, {bx, by}, {x, y}, extentsOfView(d, view));
   });
 }
 
@@ -163,7 +180,7 @@ int32_t ac_sheet_view_area(const ac_document* d, uint64_t view, double* out) {
   return guarded([&] {
     const auto e = d->impl->getPending(view);
     if (!e || e->type != "view") throw aiocad::Error(aiocad::ErrorKind::NotFound, "no view #" + std::to_string(view));
-    const auto b = sheet::areaOf(*e, extentsOf(d));
+    const auto b = sheet::areaOf(*e, extentsOfView(d, view));
     out[0] = b.min.x, out[1] = b.min.y, out[2] = b.max.x, out[3] = b.max.y;
   });
 }

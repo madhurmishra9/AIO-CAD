@@ -177,6 +177,7 @@ struct DocumentView::State {
   doc::EntityId sketch = 0;        // the one shown in 2D
   doc::EntityId syncedSketch = 0;  // by the last sync
   doc::EntityId sheet = 0, syncedSheet = 0;  // the same for sheets; never both
+  doc::EntityId assembly = 0, shownAssembly = 0, framedAssembly = 0;  // the one 3D shows, by the last sync
   doc::EntityId floor = 0, syncedFloor = 0;  // the level the drawing shows; 0: the ground floor
   bool upTo = false, syncedUpTo = false;     // 3D leaves out the floors above it
   uint64_t syncedRevision = UINT64_MAX;  // revision the last sync read
@@ -778,8 +779,20 @@ struct DocumentView::State {
           if (auto e = s->doc->get(id)) solids.emplace_back(std::move(*e), mesh);
         }
       };
-      add(sketch != 0 && parts->sketch == sketch ? parts->behind : parts->section ? parts->section->meshes : parts->meshes);
-      if (sketch == 0) add(parts->sketches);
+      // Until the engine has got to the assembly, or back from it, what it has.
+      const doc::EntityId assembly = parts->assembly;
+      const bool together = sketch == 0 && assembly != 0;
+      if (sketch != 0 && parts->sketch == sketch) add(parts->behind);
+      else if (parts->section && parts->section->assembly == (together ? assembly : 0)) add(parts->section->meshes);
+      else add(together ? parts->placed : parts->meshes);
+      if (sketch == 0 && !together) add(parts->sketches);
+      std::map<doc::EntityId, doc::Entity> bodies;  // that instances are of
+      if (together) {
+        for (const auto& [i, _] : solids) {
+          const doc::EntityId body = refOf(i, "body");
+          if (auto e = bodies.contains(body) ? std::nullopt : s->doc->get(body)) bodies.emplace(body, std::move(*e));
+        }
+      }
       std::optional<Viewport::Plane> plane;
       if (const part::StepState* st = sketch ? parts->step(sketch) : nullptr; st && st->sketch) {
         const gp_Ax3& a = st->sketch->frame.axes;
@@ -819,7 +832,9 @@ struct DocumentView::State {
           style.edgeWidthPx = 1.6f;
         } else {
           uint32_t rgba = colourOf(b);
-          auto layer = layers.find(refOf(b, "layer"));
+          const auto of = b.type == "instance" ? bodies.find(refOf(b, "body")) : bodies.end();
+          if (rgba == 0 && of != bodies.end()) rgba = colourOf(of->second);
+          auto layer = layers.find(refOf(of != bodies.end() ? of->second : b, "layer"));
           if (layer != layers.end()) {
             if (rgba == 0) rgba = colourOf(layer->second);
             style.visible = style.visible && boolOf(layer->second, "visible", true);
@@ -858,6 +873,7 @@ struct DocumentView::State {
       s->syncedSketch = sketch;
       s->syncedSheet = sheet;
       s->syncedFloor = floor;
+      s->shownAssembly = together ? assembly : 0;
       if (s->syncAgain) {
         s->syncAgain = false;
         continue;
@@ -990,6 +1006,11 @@ struct DocumentView::State {
       s.viewport->fitAll();
       s.fitted = !s.shown.empty() || !s.drawn.empty();
     }
+    // Its parts may be anywhere.
+    if (s.viewport && s.framedAssembly != s.shownAssembly && s.assembly == s.shownAssembly && !s.shown.empty()) {
+      if (s.fitted) s.viewport->fitAll();
+      s.framedAssembly = s.shownAssembly;
+    }
     // A sketch is framed once its solids are behind it; after it, the drawing is as it was left.
     const doc::EntityId space = s.sheet ? s.sheet : s.sketch;
     if (s.viewport && s.framed != space && s.syncedSketch == s.sketch && s.syncedSheet == s.sheet &&
@@ -1076,6 +1097,16 @@ void DocumentView::setSheet(doc::EntityId sheet) {
   }
   if (sheet) state_->parts->setSketch(0);
   state_->parts->setSheets(sheet ? std::vector<doc::EntityId>{sheet} : std::vector<doc::EntityId>{});
+  State::requestSync(state_);
+}
+
+void DocumentView::setAssembly(doc::EntityId assembly) {
+  {
+    std::lock_guard lock(state_->mutex);
+    if (state_->assembly == assembly) return;
+    state_->assembly = assembly;
+  }
+  state_->parts->setAssembly(assembly);
   State::requestSync(state_);
 }
 

@@ -14,6 +14,7 @@
 
 #include "geom/mesh_data.h"
 #include "media/picture.h"
+#include "part/assembly.h"
 #include "part/features.h"
 #include "part/sketch.h"
 #include "part/solid.h"
@@ -76,6 +77,7 @@ struct SectionPlane {
 };
 struct SectionState {
   SectionPlane plane;
+  EntityId assembly = 0;                   // the one that shows; its instances are the "bodies" then
   std::map<EntityId, SolidPtr> bodies;     // what is left of them; those that are gone aren't here
   std::map<EntityId, BodyMeshPtr> meshes;  // the same, with those of files
   std::string message;                     // what couldn't be cut, which then shows whole
@@ -89,12 +91,16 @@ struct PartState {
   std::map<EntityId, BodyMeshPtr> meshes;    // of the bodies and the meshes from files, from Engine
   std::map<EntityId, FileMeshPtr> files;     // the meshes from files, from Engine
   std::map<EntityId, BodyMeshPtr> sketches;  // of the sketches that are built
-  // Curves that followed an edge they are projected from, and what followed them. The document has
-  // them where they were until Engine stores this.
+  // Curves that followed an edge they are projected from, what followed them, and instances that
+  // their mates moved. The document has them where they were until Engine stores this.
   std::map<EntityId, doc::Entity> followed;
   // The sketch that is being drawn on (Engine::setSketch), and the bodies as it finds them.
   EntityId sketch = 0;
   std::map<EntityId, BodyMeshPtr> behind;
+  std::map<EntityId, AssemblyPtr> assemblies;
+  // The assembly that shows (Engine::setAssembly) and the meshes of its instances.
+  EntityId assembly = 0;
+  std::map<EntityId, BodyMeshPtr> placed;
   // Null: none is set, or it isn't there yet. While a new one is made, the last one.
   SectionPtr section;
   // What the views of parts on open sheets show (Engine::setSheets); those of an earlier state
@@ -104,7 +110,8 @@ struct PartState {
 };
 using PartPtr = std::shared_ptr<const PartState>;
 
-// The solid a reference is into: the body's, or what is left of it for where it is cut open. Null: none.
+// The solid a reference is into: the body's, the instance's where that is, or what is left of it for
+// where it is cut open. Null: none.
 SolidPtr solidOf(const PartState& state, const ShapeRef& ref);
 
 // Where something from a file is put, and the properties that say so.

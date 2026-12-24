@@ -92,7 +92,7 @@ std::optional<gp_Ax1> directionOf(const PartState& state, const StepState& on, c
   if (!solid) return {};
   const auto found = solid->find(along[0]);
   if (found.shapes.empty() || found.unsure) return {};
-  const ShapeInfo i = along[0].kind == "face" ? ofFace(TopoDS::Face(found.shapes[0])) : ofEdge(TopoDS::Edge(found.shapes[0]));
+  const ShapeInfo i = describe(found.shapes[0]);
   if (i.type == "other" || i.type == "sphere") return {};
   return gp_Ax1(i.point, i.direction);
 }
@@ -214,13 +214,17 @@ part::Handle handleOf(const PartState& state, const doc::Entity& step) {
   return {};
 }
 
+ShapeInfo describe(const TopoDS_Shape& s) {
+  return s.ShapeType() == TopAbs_FACE ? ofFace(TopoDS::Face(s)) : ofEdge(TopoDS::Edge(s));
+}
+
 ShapeInfo describe(const PartState& state, const ShapeRef& ref) {
   if (ref.kind != "face" && ref.kind != "edge") throw Error(ErrorKind::InvalidArgument, "only faces and edges are described");
   const SolidPtr body = solidOf(state, ref);
   if (!body) throw Error(ErrorKind::NotFound, "that body has no solid");
   const auto found = body->find(ref);
   if (found.shapes.empty() || found.unsure) throw Error(ErrorKind::NotFound, "that " + ref.kind + " no longer exists");
-  return ref.kind == "face" ? ofFace(TopoDS::Face(found.shapes[0])) : ofEdge(TopoDS::Edge(found.shapes[0]));
+  return describe(found.shapes[0]);
 }
 
 }  // namespace aiocad::part

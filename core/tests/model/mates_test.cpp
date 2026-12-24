@@ -129,6 +129,40 @@ TEST(Mates, WhatIsHeldStaysAndTheOthersFollow) {
   EXPECT_NEAR(r.places[0].at[0], 10, 0.02);
 }
 
+TEST(Mates, PulledAsFarAsTheyGo) {
+  std::mt19937 rng(9);
+  // Loose: it shifts and doesn't turn.
+  const Place start = random(rng);
+  auto at = pull({{{}, true}, {start}}, {}, 1, {5, 0, 0}, {100, 200, 300}, kSize);
+  EXPECT_EQ(at[1].turn, start.turn);
+  EXPECT_NEAR(toWorld(at[1], {5, 0, 0})[1], 200, 1e-9);
+  // On a face: it slides there.
+  const auto all = cover();
+  const Place on{{0, 0, 40}};
+  at = pull({{{}, true}, {on}}, {all[0]}, 1, {10, 10, 5}, {60, 70, 500}, kSize);
+  EXPECT_NEAR(at[1].at[0], 50, 0.1);
+  EXPECT_NEAR(at[1].at[1], 60, 0.1);
+  EXPECT_NEAR(at[1].at[2], 40, 1e-6);
+  EXPECT_NEAR(at[1].turn[3], 1, 1e-4);
+  // On a hinge: it turns, all the way round in steps.
+  const std::vector<Mate> hinge{all[0], all[1]};
+  Place p = on;
+  for (int k = 1; k <= 36; ++k) {
+    const double a = k * std::numbers::pi / 18;
+    p = pull({{{}, true}, {p}}, hinge, 1, {55, 5, 0}, {5 + 80 * std::cos(a), 5 + 80 * std::sin(a), 90}, kSize)[1];
+    EXPECT_LT(maxMisfit(hinge, {{}, p}), 1e-6);
+    EXPECT_NEAR(toWorld(p, {55, 5, 0})[0], 5 + 50 * std::cos(a), 0.05) << k;
+    EXPECT_NEAR(toWorld(p, {55, 5, 0})[1], 5 + 50 * std::sin(a), 0.05) << k;
+  }
+  // Held on all sides, or fixed: it stays.
+  EXPECT_NEAR(pull({{{}, true}, {on}}, all, 1, {0, 0, 0}, {100, 0, 0}, kSize)[1].at[0], 0, 1e-6);
+  EXPECT_EQ(pull({{{}, true}, {on, true}}, {}, 1, {0, 0, 0}, {100, 0, 0}, kSize)[1], on);
+  // Joined to a loose one, both go.
+  at = pull({{{}}, {on}}, all, 1, {0, 0, 0}, {100, 0, 40}, kSize);
+  EXPECT_NEAR(at[0].at[0], 100, 0.1);
+  EXPECT_LT(maxMisfit(all, at), 1e-6);
+}
+
 // A chain of parts, closed to a ring by its last mates: hinges at the corners of a polygon.
 TEST(Mates, ARingOfTwelve) {
   constexpr int n = 12;

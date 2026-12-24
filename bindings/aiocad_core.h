@@ -333,13 +333,14 @@ AC_API int32_t ac_document_project(ac_document* doc, uint64_t sketch, const char
  * "projection": "first" | "third", "title": one of ac_sheet_info's title_blocks, "#<id>" for any
  * block, or "" for none, "content": "part" (front, side, top and 3D view) | "model" (all of the
  * drawing or plan) | "", "scale": 1:scale, 0: the largest standard one that fits, "floors":
- * [levels, 0 for the ground floor] shown side by side for "model"}. NULL: {}.
+ * [levels, 0 for the ground floor] shown side by side for "model", "assembly": the one "part" shows
+ * instead of the bodies}. NULL: {}.
  */
 AC_API int32_t ac_sheet_add(ac_document* doc, const char* options, uint64_t* out_sheet);
-/** A view of the part: "front", "back", "left", "right", "top", "bottom" or "iso", with its middle at
+/** A view of the bodies, or of an assembly's parts (0: none): "front", "back", "left", "right", "top", "bottom" or "iso", with its middle at
  * (x, y). scale 0: that of the sheet's other views, or one that fits. */
-AC_API int32_t ac_sheet_add_view(ac_document* doc, uint64_t sheet, const char* direction, double x, double y, double scale,
-                                 uint64_t* out_view);
+AC_API int32_t ac_sheet_add_view(ac_document* doc, uint64_t sheet, uint64_t assembly, const char* direction, double x,
+                                 double y, double scale, uint64_t* out_view);
 /** A view of a floor of the drawing or plan (a level, or 0 for the ground floor) between these corners (mm in the drawing), or of all of it if they
  * hold nothing. scale 0: one that fits. */
 AC_API int32_t ac_sheet_add_drawing_view(ac_document* doc, uint64_t sheet, double min_x, double min_y, double max_x,
@@ -377,6 +378,8 @@ AC_API int32_t ac_sheet_fields(const ac_document* doc, uint64_t insert, char* bu
  * "status": "built" | "failed" | "suppressed" | "waiting" (after the rollback bar), "message",
  * "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid],
  * "meshes": [{"id", "message": why it can't be shown, or ""}], "box": [the least x, y, z and the greatest, of all that shows; or empty],
+ * "assemblies": [{"id", "parts": [{"id", "place": as the property, "freedom": in how many ways it can still move, or -1}],
+ * "mates": [{"id", "message": why it doesn't hold, or ""}]}],
  * "section": why something isn't cut open although it should be, or "", "triangles": how many they are shown with, "lost": [the dimensions, leaders and centre marks of the
  * shown sheet whose edge is gone, or can't be measured any more], "views": [{"id",
  * "message"} for its views that don't show everything]}.
@@ -411,6 +414,14 @@ AC_API int32_t ac_part_set_guard(ac_document* doc, const char* path);
  * can be picked and measured; their names contain "0/cut", which no step can use.
  */
 AC_API int32_t ac_part_set_section(ac_document* doc, const double* plane);
+/**
+ * Drags a part of an assembly: `from`, a point on it (x, y, z) where the document has it, goes to
+ * `to` as far as the part's mates let it, and what it is joined to comes along. Only the state and
+ * the 3D view show it. ac_part_drop ends that: with a label the places are stored as one edit, with
+ * NULL all goes back. *out_moved (may be NULL): whether anything was stored.
+ */
+AC_API int32_t ac_part_drag(ac_document* doc, uint64_t instance, const double* from, const double* to);
+AC_API int32_t ac_part_drop(ac_document* doc, const char* label, int32_t* out_moved);
 /** 1 while newer solids are on their way; *out_progress (may be NULL): 0 to 1. [any thread] */
 AC_API int32_t ac_part_busy(const ac_document* doc, double* out_progress);
 /** Block until the solids are those of the document (timeout_ms < 0: no limit). AC_ERR_STATE on timeout. */
@@ -763,7 +774,8 @@ AC_API int32_t ac_job_import_dwg_bytes(const uint8_t* data, size_t size, ac_job_
 /* Another program's 3D file that was read (M7): what is in it, and putting that into documents. */
 typedef struct ac_model ac_model;
 /**
- * Reads a STEP, IGES, STL or OBJ file; `format` is "step", "iges", "stl" or "obj". Give its `path`,
+ * Reads a STEP, IGES, STL or OBJ file, or the parts of another document; `format` is "step", "iges",
+ * "stl", "obj" or "aiocad". Give its `path`,
  * or a NULL path and its bytes (copied). `name` is the file's name, kept to show. Take the result
  * with ac_job_take_model; the report is ac_model_info's. AC_ERR_FORMAT, with a message to show, for a
  * file that is damaged, too large or has nothing in it.
@@ -784,7 +796,7 @@ AC_API int32_t ac_model_info(const ac_model* model, char* buf, size_t capacity, 
  * Adds parts of a model as one edit: a body with an `imported` step for each solid, or a `mesh`. The
  * file goes into the document. `options` is JSON, all optional: {"parts": [which, from 0; default: all
  * that can be used], "scale": 1, "centre": over the origin, standing on the ground, "unnamed": "Part",
- * to name parts without a name}. min(count, capacity) ids of the bodies or the mesh.
+ * to name parts without a name}. Parts of another document come with all their steps, as they are. min(count, capacity) ids of the bodies or the mesh.
  */
 AC_API int32_t ac_document_add_model(ac_document* doc, const ac_model* model, const char* options, const char* label,
                                      uint64_t* ids, size_t capacity, size_t* out_count);
@@ -838,7 +850,7 @@ AC_API int32_t ac_job_thumbnail(const char* path, ac_job_callback cb, void* user
 /**
  * Writes the solids to `path` (replaced atomically), once they are up to date. `options` is JSON:
  * "format": "stl" (binary, mm) or "step" (AP214, with names and colours); "bodies": ids, or left
- * out for all that show; "title": of a STEP file; for STL "deviation": the furthest a triangle is
+ * out for all that show; "assembly": the one to write instead (STEP keeps its structure); "title": of a STEP file; for STL "deviation": the furthest a triangle is
  * from the surface in mm (0.05), and "angle": the largest turn between neighbours in degrees (15).
  * The report (ac_job_report): {"bodies": n, "bytes": n, "failed": [ids of steps that failed],
  * and for STL "triangles": n, "closed": whether it has no gaps}.
@@ -949,6 +961,9 @@ AC_API int32_t ac_viewport_set_dimmed(ac_viewport* vp, int32_t on);
  * sketch finds them (without what comes after it) faded behind. ac_viewport_get_camera and
  * ac_viewport_pick_3d then go by the 2D view. 0: the drawing. */
 AC_API int32_t ac_viewport_set_sketch(ac_viewport* vp, uint64_t sketch);
+/** Show an assembly's parts in 3D instead of the bodies (0: the bodies). Faces that are picked are
+ * then of its instances. */
+AC_API int32_t ac_viewport_set_assembly(ac_viewport* vp, uint64_t assembly);
 /** Show a sheet (ADR-022) in the 2D view instead of the drawing: x and y are then mm of its paper,
  * from the lower left corner, and lines are as wide as they are printed. Snapping to what a view of
  * the drawing shows gives that object's id. 0: the drawing. It ends a sketch, and a sketch ends it. */

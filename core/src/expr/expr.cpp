@@ -507,6 +507,20 @@ double evaluateFor(std::string_view text, Expect expect, const Context& ctx) {
   return q.value;
 }
 
+std::string renameVariables(std::string_view text, const std::function<std::optional<std::string>(std::string_view)>& to) {
+  std::string out;
+  size_t at = 0;
+  for (const Token& t : Lexer(text).run()) {
+    if (t.kind != Tok::Ident || !validVariableName(t.text)) continue;
+    const auto name = to(t.text);
+    if (!name) continue;
+    out += text.substr(at, t.pos - at);
+    out += *name;
+    at = t.pos + t.text.size();
+  }
+  return out += text.substr(at);
+}
+
 std::vector<std::string> variablesIn(std::string_view text) {
   std::vector<std::string> names;
   Context none;

@@ -15,6 +15,7 @@
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS_Shape.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Trsf.hxx>
 
 #include "document/value.h"
 
@@ -43,6 +44,10 @@ class Solid {
   // Faces that aren't listed are named `rest` + "?" (every operation should report them all).
   Solid(TopoDS_Shape shape, const NamedFaces& faces, const std::string& rest = {});
 
+  // Another one, shifted and turned: it shares the geometry, and what it is told and tells of its
+  // faces (refer, find) is as the other has them.
+  Solid(std::shared_ptr<const Solid> own, const gp_Trsf& at);
+
   const TopoDS_Shape& shape() const { return shape_; }
   const TopTools_IndexedMapOfShape& faces() const { return faces_; }  // from 1
   const TopTools_IndexedMapOfShape& edges() const { return edges_; }  // from 1
@@ -54,6 +59,8 @@ class Solid {
   // How many faces no operation accounted for.
   size_t unnamed() const { return unnamed_; }
 
+  // The diagonal of its bounds.
+  double size() const { return size_; }
   // Its volume. Worked out per face when first asked for, so only by whoever may build solids (see
   // above). Faces shared with the first solid it is told of take their part from there.
   double volume() const;
@@ -77,6 +84,7 @@ class Solid {
   std::string around(const TopoDS_Shape& s) const;
   std::vector<TopoDS_Shape> candidates(const ShapeRef& ref) const;
 
+  std::shared_ptr<const Solid> own_;
   TopoDS_Shape shape_;
   TopTools_IndexedMapOfShape faces_, edges_;
   TopTools_IndexedDataMapOfShapeListOfShape edgeFaces_, vertexFaces_;

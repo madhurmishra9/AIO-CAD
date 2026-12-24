@@ -663,7 +663,7 @@ struct Drawer::Impl {
   }
 
   ShownPtr view(const Scene& scene, const doc::Entity& sheet, const doc::Entity& v, const Options& opt) {
-    const bool ofPart = prop<std::string>(v, "kind") == "part";
+    const bool ofPart = doc::showsSolids(v);
     Kept now{v, sheet, nullptr, opt.tolerance, nullptr, {}, nullptr};
     if (ofPart && opt.parts) {
       if (const auto it = opt.parts->views.find(v.id); it != opt.parts->views.end()) now.part = it->second;

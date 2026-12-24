@@ -196,7 +196,7 @@ TEST(SheetCApi, ProjectAndCut) {
   t.box(120, 80, 40);
   const uint64_t s = t.sheet({{"paper", "A2"}});
   uint64_t front = 0, v = 0;
-  ASSERT_EQ(ac_sheet_add_view(t.d, s, "front", 200, 200, 2, &front), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_sheet_add_view(t.d, s, 0, "front", 200, 200, 2, &front), AC_OK) << ac_last_error();
   // Beside it: in line, whatever the height it was put at. First angle: from the left.
   ASSERT_EQ(ac_sheet_project_view(t.d, front, 300, 220, &v), AC_OK) << ac_last_error();
   EXPECT_NEAR(t.point(v, "position").second, 200, 1e-9);
@@ -229,8 +229,74 @@ TEST(SheetCApi, ProjectAndCut) {
   EXPECT_STREQ(letter, "B");
   EXPECT_EQ(ac_sheet_section_view(t.d, front, 200, 250, 200, 250, 300, 300, &v), AC_ERR_INVALID_ARGUMENT);
   EXPECT_EQ(ac_sheet_project_view(t.d, s, 0, 0, &v), AC_ERR_NOT_FOUND);
-  EXPECT_EQ(ac_sheet_add_view(t.d, s, "sideways", 0, 0, 0, &v), AC_ERR_INVALID_ARGUMENT);
-  EXPECT_EQ(ac_sheet_add_view(t.d, s, "front", NAN, 0, 0, &v), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_sheet_add_view(t.d, s, 0, "sideways", 0, 0, 0, &v), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_sheet_add_view(t.d, s, 0, "front", NAN, 0, 0, &v), AC_ERR_INVALID_ARGUMENT);
+}
+
+// Two of a box in an assembly, one standing on the other: dragged, on a sheet and exported.
+TEST(SheetCApi, AnAssembly) {
+  Doc t;
+  const uint64_t body = t.box(120, 80, 40);
+  uint64_t all = 0, a = 0, b = 0;
+  const auto put = [&](uint64_t* out, double x, double z) {
+    ASSERT_EQ(ac_document_create_entity(t.d, "instance", nullptr, out), AC_OK);
+    ASSERT_EQ(ac_document_set_ref(t.d, *out, "owner", all), AC_OK);
+    ASSERT_EQ(ac_document_set_ref(t.d, *out, "body", body), AC_OK);
+    const double place[7] = {x, 0, z, 0, 0, 0, 1};
+    ASSERT_EQ(ac_document_set_numbers(t.d, *out, "place", place, 7), AC_OK) << ac_last_error();
+  };
+  t.edit([&] {
+    ASSERT_EQ(ac_document_create_entity(t.d, "assembly", "Tower", &all), AC_OK);
+    put(&a, 0, 0), put(&b, 10, 90);
+    ASSERT_EQ(ac_document_set_bool(t.d, a, "fixed", 1), AC_OK);
+  });
+  const auto state = [&] {
+    EXPECT_EQ(ac_part_wait_idle(t.d, 20000), AC_OK);
+    return t.text([&](char* x, size_t c, size_t* n) { return ac_part_state(t.d, x, c, n); })["assemblies"][0];
+  };
+  EXPECT_EQ(state()["parts"][0]["freedom"], 0);
+  EXPECT_EQ(state()["parts"][1]["freedom"], 6);
+  // Dragged, let go of without a label, and again with one.
+  const double from[3] = {10, 0, 90}, to[3] = {0, 0, 40};
+  int32_t moved = -1;
+  const uint64_t revision = ac_document_revision(t.d);
+  ASSERT_EQ(ac_part_drag(t.d, b, from, to), AC_OK);
+  EXPECT_NEAR(state()["parts"][1]["place"][2], 40, 1e-9);
+  ASSERT_EQ(ac_part_drop(t.d, nullptr, &moved), AC_OK);
+  EXPECT_EQ(moved, 0);
+  EXPECT_NEAR(state()["parts"][1]["place"][2], 90, 1e-9);
+  EXPECT_EQ(ac_document_revision(t.d), revision);
+  ASSERT_EQ(ac_part_drag(t.d, b, from, to), AC_OK);
+  ASSERT_EQ(ac_part_drop(t.d, "Move part", &moved), AC_OK) << ac_last_error();
+  EXPECT_EQ(moved, 1);
+  double place[7];
+  size_t n = 0;
+  ASSERT_EQ(ac_document_get_numbers(t.d, b, "place", place, 7, &n), AC_OK);
+  EXPECT_NEAR(place[2], 40, 1e-9);
+  state();
+
+  // The usual views, 80 high; one beside it and a section show the same.
+  const uint64_t s = t.sheet({{"paper", "A2"}, {"content", "part"}, {"assembly", all}});
+  uint64_t v = 0, w = 0;
+  ASSERT_EQ(ac_sheet_add_view(t.d, s, all, "front", 200, 200, 1, &v), AC_OK) << ac_last_error();
+  double area[4];
+  ASSERT_EQ(ac_sheet_view_area(t.d, v, area), AC_OK);
+  EXPECT_NEAR(area[3] - area[1], 80, 1e-4);
+  EXPECT_NEAR(area[2] - area[0], 120, 1e-4);
+  ASSERT_EQ(ac_sheet_section_view(t.d, v, 200, 260, 200, 140, 400, 200, &w), AC_OK) << ac_last_error();
+  char kind[16];
+  ASSERT_EQ(ac_document_get_string(t.d, w, "kind", kind, sizeof kind, &n), AC_OK);
+  EXPECT_STREQ(kind, "assembly");
+  size_t count = 0;
+  ASSERT_EQ(ac_sheet_auto_dimensions(t.d, v, &count), AC_OK) << ac_last_error();
+  EXPECT_GE(count, 2u);
+  EXPECT_EQ(ac_sheet_add_view(t.d, s, body, "front", 200, 200, 1, &v), AC_ERR_STATE);
+
+  // As STL: 24 triangles; as DXF, with the section's hatches.
+  const std::string stl = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/assembly.stl", dxf = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/assembly.dxf";
+  const std::string options = json{{"format", "stl"}, {"assembly", all}}.dump();
+  EXPECT_EQ(t.exported([&](ac_job** j) { return ac_job_export_part(t.d, stl.c_str(), options.c_str(), nullptr, nullptr, j); })["triangles"], 24);
+  t.exported([&](ac_job** j) { return ac_job_export_dxf(t.d, dxf.c_str(), "AC1027", "Tower", 0, nullptr, nullptr, j); });
 }
 
 TEST(SheetCApi, OfADrawing) {

@@ -9,6 +9,7 @@
 //   "9<A>"        the face step 9 made from face A (the inside of a shell)
 // An edge is named after the faces that meet there: "A&B". Names that would be longer than
 // kMaxShapeName are shortened with a hash, the same on every device.
+// "@13" after a curve: beside curve 13 of a path; "@n2": its third piece. "*3": of the third copy.
 // An area is named after the curves around it and the side of each it lies on: "12+ 15-".
 #pragma once
 
@@ -30,6 +31,10 @@ void checkShapes(const PropSpec& prop, const Shapes& shapes, const std::function
 
 // The steps whose ids a name holds, ascending. (A shortened one still tells its first.)
 std::vector<EntityId> stepsNamedIn(std::string_view name);
+
+// A face's, edge's or area's name with other ids of steps, curves and points, as in a copy.
+// Shortened names can't be told apart from what they were of, and stay.
+std::string renamed(std::string_view kind, std::string_view name, const std::function<EntityId(EntityId)>& to);
 
 // As JSON text, for the C ABI: [{"kind", "of", "name", "around", "hint"}]. parse throws
 // Error(InvalidArgument).

@@ -26,6 +26,7 @@
 #include "part/engine.h"
 #include "part/export.h"
 #include "part/import.h"
+#include "part/insert.h"
 #include "part/measure.h"
 #include "part/sample.h"
 
@@ -366,6 +367,7 @@ int32_t ac_job_export_part(ac_document* d, const char* path, const char* options
     double deviation = 0.05, angle = 0.26;
     std::string title;
     std::vector<doc::EntityId> bodies;
+    doc::EntityId assembly = 0;
   } o;
   const int32_t st = guarded([&] {
     const auto bad = [](const char* m) { throw aiocad::Error(aiocad::ErrorKind::InvalidArgument, m); };
@@ -375,6 +377,7 @@ int32_t ac_job_export_part(ac_document* d, const char* path, const char* options
       if (key == "format" && (v == "stl" || v == "step")) o.step = v == "step";
       else if (key == "deviation" && v.is_number()) o.deviation = v.get<double>();
       else if (key == "angle" && v.is_number()) o.angle = v.get<double>() * std::numbers::pi / 180;
+      else if (key == "assembly" && v.is_number_unsigned()) o.assembly = v.get<doc::EntityId>();
       else if (key == "title" && v.is_string()) o.title = v.get<std::string>();
       else if (key == "bodies" && v.is_array()) {
         for (const json& id : v) {
@@ -396,7 +399,9 @@ int32_t ac_job_export_part(ac_document* d, const char* path, const char* options
           while (!parts->waitIdle(std::chrono::milliseconds(50))) progress.check();
           state = parts->state();
           parts->exclusively([&] {
-            bodies = aiocad::part::copies(aiocad::part::exportBodies(docRef->snapshot(), *state, o.bodies));
+            const auto all = docRef->snapshot();
+            bodies = aiocad::part::copies(o.assembly ? aiocad::part::exportAssembly(all, *state, o.assembly)
+                                                     : aiocad::part::exportBodies(all, *state, o.bodies));
           });
         }
         if (bodies.empty()) throw aiocad::Error(aiocad::ErrorKind::State, "there is no solid to export that shows");
@@ -439,6 +444,14 @@ int32_t ac_job_read_model(const char* path, const uint8_t* data, size_t size, co
           const std::vector<uint8_t> all = io::readFile(p, aiocad::media::kMaxFileBytes);
           copy->assign(all.begin(), all.end());
         }
+        if (f == "aiocad") {
+          const std::shared_ptr<const doc::Document> from =
+              io::deserialize(reinterpret_cast<const uint8_t*>(copy->data()), copy->size(), {}, &progress);
+          s.parts = aiocad::part::readParts(from, &progress);
+          if (s.parts->bodies.empty()) throw aiocad::Error(aiocad::ErrorKind::Format, "there are no solid parts in that document");
+          s.report = aiocad::part::toJson(*s.parts);
+          return;
+        }
         auto m = std::make_shared<aiocad::part::Model>(aiocad::part::readModel(std::move(*copy), f, n, &progress));
         s.report = aiocad::part::toJson(*m);
         s.model = std::move(m);
@@ -450,10 +463,10 @@ int32_t ac_job_take_model(ac_job* j, ac_model** out) {
   if (!j || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
   *out = nullptr;
   if (!j->job->finished()) return fail(AC_ERR_STATE, "job still running");
-  if (!j->state->model) return fail(AC_ERR_STATE, "no model (not a job that read one, or already taken)");
+  if (!j->state->model && !j->state->parts) return fail(AC_ERR_STATE, "no model (not a job that read one, or already taken)");
   return guarded([&] {
     auto h = std::make_unique<ac_model>();
-    h->impl = std::move(j->state->model);
+    h->impl = std::move(j->state->model), h->parts = std::move(j->state->parts);
     *out = h.release();
   });
 }
@@ -462,7 +475,7 @@ void ac_model_destroy(ac_model* m) { delete m; }
 
 int32_t ac_model_info(const ac_model* m, char* buf, size_t capacity, size_t* out_len) {
   if (!m) return fail(AC_ERR_INVALID_ARGUMENT, "null model");
-  return guarded([&] { copyOut(aiocad::part::toJson(*m->impl), buf, capacity, out_len); });
+  return guarded([&] { copyOut(m->parts ? aiocad::part::toJson(*m->parts) : aiocad::part::toJson(*m->impl), buf, capacity, out_len); });
 }
 
 int32_t ac_document_add_model(ac_document* d, const ac_model* m, const char* options, const char* label, uint64_t* ids,
@@ -489,7 +502,18 @@ int32_t ac_document_add_model(ac_document* d, const ac_model* m, const char* opt
         }
       }
     }
-    const auto made = aiocad::part::addModel(*d->impl, *m->impl, o, label && *label ? label : "Import");
+    const std::string called = label && *label ? label : "Import";
+    std::vector<doc::EntityId> made;
+    if (m->parts) {
+      std::vector<doc::EntityId> bodies;
+      for (const size_t i : o.parts) {
+        if (i >= m->parts->bodies.size()) bad("the file has no such part");
+        bodies.push_back(m->parts->bodies[i]);
+      }
+      made = aiocad::part::insertParts(*d->impl, *m->parts, o.parts.empty() ? m->parts->bodies : bodies, called);
+    } else {
+      made = aiocad::part::addModel(*d->impl, *m->impl, o, called);
+    }
     *out_count = made.size();
     for (size_t i = 0; ids && i < made.size() && i < capacity; ++i) ids[i] = made[i];
   });
@@ -511,7 +535,8 @@ int32_t ac_job_measure(ac_document* d, const char* shapes, ac_job_callback cb, v
         if (!parts) throw aiocad::Error(aiocad::ErrorKind::NotFound, "there is no solid");
         std::map<doc::EntityId, double> densities;
         for (const auto& r : refs) {
-          const auto e = document->get(r.of);
+          auto e = document->get(r.of);
+          if (e && e->type == "instance") e = document->get(std::get<doc::Ref>(e->props.at("body")).id);
           if (e && e->type == "body") densities[r.of] = std::get<double>(e->props.at("density"));
         }
         parts->exclusively([&] {
