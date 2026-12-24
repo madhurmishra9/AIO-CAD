@@ -246,12 +246,14 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   }
 
   void _setMode(WorkMode m) {
+    ws.services.log.add('mode ${m.name}');
     if (m != s.mode) _draft.escape();
     s.mode = m;
     _focusCommandLine();
   }
 
   void _startTool(DraftToolKind kind) {
+    ws.services.log.add('tool ${kind.name}');
     _draft.start(kind);
     _focusCommandLine();
   }

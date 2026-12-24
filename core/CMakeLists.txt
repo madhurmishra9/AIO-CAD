@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(aiocad_core VERSION 0.0.1 LANGUAGES C CXX)
+project(aiocad_core VERSION 1.0.0 LANGUAGES C CXX)
 
 # ---------------------------------------------------------------- options
 get_directory_property(_has_parent PARENT_DIRECTORY)
@@ -251,6 +251,7 @@ add_library(aiocad_core SHARED
   src/capi/part_capi.cpp
   src/capi/sheet_capi.cpp
   src/capi/job_capi.cpp
+  src/platform/crash_log.cpp
 )
 target_include_directories(aiocad_core
   PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../bindings"

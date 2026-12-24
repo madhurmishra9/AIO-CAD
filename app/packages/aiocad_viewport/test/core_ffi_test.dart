@@ -18,7 +18,7 @@ void main() {
     setUpAll(() => core = AiocadCore.openAt(libPath!));
 
     test('reports versions', () {
-      expect(core.version, '0.0.1');
+      expect(core.version, '1.0.0');
       expect(core.occtVersion, startsWith('7.9'));
       expect(core.rendererVersion, isNotEmpty);
     });

@@ -94,6 +94,7 @@ class Workspace extends ChangeNotifier {
   /// [unfinished]: building its solids ended the app, so nothing is built until the user moves the
   /// rollback bar.
   DocumentSession _add(DocumentSession s, {bool unfinished = false}) {
+    services.log.add('a document of ${s.document.list().length} objects, ${s.mode.name}'); // not its name
     if (unfinished && s.document.steps.isNotEmpty) {
       s.edit(rollbackLabel, () => s.document.rollTo(s.document.steps.first));
       s.unfinishedBuild = true;

@@ -84,6 +84,9 @@ The viewport's public methods (`orbit`, `zoom`, `resize`, `setMesh`…) only pos
 
 Materials are compiled at build time (`tools/build_materials.sh` → `core/tools/matgen`) and embedded in the core as C arrays (`core/cmake/bin2c.cmake`).
 
+## Log and crash note (M8)
+`AppLog` (`app/lib/src/services/app_log.dart`) writes a session's log at once, line by line. The engine's `ac_crash_log_start` installs handlers for crashes. They add the signal and the stack, as offsets in each library, to `crash.log`, and then let the system's own handling follow. They allocate nothing. At the next start both files become the report the start screen offers. Nothing is sent. The only use of the network in the app is `UpdateChecker`, which is off until the user switches it on.
+
 ## Libraries in a shipped app
 
 | Platform | Files |

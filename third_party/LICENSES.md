@@ -15,6 +15,7 @@ The manifest required by ADR-004. AIO-CAD itself is GPL-3.0-or-later (`LICENSE`)
 | Dart package `material_ui` | 1.14.0 | BSD-3-Clause | — | |
 | Dart package `file_picker` | 13.6.3 | MIT | — | open/save dialogs on all platforms |
 | Dart package `shared_preferences` | 2.5.6 | BSD-3-Clause | — | recent files |
+| Dart package `url_launcher` | 6.3.3 | BSD-3-Clause | — | opening the project's pages in the browser |
 | Dart package `path_provider` | 2.1.7 | BSD-3-Clause | — | app storage and recovery folders |
 | Dart packages `intl` 0.20.3, `path` 1.9.1, `flutter_localizations` (SDK) | | BSD-3-Clause | — | i18n, paths |
 | Dart package `dbus` (pulled in by `file_picker` on Linux) | 0.8.1 | MPL-2.0 (no "Incompatible With Secondary Licenses" notice, so GPL-3 compatible) | — | unmodified |
@@ -38,8 +39,7 @@ The manifest required by ADR-004. AIO-CAD itself is GPL-3.0-or-later (`LICENSE`)
 
 | Component | Licence | Milestone |
 |---|---|---|
-| LibreDWG | GPL-3.0-or-later (built from source, all targets; left out of iOS App Store builds) | after M2 (ADR-005) |
-| FreeType / HarfBuzz (TrueType text, KNOWN_GAPS G22) | FTL / MIT | M6 |
+| none | | |
 
 ## Build and test only (never shipped)
 

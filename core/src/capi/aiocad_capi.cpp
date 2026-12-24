@@ -20,6 +20,7 @@
 #include "document/shapes.h"
 #include "error.h"
 #include "geom/mesh.h"
+#include "platform/crash_log.h"
 
 #if AIOCAD_WITH_RENDER
 #include "render/document_view.h"
@@ -49,6 +50,13 @@ extern "C" {
 const char* ac_last_error(void) { return aiocad::capi::lastError().c_str(); }
 
 const char* ac_version(void) { return AIOCAD_VERSION; }
+
+int32_t ac_crash_log_start(const char* path) {
+  return guarded([&] {
+    if (!path) throw Error(ErrorKind::InvalidArgument, "null path");
+    aiocad::platform::startCrashLog(path);
+  });
+}
 
 const char* ac_occt_version(void) { return OCC_VERSION_COMPLETE; }
 

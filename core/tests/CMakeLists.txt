@@ -12,6 +12,7 @@ add_executable(aiocad_core_tests
   geom_test.cpp
   geom2d_occt_test.cpp
   capi_test.cpp
+  crash_log_test.cpp
   document_capi_test.cpp
   job_capi_test.cpp
   drag_capi_test.cpp

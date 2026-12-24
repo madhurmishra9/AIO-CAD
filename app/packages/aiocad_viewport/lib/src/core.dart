@@ -74,6 +74,9 @@ class AiocadCore {
   }
 
   String get version => raw.ac_version().cast<Utf8>().toDartString();
+  /// From now on, a crash of the process adds what happened and where to the file at [path]. Nothing is sent.
+  void startCrashLog(String path) => using((arena) => check(raw.ac_crash_log_start(path.toNativeUtf8(allocator: arena).cast())));
+
   String get occtVersion => raw.ac_occt_version().cast<Utf8>().toDartString();
   String get rendererVersion => raw.ac_renderer_version().cast<Utf8>().toDartString();
   String get lastError => raw.ac_last_error().cast<Utf8>().toDartString();

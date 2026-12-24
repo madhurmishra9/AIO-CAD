@@ -54,12 +54,20 @@ AC_API const char* ac_last_error(void);
 
 /* ----------------------------------------------------------------- version */
 
-/** Engine version string, e.g. "0.0.1". Static storage. [any thread] */
+/** Engine version string, e.g. "1.0.0". Static storage. [any thread] */
 AC_API const char* ac_version(void);
 /** OCCT version string, e.g. "7.9.3". Static storage. [any thread] */
 AC_API const char* ac_occt_version(void);
 /** Filament version string, e.g. "1.82.0" (or "none" if built without rendering). [any thread] */
 AC_API const char* ac_renderer_version(void);
+
+/* ------------------------------------------------------------------- crash */
+
+/**
+ * From now on, a crash of this process adds some lines to the file at path (UTF-8): what happened and where.
+ * The system's own handling follows. "" stops it. Nothing is sent anywhere. [any thread]
+ */
+AC_API int32_t ac_crash_log_start(const char* path);
 
 /* ---------------------------------------------------------------- geometry */
 

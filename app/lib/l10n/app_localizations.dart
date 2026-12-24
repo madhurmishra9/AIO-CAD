@@ -5586,6 +5586,114 @@ abstract class AppLocalizations {
   /// **'Select several'**
   String get selectSeveral;
 
+  /// No description provided for @openSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the source code'**
+  String get openSource;
+
+  /// No description provided for @linkCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'No browser was found. The address is copied: {url}'**
+  String linkCopied(String url);
+
+  /// No description provided for @copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get copy;
+
+  /// No description provided for @copied.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied'**
+  String get copied;
+
+  /// No description provided for @logTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Log'**
+  String get logTitle;
+
+  /// No description provided for @logStays.
+  ///
+  /// In en, this message translates to:
+  /// **'This is what the app noted: versions, the parts of it that were used, and errors. It stays on this device. If you want to report a problem, read it and send it yourself.'**
+  String get logStays;
+
+  /// No description provided for @logSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save as a file…'**
+  String get logSave;
+
+  /// No description provided for @logIssues.
+  ///
+  /// In en, this message translates to:
+  /// **'Report a problem'**
+  String get logIssues;
+
+  /// No description provided for @crashTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'AIO-CAD closed unexpectedly'**
+  String get crashTitle;
+
+  /// No description provided for @crashMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'There is a note of what happened. Nothing was sent. Unsaved work, if there was any, is offered below.'**
+  String get crashMessage;
+
+  /// No description provided for @crashShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Read the note'**
+  String get crashShow;
+
+  /// No description provided for @updateSwitch.
+  ///
+  /// In en, this message translates to:
+  /// **'Look for new versions'**
+  String get updateSwitch;
+
+  /// No description provided for @updateExplained.
+  ///
+  /// In en, this message translates to:
+  /// **'Once a day, asks GitHub for the number of the latest version. Nothing about you or this device is sent. Off unless you switch it on; the app uses the network for nothing else.'**
+  String get updateExplained;
+
+  /// No description provided for @updateNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Look now'**
+  String get updateNow;
+
+  /// No description provided for @updateNone.
+  ///
+  /// In en, this message translates to:
+  /// **'This is the latest version.'**
+  String get updateNone;
+
+  /// No description provided for @updateFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The latest version couldn\'t be found out. Is there a network?'**
+  String get updateFailed;
+
+  /// No description provided for @updateAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version} is available'**
+  String updateAvailable(String version);
+
+  /// No description provided for @updateGet.
+  ///
+  /// In en, this message translates to:
+  /// **'Get version {version}'**
+  String updateGet(String version);
+
   /// No description provided for @forgetRecent.
   ///
   /// In en, this message translates to:

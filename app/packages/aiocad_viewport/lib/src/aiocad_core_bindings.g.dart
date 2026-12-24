@@ -143,6 +143,19 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Char>, int)
       >();
 
+  /// From now on, a crash of this process adds some lines to the file at path (UTF-8): what happened and where.
+  /// The system's own handling follows. "" stops it. Nothing is sent anywhere. [any thread]
+  int ac_crash_log_start(ffi.Pointer<ffi.Char> path) {
+    return _ac_crash_log_start(path);
+  }
+
+  late final _ac_crash_log_startPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ffi.Char>)>>(
+        'ac_crash_log_start',
+      );
+  late final _ac_crash_log_start = _ac_crash_log_startPtr
+      .asFunction<int Function(ffi.Pointer<ffi.Char>)>();
+
   /// A dimension's text as drawn (the measured value in the document's units and precision, or its
   /// override), and what it measures: mm, or degrees for an angular dimension (NaN if degenerate).
   /// out_value may be null.
@@ -5659,7 +5672,7 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// Engine version string, e.g. "0.0.1". Static storage. [any thread]
+  /// Engine version string, e.g. "1.0.0". Static storage. [any thread]
   ffi.Pointer<ffi.Char> ac_version() {
     return _ac_version();
   }

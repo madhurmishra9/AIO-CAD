@@ -3126,6 +3126,69 @@ class AppLocalizationsEn extends AppLocalizations {
   String get selectSeveral => 'Select several';
 
   @override
+  String get openSource => 'Open the source code';
+
+  @override
+  String linkCopied(String url) {
+    return 'No browser was found. The address is copied: $url';
+  }
+
+  @override
+  String get copy => 'Copy';
+
+  @override
+  String get copied => 'Copied';
+
+  @override
+  String get logTitle => 'Log';
+
+  @override
+  String get logStays =>
+      'This is what the app noted: versions, the parts of it that were used, and errors. It stays on this device. If you want to report a problem, read it and send it yourself.';
+
+  @override
+  String get logSave => 'Save as a file…';
+
+  @override
+  String get logIssues => 'Report a problem';
+
+  @override
+  String get crashTitle => 'AIO-CAD closed unexpectedly';
+
+  @override
+  String get crashMessage =>
+      'There is a note of what happened. Nothing was sent. Unsaved work, if there was any, is offered below.';
+
+  @override
+  String get crashShow => 'Read the note';
+
+  @override
+  String get updateSwitch => 'Look for new versions';
+
+  @override
+  String get updateExplained =>
+      'Once a day, asks GitHub for the number of the latest version. Nothing about you or this device is sent. Off unless you switch it on; the app uses the network for nothing else.';
+
+  @override
+  String get updateNow => 'Look now';
+
+  @override
+  String get updateNone => 'This is the latest version.';
+
+  @override
+  String get updateFailed => 'The latest version couldn\'t be found out. Is there a network?';
+
+  @override
+  String updateAvailable(String version) {
+    return 'Version $version is available';
+  }
+
+  @override
+  String updateGet(String version) {
+    return 'Get version $version';
+  }
+
+  @override
   String get forgetRecent => 'Remove from this list';
 
   @override

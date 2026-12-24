@@ -6,5 +6,8 @@
 	<true/>
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
+	<!-- Only for the check for new versions, which is off until the user switches it on. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
 </dict>
 </plist>
