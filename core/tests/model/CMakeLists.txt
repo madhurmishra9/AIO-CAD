@@ -39,6 +39,7 @@ target_include_directories(aiocad_model_tests SYSTEM PRIVATE "${AIOCAD_LIBDXFRW_
   "${CMAKE_CURRENT_LIST_DIR}/../../../third_party/nlohmann_json")
 target_compile_definitions(aiocad_model_tests PRIVATE AIOCAD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}"
   AIOCAD_FUZZ_CORPUS_DIR="${CMAKE_CURRENT_LIST_DIR}/../../fuzz/corpus"
+  AIOCAD_LIBRARY_JSON="${CMAKE_CURRENT_LIST_DIR}/../../../app/assets/library/library.json"
   AIOCAD_FIXTURES_DIR="${CMAKE_CURRENT_LIST_DIR}/../../../tests/fixtures")
 
 include(GoogleTest)

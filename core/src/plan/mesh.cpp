@@ -8,6 +8,7 @@
 
 #include <mapbox/earcut.hpp>
 
+#include "plan/furniture.h"
 #include "document/geometry.h"
 
 namespace aiocad::plan {
@@ -255,6 +256,9 @@ uint32_t surfaceColour(Surface s) {
     case Surface::Stair: return 0xC4BCAEFF;
     case Surface::Beam: return 0xC9C3B8FF;
     case Surface::Roof: return 0xA65F45FF;
+    case Surface::Fabric: return 0x7D93A8FF;
+    case Surface::Ceramic: return 0xF6F6F3FF;
+    case Surface::Metal: return 0x8C9196FF;
   }
   return 0xFFFFFFFF;
 }
@@ -307,7 +311,17 @@ std::vector<Furniture> furnitureOf(const draw2d::Scene& scene, EntityId floor) {
     f.id = e.id;
     f.height = h;
     f.footprint = {t.apply(b.min), t.apply({b.max.x, b.min.y}), t.apply(b.max), t.apply({b.min.x, b.max.y})};
-    if (area(f.footprint) < 0) std::reverse(f.footprint.begin(), f.footprint.end());
+    const bool mirrored = area(f.footprint) < 0;
+    if (mirrored) std::reverse(f.footprint.begin(), f.footprint.end());
+    const auto* source = prop<std::string>(*block, "source");
+    if (source) f.solids = furnitureSolids(*source, b, h);
+    for (Solid& s : f.solids) {
+      for (Ring* r : {&s.ring, &s.hole}) {
+        for (Vec2& p : *r) p = t.apply(p);
+        if (mirrored) std::reverse(r->begin(), r->end());
+      }
+    }
+    if (f.solids.empty()) f.solids.push_back({f.footprint, {}, 0, h, Surface::Furniture});
     out.push_back(std::move(f));
   });
   std::sort(out.begin(), out.end(), [](const Furniture& a, const Furniture& b) { return a.id < b.id; });
@@ -368,11 +382,13 @@ Model3D model3d(const Input& in, const Plan& plan, const std::vector<Furniture>&
       slab.prism(outer, -slabThickness, 0);
     }
   }
-  Builder furn{out.parts[int(Surface::Furniture)]};
   for (const Furniture& f : furniture) {
-    Region r;
-    r.outer = f.footprint;
-    furn.prism(r, 0, f.height);
+    for (const Solid& s : f.solids) {
+      Region r;
+      r.outer = s.ring;
+      if (!s.hole.empty()) r.holes.push_back(s.hole);
+      Builder{out.parts[int(s.surface)]}.prism(r, s.bottom, s.top);
+    }
   }
   for (auto& m : out.parts) bounds(m);
   return out;

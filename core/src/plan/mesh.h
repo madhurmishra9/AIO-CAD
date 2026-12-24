@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The plan's 3D preview (M3, docs/plans/M3.md "3D preview"): walls extruded with their openings
 // cut, sill and lintel blocks, door leaves open at 30°, window frames and glass, columns, a floor
-// slab under the building, and furniture as boxes. 2D polygon operations and extrusion only, no
+// slab under the building, and furniture. 2D polygon operations and extrusion only, no
 // OCCT, so a rebuild stays in milliseconds.
 #pragma once
 
@@ -15,17 +15,28 @@
 
 namespace aiocad::plan {
 
-enum class Surface { Wall, Column, Slab, Door, Frame, Glass, Furniture, Stair, Beam, Roof };
-constexpr int kSurfaceCount = 10;
+enum class Surface { Wall, Column, Slab, Door, Frame, Glass, Furniture, Stair, Beam, Roof, Fabric, Ceramic, Metal };
+constexpr int kSurfaceCount = 13;
 
 // The colour each surface is shown in, 0xRRGGBBAA (sRGB). Glass is the only translucent one.
 uint32_t surfaceColour(Surface s);
 
-// A placed block with a height (a library item): its footprint and height, in mm.
+// An upright solid: an outline, perhaps with a hole, from one height to another.
+struct Solid {
+  Ring ring;  // anticlockwise
+  Ring hole;  // clockwise, or empty
+  double bottom = 0, top = 0;
+  Surface surface = Surface::Furniture;
+  bool operator==(const Solid&) const = default;
+};
+
+// A placed block with a height (a library item): its footprint and height, in mm, and what it is
+// made of: the library's own look (furniture.h), or for other blocks a box.
 struct Furniture {
   EntityId id = 0;  // the insert
   Ring footprint;   // anticlockwise
   double height = 0;
+  std::vector<Solid> solids;
   bool operator==(const Furniture&) const = default;
 };
 
