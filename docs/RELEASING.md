@@ -61,7 +61,13 @@ The installer works without a certificate, but Windows' SmartScreen warns until 
 
 ### Linux
 
-Nothing is needed. For **Flathub**, open a pull request at `github.com/flathub/flathub` with `packaging/linux/io.github.madhurmishra9.aiocad.yml`, with its source changed to the address of the release's `.tar.gz` and its SHA-256 (from `SHA256SUMS`).
+Nothing is needed. The Flatpak in the release is installed from its file (`flatpak install --user FILE`) and isn't updated by itself; the app can look for new versions.
+
+**Flathub isn't possible for now.** Its [requirements](https://docs.flathub.org/docs/for-app-authors/requirements) (read on 2026-12-24) ask for more than we have:
+- Everything must be built from source, without a network. We use Filament's prebuilt libraries, and Flutter fetches its own parts.
+- The manifest must have no AI-generated or AI-assisted content, and the same material in the app itself must be disclosed. Ours was written by Claude, as was most of the app. Someone would have to write the manifest themselves and open the pull request by hand.
+- An app ID has to match the address of its repository. For `github.com/madhurmishra9/aio-cad` that would be `io.github.madhurmishra9.aio_cad`.
+- Access to the whole home folder needs a good reason.
 
 ## If something goes wrong
 
