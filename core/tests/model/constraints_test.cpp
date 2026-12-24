@@ -35,6 +35,36 @@ TEST(Constraints, AddingOneMovesTheGeometry) {
   EXPECT_EQ(d.at(l, "end"), (Vec2{100, 8}));
 }
 
+// Found by the fuzzer: what the solver moved was less than the rounding that is left alone at -130 mm, so nothing was
+// changed, although lines this short need it more exact to be parallel.
+TEST(Constraints, ShortLinesFarFromTheOrigin) {
+  Drawing d;
+  const EntityId a = d.line({-130, 23}, {-130, 22}), b = d.line({-50, -48}, {-50, -49});
+  d.rule("parallel", {{a, ""}, {b, ""}});
+  d.set(a, "end", Point{-130 + 5e-8, 22});
+  d.check();
+  d.set(b, "start", Point{-50 - 4e-8, -48});
+  d.check();
+}
+
+// Found by the fuzzer: the solver can bend a curved segment so flat that it counts as a line, which has no centre.
+TEST(Constraints, ASegmentSolvedFlatIsNotConcentric) {
+  Drawing d;
+  const EntityId c = d.circle({0, 0}, 5);
+  EntityId p = 0;
+  d.edit([&] {
+    p = d.d.create("polyline");
+    d.d.set(p, "vertices", Points{{0, 10, 0.5}, {10, 0, 0}, {30, 0, 0}});
+  });
+  const EntityId r = d.rule("concentric", {{c, ""}, {p, "s0"}});
+  std::map<EntityId, Entity> now;
+  for (const auto& e : d.d.snapshot()) now.emplace(e.id, e);
+  const RuleView view{[&](EntityId id) { return now.count(id) ? &now.at(id) : nullptr; }, {}};
+  EXPECT_TRUE(ruleHolds(view, r));
+  std::get<Points>(now.at(p).props.at("vertices"))[0].w = 0;
+  EXPECT_FALSE(ruleHolds(view, r));
+}
+
 TEST(Constraints, ADimensionDrives) {
   Box b;
   b.check();

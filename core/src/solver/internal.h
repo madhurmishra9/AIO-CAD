@@ -9,7 +9,6 @@ namespace aiocad::solver {
 
 constexpr double kLengthTolerance = 1e-7;  // mm; plus a little for size (see rules.cpp)
 
-void validate(const Sketch& s);                       // throws Error(InvalidArgument)
 std::vector<char> holding(const Sketch& s);           // per rule
 bool structureHolds(const Sketch& s, double size);    // arcs' ends are on their circles
 double measured(const Sketch& s, const SketchRule& r);  // what a rule with a value measures now

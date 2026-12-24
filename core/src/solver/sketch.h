@@ -129,6 +129,9 @@ double residual(const Sketch& s, const SketchRule& r);
 // Does every rule (and every arc's ends) hold, within what drawing accuracy needs?
 bool holds(const Sketch& s, const SketchRule& r);
 bool holds(const Sketch& s);
+// Every index and value makes sense, and every rule suits its geometry. The functions here rely on it (`solve` and
+// `analyse` check it themselves). Throws Error(InvalidArgument).
+void validate(const Sketch& s);
 
 // Moves the geometry so that every rule holds, starting from where it is and changing as little
 // as needed. Unknown indices or invalid values throw Error(InvalidArgument).
