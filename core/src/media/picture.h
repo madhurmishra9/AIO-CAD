@@ -48,6 +48,15 @@ Pixels decode(const Picture& p, int most = 0);
 // Colours multiplied by their alpha, in linear light, as drawing them needs.
 void multiplyAlpha(Pixels& p);
 
+// A file that parts or meshes were imported from, as it is. Whoever reads it checks what is in it.
+constexpr size_t kMaxFileBytes = size_t(64) << 20;
+struct File {
+  std::string id;  // as a picture's
+  std::string bytes;
+};
+using FilePtr = std::shared_ptr<const File>;
+FilePtr keepFile(std::string bytes);  // throws Error(Format) if it is empty or too large
+
 std::string sha256(const uint8_t* data, size_t size);  // hexadecimal
 
 }  // namespace aiocad::media

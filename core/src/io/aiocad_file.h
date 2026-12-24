@@ -3,7 +3,8 @@
 //   manifest.json   {"format": "aiocad", "schema": 1, "app": "<version>"}
 //   document.json   {"next_id": N, "entities": [{"id", "type", "name", "props": {name: {kind: value}},
 //                                                  "exprs": {name: "expression"} (optional)}]}
-//   media/<id>      the pictures as they are (PNG, JPEG), named by their SHA-256 (schema 7)
+//   media/<id>      the pictures as they are (PNG, JPEG), named by their SHA-256 (schema 7);
+//                   files that parts and meshes were imported from (schema 8)
 // Also thumb.png (io/thumbnail.h), which loading ignores. Solids aren't stored
 // (ADR-021).
 // Files are untrusted input: sizes are bounded, everything is validated, and unknown or newer
@@ -25,13 +26,14 @@ namespace aiocad::io {
 
 // 2: M2 drawing entities; 3: M3 plan objects, hatches; 4: M4 constraints; 5: M5 parts;
 // 6: M6 sheets; 7: M6b buildings (ADR-013)
-constexpr int kSchemaVersion = 7;
+constexpr int kSchemaVersion = 8;
 
 struct LoadLimits {
   size_t maxFileBytes = size_t(512) << 20;   // whole archive
   size_t maxEntryBytes = size_t(512) << 20;  // any one uncompressed member
   size_t maxEntries = 10'000;                // zip members
   size_t maxPictureBytes = size_t(1) << 30;  // all pictures together; one more is left out
+  size_t maxImportedBytes = size_t(1) << 29;  // the same for imported files
   size_t maxEntities = 5'000'000;
   int maxJsonDepth = 32;
 };

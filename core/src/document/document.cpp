@@ -13,6 +13,7 @@
 #include "document/geometry.h"
 #include "document/measure.h"
 #include "document/building.h"
+#include "document/features.h"
 #include "document/shapes.h"
 #include "document/sheets.h"
 #include "error.h"
@@ -247,10 +248,13 @@ SaveSnapshot Document::snapshotForSave() const {
   std::set<std::string> shown;
   for (const auto& [id, e] : entities_) {
     snap.entities.push_back(e);
-    if (e.type == "image") shown.insert(std::get<std::string>(e.props.at("media")));
+    if (const auto m = e.props.find("media"); m != e.props.end()) shown.insert(std::get<std::string>(m->second));
   }
   for (const auto& [id, picture] : pictures_) {
     if (shown.count(id)) snap.pictures.push_back(picture);
+  }
+  for (const auto& [id, file] : files_) {
+    if (shown.count(id)) snap.files.push_back(file);
   }
   snap.nextId = nextId_;
   snap.seq = currentSeq();
@@ -271,14 +275,31 @@ media::PicturePtr Document::picture(const std::string& id) const {
   return it == pictures_.end() ? nullptr : it->second;
 }
 
+std::string Document::addFile(media::FilePtr file) {
+  std::unique_lock lock(mutex_);
+  const std::string id = file->id;
+  if (!files_.count(id) && files_.size() >= kMaxFiles) throw Error(ErrorKind::State, "there are too many imported files in this drawing");
+  files_.emplace(id, std::move(file));
+  return id;
+}
+
+media::FilePtr Document::file(const std::string& id) const {
+  std::shared_lock lock(mutex_);
+  const auto it = files_.find(id);
+  return it == files_.end() ? nullptr : it->second;
+}
+
 void Document::takePictures(const Document& from) {
   std::map<std::string, media::PicturePtr> all;
+  std::map<std::string, media::FilePtr> files;
   {
     std::shared_lock lock(from.mutex_);
     all = from.pictures_;
+    files = from.files_;
   }
   std::unique_lock lock(mutex_);
   pictures_.merge(all);
+  files_.merge(files);
 }
 
 void Document::markSavedAt(uint64_t seq) {
@@ -711,7 +732,7 @@ void Document::followSheets(Pending& p) const {
       views = views || e->type == "view";
     } else if (const auto c = entities_.find(id); c != entities_.end()) {
       const std::string& t = c->second.type;
-      if (t == "sheet" || t == "view" || t == "layer" || t == "body" || t == "level") gone.insert(id);
+      if (t == "sheet" || t == "view" || t == "layer" || t == "body" || t == "level" || t == "assembly" || t == "instance") gone.insert(id);
     }
   }
   if (gone.empty() && !views) return;
@@ -725,13 +746,15 @@ void Document::followSheets(Pending& p) const {
   for (const auto& [id, e] : entities_) all.insert(id);
   for (const auto& [id, e] : p.touched) all.insert(id);
   if (!gone.empty()) {
-    // First what is on a sheet or floor that is gone, then views of a floor, then what is on a view.
-    for (const char* on : {"owner", "floor", "view"}) {
+    // First what is in a sheet, floor or assembly that is gone, then parts of a body, then views of
+    // a floor or an assembly, then what is on a view.
+    for (const char* on : {"owner", "body", "floor", "assembly", "view"}) {
       for (EntityId id : all) {
         const Entity* e = find(id);
         const auto r = e ? e->props.find(std::string_view(on)) : decltype(e->props.end()){};
         if (!e || r == e->props.end() || !gone.count(std::get<Ref>(r->second).id)) continue;
-        if (e->type == "view") gone.insert(id);
+        if (on == std::string_view("body") && e->type != "instance") continue;  // steps: steps::removeBody
+        if (e->type == "view" || e->type == "instance") gone.insert(id);
         p.touched[id].reset();
       }
     }
@@ -751,6 +774,13 @@ void Document::followSheets(Pending& p) const {
           changed.props["align"] = std::string("none");
         }
         p.touched[id] = std::move(changed);
+      } else if (e->type == "table" && gone.count(std::get<Ref>(e->props.at("of")).id)) {  // it keeps its texts
+        Entity changed = *e;
+        changed.props["of"] = Ref{}, changed.props["source"] = std::string();
+        p.touched[id] = std::move(changed);
+      } else if (e->type == "mate") {
+        const Shapes& on = std::get<Shapes>(e->props.at("shapes"));
+        if (std::any_of(on.begin(), on.end(), lost)) p.touched[id].reset();
       } else if (t && t->drawable2d && t->prop("shapes")) {
         const Shapes& on = std::get<Shapes>(e->props.at("shapes"));
         if (std::none_of(on.begin(), on.end(), lost)) continue;
@@ -983,6 +1013,13 @@ void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)
       invalid(describe(e) + ": " + err.what());
     }
   }
+  if (t->step || e.type == "mate" || e.type == "view") {
+    try {
+      checkFeatureLinks(e, find);
+    } catch (const Error& err) {
+      invalid(describe(e) + ": " + err.what());
+    }
+  }
   if (e.type == "opening") {
     try {
       checkOnFloor(e, find);
@@ -1057,7 +1094,8 @@ void Document::validate(const Pending& p) const {
     if (steps > kMaxSteps) invalid("a document can hold at most " + std::to_string(kMaxSteps) + " sketches and features");
   }
 
-  for (const auto& [type, most] : {std::pair{"sheet", kMaxSheets}, std::pair{"view", kMaxViews}, std::pair{"level", kMaxLevels}}) {
+  for (const auto& [type, most] : {std::pair{"sheet", kMaxSheets}, std::pair{"view", kMaxViews}, std::pair{"level", kMaxLevels},
+                                   std::pair{"assembly", kMaxAssemblies}, std::pair{"instance", kMaxInstances}, std::pair{"mate", kMaxMates}}) {
     if (std::none_of(p.touched.begin(), p.touched.end(), [&, t = type](const auto& x) {
           return x.second && x.second->type == t && !entities_.count(x.first);
         })) {
@@ -1066,7 +1104,7 @@ void Document::validate(const Pending& p) const {
     size_t n = 0;
     for (const auto& [id, e] : entities_) n += !p.touched.count(id) && e.type == type;
     for (const auto& [id, e] : p.touched) n += e && e->type == type;
-    if (n > most) invalid("a document can hold at most " + std::to_string(most) + " " + type + "s");
+    if (n > most) invalid("a document can hold at most " + std::to_string(most) + " " + (type == std::string_view("assembly") ? "assemblie" : type) + "s");
   }
 
   size_t rules = constraints_;

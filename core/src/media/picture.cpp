@@ -151,6 +151,15 @@ Spot seenAt(int turn, Spot s) {
 
 Spot storedAt(int turn, Spot s) { return seenAt(turn == 6 ? 8 : turn == 8 ? 6 : turn, s); }
 
+FilePtr keepFile(std::string bytes) {
+  if (bytes.empty()) bad("the file is empty");
+  if (bytes.size() > kMaxFileBytes) {
+    bad("the file is too large: " + std::to_string(bytes.size() >> 20) + " MB, at most " + std::to_string(kMaxFileBytes >> 20) + " MB");
+  }
+  std::string id = sha256(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
+  return std::make_shared<const File>(File{std::move(id), std::move(bytes)});
+}
+
 PicturePtr readPicture(std::vector<uint8_t> bytes) {
   if (bytes.size() > kMaxPictureBytes) {
     bad("the picture is too large: " + std::to_string(bytes.size() >> 20) + " MB, at most " + std::to_string(kMaxPictureBytes >> 20) + " MB");

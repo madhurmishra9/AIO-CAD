@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "document/building.h"
+#include "document/features.h"
 #include "document/geometry.h"
 #include "document/sheets.h"
 #include "error.h"
@@ -164,7 +165,8 @@ TypeSpec planObject(std::string name, std::string display, std::vector<PropSpec>
 }
 
 // Steps of a part's history (ADR-021, schema 5). They run in the order of `order`, then of id.
-constexpr const char* kSteps = "sketch|extrude|revolve|fillet|chamfer|shell|combine";
+constexpr const char* kSteps =
+    "sketch|extrude|revolve|fillet|chamfer|shell|combine|hole|pattern|mirror|sweep|loft|draft|imported";
 
 TypeSpec step(std::string name, std::string display, std::vector<PropSpec> own, void (*check)(const Entity&)) {
   own.push_back(number("order", 0, -1e9, 1e9));
@@ -556,6 +558,8 @@ std::vector<TypeSpec> makeTypes() {
                    ref("layer", "layer", false),  // Ref{0}: the current layer, filled in on create
                    colour("colour", 0),           // 0: by layer
                    boolean("visible", true),
+                   // schema 8: what it is made of, by name, and its kg/m³ (0: not known)
+                   string("material", "", {}, 255), number("density", 0, 0, 1e6),
                }});
   // A plane with drawing entities on it (their owner). On a face, its origin is the point of the
   // face's plane nearest the part's origin, moved by x and y.
@@ -592,6 +596,77 @@ std::vector<TypeSpec> makeTypes() {
                    checkCombine));
   // A sketch curve that follows an edge of the solid.
   t.push_back({"projection", "Projection", false, {anchors(1), shapes("source", {"edge"}, 1)}, checkProjection});
+  // ---- schema 8: more steps, imported parts and assemblies (ADR-024)
+  // At every point and circle of a sketch, against its normal: into the face it is drawn on.
+  PropSpec headAngle = angle("head_angle", 90), tip = angle("tip", 118), turned = angle("angle", 360), slant = angle("angle", 2);
+  headAngle.minInclusive = 10.0, headAngle.maxInclusive = 170.0;
+  tip.minInclusive = 10.0, tip.maxInclusive = 180.0;  // of the drill; 180: a flat bottom
+  turned.minExclusive = 0.0, turned.maxInclusive = 360.0;
+  slant.minExclusive = 0.0, slant.maxInclusive = 80.0;
+  t.push_back(step("hole", "Hole",
+                   {ref("sketch", "sketch", false), ref("body", "body", false),
+                    string("kind", "plain", {"plain", "counterbore", "countersink"}), length("diameter", 5.5, true),
+                    string("extent", "through", {"through", "depth"}), length("depth", 10, true),  // to where the tip begins
+                    std::move(tip), nonNegativeLength("head_diameter", 10), nonNegativeLength("head_depth", 5.4),
+                    std::move(headAngle), string("thread", "", {}, 64),    // "M6", "M6x0.75"; not modelled
+                    nonNegativeLength("thread_depth", 0),                  // 0: as deep as the hole
+                    boolean("reverse", false)},
+                   checkHole));
+  // Copies of what some steps added or cut, or of the whole body. `count` has the original in it.
+  t.push_back(step("pattern", "Pattern",
+                   {ref("body", "body", false), refs("steps", kRepeatable, 100), string("kind", "linear", {"linear", "circular"}),
+                    string("axis", "x", {"x", "y", "z", "shape"}), shapes("along", {"edge", "face"}, 1),
+                    integer("count", 3, 1, double(kMaxCopies)), length("distance", 20, true), boolean("reverse", false),
+                    string("axis2", "y", {"x", "y", "z", "shape"}), shapes("along2", {"edge", "face"}, 1),
+                    integer("count2", 1, 1, double(kMaxCopies)), length("distance2", 20, true), boolean("reverse2", false),
+                    std::move(turned)},  // circular: from the first to where the one after the last would be, or a full turn
+                   checkPattern));
+  t.push_back(step("mirror", "Mirror",
+                   {ref("body", "body", false), refs("steps", kRepeatable, 100),
+                    string("plane", "yz", {"xy", "xz", "yz", "face"}), shapes("face", {"face"}, 1), length("offset", 0)},
+                   checkMirror));
+  t.push_back(step("sweep", "Sweep",
+                   {ref("sketch", "sketch", false), shapes("areas", {"area"}), ref("path", "sketch", false), result(),
+                    ref("body", "body", false)},
+                   checkSweep));
+  t.push_back(step("loft", "Loft",
+                   {refs("sections", "sketch", kMaxSections), boolean("ruled", false), result(), ref("body", "body", false)},
+                   checkLoft));
+  t.push_back(step("draft", "Draft",
+                   {ref("body", "body", false), shapes("faces", {"face"}), string("plane", "xy", {"xy", "xz", "yz", "face"}),
+                    shapes("neutral", {"face"}, 1), length("offset", 0), std::move(slant), boolean("reverse", false)},
+                   checkDraft));
+  // Where something from a file lies: moved, and turned about X, then Y, then Z.
+  const auto placed = [](std::vector<PropSpec> own) {
+    for (const char* p : {"x", "y", "z"}) own.push_back(length(p, 0));
+    for (const char* p : {"rx", "ry", "rz"}) own.push_back(angle(p, 0));
+    own.push_back(number("scale", 1, 1e-6, 1e6));
+    return own;
+  };
+  // One solid of a STEP or IGES file, which is kept in the document under its checksum.
+  t.push_back(step("imported", "Imported part",
+                   placed({ref("body", "body", false), string("media", "", {}, 64), string("format", "step", {"step", "iges"}),
+                           string("file", "", {}, 255), integer("index", 1, 1, 100000)}),
+                   checkImported));
+  // A mesh from an STL or OBJ file: to look at and measure, not to work on.
+  t.push_back({"mesh", "Mesh", false,
+               placed({ref("layer", "layer", false), colour("colour", 0), boolean("visible", true), string("media", "", {}, 64),
+                       string("format", "stl", {"stl", "obj"}), string("file", "", {}, 255)}),
+               checkMesh});
+  // Parts put together. What is in it has it as its owner, as on a sheet.
+  t.push_back({"assembly", "Assembly", false, {number("order", 0, -1e9, 1e9)}});
+  t.push_back({"instance", "Part", false,
+               {ref("owner", "assembly", false), ref("body", "body", false),
+                numbers("place", {0, 0, 0, 0, 0, 0, 1}),  // where its origin is, and how it is turned (x, y, z, w)
+                boolean("fixed", false), boolean("visible", true), colour("colour", 0)},  // 0: the body's
+               checkInstance});
+  // The first shape's part and the second's: faces against each other or level with each other, or
+  // on one axis.
+  t.push_back({"mate", "Mate", false,
+               {ref("owner", "assembly", false), string("kind", "against", {"against", "level", "axis"}),
+                shapes("shapes", {"edge", "face"}, 2), length("offset", 0), boolean("flip", false),
+                boolean("suppressed", false)},
+               checkMate});
   // ---- schema 6: drawing sheets (ADR-022). Lengths on a sheet are millimetres of paper, from its
   // lower left corner.
   t.push_back({"sheet",
@@ -613,11 +688,12 @@ std::vector<TypeSpec> makeTypes() {
                false,
                {
                    ref("owner", "sheet", false), ref("layer", "layer", false),
-                   string("kind", "part", {"model", "part"}), point("position", {0, 0}), point("target", {0, 0}),
+                   string("kind", "part", {"model", "part", "assembly"}), point("position", {0, 0}), point("target", {0, 0}),
                    number("scale", 1, 1e-6, 1e6),  // 1:scale
                    nonNegativeLength("width", 0), nonNegativeLength("height", 0),  // on paper; 0: all of a part
-                   refs("hidden", "layer|body", 10000),
+                   refs("hidden", "layer|body|instance", 10000),
                    ref("floor", "level", true),  // schema 7: of a drawing view; 0: the ground floor
+                   ref("assembly", "assembly", true),  // schema 8: of an assembly's view
                    boolean("caption", false),  // its name and scale below it
                    // of a part: where the sheet's right and up point in space
                    numbers("axes", {1, 0, 0, 0, 0, 1}), string("hidden_lines", "dashed", {"dashed", "none"}),
@@ -640,6 +716,7 @@ std::vector<TypeSpec> makeTypes() {
   t.push_back(drawable("leader", "Leader",
                        {points("points", {{0, 0, 0}, {10, 10, 0}}), string("text", "", {}, 65536),
                         length("height", 2.5, true), string("tip", "arrow", {"arrow", "dot", "none"}),
+                        string("note", "", {"", "hole"}),  // schema 8: its text says what the hole is
                         ref("view", "view", true), shapes("shapes", {"edge", "vertex", "face"}, 1)},
                        checkLeader));
   t.push_back(drawable("centre_mark", "Centre mark",
@@ -655,7 +732,8 @@ std::vector<TypeSpec> makeTypes() {
                        {point("position", {0, 0}),  // its upper left corner
                         std::move(columns), std::move(rows), std::move(cells),  // row by row
                         length("height", 2.5, true), boolean("header", true),
-                        string("source", "", {"", "rooms", "bodies"})},  // filled in from these, or by hand
+                        string("source", "", {"", "rooms", "bodies", "assembly"}),  // filled in from these, or by hand
+                        ref("of", "assembly", true)},  // schema 8: whose parts it lists
                        checkTable));
   // A named value for expressions (ADR-018). The entity name is the variable name.
   t.push_back({"variable",

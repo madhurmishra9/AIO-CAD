@@ -65,6 +65,9 @@ constexpr size_t kMaxViews = 10'000;
 constexpr size_t kMaxTableLines = 1000;
 // Floors in one document (ADR-023).
 constexpr size_t kMaxLevels = 500;
+constexpr size_t kMaxAssemblies = 500;
+constexpr size_t kMaxInstances = 5000;
+constexpr size_t kMaxMates = 20'000;
 
 // The built-in line types (ADR-007); "" on an entity means "by layer".
 const std::vector<std::string>& lineTypes();

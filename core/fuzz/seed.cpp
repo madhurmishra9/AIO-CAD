@@ -163,6 +163,29 @@ int main(int argc, char** argv) {
   part.set(filled, "owner", Ref{sheet});
   part.set(filled, "block", Ref{title});
   part.set(filled, "fields", Strings{"FIELD", "Lid"});
+  // Schema 8: one of each new step, a mesh and an assembly on a sheet.
+  const EntityId more = part.create("sketch"), hole = part.create("hole"), row = part.create("pattern"), twin = part.create("mirror"),
+                 slant = part.create("draft"), swept = part.create("body"), sweep = part.create("sweep"), lofted = part.create("body"),
+                 loft = part.create("loft"), given = part.create("body"), import = part.create("imported"), mesh = part.create("mesh");
+  const std::string file = part.addFile(aiocad::media::keepFile("ISO-10303-21;"));
+  part.set(kDocumentEntity, "rollback", Ref{});
+  for (EntityId id : {hole, row, twin, slant}) part.set(id, "body", Ref{body});
+  part.set(hole, "sketch", Ref{more});
+  part.set(row, "steps", Refs{hole});
+  part.set(twin, "steps", Refs{hole, row});
+  part.set(slant, "faces", Shapes{{"face", body, "6/4:s0", "", {}}});
+  part.set(sweep, "sketch", Ref{sk}), part.set(sweep, "path", Ref{more}), part.set(sweep, "body", Ref{swept});
+  part.set(loft, "sections", Refs{sk, more}), part.set(loft, "body", Ref{lofted});
+  part.set(import, "body", Ref{given});
+  for (EntityId id : {import, mesh}) part.set(id, "media", file);
+  const EntityId all = part.create("assembly"), a = part.create("instance"), b = part.create("instance"), mate = part.create("mate"),
+                 shown = part.create("view"), list = part.create("table");
+  for (EntityId id : {a, b, mate}) part.set(id, "owner", Ref{all});
+  part.set(a, "body", Ref{body}), part.set(b, "body", Ref{given});
+  part.set(mate, "shapes", Shapes{{"face", a, "6/end", "", {}}, {"face", b, "20/1", "", {}}});
+  for (EntityId id : {shown, list}) part.set(id, "owner", Ref{sheet});
+  part.set(shown, "kind", std::string("assembly")), part.set(shown, "assembly", Ref{all});
+  part.set(list, "source", std::string("assembly")), part.set(list, "of", Ref{all});
   part.commit();
   int n = 0;
   for (const Document* d : {&empty, &full, &drawing, &planDoc, &rules, &part}) {

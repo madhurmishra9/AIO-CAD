@@ -52,6 +52,7 @@ struct SaveSnapshot {
   EntityId nextId = 1;
   uint64_t seq = 0;  // pass to markSavedAt() once the file is safely written
   std::vector<media::PicturePtr> pictures;  // those its images show
+  std::vector<media::FilePtr> files;        // those its imported parts and meshes come from
 };
 
 // Checks one entity against its type: properties, ranges, UTF-8, expressions and references,
@@ -60,6 +61,7 @@ struct SaveSnapshot {
 void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)>& find);
 
 constexpr size_t kMaxPictures = 5000;
+constexpr size_t kMaxFiles = 500;
 
 class Document {
  public:
@@ -97,7 +99,10 @@ class Document {
   // for undo, and is left out when saving. From any thread. Throws Error(State) if there are too many.
   std::string addPicture(media::PicturePtr picture);
   media::PicturePtr picture(const std::string& id) const;  // null: it was missing or damaged in the file
-  void takePictures(const Document& from);
+  // The same for the files that parts and meshes were imported from.
+  std::string addFile(media::FilePtr file);
+  media::FilePtr file(const std::string& id) const;
+  void takePictures(const Document& from);  // and files
 
   // --- editing (one thread at a time)
   void begin(std::string label);
@@ -204,6 +209,7 @@ class Document {
   EntityId nextId_ = 1;
   uint64_t revision_ = 0;
   std::map<std::string, media::PicturePtr> pictures_;
+  std::map<std::string, media::FilePtr> files_;
   static void merge(Transaction& into, std::vector<Change> later);
   void undoLast(uint64_t edit, bool forGood);
   std::vector<Transaction> undo_;

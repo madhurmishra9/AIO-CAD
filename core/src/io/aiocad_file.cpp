@@ -166,7 +166,11 @@ void upgrade6to7(json& d) {
   addDefaults(d, {"document"});
 }
 
-constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5, upgrade5to6, upgrade6to7};
+// 7 → 8 (M7, ADR-024): bodies have a material, views may show an assembly.
+void upgrade7to8(json& d) { addDefaults(d, {"body", "view", "leader", "table"}); }
+
+constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5, upgrade5to6,
+                                  upgrade6to7, upgrade7to8};
 static_assert(std::size(kUpgrades) == kSchemaVersion - 1);
 
 json encodeValue(const doc::Value& v) {
@@ -399,22 +403,33 @@ void addMember(mz_zip_archive& zip, const char* name, const void* data, size_t s
 
 void addMember(mz_zip_archive& zip, const char* name, const std::string& data) { addMember(zip, name, data.data(), data.size()); }
 
-// The pictures its images show. One that is missing or damaged doesn't keep the drawing from opening.
-void readPictures(ZipReader& zip, doc::Document& d, const LoadLimits& limits) {
-  std::set<std::string> wanted;
-  for (const doc::EntityId id : d.list("image")) {
-    if (const auto e = d.get(id)) wanted.insert(std::get<std::string>(e->props.at("media")));
-  }
-  size_t total = 0;
-  for (const std::string& id : wanted) {
-    if (id.empty()) continue;
-    try {
-      const std::string bytes = zip.read((kMedia + id).c_str(), std::min(media::kMaxPictureBytes, limits.maxPictureBytes - total), true);
-      total += bytes.size();
-      if (auto picture = media::readPicture({bytes.begin(), bytes.end()}); picture->id == id) d.addPicture(std::move(picture));
-    } catch (const Error&) {
+// The pictures and imported files that its entities name. One that is missing or damaged doesn't keep
+// the drawing from opening.
+void readMedia(ZipReader& zip, doc::Document& d, const LoadLimits& limits) {
+  const auto each = [&](std::initializer_list<const char*> types, size_t most, size_t together, auto&& keep) {
+    std::set<std::string> wanted;
+    for (const char* type : types) {
+      for (const doc::EntityId id : d.list(type)) {
+        if (const auto e = d.get(id)) wanted.insert(std::get<std::string>(e->props.at("media")));
+      }
     }
-  }
+    size_t total = 0;
+    for (const std::string& id : wanted) {
+      if (id.empty()) continue;
+      try {
+        std::string bytes = zip.read((kMedia + id).c_str(), std::min(most, together - total), true);
+        total += bytes.size();
+        keep(id, std::move(bytes));
+      } catch (const Error&) {
+      }
+    }
+  };
+  each({"image"}, media::kMaxPictureBytes, limits.maxPictureBytes, [&](const std::string& id, std::string bytes) {
+    if (auto p = media::readPicture({bytes.begin(), bytes.end()}); p->id == id) d.addPicture(std::move(p));
+  });
+  each({"imported", "mesh"}, media::kMaxFileBytes, limits.maxImportedBytes, [&](const std::string& id, std::string bytes) {
+    if (auto f = media::keepFile(std::move(bytes)); f->id == id) d.addFile(std::move(f));
+  });
 }
 
 }  // namespace
@@ -515,6 +530,12 @@ std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress
       addMember(zip, (kMedia + p->id).c_str(), p->bytes.data(), p->bytes.size(), MZ_NO_COMPRESSION);
       checkCancel(progress);
     }
+    std::set<std::string> there;
+    for (const auto& p : snap.pictures) there.insert(p->id);
+    for (const auto& f : snap.files) {
+      if (there.insert(f->id).second) addMember(zip, (kMedia + f->id).c_str(), f->bytes);
+      checkCancel(progress);
+    }
     checkCancel(progress);
     // The thumbnail is a convenience: a drawing it can't render still saves.
     std::vector<uint8_t> thumb;
@@ -559,7 +580,7 @@ std::unique_ptr<doc::Document> deserialize(const uint8_t* data, size_t size, con
   checkCancel(progress);
   report(progress, 0.3);
   auto out = documentFromJson(document, int(schema), limits, progress);
-  readPictures(zip, *out, limits);
+  readMedia(zip, *out, limits);
   return out;
 }
 

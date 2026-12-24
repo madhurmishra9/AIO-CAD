@@ -34,6 +34,27 @@ EntityId refOf(const Entity& e, std::string_view prop) {
   return r ? r->id : kNoEntity;
 }
 
+const Refs& refsOf(const Entity& e, std::string_view prop) {
+  static const Refs none;
+  const auto it = e.props.find(prop);
+  const Refs* r = it == e.props.end() ? nullptr : std::get_if<Refs>(&it->second);
+  return r ? *r : none;
+}
+
+// The sketches a step is made from.
+std::set<EntityId> sketchesOf(const Entity& e) {
+  std::set<EntityId> out{refOf(e, "sketch"), refOf(e, "path")};
+  for (EntityId s : refsOf(e, "sections")) out.insert(s);
+  out.erase(kNoEntity);
+  return out;
+}
+
+// Does a step start its body?
+bool starts(const Entity& e) {
+  const auto r = e.props.find("result");
+  return e.type == "imported" || (r != e.props.end() && std::get<std::string>(r->second) == "new");
+}
+
 // The steps and bodies, as the open transaction has them.
 struct Part {
   std::map<EntityId, Entity> steps;
@@ -51,8 +72,7 @@ struct Part {
     std::stable_sort(order.begin(), order.end(), [&](EntityId a, EntityId b) { return at(a) != at(b) ? at(a) < at(b) : a < b; });
     for (EntityId id : order) {
       const Entity& e = steps.at(id);
-      const auto r = e.props.find("result");
-      if (r != e.props.end() && std::get<std::string>(r->second) == "new") first.emplace(refOf(e, "body"), id);
+      if (starts(e)) first.emplace(refOf(e, "body"), id);
     }
     for (EntityId id : d.listPending("projection")) {
       const Entity p = *d.getPending(id);
@@ -87,7 +107,8 @@ struct Part {
   }
   std::set<EntityId> uses(EntityId id) const {
     const Entity& e = steps.at(id);
-    std::set<EntityId> out{refOf(e, "sketch")};
+    std::set<EntityId> out = sketchesOf(e);
+    for (EntityId x : refsOf(e, "steps")) out.insert(x);
     for (EntityId b : bodies(e)) {
       if (const auto it = first.find(b); it != first.end()) out.insert(it->second);
     }
@@ -164,7 +185,11 @@ std::vector<EntityId> goWith(const Document& d, const std::vector<EntityId>& ids
     more = false;
     for (const auto& [id, e] : p.steps) {
       if (gone.contains(id)) continue;
-      bool goes = gone.contains(refOf(e, "sketch"));
+      const auto from = sketchesOf(e);
+      const Refs& repeats = refsOf(e, "steps");
+      const auto isGone = [&](EntityId x) { return gone.contains(x); };
+      bool goes = std::any_of(from.begin(), from.end(), isGone) ||
+                  (!repeats.empty() && std::all_of(repeats.begin(), repeats.end(), isGone));
       for (EntityId b : p.bodies(e)) {
         const auto it = p.first.find(b);
         goes = goes || (it != p.first.end() && gone.contains(it->second));
@@ -198,6 +223,10 @@ void remove(Document& d, const std::vector<EntityId>& ids, const std::string& la
       }
     }
     for (EntityId id : gone) d.remove(id);
+    for (const auto& [id, e] : p.steps) {  // a pattern goes on with the steps that are left
+      Refs left = refsOf(e, "steps");
+      if (!all.contains(id) && std::erase_if(left, [&](EntityId x) { return all.contains(x); })) d.set(id, "steps", left);
+    }
     for (const auto& [body, first] : p.first) {
       if (all.contains(first) && d.getPending(body)) d.remove(body);
     }
@@ -215,7 +244,7 @@ void removeBody(Document& d, EntityId body, const std::string& label) {
   std::vector<EntityId> gone = goWith(d, on);
   const std::set<EntityId> all(gone.begin(), gone.end());
   std::set<EntityId> sketches, kept;
-  for (const auto& [id, e] : p.steps) (all.contains(id) ? sketches : kept).insert(refOf(e, "sketch"));
+  for (const auto& [id, e] : p.steps) (all.contains(id) ? sketches : kept).merge(sketchesOf(e));
   for (EntityId s : sketches) {
     if (p.steps.contains(s) && !kept.contains(s) && !all.contains(s)) gone.push_back(s);
   }

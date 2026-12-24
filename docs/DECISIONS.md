@@ -485,6 +485,23 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 
 **Consequences.** Something on two floors, such as a double-height room, is drawn on the lower one with a taller wall, and an opening in the slab above.
 
+## ADR-024 — More features, imported parts and assemblies
+
+**Status:** Accepted (M7, 2026-12-24), under the owner's approval of the work up to the release.
+
+**Decision.**
+- **New features are steps like the others** (ADR-021), with named faces (ADR-012). What a pattern copies is named after the copied face and the copy's number, `20<7/12*3>`, so later steps keep hold of it when the number of copies changes.
+- **A pattern or mirror repeats what steps added or cut,** all in one operation, or the whole body.
+- **An imported part is its original file,** kept in the document under its checksum, as pictures are, and read again when the part is built. No solids of our own are in files.
+- **STL and OBJ become meshes,** not solids. Triangles as solids would make every later step slow and fragile.
+- **An assembly owns places for bodies of its own document** (`instance`) and `mate`s between them. Parts from other files are copied in, with their steps.
+- **Solved places are in the document,** as solved drawings are (ADR-020). The solver starts from them.
+- **A face in an assembly is named by its instance** in place of its body, so mates and measurements say which copy they mean.
+
+**Alternatives.** Assemblies that point to other files would break when files are moved, sent or opened on a phone. Keeping an imported part as a converted solid would need the reader that crashed on a third of damaged files in M5.
+
+**Consequences.** A copied-in part doesn't follow changes in the file it came from. One file holds a whole product.
+
 ---
 
 ## Open decisions (recorded, not yet made)
@@ -523,5 +540,10 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
     - It adds the types `level`, `stair`, `beam`, `slab`, `roof` and `image` (ADR-023). Plan objects gain `owner` (a floor), drawing views `floor`, blocks `stamp`, and the document `ground_name` and `storey_height`. Walls and columns may have height 0.
     - Pictures are members `media/<checksum>`.
     - `upgrade(6 → 7)` puts everything on the ground floor, whose storey is as high as the default wall and slab together.
+  - **Schema 8 (M7, 2026-12-24, under the same approval):**
+    - It adds the steps `hole`, `pattern`, `mirror`, `sweep`, `loft`, `draft` and `imported`, and the types `mesh`, `assembly`, `instance` and `mate` (ADR-024). A shape's `of` may be an instance.
+    - Bodies gain `material` and `density`, views the kind `assembly`, leaders `note`, tables the source `assembly`.
+    - Imported files are members `media/<checksum>`, compressed.
+    - `upgrade(7 → 8)` adds the new properties, empty.
   - **Saving:** crash-safe. Write `<file>.tmp`, flush it (`F_FULLFSYNC` on Apple), rename it over the file, then flush the directory. On Windows: `FlushFileBuffers` + `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`. Destinations that aren't paths (SAF, iOS document URIs) use `ac_document_serialize` and then confirm with a save token.
   - **Crash recovery:** a 30 s autosave snapshot to app-private storage (M1 step 7). The append-only command journal is deferred to M5 (G17).

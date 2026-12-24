@@ -29,7 +29,8 @@ void checkShapes(const PropSpec& prop, const Shapes& shapes, const std::function
       bad("'" + prop.name + "' can't refer to " + (plain(s.kind) ? "'" + s.kind + "'" : "that"));
     }
     const Entity* of = find(s.of);
-    if (!of || of->type != (s.kind == "area" ? "sketch" : "body")) {
+    // Schema 8: a mate's faces, and what is measured on a view of an assembly, are those of a part in it.
+    if (!of || (s.kind == "area" ? of->type != "sketch" : of->type != (prop.name == "shapes" && of->type == "instance" ? "instance" : "body"))) {
       bad("'" + prop.name + "' points to a missing " + (s.kind == "area" ? "sketch" : "body"));
     }
     if (s.name.empty() || !plain(s.name) || !plain(s.around)) bad("'" + prop.name + "' holds an invalid name");
