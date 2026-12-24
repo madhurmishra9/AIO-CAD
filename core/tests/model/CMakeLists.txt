@@ -32,6 +32,7 @@ add_executable(aiocad_model_tests
   dwg_test.cpp
   region_test.cpp
   solver_test.cpp
+  mates_test.cpp
   picture_test.cpp
   mesh_file_test.cpp
 )
