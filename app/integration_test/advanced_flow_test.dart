@@ -78,19 +78,19 @@ void main() {
     final f = await Flow.start(tester);
     final Flow(:s, :doc, :part, :tap, :built, :settle, :waitFor) = f;
 
-    // --- the cover comes from another program: a plate of 6 mm with four holes
+    // --- the cover comes from another program: a plate of 6 mm with four holes, and one part more
     final cover = File(p.join(f.root.path, 'cover.step'));
     {
       final other = AiocadDocument.create(AiocadCore.instance!);
       addTearDown(other.dispose);
-      final body = other.edit('Cover', () {
+      other.edit('Cover', () {
         final box = other.addBox(width: 120, depth: 80, height: 6);
         final at = other.createEntity('sketch');
         for (final (x, y) in _bolts) {
           final c = other.createEntity('point');
           other
             ..setRef(c, 'owner', EntityRef(at))
-            ..setPoint(c, 'at', (x: x.toDouble(), y: y.toDouble()));
+            ..setPoint(c, 'position', Point2(x.toDouble(), y.toDouble()));
         }
         final hole = other.createEntity('hole');
         other
@@ -98,12 +98,12 @@ void main() {
           ..setRef(hole, 'body', EntityRef(box))
           ..setNumber(hole, 'diameter', 5.5)
           ..setBool(hole, 'reverse', true)
-          ..rename(box, 'Cover');
-        return box;
+          ..renameEntity(box, 'Cover')
+          ..renameEntity(other.addBox(width: 10, depth: 10, height: 10), 'Test piece');
       });
       await waitFor(() => !other.partBusy, 'the cover');
       expect(other.partState.steps.map((e) => e.message), everyElement(''));
-      await tester.runAsync(() => other.exportStep(cover.path, title: 'cover', bodies: [body]).result);
+      await tester.runAsync(() => other.exportStep(cover.path, title: 'cover', bodies: other.list('body')).result);
     }
 
     // --- the housing: a block, its walls slanted so that its top keeps its size
@@ -175,11 +175,12 @@ void main() {
     await tap('menu-import-model');
     await waitFor(() => find.byKey(const Key('importDialog')).evaluate().isNotEmpty, 'the dialog');
     await f.shot('import');
+    await tap('importPart-1'); // not that one
     await tap('importGo');
     expect(s.bodies, hasLength(2));
     await built();
     f.allBuilt();
-    expect((await f.measure(s.bodies.last)).volume, closeTo((120 * 80 - 4 * math.pi * 2.75 * 2.75) * 6, 0.01));
+    expect((await f.measure(s.bodies.firstWhere((b) => b != housing))).volume, closeTo((120 * 80 - 4 * math.pi * 2.75 * 2.75) * 6, 0.01));
 
     // --- cut open
     part.clear();
