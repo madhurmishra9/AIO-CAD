@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The M6 sheet flow on every platform: a box and a hole through it on a sheet with its usual views;
 // a view picked, dragged and scaled, others in line with it following; a section along a line; the
-// part changed, and the sheet with it. Where the platform has no viewport, views are picked by id.
+// part changed, and the sheet with it; saved, opened again and exported. Where the platform has no
+// viewport, views are picked by id.
 //
 //   xvfb-run -a flutter test integration_test/sheet_flow_test.dart -d linux
 //   xvfb-run -a flutter test integration_test/sheet_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
@@ -238,10 +239,60 @@ void main() {
       await f.waitFor(() => f.vp.sheetShapeAt(edge, 1)?.ref.kind == 'edge', 'the new top edge');
     }
 
+    // --- saved
+    final path = p.join(f.root.path, 'bracket.aiocad');
+    await tester.runAsync(() => f.app.workspace.save(s, 'Saving', path: path));
+    await f.settle();
+    expect(doc.isDirty, isFalse);
+
+    // --- exported: a PDF page, and a layout in a DXF file
+    await f.tap('menu');
+    await f.tap('menu-export-pdf');
+    await tester.tap(find.byKey(const Key('pdf-export')));
+    await f.waitFor(() => f.dialogs.exported.containsKey('bracket.pdf'), 'the PDF');
+    final pdf = String.fromCharCodes(f.dialogs.exported['bracket.pdf']!);
+    expect(pdf, startsWith('%PDF-1.4'));
+    expect(RegExp(r'/Type /Page\b').allMatches(pdf), hasLength(1));
+    await f.settle();
+    await f.tap('menu');
+    await f.tap('menu-export-dxf');
+    await tester.tap(find.byKey(const Key('dxf-version-AC1027')));
+    await f.waitFor(() => f.dialogs.exported.containsKey('bracket.dxf'), 'the DXF');
+    await f.waitFor(() => find.byType(AlertDialog).evaluate().isNotEmpty, 'the report');
+    expect(find.textContaining('1 sheet was written as a layout'), findsOneWidget);
+    await f.hold('exported');
+    Navigator.of(tester.element(find.byType(AlertDialog))).pop();
+    await f.settle();
+    final dxf = String.fromCharCodes(f.dialogs.exported['bracket.dxf']!);
+    expect('AcDbLayout'.allMatches(dxf), hasLength(2)); // of the model, and the sheet
+    expect(s.sheet, isNot(0));
+
+    // --- closed and opened again, the sheet shows the same
+    final sheet = s.sheet;
+    final areas = {for (final v in doc.list('view')) v: doc.viewArea(v)};
+    final texts = {for (final d in doc.list('dimension')) d: doc.dimensionText(d).text};
+    await f.app.workspace.close(s);
+    await f.app.workspace.openPath(path, 'Opening');
+    await f.waitFor(() => !f.doc.partBusy && f.doc.partState.bodies.isNotEmpty, 'the part from the file');
+    if (f.phone) await f.tap('sheetList');
+    await f.tap('sheetTab-$sheet');
+    expect(f.s.sheet, sheet);
+    await f.drawn(section);
+    for (final MapEntry(key: view, value: was) in areas.entries) {
+      final now = f.doc.viewArea(view);
+      for (final (a, b) in [(now.min, was.min), (now.max, was.max)]) {
+        expect(a.x, closeTo(b.x, 1e-6));
+        expect(a.y, closeTo(b.y, 1e-6));
+      }
+    }
+    expect({for (final d in f.doc.list('dimension')) d: f.doc.dimensionText(d).text}, texts);
+    expect(f.doc.partState.lost, isEmpty);
+    await f.hold('reopened');
+
     // --- back to the part
     if (f.phone) await f.tap('sheetList');
     await f.tap('sheetTab-0');
-    expect(s.sheet, 0);
+    expect(f.s.sheet, 0);
     await f.waitFor(() => find.byKey(const Key('addBox')).evaluate().isNotEmpty, 'the part');
   });
 }
