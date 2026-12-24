@@ -182,9 +182,17 @@ int32_t ac_part_state(const ac_document* d, char* buf, size_t capacity, size_t* 
     json files = json::array();
     for (const auto& [id, f] : p->files) files.push_back({{"id", id}, {"message", f->message}});
     size_t triangles = 0;
-    for (const auto& [_, m] : p->meshes) triangles += m ? m->mesh.triangleCount() : 0;
+    std::vector<float> box;
+    for (const auto& [id, m] : p->meshes) {
+      if (!m) continue;
+      triangles += m->mesh.triangleCount();
+      const auto e = d->impl->get(id);
+      if (!e || !std::get<bool>(e->props.at("visible")) || m->mesh.positions.empty()) continue;
+      if (box.empty()) box.insert(box.end(), m->mesh.boundsMin, m->mesh.boundsMin + 3), box.insert(box.end(), m->mesh.boundsMax, m->mesh.boundsMax + 3);
+      for (size_t k = 0; k < 3; ++k) box[k] = std::min(box[k], m->mesh.boundsMin[k]), box[k + 3] = std::max(box[k + 3], m->mesh.boundsMax[k]);
+    }
     const json j = {{"revision", p->revision}, {"steps", std::move(steps)}, {"bodies", std::move(bodies)}, {"meshes", std::move(files)},
-                    {"triangles", triangles}, {"lost", lostOn(*d->impl, *p)}, {"views", problemsOn(*p)}};
+                    {"box", box}, {"section", p->section ? p->section->message : ""}, {"triangles", triangles}, {"lost", lostOn(*d->impl, *p)}, {"views", problemsOn(*p)}};
     copyOut(j.dump(-1, ' ', false, json::error_handler_t::replace), buf, capacity, out_len);
   });
 }
@@ -217,6 +225,14 @@ int32_t ac_part_handle(const ac_document* d, uint64_t step, char* buf, size_t ca
 
 int32_t ac_part_set_guard(ac_document* d, const char* path) {
   return withDoc(d, [&] { d->setGuardFile(path ? path : ""); });
+}
+
+int32_t ac_part_set_section(ac_document* d, const double* plane) {
+  return withDoc(d, [&] {
+    std::optional<part::SectionPlane> at;
+    if (plane) at = part::SectionPlane{{plane[0], plane[1], plane[2]}, {plane[3], plane[4], plane[5]}};
+    d->parts()->setSection(at);
+  });
 }
 
 int32_t ac_part_busy(const ac_document* d, double* out_progress) {

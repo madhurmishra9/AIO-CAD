@@ -94,6 +94,7 @@ List<FeatureOffer> featureOffers(AiocadDocument doc, List<int> selection, List<S
       _ => const [],
     };
   }
+  if (shapes.any((r) => r.isCut)) return const []; // only there on screen
   final kinds = {for (final r in shapes) r.kind};
   final areas = [
     for (final r in shapes)
@@ -148,6 +149,20 @@ int _otherSketch(AiocadDocument doc, int sketch) {
 FeatureOffer _sweep(AiocadDocument doc, int a, int b) {
   final turned = !_closed(doc, a) && _closed(doc, b);
   return FeatureOffer(FeatureKind.sweep, sketch: turned ? b : a, others: [turned ? a : b]);
+}
+
+/// A round step of a handle that is about 4 pixels, in the document's unit.
+double niceStep(PartHandle h, Camera3D camera, double value, String units) {
+  final a = camera.project(h.at(value)), b = camera.project(h.at(value + 1));
+  final pixels = a == null || b == null ? 1.0 : math.max((b - a).distance, 1e-6);
+  if (h.angle) return const [1.0, 5.0, 15.0].firstWhere((s) => s * pixels >= 4, orElse: () => 15);
+  final unit = parseLength('1', units == 'ft-in' ? 'in' : units) ?? 1;
+  final least = 4 / pixels / unit;
+  final ten = math.pow(10, (math.log(least) / math.ln10).floor()).toDouble();
+  for (final m in const [1, 2, 5]) {
+    if (ten * m >= least) return ten * m * unit;
+  }
+  return ten * 10 * unit;
 }
 
 /// Entities that can enclose an area.
@@ -639,25 +654,11 @@ class FeatureEditor extends ChangeNotifier {
       camera,
       value,
       grab,
-      _nice(h, camera, value),
+      niceStep(h, camera, value, session.units),
       reverse: _turns && _doc.getBool(_step, 'reverse'),
       result: type == 'extrude' ? _doc.getString(_step, 'result') : '',
     );
     return true;
-  }
-
-  /// A round step of about 4 pixels, in the document's unit.
-  double _nice(PartHandle h, Camera3D camera, double value) {
-    final a = camera.project(h.at(value)), b = camera.project(h.at(value + 1));
-    final pixels = a == null || b == null ? 1.0 : math.max((b - a).distance, 1e-6);
-    if (h.angle) return const [1.0, 5.0, 15.0].firstWhere((s) => s * pixels >= 4, orElse: () => 15);
-    final unit = parseLength('1', session.units == 'ft-in' ? 'in' : session.units) ?? 1;
-    final least = 4 / pixels / unit;
-    final ten = math.pow(10, (math.log(least) / math.ln10).floor()).toDouble();
-    for (final m in const [1, 2, 5]) {
-      if (ten * m >= least) return ten * m * unit;
-    }
-    return ten * 10 * unit;
   }
 
   void dragTo(Offset at) {

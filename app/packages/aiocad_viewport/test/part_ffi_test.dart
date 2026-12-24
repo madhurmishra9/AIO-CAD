@@ -22,6 +22,29 @@ void main() {
       }
     }
 
+    test('cut open on screen', () async {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      expect(doc.partState.box, isNull);
+      final box = doc.edit('Box', () => doc.addBox(width: 50, depth: 30, height: 20));
+      await built(doc);
+      expect(doc.partState.box!.$2.z, closeTo(20, 1e-5));
+      final revision = doc.revision;
+      doc.setSection((point: (x: 0, y: 0, z: 5), direction: (x: 0, y: 0, z: 2)));
+      await built(doc);
+      final cut = ShapeRef(kind: 'face', of: box, name: '0/cut');
+      expect(cut.isCut, isTrue);
+      expect(doc.describeShape(cut).point.z, closeTo(5, 1e-9));
+      expect((await doc.measure([cut]).result).area, closeTo(1500, 1e-6));
+      expect((await doc.measure([ShapeRef(kind: 'body', of: box, name: '')]).result).volume, closeTo(30000, 1e-6)); // whole
+      expect(doc.partState.sectionProblem, '');
+      expect(() => doc.setSection((point: (x: 0, y: 0, z: 5), direction: (x: 0, y: 0, z: 0))), throwsA(isA<AiocadCoreException>()));
+      doc.setSection(null);
+      await built(doc);
+      expect(() => doc.describeShape(cut), throwsA(isA<AiocadCoreException>()));
+      expect(doc.revision, revision);
+    }, skip: skip);
+
     test('what a face or an edge is, and edges taken into a sketch', () async {
       final doc = AiocadDocument.create(core);
       addTearDown(doc.dispose);

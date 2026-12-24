@@ -3,6 +3,7 @@
 // the last build aren't run again. A step that fails is skipped and says why; the rest go on.
 #pragma once
 
+#include <array>
 #include <deque>
 #include <functional>
 #include <map>
@@ -52,6 +53,7 @@ std::optional<gp_Ax1> axisOf(const SketchState& sketch, const std::string& axis,
 struct BodyMesh {
   geom::Mesh mesh;                       // faces and edges in the order of these:
   std::vector<ShapeRef> faces, edges;    // references to them
+  std::vector<bool> cut;                 // of a cut one: which faces are where it was cut
 };
 using BodyMeshPtr = std::shared_ptr<const BodyMesh>;
 
@@ -66,6 +68,19 @@ using FileMeshPtr = std::shared_ptr<const FileMesh>;
 // The document's files by their checksum; null: it isn't there.
 using Files = std::function<media::FilePtr(const std::string&)>;
 
+// The bodies and meshes as a plane cuts them open, on screen only (Engine::setSection).
+struct SectionPlane {
+  std::array<double, 3> point{}, normal{};  // what is on the side the normal points to is gone
+  bool operator==(const SectionPlane&) const = default;
+};
+struct SectionState {
+  SectionPlane plane;
+  std::map<EntityId, SolidPtr> bodies;     // what is left of them; those that are gone aren't here
+  std::map<EntityId, BodyMeshPtr> meshes;  // the same, with those of files
+  std::string message;                     // what couldn't be cut, which then shows whole
+};
+using SectionPtr = std::shared_ptr<const SectionState>;
+
 struct PartState {
   uint64_t revision = 0;         // of the document
   std::vector<StepState> steps;  // in their order
@@ -79,12 +94,17 @@ struct PartState {
   // The sketch that is being drawn on (Engine::setSketch), and the bodies as it finds them.
   EntityId sketch = 0;
   std::map<EntityId, BodyMeshPtr> behind;
+  // Null: none is set, or it isn't there yet. While a new one is made, the last one.
+  SectionPtr section;
   // What the views of parts on open sheets show (Engine::setSheets); those of an earlier state
   // until they are done. Null: there are none.
   sheet::PartViewsPtr views;
   const StepState* step(EntityId id) const;
 };
 using PartPtr = std::shared_ptr<const PartState>;
+
+// The solid a reference is into: the body's, or what is left of it for where it is cut open. Null: none.
+SolidPtr solidOf(const PartState& state, const ShapeRef& ref);
 
 // Where something from a file is put, and the properties that say so.
 Placement placementOf(const doc::Entity& e);

@@ -50,7 +50,7 @@ add_executable(aiocad_part_tests
   part/build_test.cpp
   part/pick_test.cpp
   part/project_test.cpp
-  part/export_test.cpp part/import_test.cpp
+  part/export_test.cpp part/import_test.cpp part/section_test.cpp
   part/sample_test.cpp
   part/view_test.cpp
 )

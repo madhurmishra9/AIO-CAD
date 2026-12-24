@@ -129,6 +129,10 @@ final class ShapeRef {
   final String around;
   final List<double> hint;
 
+  /// Where the 3D view is cut open ([DocumentParts.setSection]): it can be measured, but it isn't
+  /// part of the solid.
+  bool get isCut => name.contains('0/cut');
+
   Map<String, Object?> toJson() => {'kind': kind, 'of': of, 'name': name, 'around': around, 'hint': hint};
 
   @override

@@ -68,6 +68,8 @@ final class PartState {
     this.lost = const {},
     this.viewProblems = const {},
     this.meshProblems = const {},
+    this.box,
+    this.sectionProblem = '',
   });
 
   factory PartState.fromJson(String text) {
@@ -93,6 +95,14 @@ final class PartState {
         for (final m in (j['meshes'] as List).cast<Map<String, dynamic>>())
           if (m['message'] != '') m['id'] as int: m['message'] as String,
       },
+      box: switch ((j['box'] as List).cast<num>()) {
+        [final a, final b, final c, final d, final e, final f] => (
+          (x: a.toDouble(), y: b.toDouble(), z: c.toDouble()),
+          (x: d.toDouble(), y: e.toDouble(), z: f.toDouble()),
+        ),
+        _ => null,
+      },
+      sectionProblem: j['section'] as String,
       viewProblems: {
         for (final v in (j['views'] as List).cast<Map<String, dynamic>>()) v['id'] as int: v['message'] as String,
       },
@@ -107,6 +117,12 @@ final class PartState {
 
   /// The bodies that have a solid.
   final Set<int> bodies;
+
+  /// The lowest and the highest corner of all that shows, whole. Null: nothing does.
+  final (Point3, Point3)? box;
+
+  /// Why something isn't cut open although it should be, or ''.
+  final String sectionProblem;
 
   /// How many triangles they are shown with.
   final int triangles;
@@ -507,6 +523,18 @@ extension DocumentParts on AiocadDocument {
   /// otherwise. Set it before anything asks for solids.
   void guardBuilds(String path) => using((arena) =>
       core.check(core.raw.ac_part_set_guard(handle, path.toNativeUtf8(allocator: arena).cast())));
+
+  /// Cuts everything open in the 3D view, on screen only: what is on the side of the plane that
+  /// `direction` points to is gone. Null: everything shows whole. It follows a little later.
+  void setSection(({Point3 point, Point3 direction})? plane) => using((arena) {
+        if (plane == null) return core.check(core.raw.ac_part_set_section(handle, nullptr));
+        final (:point, :direction) = plane;
+        final p = arena<Double>(6);
+        for (final (i, v) in [point.x, point.y, point.z, direction.x, direction.y, direction.z].indexed) {
+          p[i] = v;
+        }
+        core.check(core.raw.ac_part_set_section(handle, p));
+      });
 
   /// Whether newer solids are on their way.
   bool get partBusy => core.raw.ac_part_busy(handle, nullptr) != 0;

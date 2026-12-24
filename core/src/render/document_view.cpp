@@ -120,6 +120,8 @@ constexpr doc::EntityId kFloorBelow = UINT64_MAX - 10;
 // The plan's 3D preview: one viewport item per surface (walls, glass, ...), after the entities' ids.
 constexpr uint64_t kPlanItemKey = UINT64_MAX - 100;
 // Highlights in 3D.
+// The faces a section cut are items of their own, in another colour: this and the body's id.
+constexpr uint64_t kCutKey = uint64_t(1) << 62;
 constexpr uint64_t kSelectedShapesKey = UINT64_MAX - 201, kHoveredShapesKey = UINT64_MAX - 202;
 
 constexpr float kMinDashRepeat = 14;  // logical pixels
@@ -776,7 +778,7 @@ struct DocumentView::State {
           if (auto e = s->doc->get(id)) solids.emplace_back(std::move(*e), mesh);
         }
       };
-      add(sketch != 0 && parts->sketch == sketch ? parts->behind : parts->meshes);
+      add(sketch != 0 && parts->sketch == sketch ? parts->behind : parts->section ? parts->section->meshes : parts->meshes);
       if (sketch == 0) add(parts->sketches);
       std::optional<Viewport::Plane> plane;
       if (const part::StepState* st = sketch ? parts->step(sketch) : nullptr; st && st->sketch) {
@@ -828,10 +830,15 @@ struct DocumentView::State {
         }
         Shown& sh = s->shown[b.id];
         changed = changed || sh.style.visible != style.visible;
+        const bool open = std::find(mesh->cut.begin(), mesh->cut.end(), true) != mesh->cut.end();
+        const ItemStyle inside = insideOf(style);
         if (sh.mesh != mesh) {
-          s->viewport->setItem(b.id, mesh->mesh, style);
+          s->viewport->setItem(b.id, open ? facesOf(*mesh, false) : mesh->mesh, style);
+          if (open) s->viewport->setItem(kCutKey + b.id, facesOf(*mesh, true), inside);
+          else s->viewport->removeItem(kCutKey + b.id);
         } else if (!(sh.style == style)) {
           s->viewport->setItemStyle(b.id, style);
+          if (open) s->viewport->setItemStyle(kCutKey + b.id, inside);
         }
         sh = {mesh, style};
       }
@@ -841,6 +848,7 @@ struct DocumentView::State {
           continue;
         }
         s->viewport->removeItem(it->first);
+        s->viewport->removeItem(kCutKey + it->first);
         it = s->shown.erase(it);
       }
       s->shownParts = parts;
@@ -858,6 +866,26 @@ struct DocumentView::State {
       maybeSettle(*s);
       return;
     }
+  }
+
+  // What a section cut, or what it left as it was, of a mesh that was cut open.
+  static geom::Mesh facesOf(const part::BodyMesh& m, bool cut) {
+    geom::Mesh out;
+    if (!cut) out = m.mesh, out.indices.clear();
+    else out.positions = m.mesh.positions, out.normals = m.mesh.normals;
+    for (int k = 0; k < 3; ++k) out.boundsMin[k] = m.mesh.boundsMin[k], out.boundsMax[k] = m.mesh.boundsMax[k];
+    for (size_t f = 0; f < m.mesh.faceEnds.size(); ++f) {
+      if (m.cut.at(f) != cut) continue;
+      out.indices.insert(out.indices.end(), m.mesh.indices.begin() + 3 * ptrdiff_t(f ? m.mesh.faceEnds[f - 1] : 0),
+                         m.mesh.indices.begin() + 3 * ptrdiff_t(m.mesh.faceEnds[f]));
+    }
+    return out;
+  }
+  // Its colour, clearly redder.
+  static ItemStyle insideOf(ItemStyle style) {
+    constexpr float red[3] = {0.80f, 0.20f, 0.12f};
+    for (int c = 0; c < 3; ++c) style.rgb[c] = 0.45f * style.rgb[c] + 0.55f * red[c];
+    return style;
   }
 
   // Under the lock: the walker, where a walk starts.

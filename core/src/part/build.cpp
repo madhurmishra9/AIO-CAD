@@ -229,6 +229,12 @@ const StepState* PartState::step(EntityId id) const {
   return nullptr;
 }
 
+SolidPtr solidOf(const PartState& state, const ShapeRef& ref) {
+  const auto& from = state.section && ref.name.find(kCutFace) != std::string::npos ? state.section->bodies : state.bodies;
+  const auto body = from.find(ref.of);
+  return body == from.end() ? nullptr : body->second;
+}
+
 Placement placementOf(const doc::Entity& e) {
   return {number(e, "x"), number(e, "y"), number(e, "z"), number(e, "rx"), number(e, "ry"), number(e, "rz"), number(e, "scale")};
 }

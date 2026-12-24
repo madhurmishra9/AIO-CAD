@@ -4506,6 +4506,48 @@ abstract class AppLocalizations {
   /// **'Corner'**
   String get viewCorner;
 
+  /// No description provided for @sectionView.
+  ///
+  /// In en, this message translates to:
+  /// **'Cut open'**
+  String get sectionView;
+
+  /// No description provided for @sectionAcross.
+  ///
+  /// In en, this message translates to:
+  /// **'Across {axis}'**
+  String sectionAcross(String axis);
+
+  /// No description provided for @sectionFace.
+  ///
+  /// In en, this message translates to:
+  /// **'Face'**
+  String get sectionFace;
+
+  /// No description provided for @sectionFaceTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Along the selected flat face'**
+  String get sectionFaceTip;
+
+  /// No description provided for @sectionPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Cut at'**
+  String get sectionPosition;
+
+  /// No description provided for @sectionFlip.
+  ///
+  /// In en, this message translates to:
+  /// **'Take the other side away'**
+  String get sectionFlip;
+
+  /// No description provided for @sectionClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Show it whole'**
+  String get sectionClose;
+
   /// No description provided for @toolSketch.
   ///
   /// In en, this message translates to:

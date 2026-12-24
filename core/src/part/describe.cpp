@@ -216,9 +216,9 @@ part::Handle handleOf(const PartState& state, const doc::Entity& step) {
 
 ShapeInfo describe(const PartState& state, const ShapeRef& ref) {
   if (ref.kind != "face" && ref.kind != "edge") throw Error(ErrorKind::InvalidArgument, "only faces and edges are described");
-  const auto body = state.bodies.find(ref.of);
-  if (body == state.bodies.end()) throw Error(ErrorKind::NotFound, "that body has no solid");
-  const auto found = body->second->find(ref);
+  const SolidPtr body = solidOf(state, ref);
+  if (!body) throw Error(ErrorKind::NotFound, "that body has no solid");
+  const auto found = body->find(ref);
   if (found.shapes.empty() || found.unsure) throw Error(ErrorKind::NotFound, "that " + ref.kind + " no longer exists");
   return ref.kind == "face" ? ofFace(TopoDS::Face(found.shapes[0])) : ofEdge(TopoDS::Edge(found.shapes[0]));
 }

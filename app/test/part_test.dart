@@ -910,6 +910,56 @@ void main() {
     expect(recovery.listSync().where((f) => p.basename(f.path).startsWith(entry.key)), isEmpty);
   }, skip: engineSkip);
 
+  testWidgets('the view is cut open by a plane', (tester) async {
+    final s = await start(tester);
+    final doc = s.document;
+    expect(find.byKey(const Key('sectionView')), findsNothing);
+    await tap(tester, 'addBox');
+    await settleUntil(tester, () => !doc.partBusy, 'the solid');
+    final body = s.bodies.single, cut = ShapeRef(kind: 'face', of: body, name: '0/cut');
+    Point3? at() {
+      try {
+        return doc.describeShape(cut).point;
+      } on AiocadCoreException {
+        return null;
+      }
+    }
+
+    Future<void> built() => settleUntil(tester, () => !doc.partBusy, 'the cut');
+    final high = doc.partState.box!.$2;
+    await tap(tester, 'sectionView');
+    await built();
+    expect(at()!.y, closeTo(high.y / 2, 1e-9));
+    await tap(tester, 'section-z');
+    await built();
+    expect(at()!.z, closeTo(high.z / 2, 1e-9));
+    final field = find.descendant(of: find.byKey(const Key('sectionPosition')), matching: find.byType(TextField));
+    await tester.enterText(field, '7.5');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await built();
+    expect(at()!.z, closeTo(7.5, 1e-9));
+    expect(doc.describeShape(cut).direction.z, 1);
+    await tap(tester, 'sectionFlip');
+    await built();
+    expect(doc.describeShape(cut).direction.z, -1);
+
+    // What is only there on screen can be measured, and nothing can be made of it.
+    final part = tester.widget<FeatureOffers>(find.byType(FeatureOffers)).part..select([cut], [body]);
+    await settleUntil(tester, () => part.measurement != null, 'its area');
+    expect(part.measurement!.area, closeTo(high.x * high.y, 1e-6));
+    expect(find.byKey(const Key('offer-shell')), findsNothing);
+    part.select([ShapeRef(kind: 'face', of: body, name: '${doc.steps.last}/end')], [body]);
+    await tabs(tester);
+    expect(find.byKey(const Key('offer-shell')), findsOneWidget);
+    await tap(tester, 'section-face');
+    await built();
+    expect(at(), isNull); // along its top nothing is cut
+    expect(doc.undoLabel, 'Add box');
+    await tap(tester, 'sectionClose');
+    await built();
+    expect(find.byKey(const Key('sectionBar')), findsNothing);
+  }, skip: engineSkip);
+
   testWidgets('import chooses among the parts of a STEP file', (tester) async {
     final dialogs = FakeFileDialogs();
     final s = await start(tester, dialogs: dialogs);

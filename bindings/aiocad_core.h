@@ -376,7 +376,8 @@ AC_API int32_t ac_sheet_fields(const ac_document* doc, uint64_t insert, char* bu
  * The last finished build, as JSON: {"revision": of the document, "steps": [{"id", "type", "body",
  * "status": "built" | "failed" | "suppressed" | "waiting" (after the rollback bar), "message",
  * "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid],
- * "meshes": [{"id", "message": why it can't be shown, or ""}], "triangles": how many they are shown with, "lost": [the dimensions, leaders and centre marks of the
+ * "meshes": [{"id", "message": why it can't be shown, or ""}], "box": [the least x, y, z and the greatest, of all that shows; or empty],
+ * "section": why something isn't cut open although it should be, or "", "triangles": how many they are shown with, "lost": [the dimensions, leaders and centre marks of the
  * shown sheet whose edge is gone, or can't be measured any more], "views": [{"id",
  * "message"} for its views that don't show everything]}.
  */
@@ -404,6 +405,12 @@ AC_API int32_t ac_part_handle(const ac_document* doc, uint64_t step, char* buf, 
  * empty otherwise. Set it before anything asks for solids: this doesn't start building them.
  */
 AC_API int32_t ac_part_set_guard(ac_document* doc, const char* path);
+/**
+ * Cuts everything open in the 3D view, on screen only. `plane` is a point and the direction towards
+ * what is taken away (x, y, z each), or NULL to show everything whole. The faces where a body is cut
+ * can be picked and measured; their names contain "0/cut", which no step can use.
+ */
+AC_API int32_t ac_part_set_section(ac_document* doc, const double* plane);
 /** 1 while newer solids are on their way; *out_progress (may be NULL): 0 to 1. [any thread] */
 AC_API int32_t ac_part_busy(const ac_document* doc, double* out_progress);
 /** Block until the solids are those of the document (timeout_ms < 0: no limit). AC_ERR_STATE on timeout. */

@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -38,6 +39,9 @@ class Engine {
   // Which sketch is being drawn on (0: none): PartState::behind then has the bodies as it finds
   // them, without what comes after it.
   void setSketch(EntityId sketch);
+
+  // Cuts all bodies and meshes open for the 3D view; nullopt: they show whole.
+  void setSection(std::optional<SectionPlane> plane);
 
   // The sheets whose views of parts are kept up to date, in PartState::views.
   void setSheets(std::vector<EntityId> sheets);
@@ -68,6 +72,7 @@ class Engine {
   void run();
   sheet::PartViewsPtr drawViews(const std::vector<doc::Entity>& entities, const PartState& state,
                                 const std::vector<EntityId>& sheets, Progress* progress);
+  SectionPtr cutOpen(const PartState& state, const SectionPlane& plane, Progress* progress);
   template <class F>
   BodyMeshPtr meshOf(EntityId id, std::shared_ptr<const void> source, Progress* progress, F make);
 
@@ -78,6 +83,7 @@ class Engine {
   mutable std::mutex mutex_;  // everything below up to work_
   mutable std::condition_variable wake_;
   EntityId sketch_ = 0;
+  std::optional<SectionPlane> section_;
   std::vector<EntityId> sheets_;
   bool wanted_ = false, building_ = false, stop_ = false;
   std::shared_ptr<Progress> progress_;
@@ -100,6 +106,14 @@ class Engine {
   };
   std::map<std::string, RawFile> raw_;  // by checksum and format
   std::map<EntityId, std::pair<decltype(doc::Entity::props), FileMeshPtr>> placedFiles_;
+  struct Opened {
+    std::shared_ptr<const void> source;
+    SectionPlane plane;
+    SolidPtr solid;
+    BodyMeshPtr mesh;  // null: nothing is left
+    std::string message;
+  };
+  std::map<EntityId, Opened> opened_;  // on the thread
   std::map<EntityId, FileMeshPtr> filesOf(const std::vector<doc::Entity>& entities, Progress* progress);
 
   std::mutex listenerMutex_;

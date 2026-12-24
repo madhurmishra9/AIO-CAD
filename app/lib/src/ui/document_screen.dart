@@ -24,6 +24,7 @@ import '../part/part_controller.dart';
 import '../part/import_ui.dart';
 import '../part/part_export_ui.dart';
 import '../part/part_tree.dart';
+import '../part/section_ui.dart';
 import '../part/sketch_ui.dart';
 import '../plan/preview_3d.dart';
 import '../plan/library_sheet.dart';
@@ -1185,6 +1186,7 @@ class _PartPane extends StatelessWidget {
                   ),
                 ),
         ),
+        SectionHandle(part: part),
         FeatureHandle(part: part),
         Positioned(left: 12, right: 12, top: 12, child: PartNotices(part: part, onStep: onProblem)),
         Positioned(
@@ -1195,6 +1197,7 @@ class _PartPane extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              SectionBar(part: part),
               MeasureReadout(part: part),
               FeatureOffers(part: part, onHolePoints: onHolePoints),
             ],
@@ -1220,6 +1223,8 @@ class _PartPane extends StatelessWidget {
                     onPressed: () => part.several = !part.several,
                   ),
                 ),
+                const SizedBox(height: 8),
+                SectionButton(part: part),
                 const SizedBox(height: 8),
               ],
               PopupMenuButton<String>(

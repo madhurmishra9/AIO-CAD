@@ -42,11 +42,11 @@ Item itemOf(const PartState& state, const ShapeRef& ref) {
     if (!f->second->shown) throw Error(ErrorKind::NotFound, f->second->message);
     return {ref.kind, {}, {}, f->second};
   }
-  const auto body = state.bodies.find(ref.of);
-  if (body == state.bodies.end() || !body->second) throw Error(ErrorKind::NotFound, "that body has no solid");
-  if (ref.kind == "body") return {ref.kind, body->second->shape(), {}, {}};
+  const SolidPtr body = solidOf(state, ref);
+  if (!body) throw Error(ErrorKind::NotFound, "that body has no solid");
+  if (ref.kind == "body") return {ref.kind, body->shape(), {}, {}};
   Item out{ref.kind, {}, describe(state, ref), {}};
-  const auto found = body->second->find(ref);
+  const auto found = body->find(ref);
   if (found.shapes.size() == 1) {
     out.shape = found.shapes[0];
   } else {  // cut into pieces

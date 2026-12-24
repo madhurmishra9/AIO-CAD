@@ -357,4 +357,164 @@ ShownMesh toShow(const Triangles& t, const Matrix34& m, Progress* progress) {
   return out;
 }
 
+namespace {
+
+// Closes the loops that a mesh is cut along: `segments` go around the solid with it on their left,
+// seen from where `normal` points. Nothing if they don't close.
+void closeCut(Mesh& to, const std::vector<std::array<std::array<float, 3>, 2>>& segments, const P3& point, const P3& normal) {
+  std::unordered_map<std::array<float, 3>, std::vector<size_t>, Same> from;
+  for (size_t i = 0; i < segments.size(); ++i) from[segments[i][0]].push_back(i);
+  std::vector<bool> used(segments.size());
+  using P2 = std::array<double, 2>;
+  struct Loop {
+    std::vector<std::array<float, 3>> at;
+    std::vector<P2> flat;
+    double area = 0;
+    std::vector<size_t> holes;
+  };
+  const P3 u = [&] {
+    const P3 other = std::abs(normal[2]) < 0.9 ? P3{0, 0, 1} : P3{1, 0, 0};
+    P3 c = cross(other, normal);
+    const double len = std::sqrt(dot(c, c));
+    for (double& x : c) x /= len;
+    return c;
+  }();
+  const P3 v = cross(normal, u);
+  std::vector<Loop> loops;
+  for (size_t i = 0; i < segments.size(); ++i) {
+    if (used[i]) continue;
+    Loop l;
+    size_t at = i;
+    for (;;) {
+      used[at] = true;
+      l.at.push_back(segments[at][0]);
+      if (segments[at][1] == segments[i][0]) break;
+      const auto next = from.find(segments[at][1]);
+      if (next == from.end()) return;
+      const auto free = std::find_if(next->second.begin(), next->second.end(), [&](size_t k) { return !used[k]; });
+      if (free == next->second.end()) return;
+      at = *free;
+    }
+    for (const auto& p : l.at) {
+      const P3 d = sub({p[0], p[1], p[2]}, point);
+      l.flat.push_back({dot(d, u), dot(d, v)});
+    }
+    for (size_t k = 0; k < l.flat.size(); ++k) {
+      const P2 &a = l.flat[k], &b = l.flat[(k + 1) % l.flat.size()];
+      l.area += (a[0] * b[1] - a[1] * b[0]) / 2;
+    }
+    if (l.area != 0) loops.push_back(std::move(l));
+  }
+  // Holes go the other way round, and belong to the smallest outline around them.
+  const auto inside = [](const Loop& l, const P2& p) {
+    bool in = false;
+    for (size_t i = 0, j = l.flat.size() - 1; i < l.flat.size(); j = i++) {
+      const P2 &a = l.flat[i], &b = l.flat[j];
+      if ((a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) in = !in;
+    }
+    return in;
+  };
+  if (loops.size() > 2000) return;
+  for (size_t h = 0; h < loops.size(); ++h) {
+    if (loops[h].area > 0) continue;
+    size_t best = loops.size();
+    for (size_t o = 0; o < loops.size(); ++o) {
+      if (loops[o].area > 0 && (best == loops.size() || loops[o].area < loops[best].area) && inside(loops[o], loops[h].flat[0])) best = o;
+    }
+    if (best < loops.size()) loops[best].holes.push_back(h);
+  }
+  for (const Loop& l : loops) {
+    if (l.area < 0) continue;
+    std::vector<std::vector<P2>> rings{l.flat};
+    std::vector<std::array<float, 3>> at = l.at;
+    for (const size_t h : l.holes) rings.push_back(loops[h].flat), at.insert(at.end(), loops[h].at.begin(), loops[h].at.end());
+    const auto cut = mapbox::earcut<uint32_t>(rings);
+    const uint32_t base = uint32_t(to.positions.size() / 3);
+    for (const auto& p : at) {
+      for (size_t k = 0; k < 3; ++k) to.positions.push_back(p[k]), to.normals.push_back(float(normal[k]));
+    }
+    for (size_t i = 0; i + 2 < cut.size(); i += 3) {
+      const auto place = [&](uint32_t c) { return P3{at[c][0], at[c][1], at[c][2]}; };
+      const P3 a = place(cut[i]);
+      const bool right = dot(cross(sub(place(cut[i + 1]), a), sub(place(cut[i + 2]), a)), normal) >= 0;
+      to.indices.push_back(base + cut[i]);
+      to.indices.push_back(base + cut[right ? i + 1 : i + 2]);
+      to.indices.push_back(base + cut[right ? i + 2 : i + 1]);
+    }
+  }
+}
+
+}  // namespace
+
+Mesh behindPlane(const Mesh& m, const P3& point, const P3& normal) {
+  Mesh out;
+  const auto front = [&](const float* p) { return dot(sub({p[0], p[1], p[2]}, point), normal); };
+  // Where an edge goes through: the same from both of its sides.
+  const auto through = [&](const float* a, const float* b) {
+    if (std::lexicographical_compare(b, b + 3, a, a + 3)) std::swap(a, b);
+    const double da = front(a), db = front(b), t = da / (da - db);
+    std::array<float, 3> p{};
+    for (size_t k = 0; k < 3; ++k) p[k] = float(a[k] + t * (double(b[k]) - a[k]));
+    return p;
+  };
+  std::vector<std::array<std::array<float, 3>, 2>> segments;
+  std::vector<uint32_t> kept(m.positions.size() / 3, UINT32_MAX);
+  const auto keep = [&](uint32_t i) {
+    if (kept[i] == UINT32_MAX) {
+      kept[i] = uint32_t(out.positions.size() / 3);
+      out.positions.insert(out.positions.end(), &m.positions[3 * size_t(i)], &m.positions[3 * size_t(i)] + 3);
+      out.normals.insert(out.normals.end(), &m.normals[3 * size_t(i)], &m.normals[3 * size_t(i)] + 3);
+    }
+    return kept[i];
+  };
+  for (size_t t = 0; t + 2 < m.indices.size(); t += 3) {
+    std::array<uint32_t, 3> c{m.indices[t], m.indices[t + 1], m.indices[t + 2]};
+    const auto isFront = [&](uint32_t i) { return front(&m.positions[3 * size_t(i)]) > 0; };
+    const int in = int(isFront(c[0])) + int(isFront(c[1])) + int(isFront(c[2]));
+    if (in == 3) continue;
+    if (in == 0) {
+      for (const uint32_t i : c) out.indices.push_back(keep(i));
+      continue;
+    }
+    // The corner that is alone on its side first.
+    while (isFront(c[0]) != (in == 1)) std::rotate(c.begin(), c.begin() + 1, c.end());
+    const float *a = &m.positions[3 * size_t(c[0])], *b = &m.positions[3 * size_t(c[1])], *d = &m.positions[3 * size_t(c[2])];
+    const auto ab = through(a, b), ad = through(a, d);
+    const auto put = [&](const std::array<float, 3>& p) {
+      out.positions.insert(out.positions.end(), p.begin(), p.end());
+      out.normals.insert(out.normals.end(), &m.normals[3 * size_t(c[0])], &m.normals[3 * size_t(c[0])] + 3);
+      return uint32_t(out.positions.size() / 3 - 1);
+    };
+    const uint32_t pab = put(ab), pad = put(ad);
+    if (in == 2) {
+      for (const uint32_t i : {keep(c[0]), pab, pad}) out.indices.push_back(i);
+      if (ab != ad) segments.push_back({ad, ab});
+    } else {
+      const uint32_t kb = keep(c[1]), kd = keep(c[2]);
+      for (const uint32_t i : {pab, kb, kd, pab, kd, pad}) out.indices.push_back(i);
+      if (ab != ad) segments.push_back({ab, ad});
+    }
+  }
+  for (size_t e = 0; e + 5 < m.edgePositions.size(); e += 6) {
+    const float *a = &m.edgePositions[e], *b = a + 3;
+    const bool fa = front(a) > 0, fb = front(b) > 0;
+    if (fa && fb) continue;
+    const auto mid = fa != fb ? through(a, b) : std::array<float, 3>{};
+    const float* ends[2] = {fa ? mid.data() : a, fb ? mid.data() : b};
+    for (const float* p : ends) out.edgePositions.insert(out.edgePositions.end(), p, p + 3);
+  }
+  for (const auto& s : segments) {
+    for (const auto& p : s) out.edgePositions.insert(out.edgePositions.end(), p.begin(), p.end());
+  }
+  out.faceEnds = {uint32_t(out.indices.size() / 3)};
+  closeCut(out, segments, point, normal);
+  if (out.indices.size() / 3 > out.faceEnds[0]) out.faceEnds.push_back(uint32_t(out.indices.size() / 3));
+  for (size_t i = 0; i < out.positions.size(); ++i) {
+    const size_t k = i % 3;
+    out.boundsMin[k] = i < 3 ? out.positions[i] : std::min(out.boundsMin[k], out.positions[i]);
+    out.boundsMax[k] = i < 3 ? out.positions[i] : std::max(out.boundsMax[k], out.positions[i]);
+  }
+  return out;
+}
+
 }  // namespace aiocad::geom

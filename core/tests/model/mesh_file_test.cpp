@@ -131,6 +131,49 @@ TEST(MeshFile, DamagedObj) {
   }
 }
 
+TEST(MeshFile, CutOpen) {
+  // A cube with a cube in it, inside out: a hollow.
+  std::string hollow = kCube;
+  const auto cube = readObj(kCube);
+  for (const auto& p : cube.points) {
+    for (const double& v : p) hollow += (&v == &p[0] ? "v " : " ") + std::to_string(2.5 + 0.5 * v);
+    hollow += "\n";
+  }
+  for (const auto& c : cube.corners) {
+    hollow += "f " + std::to_string(c[0] + 9) + " " + std::to_string(c[2] + 9) + " " + std::to_string(c[1] + 9) + "\n";
+  }
+  const ShownMesh s = toShow(readObj(hollow), kAsIs);
+  ASSERT_TRUE(s.closed);
+  EXPECT_NEAR(s.volume, 875, 1e-6);
+  const auto areaOf = [](const Mesh& m, size_t face) {
+    double sum = 0;
+    for (size_t t = face ? m.faceEnds[face - 1] : 0; t < m.faceEnds[face]; ++t) {
+      double p[3][3], n[3];
+      for (int k = 0; k < 9; ++k) p[k / 3][k % 3] = m.positions[3 * size_t(m.indices[3 * t + size_t(k / 3)]) + size_t(k % 3)];
+      for (int k = 0; k < 3; ++k) {
+        const int a = (k + 1) % 3, b = (k + 2) % 3;
+        n[k] = (p[1][a] - p[0][a]) * (p[2][b] - p[0][b]) - (p[1][b] - p[0][b]) * (p[2][a] - p[0][a]);
+      }
+      sum += std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) / 2;
+    }
+    return sum;
+  };
+  const Mesh half = behindPlane(s.mesh, {0, 0, 4}, {0, 0, 1});
+  ASSERT_EQ(half.faceEnds.size(), 2u);
+  EXPECT_NEAR(areaOf(half, 1), 100 - 25, 1e-3);
+  EXPECT_NEAR(areaOf(half, 0), 100 + 160 + 25 + 30, 1e-3);
+  EXPECT_NEAR(half.boundsMax[2], 4, 1e-6);
+  const double d = std::sqrt(3);
+  const Mesh corner = behindPlane(s.mesh, {5, 5, 5}, {1 / d, 1 / d, 1 / d});  // a hexagon, less a hexagon
+  ASSERT_EQ(corner.faceEnds.size(), 2u);
+  EXPECT_NEAR(areaOf(corner, 1), 0.75 * 75 * d, 0.01);
+  EXPECT_TRUE(behindPlane(s.mesh, {0, 0, -1}, {0, 0, 1}).indices.empty());
+  EXPECT_EQ(behindPlane(s.mesh, {0, 0, 11}, {0, 0, 1}).indices.size(), s.mesh.indices.size());
+  // One with a hole in its surface is cut, but not closed.
+  const ShownMesh open = toShow(readObj("v 0 0 0\nv 10 0 0\nv 0 10 10\nf 1 2 3\n"), kAsIs);
+  EXPECT_EQ(behindPlane(open.mesh, {0, 0, 5}, {0, 0, 1}).faceEnds.size(), 1u);
+}
+
 TEST(Decimal, NumbersOfFiles) {
   const auto read = [](std::string_view s, bool d = false) { return takeDecimal(s, d); };
   EXPECT_EQ(read("12.5"), 12.5);

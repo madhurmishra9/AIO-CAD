@@ -141,6 +141,78 @@ void Engine::setSketch(EntityId sketch) {
   wake_.notify_all();
 }
 
+void Engine::setSection(std::optional<SectionPlane> plane) {
+  if (plane) {
+    double len = 0;
+    for (const double v : plane->normal) len += v * v;
+    len = std::sqrt(len);
+    bool ok = len > 1e-9 && std::isfinite(len);
+    for (const double v : plane->point) ok = ok && std::abs(v) < 1e9;
+    if (!ok) throw Error(ErrorKind::InvalidArgument, "that isn't a plane");
+    for (double& v : plane->normal) v /= len;
+  }
+  std::lock_guard lock(mutex_);
+  if (section_ == plane) return;
+  section_ = plane;
+  if (!thread_.joinable()) return;
+  wanted_ = true;
+  if (progress_) progress_->cancel();
+  wake_.notify_all();
+}
+
+SectionPtr Engine::cutOpen(const PartState& state, const SectionPlane& plane, Progress* progress) {
+  auto out = std::make_shared<SectionState>();
+  out->plane = plane;
+  std::map<EntityId, Opened> now;
+  const auto once = [&](EntityId id, std::shared_ptr<const void> source, auto make) {
+    const auto had = opened_.find(id);
+    Opened o;
+    if (had != opened_.end() && had->second.source == source && had->second.plane == plane) {
+      o = had->second;
+    } else {
+      checkCancel(progress);
+      o.source = source, o.plane = plane;
+      make(o);
+      opened_[id] = o;  // also if the others are cancelled
+    }
+    if (o.solid) out->bodies[id] = o.solid;
+    if (o.mesh) out->meshes[id] = o.mesh;
+    if (!o.message.empty()) out->message = o.message;
+    now[id] = std::move(o);
+  };
+  for (const auto& [id, solid] : state.bodies) {
+    if (!solid) continue;
+    once(id, solid, [&, id = id, solid = solid](Opened& o) {
+      try {
+        const gp_Ax3 at(gp_Pnt(plane.point[0], plane.point[1], plane.point[2]),
+                        gp_Dir(plane.normal[0], plane.normal[1], plane.normal[2]));
+        const auto left = behind(*solid, at, progress);
+        if (!left) return;
+        o.solid = std::make_shared<const Solid>(*left);
+        auto mesh = ofSolid(*o.solid, id);
+        for (const ShapeRef& f : mesh.faces) mesh.cut.push_back(f.name.find(kCutFace) != std::string::npos);
+        o.mesh = std::make_shared<const BodyMesh>(std::move(mesh));
+      } catch (const Error& e) {
+        if (e.kind() == ErrorKind::Cancelled) throw;
+        o.solid = solid, o.mesh = state.meshes.at(id), o.message = e.what();
+      }
+    });
+  }
+  for (const auto& [id, f] : state.files) {
+    if (!f->shown) continue;
+    once(id, f, [&, id = id, f = f](Opened& o) {
+      auto mesh = std::make_shared<BodyMesh>();
+      mesh->mesh = geom::behindPlane(f->shown->mesh, plane.point, plane.normal);
+      if (mesh->mesh.indices.empty()) return;
+      mesh->faces.assign(mesh->mesh.faceEnds.size(), f->shown->faces.at(0));
+      for (size_t i = 0; i < mesh->faces.size(); ++i) mesh->cut.push_back(i == 1);
+      o.mesh = std::move(mesh);
+    });
+  }
+  opened_ = std::move(now);
+  return out;
+}
+
 void Engine::setSheets(std::vector<EntityId> sheets) {
   std::lock_guard lock(mutex_);
   if (sheets_ == sheets) return;
@@ -220,6 +292,7 @@ void Engine::run() {
     const auto progress = progress_ = std::make_shared<Progress>();
     const EntityId drawing = sketch_;
     const std::vector<EntityId> sheets = sheets_;
+    const std::optional<SectionPlane> section = section_;
     const PartPtr last = state_;
     lock.unlock();
 
@@ -241,6 +314,7 @@ void Engine::run() {
       auto copy = std::make_shared<PartState>(*p);
       copy->revision = revision;
       if (!sheets.empty()) copy->views = last->views;
+      if (section) copy->section = last->section;
       for (const auto& [body, solid] : copy->bodies) {
         copy->meshes[body] = meshOf(body, solid, progress.get(), [&, body = body, solid = solid] { return ofSolid(*solid, body); });
       }
@@ -278,6 +352,29 @@ void Engine::run() {
     // were made with it.
     const bool later = built && !built->followed.empty() &&
                        document_->amend(built->followed, built->revision) == doc::Document::Amended::Later;
+    if (built && section && !progress->cancelled()) {
+      SectionPtr cut;
+      if (guard_) guard_(Moment::Before);
+      try {
+        std::lock_guard work(work_);
+        cut = cutOpen(*built, *section, progress.get());
+      } catch (const Error&) {  // cancelled
+      } catch (const std::exception&) {  // out of memory: the last one stays
+      }
+      if (guard_) guard_(Moment::After);
+      if (cut) {
+        auto copy = std::make_shared<PartState>(*built);
+        copy->section = std::move(cut);
+        built = std::move(copy);
+        lock.lock();
+        state_ = built;
+        lock.unlock();
+        std::lock_guard listeners(listenerMutex_);
+        for (const auto& [_, f] : listeners_) f(built);
+      }
+    } else if (!section) {
+      opened_.clear();
+    }
     // The solids are there; now what the sheets show of them.
     if (built && !sheets.empty() && !progress->cancelled()) {
       sheet::PartViewsPtr views;

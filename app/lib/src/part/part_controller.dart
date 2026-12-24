@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart' show Offset;
 
 import '../model/session.dart';
 import 'feature_editor.dart';
+import 'section_view.dart';
 
 class PartController extends ChangeNotifier {
   PartController(this._session, {required this.viewport}) {
@@ -20,6 +21,9 @@ class PartController extends ChangeNotifier {
   /// The feature being made or changed.
   late final editor = FeatureEditor(this);
 
+  /// The plane that cuts the view open.
+  late final section = SectionView(this);
+
   /// Rebuilds shorter than this don't show, so that small edits don't flicker.
   static const patience = Duration(milliseconds: 300);
 
@@ -28,6 +32,7 @@ class PartController extends ChangeNotifier {
   set session(DocumentSession s) {
     if (s == _session) return;
     editor.done();
+    section.close();
     _detach();
     _session = s;
     _attach();
@@ -187,7 +192,12 @@ class PartController extends ChangeNotifier {
   /// it to the selection or takes it out. Nothing there: nothing is selected.
   void pickAt(Offset at, {bool add = false, double radius = 8}) {
     final hits = viewport.pick3d(at, radius: radius);
-    if (grab case final grab?) return grab(hits);
+    if (grab case final grab?) {
+      return grab([
+        for (final h in hits)
+          if (!h.ref.isCut) h,
+      ]);
+    }
     final hit = hits.firstOrNull;
     if (hit == null) {
       if (!add) clear();
@@ -336,6 +346,7 @@ class PartController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     editor.dispose();
+    section.dispose();
     _detach();
     super.dispose();
   }

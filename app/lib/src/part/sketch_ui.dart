@@ -13,7 +13,7 @@ import 'part_controller.dart';
 /// picks.
 Future<void> startSketch(BuildContext context, DocumentSession session, PartController part) async {
   final l = AppLocalizations.of(context);
-  if (part.shapes case [final ShapeRef face] when face.kind == 'face') {
+  if (part.shapes case [final ShapeRef face] when face.kind == 'face' && !face.isCut) {
     try {
       if (session.document.describeShape(face).type == 'plane') {
         session.addSketch(l.opAddSketch, face: face);

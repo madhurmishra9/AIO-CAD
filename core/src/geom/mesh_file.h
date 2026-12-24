@@ -34,4 +34,8 @@ struct ShownMesh {
 };
 ShownMesh toShow(const Triangles& t, const Matrix34& by, Progress* progress = nullptr);
 
+// What of a mesh is left behind a plane, seen from its front, where its normal points (its length is
+// 1). If the mesh is closed there, a second face closes the cut: faceEnds then has two.
+Mesh behindPlane(const Mesh& m, const std::array<double, 3>& point, const std::array<double, 3>& normal);
+
 }  // namespace aiocad::geom

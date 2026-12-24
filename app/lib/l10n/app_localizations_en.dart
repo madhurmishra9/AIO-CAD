@@ -2449,6 +2449,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get viewCorner => 'Corner';
 
   @override
+  String get sectionView => 'Cut open';
+
+  @override
+  String sectionAcross(String axis) {
+    return 'Across $axis';
+  }
+
+  @override
+  String get sectionFace => 'Face';
+
+  @override
+  String get sectionFaceTip => 'Along the selected flat face';
+
+  @override
+  String get sectionPosition => 'Cut at';
+
+  @override
+  String get sectionFlip => 'Take the other side away';
+
+  @override
+  String get sectionClose => 'Show it whole';
+
+  @override
   String get toolSketch => 'Sketch';
 
   @override
