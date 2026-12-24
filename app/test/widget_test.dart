@@ -268,7 +268,8 @@ void main() {
     await tester.tap(find.byKey(const Key('menu-close')));
     await settle(tester);
     expect(app.workspace.sessions, isEmpty);
-    expect(find.text('Recent files'), findsOneWidget);
+    // The list is written after the file is.
+    await settleUntil(tester, () => find.text('Recent files').evaluate().isNotEmpty, 'the recent file');
     // The recent file shows the thumbnail saved in it.
     await settleUntil(tester, () => find.byType(Image).evaluate().isNotEmpty, 'the thumbnail');
 
