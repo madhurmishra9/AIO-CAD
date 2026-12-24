@@ -115,14 +115,14 @@ TEST(Dxf, ImportR2013) {
   EXPECT_EQ(n.at("spline"), 3u);
   EXPECT_EQ(n.at("polyline"), 3u);
   EXPECT_EQ(n.at("point"), 1u);
-  EXPECT_EQ(n.at("dimension"), 7u);  // the ordinate dimension is kept raw
+  EXPECT_EQ(n.at("dimension"), 8u);
   EXPECT_EQ(n.at("insert"), 1u);
   // Door and ezdxf's arrow blocks; converted dimensions don't need their *D blocks.
   const auto blocks = ofType(d, "block");
   ASSERT_TRUE(named(blocks, "Door"));
   size_t dimBlocks = 0;
   for (const auto& b : blocks) dimBlocks += b.name.substr(0, 2) == "*D";
-  EXPECT_EQ(dimBlocks, 1u);  // the kept ordinate dimension's
+  EXPECT_EQ(dimBlocks, 0u);
   const auto arcs = ofType(d, "arc");
   EXPECT_NEAR(p<double>(arcs[0], "start_angle"), 10, 1e-9);
   EXPECT_NEAR(p<double>(arcs[0], "end_angle"), 80, 1e-9);
@@ -152,8 +152,8 @@ TEST(Dxf, ImportR2013) {
   EXPECT_EQ(r.report.kept.at("XLINE"), 1u);
   EXPECT_EQ(r.report.kept.at("RAY"), 1u);
   EXPECT_EQ(r.report.kept.at("3DFACE"), 1u);
-  EXPECT_EQ(r.report.kept.at("DIMENSION"), 1u);  // ordinate
-  EXPECT_EQ(r.report.kept.at("ATTDEF"), 1u);
+  EXPECT_FALSE(r.report.kept.count("DIMENSION"));
+  EXPECT_FALSE(r.report.kept.count("ATTDEF"));  // a field of its block
   EXPECT_EQ(r.report.kept.at("IMAGE"), 1u);  // with its IMAGEDEF, in OBJECTS
   EXPECT_EQ(r.report.kept.at("paper space (layouts)"), 1u);
   EXPECT_TRUE(r.report.leftOut.empty());

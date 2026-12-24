@@ -57,7 +57,11 @@ DrawingExport asDrawing(std::vector<doc::Entity> all, EntityId nextId) {
       continue;
     }
     if (e.type == "layer") layers.emplace(upper(e.name), e.id);
-    if (e.type == "dimension") ++ownDims;
+    if (e.type == "dimension") {  // those on sheets are sized for the paper
+      const auto* owner = std::get_if<doc::Ref>(&e.props.at("owner"));
+      const doc::Entity* on = owner ? scene.find(owner->id) : nullptr;
+      if (!on || on->type != "sheet") ++ownDims;
+    }
     kept.push_back(std::move(e));
   }
 

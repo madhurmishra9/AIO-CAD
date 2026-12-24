@@ -357,21 +357,25 @@ class AiocadDocument implements Finalizable {
     }
   }
 
-  /// The document as `.aiocad` bytes, for destinations that aren't paths. Call [markSaved]
-  /// with the token once the bytes are safely stored.
   /// Writes the committed state as DXF to a local path (replaced atomically). [version] is a
   /// key of [dxfVersions]. Doesn't change the dirty state: a DXF isn't the document's file.
-  AiocadJob<DxfReport> exportDxf(String path, {String version = 'AC1027'}) {
+  /// Sheets become layouts; [title] is what `{document}` in a title block stands for.
+  AiocadJob<DxfReport> exportDxf(String path, {String version = 'AC1027', String title = ''}) {
     final cPath = path.toNativeUtf8();
     final cVersion = version.toNativeUtf8();
+    final cTitle = title.toNativeUtf8();
     try {
       return AiocadJob.start(
-          core, (cb, out) => _raw.ac_job_export_dxf(_p, cPath.cast(), cVersion.cast(), cb, nullptr, out), _report);
+          core,
+          (cb, out) => _raw.ac_job_export_dxf(_p, cPath.cast(), cVersion.cast(), cTitle.cast(), cb, nullptr, out),
+          _report);
     } finally {
       calloc.free(cPath);
       calloc.free(cVersion);
+      calloc.free(cTitle);
     }
   }
+
   /// Experimental: writes the committed state as DWG (libdxfrw's DWG writer). [version] is a
   /// key of [dwgVersions]. As [exportDxf], except that data kept from a DXF file isn't written.
   AiocadJob<DxfReport> exportDwg(String path, {String version = 'AC1027'}) {
@@ -386,6 +390,8 @@ class AiocadDocument implements Finalizable {
     }
   }
 
+  /// The document as `.aiocad` bytes, for destinations that aren't paths. Call [markSaved]
+  /// with the token once the bytes are safely stored.
   AiocadJob<SerializedDocument> serialize() {
     return AiocadJob.start(core, (cb, out) => _raw.ac_job_serialize(_p, cb, nullptr, out), (core, job) {
       return using((arena) {

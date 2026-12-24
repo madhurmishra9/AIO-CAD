@@ -146,7 +146,7 @@ target_include_directories(aiocad_draw2d PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 include(Libdxfrw)
 add_library(aiocad_dxf STATIC src/io/dxf_import.cpp src/io/dxf_export.cpp src/io/dxf_tokens.cpp src/io/dxf_common.cpp
             src/io/dxf_aci.cpp src/io/dxf_report.cpp)
-target_link_libraries(aiocad_dxf PUBLIC aiocad_document PRIVATE aiocad_io aiocad_draw2d aiocad_plan aiocad_dxfrw)
+target_link_libraries(aiocad_dxf PUBLIC aiocad_document PRIVATE aiocad_io aiocad_draw2d aiocad_plan aiocad_sheet aiocad_dxfrw)
 target_include_directories(aiocad_dxf SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 
 # Vendored: Clipper2 (polygon booleans, offsets, open-path clipping), see third_party/VENDORED.md.
@@ -166,7 +166,8 @@ target_link_libraries(aiocad_plan PUBLIC aiocad_document aiocad_geom2d aiocad_dr
 target_include_directories(aiocad_plan PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 
 # Drawing sheets (ADR-022): views, dimensions and tables in mm of paper. No OCCT or Filament.
-add_library(aiocad_sheet STATIC src/sheet/attach.cpp src/sheet/auto_dims.cpp src/sheet/compose.cpp src/sheet/drawing.cpp)
+add_library(aiocad_sheet STATIC src/sheet/attach.cpp src/sheet/auto_dims.cpp src/sheet/compose.cpp src/sheet/drawing.cpp
+            src/sheet/to_drawing.cpp)
 target_link_libraries(aiocad_sheet PUBLIC aiocad_document aiocad_geom2d aiocad_draw2d aiocad_plan PRIVATE aiocad_clipper2)
 target_include_directories(aiocad_sheet PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 

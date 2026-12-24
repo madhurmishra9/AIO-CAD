@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "document/document.h"
+#include "sheet/part_view.h"
 
 namespace aiocad::io {
 
@@ -42,14 +43,22 @@ DxfImport importDxfFile(const std::string& path);  // UTF-8 path
 DxfImport importDwg(std::string_view bytes);
 DxfImport importDwgFile(const std::string& path);
 
+// What sheets (ADR-022) need to be written: each becomes a layout.
+struct SheetExport {
+  sheet::PartViewsPtr parts;  // null: views of parts are written empty
+  std::string title;          // what "{document}" in a title block stands for
+};
+
 // "AC1032" (R2018), "AC1027" (R2013, the default), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
 // Throws Error(InvalidArgument) for another version, Error(Io) if the file can't be written.
 // The file is replaced atomically.
-DxfReport exportDxf(const doc::Document& d, const std::string& path, const std::string& version = "AC1027");
+DxfReport exportDxf(const doc::Document& d, const std::string& path, const std::string& version = "AC1027",
+                    const SheetExport& sheets = {});
 
 // DWG through libdxfrw's DWG writer (experimental, ADR-005): "AC1032" (R2018), "AC1027" (R2013,
 // the default), "AC1024", "AC1021", "AC1018" or "AC1015" (R2000). The same entities as DXF;
 // data kept from an imported DXF file (dxf_raw) isn't written, except its line types and styles.
+// Sheets are left out: libdxfrw's writer doesn't tie a block to its layout.
 DxfReport exportDwg(const doc::Document& d, const std::string& path, const std::string& version = "AC1027");
 
 constexpr size_t kMaxDxfBytes = size_t(512) << 20;

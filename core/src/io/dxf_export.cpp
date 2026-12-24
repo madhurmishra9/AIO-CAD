@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <map>
 #include <random>
+#include <optional>
 #include <set>
 #include <system_error>
 #include <type_traits>
@@ -17,6 +18,7 @@
 #include "document/geometry.h"
 #include "document/schema.h"
 #include "plan/to_drawing.h"
+#include "draw2d/annotate.h"
 #include "draw2d/dimension.h"
 #include "draw2d/linetypes.h"
 #include "draw2d/patterns.h"
@@ -28,6 +30,7 @@
 #include "io/dxf_tokens.h"
 #include "libdwgr.h"
 #include "libdxfrw.h"
+#include "sheet/to_drawing.h"
 
 #if defined(_WIN32)
 #  ifndef NOMINMAX
@@ -98,6 +101,11 @@ std::string toMText(const std::string& s) {
   return out;
 }
 
+std::string upper(std::string s) {
+  for (auto& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  return s;
+}
+
 // W is libdxfrw's DXF writer (dxfRW) or its DWG writer (dwgRW). Entities are written by the same
 // calls; tables and blocks differ, and kept DXF data (dxf_raw) is written to DXF only.
 template <class W>
@@ -105,9 +113,19 @@ class Writer final : public DRW_Interface {
  public:
   static constexpr bool kDwg = std::is_same_v<W, dwgRW>;
 
+  struct Sheet {
+    const sheet::SheetDrawing* drawing;
+    std::string block, name;
+    uint32_t layout = 0;
+    bool active() const { return block == "*Paper_Space"; }
+  };
+
   Writer(const doc::Document& d, DRW::Version v, const std::string& vname, DxfReport& rep,
-         const std::set<EntityId>& exclude)
+         const std::set<EntityId>& exclude, const std::vector<sheet::SheetDrawing>& sheets)
       : version_(v), vname_(vname), r12_(v <= DRW::AC1009), rep_(rep) {
+    for (const auto& s : sheets) {
+      for (const auto& e : s.entities) ents_.emplace(e.id, e);
+    }
     for (auto& e : d.snapshot()) {
       // DWG: kept DXF line types and text styles are written, other kept DXF data isn't.
       if (exclude.count(e.id) || (kDwg && e.type == "dxf_raw" && str(e, "section") != "TABLES")) {
@@ -125,6 +143,7 @@ class Writer final : public DRW_Interface {
     insunits_ = dxf::insunitsOf(units_);
     s_ = 1.0 / dxf::mmPerUnit(insunits_);
     style_ = draw2d::DimStyle::of(&de);
+    paperUnit_ = units_ == "in" || units_ == "ft-in" ? 1 / 25.4 : 1;
     for (const auto& [id, e] : ents_) {
       if (e.type == "layer") layers_.push_back(id);
       if (e.type == "block") {
@@ -209,6 +228,55 @@ class Writer final : public DRW_Interface {
         ++it;
       }
     }
+    placeSheets(sheets);
+  }
+
+  // Which paper space each sheet gets, and what its layout is called.
+  void placeSheets(const std::vector<sheet::SheetDrawing>& sheets) {
+    if (sheets.empty()) return;
+    std::set<std::string> blocks, names{"MODEL"};
+    for (const auto& [id, e] : ents_) {
+      if (e.type == "block") blocks.insert(upper(e.name));
+    }
+    // The layouts kept from an imported file: ours join their dictionary.
+    if (root_) {
+      std::string name;
+      for (const auto& g : parsed_.at(root_)) {
+        if (g.code == 3) name = g.value;
+        if ((g.code != 350 && g.code != 360) || !dxf::iequals(name, "ACAD_LAYOUT")) continue;
+        if (auto it = targets_.find(dxf::parseHandle(g.value)); it != targets_.end() && str(ents_.at(it->second), "record") == "DICTIONARY") {
+          keptLayouts_ = it->second;
+        }
+      }
+    }
+    if (keptLayouts_) {
+      for (const auto& g : parsed_.at(keptLayouts_)) {
+        if (g.code == 3) names.insert(upper(g.value));
+      }
+    }
+    int n = 0;
+    for (const auto& d : sheets) {
+      Sheet s{&d, {}, {}};
+      if (&d == &sheets.front() && !paperBlock_) {
+        s.block = "*Paper_Space";
+      } else {
+        do {
+          s.block = "*Paper_Space" + std::to_string(n++);
+        } while (blocks.count(upper(s.block)));
+      }
+      std::string name = d.name.empty() ? "Sheet" : d.name;
+      for (char& c : name) {  // what layout names can't have
+        if (std::strchr("<>/\\\":;?*|,=`", c) || static_cast<unsigned char>(c) < 0x20) c = '-';
+      }
+      if (name.size() > 200) name = dxf::validUtf8(name.substr(0, 200));
+      s.name = name;
+      for (int k = 2; !names.insert(upper(s.name)).second; ++k) s.name = name + " (" + std::to_string(k) + ")";
+      for (const auto& e : d.entities) {
+        if (e.type == "dimension") dimSheet_[e.id] = sheets_.size();
+      }
+      sheets_.push_back(std::move(s));
+    }
+    if (!r12_) recordCount_["LAYOUT"] += sheets_.size() + (keptLayouts_ ? 0 : 1);
   }
 
   static bool isEntitySection(const std::string& s) { return s == "ENTITIES" || s == "BLOCKS"; }
@@ -337,6 +405,33 @@ class Writer final : public DRW_Interface {
   W* w = nullptr;
 
   // --- tables
+  // While it exists, what is written is on a sheet: in millimetres (or inches) of paper, whatever
+  // the drawing's units are.
+  struct OnPaper {
+    OnPaper(Writer& w, const sheet::SheetDrawing& d) : w_(w), s_(w.s_), style_(w.style_) {
+      const double drawing = num(w.ents_.at(doc::kDocumentEntity), "ltscale", 1);
+      w.blockScale_ = w.paperUnit_ / s_;
+      w.lineTypeScale_ = drawing > 0 ? sheet::kPatternScale / drawing * w.blockScale_ : 1;
+      w.s_ = w.paperUnit_;
+      w.style_ = d.dims;
+      w.dimStyle_ = dimStyleName(d);
+    }
+    ~OnPaper() {
+      w_.s_ = s_;
+      w_.style_ = style_;
+      w_.dimStyle_ = "Standard";
+      w_.lineTypeScale_ = w_.blockScale_ = 1;
+    }
+    Writer& w_;
+    double s_;
+    draw2d::DimStyle style_;
+  };
+  static std::string dimStyleName(const sheet::SheetDrawing& d) {
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "Sheet %.4g", d.dims.textHeight);
+    return buf;
+  }
+
   void writeHeader(DRW_Header& h) override {
     h.addInt("$INSUNITS", insunits_, 70);
     h.addInt("$MEASUREMENT", (units_ == "in" || units_ == "ft-in") ? 0 : 1, 70);
@@ -348,6 +443,8 @@ class Writer final : public DRW_Interface {
     h.addDouble("$DIMEXE", style_.extBeyond * s_, 40);
     h.addDouble("$DIMGAP", style_.textGap * s_, 40);
     h.addInt("$DIMDEC", style_.precision, 70);
+    // Line types look on paper as they do on the sheet, where the units allow it.
+    if (!sheets_.empty() && !r12_) h.addInt("$PSLTSCALE", s_ == paperUnit_ ? 1 : 0, 70);
     const EntityId cl = refOf(ents_.at(doc::kDocumentEntity), "current_layer");
     if (auto it = ents_.find(cl); it != ents_.end()) h.addStr("$CLAYER", it->second.name, 8);
   }
@@ -419,7 +516,9 @@ class Writer final : public DRW_Interface {
       l.reset();
       l.name = e.name;
       const doc::Colour* c = prop<doc::Colour>(e, "colour");
-      const uint32_t rgb = c ? c->rgba >> 8 : 0xFFFFFF;
+      uint32_t rgb = c ? c->rgba >> 8 : 0xFFFFFF;
+      // On sheets, the colour layers start with is drawn black: DXF's colour for that is 7.
+      if (!sheets_.empty() && rgb == doc::kLayerColour >> 8) rgb = 0xFFFFFF;
       const int aci = dxf::aciOf(rgb);
       l.color = aci ? aci : 7;
       if (!aci) l.color24 = static_cast<int>(rgb);
@@ -442,7 +541,20 @@ class Writer final : public DRW_Interface {
         }
       }
     }
+    // The outlines of windows are on a layer that is never printed.
+    if constexpr (!kDwg) {
+      if (!sheets_.empty() && std::none_of(layers_.begin(), layers_.end(), [&](EntityId l) { return dxf::iequals(ents_.at(l).name, kUnprinted); })) {
+        DRW_Layer l;
+        l.reset();
+        l.name = kUnprinted;
+        l.color = 7;
+        l.lineType = "CONTINUOUS";
+        l.plotF = false;
+        w->writeLayer(&l);
+      }
+    }
   }
+  static constexpr const char* kUnprinted = "Defpoints";
 
   // Kept text styles (kept records name them), in the units of the file.
   void writeTextstyles() override {
@@ -483,7 +595,32 @@ class Writer final : public DRW_Interface {
     }
   }
   void writeVports() override {}
-  void writeDimstyles() override {}
+  void writeDimstyles() override {
+    if constexpr (!kDwg) {
+      if (r12_ || sheets_.empty()) return;
+      std::set<std::string> written;
+      const auto write = [&](const std::string& name) {
+        if (!written.insert(name).second) return;
+        DRW_Dimstyle d;
+        d.name = name;
+        d.dimtxt = style_.textHeight * s_;
+        d.dimasz = style_.arrow * s_;
+        d.dimexo = style_.extOffset * s_;
+        d.dimexe = style_.extBeyond * s_;
+        d.dimgap = style_.textGap * s_;
+        d.dimdec = style_.precision;
+        d.dimtad = 1;
+        d.dimtih = d.dimtoh = 0;
+        d.dimzin = 8;
+        w->writeDimstyle(&d);
+      };
+      write("Standard");
+      for (const Sheet& s : sheets_) {
+        OnPaper on(*this, *s.drawing);
+        write(dimStyle_);
+      }
+    }
+  }
   void writeAppId() override {
     if (r12_ || kDwg) return;
     std::set<std::string> apps;
@@ -505,12 +642,15 @@ class Writer final : public DRW_Interface {
     if constexpr (!kDwg) {
       if (r12_) return;
       for (EntityId b : blocks_) w->writeBlockRecord(ents_.at(b).name);
+      for (const Sheet& s : sheets_) {
+        if (!s.active()) w->writeBlockRecord(s.block);
+      }
       for (const auto& [id, name] : dimBlock_) w->writeBlockRecord(name);
     }
   }
 
   // Starts a block's definition; its entities follow, then closeBlock().
-  bool openBlock(const std::string& name, Point base, bool anonymous) {
+  bool openBlock(const std::string& name, Point base, bool anonymous, bool fields = false) {
     if constexpr (kDwg) {
       const uint32_t h = w->defineBlock(name, coord(base), insunits_);
       return h && w->beginBlockContent(h);
@@ -519,6 +659,7 @@ class Writer final : public DRW_Interface {
       blk.name = name;
       blk.basePoint = coord(base);
       if (anonymous) blk.flags = 1;
+      if (fields) blk.flags |= 2;
       return w->writeBlock(&blk);
     }
   }
@@ -531,15 +672,22 @@ class Writer final : public DRW_Interface {
       const Entity& e = ents_.at(b);
       const Point* base = prop<Point>(e, "base");
       const bool anonymous = !e.name.empty() && e.name[0] == '*' && !dxf::istartsWith(e.name, "*PAPER_SPACE");
-      if (!openBlock(e.name, base ? *base : Point{}, anonymous)) continue;
+      if (!openBlock(e.name, base ? *base : Point{}, anonymous, !fieldsOf(b).empty())) continue;
       owner_ = e.name;
       writeMembers(b);
       owner_.clear();
       closeBlock();
     }
+    for (const Sheet& s : sheets_) {
+      if (s.active() || !openBlock(s.block, Point{}, false)) continue;
+      writeSheet(s);
+      closeBlock();
+    }
     // Dimension graphics.
     for (const auto& [id, name] : dimBlock_) {
       const Entity& dim = ents_.at(id);
+      std::optional<OnPaper> on;
+      if (const auto it = dimSheet_.find(id); it != dimSheet_.end()) on.emplace(*this, *sheets_[it->second].drawing);
       if (!openBlock(name, Point{}, true)) continue;
       owner_ = name;
       std::vector<Entity> texts;
@@ -580,11 +728,53 @@ class Writer final : public DRW_Interface {
       writeMembers(paperBlock_);
       paper_ = false;
     }
+    for (const Sheet& s : sheets_) {
+      if (s.active()) writeSheet(s);
+    }
     if constexpr (kDwg) {
       return;
     } else {
       writeGroupsAndRoot();
     }
+  }
+
+  // A sheet: the paper itself, windows onto the drawing, and what is on it.
+  void writeSheet(const Sheet& s) {
+    const double model = s_;
+    OnPaper on(*this, *s.drawing);
+    paper_ = true;
+    if constexpr (!kDwg) {
+      const geom2d::Vec2 size = s.drawing->size;
+      int n = 1;
+      const auto window = [&](const geom2d::Box2& at, geom2d::Vec2 centre, double height, const std::vector<EntityId>& hidden) {
+        DRW_Viewport v;
+        Common c;
+        c.layer = kUnprinted;
+        c.lineType = "BYLAYER";
+        copyCommon(c, v);
+        v.basePoint = coord(Point{at.centre().x, at.centre().y});
+        v.pswidth = (at.max.x - at.min.x) * s_;
+        v.psheight = (at.max.y - at.min.y) * s_;
+        v.vpID = v.vpstatus = n++;
+        v.centerPX = centre.x;
+        v.centerPY = centre.y;
+        v.viewHeight = height;
+        v.statusFlags = 0x8000 | 0x4000;  // on, and its scale is locked
+        for (EntityId l : hidden) {
+          if (auto it = layerHandle_.find(l); it != layerHandle_.end()) v.frozenLayerHandles.push_back(it->second);
+        }
+        return w->writeViewport(&v) ? v.handle : 0;
+      };
+      // The first one is the paper.
+      paperView_[&s] = window({{0, 0}, size}, size * (s_ / 2), size.y * s_, {});
+      for (const auto& v : s.drawing->windows) {
+        const double height = (v.paper.max.y - v.paper.min.y) * v.scale;
+        if (!(height > 0 && v.paper.max.x > v.paper.min.x)) continue;
+        window(v.paper, v.centre * model, height * model, v.hidden);
+      }
+    }
+    writeMembers(s.drawing->sheet);
+    paper_ = false;
   }
 
   void writeGroupsAndRoot() {
@@ -611,8 +801,8 @@ class Writer final : public DRW_Interface {
       groups.push_back(std::move(g));
     }
     w->setGroups(groups);
+    std::vector<std::pair<std::string, std::string>> entries;
     if (root_) {
-      std::vector<std::pair<std::string, std::string>> entries;
       std::set<std::string> names{"ACAD_GROUP"};
       std::string name;
       for (const auto& g : parsed_.at(root_)) {
@@ -627,13 +817,113 @@ class Writer final : public DRW_Interface {
         }
         name.clear();
       }
-      w->setRootDictEntries(entries);
     }
+    if (!sheets_.empty()) {
+      for (Sheet& s : sheets_) s.layout = w->allocHandle();
+      if (!keptLayouts_) {
+        layouts_ = w->allocHandle();
+        modelLayout_ = w->allocHandle();
+        std::erase_if(entries, [](const auto& e) { return dxf::iequals(e.first, "ACAD_LAYOUT"); });
+        entries.emplace_back("ACAD_LAYOUT", dxf::hexHandle(layouts_));
+      }
+    }
+    if (root_ || !entries.empty()) w->setRootDictEntries(entries);
+  }
+
+  // The layouts' records by the block each is of, in capitals: what a block record refers to.
+  std::map<std::string, std::string> layoutOfBlock() const {
+    std::map<std::string, std::string> out;
+    for (const auto& [h, id] : targets_) {
+      const auto written = out_.find(id);
+      if (str(ents_.at(id), "record") != "LAYOUT" || written == out_.end()) continue;
+      for (const auto& g : parsed_.at(id)) {
+        if (g.code != 330) continue;
+        if (g.value == dxf::kRefModelSpace) out["*MODEL_SPACE"] = dxf::hexHandle(written->second);
+        if (const auto b = ents_.find(dxf::entityOfRef(g.value)); b != ents_.end()) out[upper(b->second.name)] = dxf::hexHandle(written->second);
+      }
+    }
+    for (const Sheet& s : sheets_) {
+      if (s.layout) out[upper(s.block)] = dxf::hexHandle(s.layout);
+    }
+    if (modelLayout_) out["*MODEL_SPACE"] = dxf::hexHandle(modelLayout_);
+    return out;
+  }
+
+  using Groups = std::vector<std::pair<int, std::string>>;
+  void writeRecord(const char* name, const Groups& groups) {
+    DRW_RawDxfObject obj;
+    obj.name = name;
+    obj.m_version = DRW::UNKNOWNV;
+    obj.hasRawValues = true;
+    for (const auto& [code, value] : groups) {
+      obj.groups.emplace_back(code, value);
+      obj.rawValues.push_back(value);
+    }
+    w->writeRawDxfObject(&obj);
+  }
+
+  // A layout, of a sheet or (null) of model space.
+  void writeLayout(const Sheet* s, int tab) {
+    const auto n = [](double v) {
+      char buf[40];
+      std::snprintf(buf, sizeof buf, "%.16g", v);
+      return std::string(buf);
+    };
+    const geom2d::Vec2 size = s ? s->drawing->size : geom2d::Vec2{};
+    std::string paper;
+    if (s) {
+      char buf[128];
+      const bool iso = !s->drawing->paper.empty() && s->drawing->paper[0] == 'A' && s->drawing->paper.size() == 2;
+      std::snprintf(buf, sizeof buf, "%s%s_(%.2f_x_%.2f_%s)", iso ? "ISO_" : "", s->drawing->paper.c_str(), size.x / (iso ? 1 : 25.4),
+                    size.y / (iso ? 1 : 25.4), iso ? "MM" : "Inches");
+      paper = buf;
+    }
+    const std::string dictionary = dxf::hexHandle(keptLayouts_ ? out_.at(keptLayouts_) : layouts_);
+    const bool inches = paperUnit_ != 1;
+    // Page setup: the whole paper at 1:1. Plot lineweights and styles; the drawing below the paper.
+    Groups g{{5, dxf::hexHandle(s ? s->layout : modelLayout_)}, {330, dictionary}, {100, "AcDbPlotSettings"}, {1, ""},
+             {2, "none_device"}, {4, paper}, {6, ""}, {40, "0"}, {41, "0"}, {42, "0"}, {43, "0"}, {44, n(size.x)}, {45, n(size.y)},
+             {46, "0"}, {47, "0"}, {48, "0"}, {49, "0"}, {140, "0"}, {141, "0"}, {142, "1"}, {143, "1"},
+             {70, s ? "688" : "1712"}, {72, inches ? "0" : "1"}, {73, "0"}, {74, s ? "5" : "0"}, {7, ""}, {75, "16"}};
+    if (version_ > DRW::AC1015) g.insert(g.end(), {{76, "0"}, {77, "2"}, {78, "300"}});
+    g.insert(g.end(), {{147, "1"}, {148, "0"}, {149, "0"}});
+    const std::string wide = n(size.x * paperUnit_), high = n(size.y * paperUnit_);
+    const std::string block =
+        !s ? dxf::hexHandle(DRW::DxfModelSpaceBlockRecordHandle)
+           : dxf::hexHandle(s->active() ? DRW::DxfPaperSpaceBlockRecordHandle : w->getBlockRecordHandleToWrite(s->block));
+    g.insert(g.end(), {{100, "AcDbLayout"}, {1, s ? s->name : "Model"}, {70, "1"}, {71, std::to_string(tab)}, {10, "0"}, {20, "0"},
+                       {11, wide}, {21, high}, {12, "0"}, {22, "0"}, {32, "0"}, {14, "0"}, {24, "0"}, {34, "0"}, {15, wide},
+                       {25, high}, {35, "0"}, {146, "0"}, {13, "0"}, {23, "0"}, {33, "0"}, {16, "1"}, {26, "0"}, {36, "0"},
+                       {17, "0"}, {27, "1"}, {37, "0"}, {76, "0"}, {330, block}});
+    if (const auto v = paperView_.find(s); v != paperView_.end() && v->second) g.push_back({331, dxf::hexHandle(v->second)});
+    writeRecord("LAYOUT", g);
+  }
+
+  // The dictionary of layouts, or what is added to the kept one.
+  Groups layoutEntries() const {
+    Groups out;
+    for (const Sheet& s : sheets_) {
+      out.push_back({3, s.name});
+      out.push_back({350, dxf::hexHandle(s.layout)});
+    }
+    return out;
   }
 
   void writeObjects() override {
     if constexpr (!kDwg) {
       for (EntityId id : objects_) replay(ents_.at(id));
+      if (r12_ || sheets_.empty()) return;
+      int tab = 1;
+      if (keptLayouts_) {
+        handleFor(keptLayouts_);
+        for (const auto& [h, id] : targets_) tab += str(ents_.at(id), "record") == "LAYOUT";
+      } else {
+        Groups g{{5, dxf::hexHandle(layouts_)}, {330, "C"}, {100, "AcDbDictionary"}, {281, "1"}, {3, "Model"}, {350, dxf::hexHandle(modelLayout_)}};
+        for (auto& e : layoutEntries()) g.push_back(std::move(e));
+        writeRecord("DICTIONARY", g);
+        writeLayout(nullptr, 0);
+      }
+      for (const Sheet& s : sheets_) writeLayout(&s, tab++);
     }
   }
 
@@ -746,6 +1036,7 @@ class Writer final : public DRW_Interface {
     e.color24 = c.color24;
     e.lineType = c.lineType;
     e.lWeight = c.lWeight;
+    e.ltypeScale = lineTypeScale_;
   }
 
   void writeMembers(EntityId owner) {
@@ -877,6 +1168,7 @@ class Writer final : public DRW_Interface {
       return noted(w->writeLWPolyline(&pl), pl);
     }
     if (t == "text") return writeText(e, c);
+    if (t == "field") return writeField(e, c);
     if (t == "insert") {
       auto b = ents_.find(refOf(e, "block"));
       if (b == ents_.end()) return false;
@@ -884,15 +1176,120 @@ class Writer final : public DRW_Interface {
       copyCommon(c, in);
       in.name = b->second.name;
       in.basePoint = coord(*prop<Point>(e, "position"));
-      in.xscale = num(e, "scale_x", 1);
-      in.yscale = num(e, "scale_y", 1);
+      in.xscale = num(e, "scale_x", 1) * blockScale_;
+      in.yscale = num(e, "scale_y", 1) * blockScale_;
       in.zscale = 1;
+      in.ltypeScale = 1;
       in.angle = num(e, "rotation") * kDegToRad;
-      return noted(w->writeInsert(&in), in);
+      return writeFields(e, b->second, c, in) && noted(w->writeInsert(&in), in);
     }
     if (t == "dimension") return writeDimension(e, c);
     if (t == "hatch" && !r12_) return writeHatch(e, c);  // R12 has no HATCH
     return false;
+  }
+
+  // ---- fields: attributes of blocks
+  std::vector<const Entity*> fieldsOf(EntityId block) const {
+    std::vector<const Entity*> out;
+    if (const auto it = members_.find(block); it != members_.end()) {
+      for (EntityId id : it->second) {
+        if (const Entity& e = ents_.at(id); e.type == "field") out.push_back(&e);
+      }
+    }
+    return out;
+  }
+
+  // How narrow letters must be for a text to fit into `width`.
+  static double fitted(const std::string& text, double height, const std::string& font, double width) {
+    const double is = width > 0 ? draw2d::textWidth(text, height, font) : 0;
+    return is > width ? width / is : 1;
+  }
+
+  template <class A>
+  void fillField(A& a, const Entity& f, const std::string& text) const {
+    a.text = text;
+    std::replace(a.text.begin(), a.text.end(), '\n', ' ');
+    a.tag = str(f, "tag");
+    std::replace(a.tag.begin(), a.tag.end(), ' ', '_');  // tags are one word
+    a.style = "Standard";
+    a.widthscale = fitted(text, num(f, "height"), str(f, "font"), num(f, "width"));
+    align(a, str(f, "halign"), str(f, "valign"));
+  }
+
+  static void align(DRW_Text& t, const std::string& ha, const std::string& va) {
+    t.alignH = ha == "center" ? DRW_Text::HCenter : ha == "right" ? DRW_Text::HRight : DRW_Text::HLeft;
+    t.alignV = va == "bottom" ? DRW_Text::VBottom
+               : va == "middle" ? DRW_Text::VMiddle
+               : va == "top"    ? DRW_Text::VTop
+                                : DRW_Text::VBaseLine;
+  }
+
+  // In a block: an attribute's definition. Elsewhere: the text it shows.
+  bool writeField(const Entity& e, const Common& c) {
+    const auto owner = ents_.find(refOf(e, "owner"));
+    if (owner != ents_.end() && owner->second.type == "block") {
+      if constexpr (kDwg) {
+        return true;  // each insert has its texts
+      } else {
+        DRW_Attdef a;
+        copyCommon(c, a);
+        fillField(a, e, str(e, "text"));
+        a.prompt = str(e, "prompt");
+        std::replace(a.prompt.begin(), a.prompt.end(), '\n', ' ');
+        a.height = num(e, "height") * s_;
+        a.angle = num(e, "rotation");
+        a.basePoint = a.secPoint = coord(*prop<Point>(e, "position"));
+        return noted(w->writeAttdef(&a), a);
+      }
+    }
+    Entity t = e;
+    t.type = "text";
+    t.props["fit_width"] = num(e, "width");
+    return str(e, "text").empty() || writeText(t, c);
+  }
+
+  // What an insert's fields say, where the block has them.
+  bool writeFields(const Entity& insert, const Entity& block, const Common& c, DRW_Insert& in) {
+    const std::vector<const Entity*> fields = fieldsOf(block.id);
+    if (fields.empty()) return true;
+    const Point* base = prop<Point>(block, "base");
+    const double sx = num(insert, "scale_x", 1), sy = num(insert, "scale_y", 1);
+    const geom2d::Affine m = geom2d::Affine::translate(base ? -doc::vec(*base) : geom2d::Vec2{})
+                                 .then(geom2d::Affine::scale(sx, sy))
+                                 .then(geom2d::Affine::rotate(num(insert, "rotation") * kDegToRad))
+                                 .then(geom2d::Affine::translate(doc::vec(*prop<Point>(insert, "position"))));
+    bool ok = true;
+    for (const Entity* f : fields) {
+      const std::string text = draw2d::fieldText(*f, prop<doc::Strings>(insert, "fields"), nullptr);
+      const geom2d::Vec2 along = m.applyVector(geom2d::polar(num(*f, "rotation") * kDegToRad));
+      const geom2d::Vec2 up = m.applyVector(geom2d::perp(geom2d::polar(num(*f, "rotation") * kDegToRad)));
+      const geom2d::Vec2 at = m.apply(doc::vec(*prop<Point>(*f, "position")));
+      const double height = num(*f, "height") * geom2d::norm(up), angle = geom2d::angleOf(along) / kDegToRad;
+      const double wide = geom2d::norm(up) > 0 ? geom2d::norm(along) / geom2d::norm(up) : 1;
+      Common own = commonOf(*f);
+      if (own.layer == "0") own.layer = c.layer;
+      if constexpr (kDwg) {
+        if (text.empty()) continue;
+        Entity t = *f;
+        t.props["text"] = text;
+        t.props["position"] = doc::pointOf(at);
+        t.props["height"] = height;
+        t.props["rotation"] = angle;
+        t.props["fit_width"] = num(*f, "width") * geom2d::norm(along);
+        ok = writeText(t, own) && ok;
+        lastHandle_ = 0;
+      } else {
+        auto a = std::make_shared<DRW_Attrib>();
+        copyCommon(own, *a);
+        fillField(*a, *f, text);
+        a->widthscale *= wide;
+        a->height = height * s_;
+        a->angle = angle;
+        a->basePoint = a->secPoint = coord(doc::pointOf(at));
+        in.attlist.push_back(std::move(a));
+      }
+    }
+    return ok;
   }
 
   bool writeHatch(const Entity& e, const Common& c) {
@@ -984,11 +1381,8 @@ class Writer final : public DRW_Interface {
         const double down = line * h * 1.666 / s_;  // AutoCAD's default line spacing
         const Point p{pos.x + std::sin(rot * kDegToRad) * down, pos.y - std::cos(rot * kDegToRad) * down};
         t.basePoint = t.secPoint = coord(p);
-        t.alignH = ha == "center" ? DRW_Text::HCenter : ha == "right" ? DRW_Text::HRight : DRW_Text::HLeft;
-        t.alignV = va == "bottom" ? DRW_Text::VBottom
-                   : va == "middle" ? DRW_Text::VMiddle
-                   : va == "top"    ? DRW_Text::VTop
-                                    : DRW_Text::VBaseLine;
+        t.widthscale = fitted(part, num(e, "height"), str(e, "font"), num(e, "fit_width"));
+        align(t, ha, va);
         ok = noted(w->writeText(&t), t) && ok;
       }
       ++line;
@@ -1018,7 +1412,7 @@ class Writer final : public DRW_Interface {
       copyCommon(c, d);
       d.type = type | 32;
       d.setName(dimBlock_.at(e.id));
-      d.setStyle("Standard");
+      d.setStyle(dimStyle_);
       d.setText(text);
       d.setTextPoint(coord(tp));
     };
@@ -1064,6 +1458,16 @@ class Writer final : public DRW_Interface {
       d.setSecondLine1(coord(p[0]));
       d.setSecondLine2(coord(p[2]));
       d.setDimPoint(coord(p[3]));
+      return noted(w->writeDimension(&d), d);
+    }
+    if (kind == "ordinate" && p.size() >= 3) {
+      // Its text says the distance from the origin, whichever way that is measured.
+      DRW_DimOrdinate d;
+      const bool across = std::fabs(std::cos(num(e, "rotation") * kDegToRad)) > 0.5;
+      fillCommon(d, across ? 6 | 64 : 6);
+      d.setOriginPoint(coord(p[0]));
+      d.setFirstLine(coord(p[1]));
+      d.setSecondLine(coord(p[2]));
       return noted(w->writeDimension(&d), d);
     }
     return false;
@@ -1180,6 +1584,9 @@ class Writer final : public DRW_Interface {
         }
         gs.push_back(std::move(g));
       }
+      if (e.id == keptLayouts_) {
+        for (const auto& [code, value] : layoutEntries()) gs.push_back({code, value});
+      }
       if (i == 0) parentHex = handle;
       for (const auto& g : gs) {
         obj.groups.emplace_back(g.code, g.value);
@@ -1205,7 +1612,14 @@ class Writer final : public DRW_Interface {
   DxfReport& rep_;
   std::string units_;
   int insunits_ = 4;
-  double s_ = 1;  // drawing units per mm
+  double s_ = 1;  // units per mm where it is being written: the drawing's, or the paper's
+  double paperUnit_ = 1, blockScale_ = 1, lineTypeScale_ = 1;
+  std::string dimStyle_ = "Standard";
+  std::vector<Sheet> sheets_;
+  std::map<EntityId, size_t> dimSheet_;  // dimensions on sheets
+  std::map<const Sheet*, uint32_t> paperView_;
+  EntityId keptLayouts_ = doc::kNoEntity;  // an imported file's dictionary of layouts
+  uint32_t layouts_ = 0, modelLayout_ = 0;  // else ours, and model space's layout
   draw2d::DimStyle style_;
   std::vector<EntityId> layers_, blocks_, customTypes_, styles_, classes_, groups_, objects_;
   EntityId root_ = doc::kNoEntity, paperBlock_ = doc::kNoEntity;
@@ -1277,16 +1691,40 @@ DRW::Version dwgVersionOf(const std::string& v) {
   return it->second;
 }
 
+// Each block record of a layout names it (group 340), which libdxfrw doesn't write.
+void linkLayouts(std::vector<uint8_t>& bytes, const std::map<std::string, std::string>& layouts) {
+  if (layouts.empty()) return;
+  const std::string_view dxf(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+  const std::string_view mark = "AcDbBlockTableRecord";
+  const size_t end = std::min(dxf.find("\nBLOCKS"), dxf.size());
+  const std::string eol = dxf.find("\r\n") < end ? "\r\n" : "\n";
+  std::string out;
+  size_t from = 0;
+  for (size_t at = dxf.find(mark); at < end; at = dxf.find(mark, at + 1)) {
+    const size_t code = dxf.find('\n', at), name = dxf.find('\n', code + 1), next = dxf.find('\n', name + 1);
+    if (next == std::string::npos) break;
+    if (dxf::trimmed(dxf.substr(code + 1, name - code - 1)) != "2") continue;
+    const auto it = layouts.find(upper(dxf::trimmed(dxf.substr(name + 1, next - name - 1))));
+    if (it == layouts.end()) continue;
+    out.append(dxf, from, next + 1 - from);
+    out += "340" + eol + it->second + eol;
+    from = next + 1;
+  }
+  out.append(dxf, from);
+  bytes.assign(out.begin(), out.end());
+}
+
 // Writes with libdxfrw's DXF writer (dxfRW) or DWG writer (dwgRW).
 template <class W>
-DxfReport exportWith(const doc::Document& d, const std::string& path, const std::string& version) {
+DxfReport exportWith(const doc::Document& d, const std::string& path, const std::string& version,
+                     const std::vector<sheet::SheetDrawing>& sheets) {
   constexpr bool kDwg = std::is_same_v<W, dwgRW>;
   const char* kind = kDwg ? "DWG" : "DXF";
   const DRW::Version v = kDwg ? dwgVersionOf(version) : versionOf(version);
   // A plan is written as its drawing (Plan to Draft): other programs see lines, hatches, text...
   if (std::vector<doc::Entity> all = d.snapshot(); plan::hasPlanObjects(all)) {
     const plan::DrawingExport x = plan::asDrawing(std::move(all), d.nextId());
-    DxfReport rep = exportWith<W>(*x.document, path, version);
+    DxfReport rep = exportWith<W>(*x.document, path, version, sheets);
     rep.notes.insert(rep.notes.begin(),
                      dxf::counted(x.planObjects, "plan object was", "plan objects were") + " written as " +
                          dxf::counted(x.entities, "drawing entity", "drawing entities") +
@@ -1318,7 +1756,7 @@ DxfReport exportWith(const doc::Document& d, const std::string& path, const std:
   for (;;) {
     DxfReport rep;
     rep.version = version;
-    Writer<W> wr(d, v, version, rep, exclude);
+    Writer<W> wr(d, v, version, rep, exclude, sheets);
     bool ok;
     DRW::error error;
     {
@@ -1337,7 +1775,9 @@ DxfReport exportWith(const doc::Document& d, const std::string& path, const std:
                                      std::to_string(static_cast<int>(error)) + ")");
     }
     const std::u8string tmp8 = tmp.u8string();
-    writeFileAtomically(path, readFile(std::string(tmp8.begin(), tmp8.end()), kMaxDxfBytes * 2));
+    std::vector<uint8_t> bytes = readFile(std::string(tmp8.begin(), tmp8.end()), kMaxDxfBytes * 2);
+    if constexpr (!kDwg) linkLayouts(bytes, wr.layoutOfBlock());
+    writeFileAtomically(path, bytes);
     rep.converted = wr.written;
     if (wr.incompatible) {
       rep.notes.push_back(dxf::counted(wr.incompatible, "item of DXF data kept from an imported file wasn't",
@@ -1398,12 +1838,58 @@ DxfReport noteRules(const doc::Document& d, DxfReport rep) {
 
 }  // namespace
 
-DxfReport exportDxf(const doc::Document& d, const std::string& path, const std::string& version) {
-  return noteRules(d, exportWith<dxfRW>(d, path, version));
+namespace {
+
+bool isSheet(const Entity& e) { return e.type == "sheet"; }
+
+template <class W>
+DxfReport exportAll(const doc::Document& d, const std::string& path, const std::string& version, const SheetExport& with) {
+  std::vector<Entity> all = d.snapshot();
+  const size_t count = std::count_if(all.begin(), all.end(), isSheet);
+  if (!count) return noteRules(d, exportWith<W>(d, path, version, {}));
+
+  constexpr bool kDwg = std::is_same_v<W, dwgRW>;
+  std::vector<sheet::SheetDrawing> sheets;
+  EntityId nextId = d.nextId();
+  std::set<EntityId> ids;
+  {
+    draw2d::Scene scene;
+    for (const auto& e : all) {
+      if (isSheet(e)) ids.insert(e.id);
+      scene.put(e);
+    }
+    if (!kDwg && version != "AC1009") {
+      sheet::Options opt;
+      opt.tolerance = 0.005;
+      opt.parts = with.parts;
+      opt.texts["document"] = with.title;
+      sheets = sheet::asDrawings(scene, opt, nextId);
+    }
+  }
+  // The drawing without them.
+  std::erase_if(all, [&](const Entity& e) { return ids.count(e.id) || ids.count(refOf(e, "owner")); });
+  const auto rest = doc::Document::fromEntities(std::move(all), nextId);
+  DxfReport rep = noteRules(*rest, exportWith<W>(*rest, path, version, sheets));
+  if (sheets.empty()) {
+    rep.leftOut["sheet"] += count;
+    rep.notes.push_back(dxf::counted(count, "sheet wasn't", "sheets weren't") + " written: " +
+                        (kDwg ? "export as DXF" : "export as DXF R2000 or later") + " to get " + (count == 1 ? "it" : "them") +
+                        " as a layout, or as PDF.");
+  } else {
+    rep.notes.push_back(dxf::counted(count, "sheet was written as a layout", "sheets were written as layouts") +
+                        ": views of a part are plain lines there, and its dimensions are texts that say the true size.");
+  }
+  return rep;
+}
+
+}  // namespace
+
+DxfReport exportDxf(const doc::Document& d, const std::string& path, const std::string& version, const SheetExport& sheets) {
+  return exportAll<dxfRW>(d, path, version, sheets);
 }
 
 DxfReport exportDwg(const doc::Document& d, const std::string& path, const std::string& version) {
-  return noteRules(d, exportWith<dwgRW>(d, path, version));
+  return exportAll<dwgRW>(d, path, version, {});
 }
 
 }  // namespace aiocad::io

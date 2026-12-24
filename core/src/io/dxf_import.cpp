@@ -272,14 +272,54 @@ std::string groupValue(const dxf::Record& r, int code) {
 
 // ------------------------------------------------------------------ the libdxfrw adapter
 
+// An insert's attribute: a text of its own, and the name of the field of the block it fills in.
+struct Attribute {
+  std::string tag, layer;
+  Entity text;
+};
+
 struct Pending {
   Entity e;
+  std::vector<Attribute> attributes;  // of an insert
   std::string layer;  // DXF layer name
   std::string block;  // owner block name; "" model space
   uint32_t handle = 0;
   size_t order = 0;  // file order (record index), for draw order
   size_t seq = 0;
 };
+
+// Sets an insert's fields from its attributes, as far as they are where the block has them, and
+// takes those off the list. A field without one shows nothing, as in other programs.
+void fillFields(Entity& insert, Point base, const std::vector<Entity>& fields, std::vector<Attribute>& attributes) {
+  const auto number = [](const Entity& e, const char* k) { return std::get<double>(e.props.at(k)); };
+  const auto text = [](const Entity& e, const char* k) { return std::get<std::string>(e.props.at(k)); };
+  const auto at = [](const Entity& e) { return doc::vec(std::get<Point>(e.props.at("position"))); };
+  const double turn = number(insert, "rotation"), sx = number(insert, "scale_x"), sy = number(insert, "scale_y");
+  const auto m = geom2d::Affine::translate(-doc::vec(base))
+                     .then(geom2d::Affine::scale(sx, sy))
+                     .then(geom2d::Affine::rotate(turn / kRadToDeg))
+                     .then(geom2d::Affine::translate(at(insert)));
+  doc::Strings out;
+  for (const Entity& f : fields) {
+    const std::string tag = text(f, "tag");
+    if (std::count_if(fields.begin(), fields.end(), [&](const Entity& o) { return text(o, "tag") == tag; }) > 1) {
+      if (std::find(out.begin(), out.end(), tag) == out.end()) out.insert(out.end(), {tag, ""});
+      continue;
+    }
+    const double height = number(f, "height") * std::fabs(sy);
+    const geom2d::Vec2 where = m.apply(at(f));
+    const auto a = std::find_if(attributes.begin(), attributes.end(), [&](const Attribute& x) {
+      return x.tag == tag && sx > 0 && sy > 0 && std::fabs(sx - sy) < 1e-6 * sy && geom2d::dist(at(x.text), where) < 1e-3 * height &&
+             std::fabs(number(x.text, "height") - height) < 1e-3 * height &&
+             std::fabs(std::remainder(number(x.text, "rotation") - number(f, "rotation") - turn, 360)) < 0.01 &&
+             text(x.text, "halign") == text(f, "halign") && text(x.text, "valign") == text(f, "valign");
+    });
+    out.push_back(tag);
+    out.push_back(a == attributes.end() ? "" : text(a->text, "text"));
+    if (a != attributes.end()) attributes.erase(a);
+  }
+  insert.props["fields"] = std::move(out);
+}
 
 struct LayerDef {
   std::string name;
@@ -578,9 +618,8 @@ class Reader final : public DRW_Interface {
           }
         }
       }
-      // Attribute values become text (AIO-CAD has no attributes yet).
       for (const auto& att : d.attlist) {
-        if (!att || (att->attribFlags & 1)) continue;
+        if (!att || (att->attribFlags & 1)) continue;  // invisible
         Entity t = blank("text");
         if (!textProps(*att, t)) continue;
         try {
@@ -588,9 +627,24 @@ class Reader final : public DRW_Interface {
         } catch (const Error&) {
           continue;
         }
-        attribLayers_.push_back(dxf::validUtf8(att->layer));
-        attribs_.push_back(std::move(t));
+        attribs_.push_back({dxf::validUtf8(att->tag), dxf::validUtf8(att->layer), std::move(t)});
       }
+    });
+  }
+  // A block's attribute definition is a field of it, unless there is more to it: invisible,
+  // constant or with several lines.
+  void addAttDef(const DRW_Attdef& d) override {
+    if (block_.empty() || (d.attribFlags & 3) || d.mtext) return notModelled(d, "ATTDEF");
+    run(d, "ATTDEF", [&](Entity& e) {
+      e = with(blank("field"), e);
+      Entity t = blank("text");
+      DRW_Text shown = d;
+      if (shown.text.empty()) shown.text = "-";
+      textProps(shown, t);
+      for (const char* k : {"position", "height", "rotation", "halign", "valign"}) e.props[k] = t.props.at(k);
+      e.props["text"] = d.text.empty() ? std::string() : std::get<std::string>(t.props.at("text"));
+      e.props["tag"] = dxf::validUtf8(d.tag);
+      e.props["prompt"] = dxf::validUtf8(d.prompt);
     });
   }
   void addTrace(const DRW_Trace& d) override { notModelled(d, "TRACE"); }
@@ -673,7 +727,14 @@ class Reader final : public DRW_Interface {
       e.props["points"] = Points{pw(pt(x->getVertexPoint())), pw(pt(x->getFirstLine())), pw(pt(x->getSecondLine())), pw(pt(x->getDimPoint()))};
     });
   }
-  void addDimOrdinate(const DRW_DimOrdinate* d) override { notModelled(*d, "DIMENSION"); }
+  void addDimOrdinate(const DRW_DimOrdinate* d) override {
+    dimension(d, [&](Entity& e) {
+      auto* x = const_cast<DRW_DimOrdinate*>(d);
+      e.props["kind"] = std::string("ordinate");
+      e.props["rotation"] = d->type & 64 ? 0.0 : 90.0;
+      e.props["points"] = Points{pw(pt(x->getOriginPoint())), pw(pt(x->getFirstLine())), pw(pt(x->getSecondLine()))};
+    });
+  }
   void addDimArc(const DRW_DimArc* d) override { notModelled(*d, "ARC_DIMENSION"); }
   void addLeader(const DRW_Leader* d) override { notModelled(*d, "LEADER"); }
   // libdxfrw passes a table on as the insert of its block by default: kept as a table instead.
@@ -850,7 +911,6 @@ class Reader final : public DRW_Interface {
     inserts_.clear();
     extra_.clear();
     attribs_.clear();
-    attribLayers_.clear();
     try {
       fill(p.e);
       checkEntity(p.e);
@@ -863,17 +923,12 @@ class Reader final : public DRW_Interface {
       return;
     }
     consume(d.handle);
+    p.attributes = std::move(attribs_);
     pending.push_back(p);
+    p.attributes.clear();
     for (auto& x : extra_) {
       p.e = std::move(x);
       p.seq = seq_++;
-      pending.push_back(p);
-    }
-    for (size_t i = 0; i < attribs_.size(); ++i) {
-      p.e = std::move(attribs_[i]);
-      p.layer = attribLayers_[i];
-      p.seq = seq_++;
-      attribTexts_++;
       pending.push_back(p);
     }
   }
@@ -983,8 +1038,8 @@ class Reader final : public DRW_Interface {
   std::string block_;
   size_t lastOrder_ = 0, seq_ = 0, flattened_ = 0;
   std::vector<std::string> inserts_;
-  std::vector<Entity> extra_, attribs_;
-  std::vector<std::string> attribLayers_;
+  std::vector<Entity> extra_;
+  std::vector<Attribute> attribs_;
 
  public:
   size_t attribTexts_ = 0;
@@ -1168,6 +1223,10 @@ DxfImport importDrawing(std::string_view bytes, bool dwg) {
     const dxf::Record* raw = nullptr;  // kept records: their data is made once ids are known
   };
   std::vector<Item> items;
+  std::map<std::string, std::vector<Entity>> fields;  // by block
+  for (const auto& p : rd.pending) {
+    if (p.e.type == "field") fields[p.block].push_back(p.e);
+  }
   for (auto& p : rd.pending) {
     if (!p.block.empty() && !blockIds.count(p.block)) continue;  // a skipped block's content
     Entity& e = p.e;
@@ -1178,7 +1237,16 @@ DxfImport importDrawing(std::string_view bytes, bool dwg) {
         continue;
       }
       e.props["block"] = Ref{it->second};
+      const auto def = std::find_if(rd.blocks.begin(), rd.blocks.end(), [&](const auto& b) { return b.name == e.name; });
+      if (const auto f = fields.find(e.name); f != fields.end() && def != rd.blocks.end()) fillFields(e, def->base, f->second, p.attributes);
       e.name.clear();
+      // Attributes the block has no field for, or that were moved, become text.
+      for (auto& a : p.attributes) {
+        a.text.props["layer"] = Ref{layerOf(a.layer)};
+        a.text.props["owner"] = Ref{p.block.empty() ? doc::kNoEntity : blockIds.at(p.block)};
+        items.push_back({p.order, p.seq + 1, std::move(a.text), 0, nullptr});
+        ++rd.attribTexts_;
+      }
     }
     e.props["layer"] = Ref{layerOf(p.layer)};
     e.props["owner"] = Ref{p.block.empty() ? doc::kNoEntity : blockIds.at(p.block)};

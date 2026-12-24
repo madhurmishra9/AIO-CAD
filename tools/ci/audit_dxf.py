@@ -34,6 +34,10 @@ def main(args):
         msp = doc.modelspace()
         counts = collections.Counter(e.dxftype() for e in msp)
         print(f"{path}: {doc.dxfversion}, {dict(sorted(counts.items()))}")
+        for name in doc.layout_names_in_taborder():
+            if name != "Model":
+                on = collections.Counter(e.dxftype() for e in doc.layout(name))
+                print(f"  layout {name!r}: {dict(sorted(on.items()))}")
         if strict:
             objects = collections.Counter(e.dxftype() for e in doc.objects)
             print(f"  layouts {sorted(doc.layouts.names())}, objects {dict(sorted(objects.items()))}")

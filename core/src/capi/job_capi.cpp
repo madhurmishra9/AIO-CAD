@@ -235,16 +235,20 @@ int32_t ac_job_import_dxf_bytes(const uint8_t* data, size_t size, ac_job_callbac
       cb, user, out);
 }
 
-int32_t ac_job_export_dxf(ac_document* d, const char* path, const char* version, ac_job_callback cb, void* user,
-                          ac_job** out) {
+int32_t ac_job_export_dxf(ac_document* d, const char* path, const char* version, const char* title, ac_job_callback cb,
+                          void* user, ac_job** out) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
   if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
   return startJob(
-      [docRef = d->impl, p = std::string(path), v = std::string(version && *version ? version : "AC1027")](
-          ac_job_state& s, Progress& progress) {
+      [docRef = d->impl, parts = d->parts(), p = std::string(path), v = std::string(version && *version ? version : "AC1027"),
+       t = std::string(title ? title : "")](ac_job_state& s, Progress& progress) {
         s.hasReport = true;
         progress.check();
-        s.report = io::exportDxf(*docRef, p, v).toJson();
+        io::SheetExport sheets;
+        sheets.title = t;
+        if (const auto ids = docRef->list("sheet"); !ids.empty()) sheets.parts = parts->viewsOn(ids, &progress);
+        progress.check();
+        s.report = io::exportDxf(*docRef, p, v, sheets).toJson();
       },
       cb, user, out);
 }

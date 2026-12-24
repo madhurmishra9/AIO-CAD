@@ -673,9 +673,11 @@ AC_API int32_t ac_job_import_dxf_bytes(const uint8_t* data, size_t size, ac_job_
  * Writes the committed state as DXF, replacing `path` atomically. `version` is "AC1032"
  * (R2018), "AC1027" (R2013; NULL or "" means this), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
  * Doesn't change the dirty state. The report (ac_job_report) says what was written and left out.
+ * Sheets become layouts (R2000 or later). `title` is what "{document}" in a title block stands
+ * for; NULL: "".
  */
-AC_API int32_t ac_job_export_dxf(ac_document* doc, const char* path, const char* version, ac_job_callback cb,
-                                 void* user_data, ac_job** out);
+AC_API int32_t ac_job_export_dxf(ac_document* doc, const char* path, const char* version, const char* title,
+                                 ac_job_callback cb, void* user_data, ac_job** out);
 /**
  * DWG import through libdxfrw's DWG reader (ADR-005): R13-R2018 and the older formats it reads.
  * As ac_job_import_dxf, with the same report, except that nothing is kept unshown: what
@@ -688,7 +690,8 @@ AC_API int32_t ac_job_import_dwg_bytes(const uint8_t* data, size_t size, ac_job_
 /**
  * Experimental: writes the committed state as DWG through libdxfrw's DWG writer, replacing
  * `path` atomically. `version` is "AC1032" (R2018), "AC1027" (R2013; NULL or "" means this),
- * "AC1024", "AC1021", "AC1018" or "AC1015" (R2000). The report is as for ac_job_export_dxf.
+ * "AC1024", "AC1021", "AC1018" or "AC1015" (R2000). The report is as for ac_job_export_dxf;
+ * sheets are left out.
  */
 AC_API int32_t ac_job_export_dwg(ac_document* doc, const char* path, const char* version, ac_job_callback cb,
                                  void* user_data, ac_job** out);

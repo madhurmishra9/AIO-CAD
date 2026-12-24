@@ -3087,7 +3087,8 @@ class AiocadCoreBindings {
 
   /// Experimental: writes the committed state as DWG through libdxfrw's DWG writer, replacing
   /// `path` atomically. `version` is "AC1032" (R2018), "AC1027" (R2013; NULL or "" means this),
-  /// "AC1024", "AC1021", "AC1018" or "AC1015" (R2000). The report is as for ac_job_export_dxf.
+  /// "AC1024", "AC1021", "AC1018" or "AC1015" (R2000). The report is as for ac_job_export_dxf;
+  /// sheets are left out.
   int ac_job_export_dwg(
     ffi.Pointer<ac_document> doc,
     ffi.Pointer<ffi.Char> path,
@@ -3127,15 +3128,18 @@ class AiocadCoreBindings {
   /// Writes the committed state as DXF, replacing `path` atomically. `version` is "AC1032"
   /// (R2018), "AC1027" (R2013; NULL or "" means this), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
   /// Doesn't change the dirty state. The report (ac_job_report) says what was written and left out.
+  /// Sheets become layouts (R2000 or later). `title` is what "{document}" in a title block stands
+  /// for; NULL: "".
   int ac_job_export_dxf(
     ffi.Pointer<ac_document> doc,
     ffi.Pointer<ffi.Char> path,
     ffi.Pointer<ffi.Char> version,
+    ffi.Pointer<ffi.Char> title,
     ac_job_callback cb,
     ffi.Pointer<ffi.Void> user_data,
     ffi.Pointer<ffi.Pointer<ac_job>> out,
   ) {
-    return _ac_job_export_dxf(doc, path, version, cb, user_data, out);
+    return _ac_job_export_dxf(doc, path, version, title, cb, user_data, out);
   }
 
   late final _ac_job_export_dxfPtr =
@@ -3143,6 +3147,7 @@ class AiocadCoreBindings {
         ffi.NativeFunction<
           ffi.Int32 Function(
             ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
             ac_job_callback,
@@ -3155,6 +3160,7 @@ class AiocadCoreBindings {
       .asFunction<
         int Function(
           ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Char>,
           ac_job_callback,

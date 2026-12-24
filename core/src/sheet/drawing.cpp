@@ -18,6 +18,7 @@
 #include "plan/drawing.h"
 #include "plan/plan.h"
 #include "sheet/attach.h"
+#include "sheet/pieces.h"
 
 namespace aiocad::sheet {
 
@@ -34,10 +35,6 @@ using ShownPtr = std::shared_ptr<const Shown>;
 
 namespace {
 
-// Line widths on paper, mm (ISO 128: the 0.35 group).
-constexpr float kThick = 0.35f, kThin = 0.18f, kFrame = 0.5f;
-constexpr uint32_t kBlack = 0x000000FF;
-
 template <class T>
 const T& prop(const doc::Entity& e, const char* name) {
   return std::get<T>(e.props.at(name));
@@ -51,14 +48,6 @@ EntityId refOf(const doc::Entity& e, const char* name) {
 bool layerShows(const Scene& scene, EntityId layer) {
   const doc::Entity* l = scene.find(layer);
   return !l || prop<bool>(*l, "visible");
-}
-
-// Annotations are thin where neither they nor their layer say otherwise.
-bool widthSaid(const Scene& scene, const doc::Entity& e) {
-  const int64_t own = prop<int64_t>(e, "lineweight");
-  if (own != -1) return own >= 0;
-  const doc::Entity* layer = scene.find(refOf(e, "layer"));
-  return layer && prop<int64_t>(*layer, "lineweight") >= 0;
 }
 
 void add(draw2d::Item& item, const Style& style, std::vector<Stroke> strokes, std::vector<Polygon> fills = {}) {
@@ -85,14 +74,14 @@ void add(draw2d::Item& item, const Style& style, std::vector<Stroke> strokes, st
   item.parts.push_back(std::move(p));
 }
 
-std::vector<Stroke> text(const std::string& s, Vec2 at, double height, const char* halign, const char* valign, double tol) {
-  doc::Entity t;
-  t.type = "text";
-  t.props = {{"position", doc::Point{at.x, at.y}}, {"height", height}, {"rotation", 0.0}, {"text", s},
-             {"multiline", false}, {"halign", std::string(halign)}, {"valign", std::string(valign)},
-             {"font", std::string("standard")}, {"width", 0.0}};
-  return draw2d::textStrokes(t, tol);
+void add(draw2d::Item& item, const std::vector<Mark>& marks, double tol) {
+  for (const Mark& m : marks) {
+    add(item, {m.rgba, m.weight, m.lineType}, m.strokes, m.fills);
+    for (const auto& t : m.texts) add(item, {m.rgba, m.weight, m.lineType}, draw2d::textStrokes(t, tol));
+  }
 }
+
+}  // namespace
 
 // ---- what a window shows of strokes and areas
 
@@ -159,6 +148,8 @@ void clipFill(const Polygon& f, const Box2& w, std::vector<Polygon>& out) {
   }
   for (auto& p : draw2d::fillPolygons(loops)) out.push_back(std::move(p));
 }
+
+namespace {
 
 // ---- the drawing or plan, as it is shown at one scale
 
@@ -303,8 +294,7 @@ void drawPart(const Scene& scene, const doc::Entity& view, const PartView& part,
   addSnap(out, view.id, snap, m, window);
 
   // Cut faces are hatched, neighbours in another direction.
-  std::map<EntityId, size_t> bodies;
-  for (const auto& cut : part.cuts) bodies.try_emplace(cut.body, bodies.size());
+  const std::map<EntityId, size_t> bodies = bodiesCut(part);
   for (const auto& cut : part.cuts) {
     std::vector<Stroke> loops;
     for (Stroke l : cut.loops) {
@@ -324,9 +314,7 @@ void drawPart(const Scene& scene, const doc::Entity& view, const PartView& part,
       for (Vec2 p : f[0]) b.add(p);
     }
     if (b.empty()) continue;
-    const size_t k = bodies.at(cut.body);
-    const double angle = k % 2 ? 135 : 45, size = std::min(b.max.x - b.min.x, b.max.y - b.min.y);
-    const double apart = (size > 40 ? 4 : size < 8 ? 1.5 : 2.5) * (k % 4 > 1 ? 0.7 : 1);
+    const auto [angle, apart] = hatchOf(bodies.at(cut.body), b);
     std::vector<Stroke> lines;
     const Vec2 off = geom2d::polar(angle * doc::kDegToRad + geom2d::kPi / 2, apart);
     draw2d::patternStrokes(area, {{angle, m.apply({0, 0}), off, {}}}, draw2d::kMaxPatternSegments, lines);
@@ -337,36 +325,7 @@ void drawPart(const Scene& scene, const doc::Entity& view, const PartView& part,
   add(out.item, {rgba, kThick, 0}, std::move(thick));
 }
 
-std::string sectionName(const doc::Entity& view) {
-  const std::string& l = prop<std::string>(view, "letter");
-  return l.empty() ? "" : l + "-" + l;
-}
-
-// Where a section is cut, on the view it is cut from.
-void drawCut(const doc::Entity& section, const doc::Entity& parent, double height, double tol, Shown& out) {
-  const doc::Points& cut = prop<doc::Points>(section, "cut");
-  if (cut.size() != 2) return;
-  const doc::ViewMap map = doc::mapOf(parent);
-  Vec2 a = map.toSheet({cut[0].x, cut[0].y}), b = map.toSheet({cut[1].x, cut[1].y});
-  const Vec2 u = geom2d::unit(b - a);
-  const doc::Vec3 z = doc::axesOf(section).z;
-  const Vec2 look = geom2d::unit(doc::axesOf(parent).seen({-z[0], -z[1], -z[2]}));
-  const double end = std::min(2.5 * height, geom2d::dist(a, b) / 3);
-  add(out.item, {kBlack, kThin, draw2d::lineTypeIndex("center")}, {{a, b}});
-  std::vector<Stroke> thick, arrows, letters;
-  std::vector<Polygon> tips;
-  const std::string& letter = prop<std::string>(section, "letter");
-  for (const auto& [at, in] : {std::pair{a, u}, std::pair{b, -u}}) {
-    thick.push_back({at, at + in * end});
-    const Vec2 tip = at + look * (3 * height), base = tip - look * height, n = geom2d::perp(look) * (height / 5);
-    arrows.push_back({at, base});
-    tips.push_back({{tip, base + n, base - n}});
-    for (auto& s : text(letter, tip - in * height + look * (0.2 * height), 1.4 * height, "center", "middle", tol)) letters.push_back(std::move(s));
-  }
-  add(out.item, {kBlack, 2 * kThick, 0}, std::move(thick));
-  add(out.item, {kBlack, kThin, 0}, std::move(arrows), std::move(tips));
-  add(out.item, {kBlack, 0.25f, 0}, std::move(letters));
-}
+}  // namespace
 
 // ---- tables filled in from the document
 
@@ -419,7 +378,98 @@ std::optional<doc::Entity> filledIn(const Scene& scene, const doc::Entity& table
   return out;
 }
 
-}  // namespace
+// ---- pieces (pieces.h)
+
+// Annotations are thin where neither they nor their layer say otherwise.
+bool drawnThin(const Scene& scene, const doc::Entity& e) {
+  if (e.type != "dimension" && e.type != "leader" && e.type != "centre_mark" && e.type != "table") return false;
+  const int64_t own = prop<int64_t>(e, "lineweight");
+  if (own != -1) return own < 0;
+  const doc::Entity* layer = scene.find(refOf(e, "layer"));
+  return !layer || prop<int64_t>(*layer, "lineweight") < 0;
+}
+
+std::map<EntityId, size_t> bodiesCut(const PartView& part) {
+  std::map<EntityId, size_t> out;
+  for (const auto& cut : part.cuts) out.try_emplace(cut.body, out.size());
+  return out;
+}
+
+std::pair<double, double> hatchOf(size_t body, const Box2& area) {
+  const double size = std::min(area.max.x - area.min.x, area.max.y - area.min.y);
+  return {body % 2 ? 135 : 45, (size > 40 ? 4 : size < 8 ? 1.5 : 2.5) * (body % 4 > 1 ? 0.7 : 1)};
+}
+
+static std::string sectionName(const doc::Entity& view) {
+  const std::string& l = prop<std::string>(view, "letter");
+  return l.empty() ? "" : l + "-" + l;
+}
+
+std::vector<Mark> captionOf(const doc::Entity& view, const Box2& area, double height) {
+  const std::string name = sectionName(view);
+  const bool caption = prop<bool>(view, "caption");
+  if (!caption && name.empty()) return {};
+  std::string says = name;
+  if (caption) {
+    says = (name.empty() ? view.name : name) + (name.empty() && view.name.empty() ? "" : "  ") + scaleText(prop<double>(view, "scale"));
+  }
+  Mark m{kBlack, 0.25f};
+  m.texts.push_back(draw2d::textEntity(says, {area.centre().x, area.min.y - 1.5 * height}, 1.4 * height, 0, "center", "top"));
+  return {std::move(m)};
+}
+
+std::vector<Mark> cutMarks(const doc::Entity& section, const doc::Entity& parent, double height) {
+  const doc::Points& cut = prop<doc::Points>(section, "cut");
+  if (cut.size() != 2) return {};
+  const doc::ViewMap map = doc::mapOf(parent);
+  const Vec2 a = map.toSheet({cut[0].x, cut[0].y}), b = map.toSheet({cut[1].x, cut[1].y});
+  const Vec2 u = geom2d::unit(b - a);
+  const doc::Vec3 z = doc::axesOf(section).z;
+  const Vec2 look = geom2d::unit(doc::axesOf(parent).seen({-z[0], -z[1], -z[2]}));
+  const double end = std::min(2.5 * height, geom2d::dist(a, b) / 3);
+  Mark line{kBlack, kThin, draw2d::lineTypeIndex("center")}, ends{kBlack, 2 * kThick}, arrows{kBlack, kThin}, letters{kBlack, 0.25f};
+  line.strokes = {{a, b}};
+  const std::string& letter = prop<std::string>(section, "letter");
+  for (const auto& [at, in] : {std::pair{a, u}, std::pair{b, -u}}) {
+    ends.strokes.push_back({at, at + in * end});
+    const Vec2 tip = at + look * (3 * height), base = tip - look * height, n = geom2d::perp(look) * (height / 5);
+    arrows.strokes.push_back({at, base});
+    arrows.fills.push_back({{tip, base + n, base - n}});
+    if (!letter.empty()) {
+      letters.texts.push_back(draw2d::textEntity(letter, tip - in * height + look * (0.2 * height), 1.4 * height, 0, "center", "middle"));
+    }
+  }
+  return {std::move(line), std::move(ends), std::move(arrows), std::move(letters)};
+}
+
+Placed placedOnSheet(const Scene& scene, const doc::Entity& sheet, const doc::Entity& given, const PartViews* parts) {
+  Placed out{given, false};
+  const doc::Entity* view = scene.find(refOf(given, "view"));
+  if (!view || view->type != "view") return out;
+  doc::Points& p = std::get<doc::Points>(out.entity.props.at("points"));
+  out.lost = given.type == "dimension" && prop<bool>(given, "lost");
+  if (!prop<doc::Shapes>(given, "shapes").empty() && parts) {
+    if (const auto it = parts->targets.find(given.id); it != parts->targets.end()) {
+      if (auto now = attachedPoints(given, it->second)) {
+        p = std::move(*now);
+      } else {
+        out.lost = true;
+      }
+    }
+  }
+  if (given.type == "dimension") {
+    // What it says is measured in true size.
+    std::string says = draw2d::dimensionText(out.entity, dimStyle(scene, sheet));
+    if (out.lost) says += " (?)";
+    out.entity.props["text"] = std::move(says);
+  }
+  const doc::ViewMap map = doc::mapOf(*view);
+  for (auto& q : p) {
+    const Vec2 at = map.toSheet({q.x, q.y});
+    q.x = at.x, q.y = at.y;
+  }
+  return out;
+}
 
 uint32_t onPaper(uint32_t rgba) {
   const double l = (0.2126 * ((rgba >> 24) & 0xFF) + 0.7152 * ((rgba >> 16) & 0xFF) + 0.0722 * ((rgba >> 8) & 0xFF)) / 255;
@@ -570,14 +620,8 @@ struct Drawer::Impl {
       out->area.add(map.position);
       out->area = out->area.inflated(10);
     }
-    const bool caption = prop<bool>(v, "caption");
-    if (const std::string name = sectionName(v); caption || !name.empty()) {
-      std::string says = name;
-      if (caption) says = (name.empty() ? v.name : name) + (name.empty() && v.name.empty() ? "" : "  ") + scaleText(map.scale);
-      add(out->item, {kBlack, 0.25f, 0},
-          text(says, {out->area.centre().x, out->area.min.y - 1.5 * h}, 1.4 * h, "center", "top", opt.tolerance));
-    }
-    if (!now.cuts.empty()) drawCut(v, now.cuts[0], h, opt.tolerance, *out);
+    add(out->item, captionOf(v, out->area, h), opt.tolerance);
+    if (!now.cuts.empty()) add(out->item, cutMarks(v, now.cuts[0], h), opt.tolerance);
     now.shown = std::move(out);
     kept = std::move(now);
     return kept.shown;
@@ -586,41 +630,14 @@ struct Drawer::Impl {
   // Something on a view, or on the sheet itself, in mm of paper.
   ShownPtr annotation(const Scene& scene, const doc::Entity& sheet, const doc::Entity& given, const Options& opt,
                       const std::map<std::string, std::string>& texts) {
-    const doc::Entity* e = &given;
     draw2d::DrawOptions d;
     d.tolerance = opt.tolerance;
     d.ltscale = kPatternScale;
     d.dims = dimStyle(scene, sheet);
     d.texts = &texts;
-    doc::Entity placed;
-    bool lost = false;
-    const doc::Entity* view = scene.find(refOf(given, "view"));
-    if (view && view->type == "view") {
-      placed = given;
-      doc::Points& p = std::get<doc::Points>(placed.props.at("points"));
-      lost = given.type == "dimension" && prop<bool>(given, "lost");
-      if (!prop<doc::Shapes>(given, "shapes").empty() && opt.parts) {
-        if (const auto it = opt.parts->targets.find(given.id); it != opt.parts->targets.end()) {
-          if (auto now = attachedPoints(given, it->second)) {
-            p = std::move(*now);
-          } else {
-            lost = true;
-          }
-        }
-      }
-      if (given.type == "dimension") {
-        // What it says is measured in true size.
-        std::string says = draw2d::dimensionText(placed, *d.dims);
-        if (lost) says += " (?)";
-        placed.props["text"] = std::move(says);
-      }
-      const doc::ViewMap map = doc::mapOf(*view);
-      for (auto& q : p) {
-        const Vec2 at = map.toSheet({q.x, q.y});
-        q.x = at.x, q.y = at.y;
-      }
-      e = &placed;
-    }
+    const Placed placed = placedOnSheet(scene, sheet, given, opt.parts.get());
+    const bool lost = placed.lost;
+    const doc::Entity* e = &placed.entity;
     std::optional<doc::Entity> table;
     if (given.type == "table") {
       table = filledIn(scene, given);
@@ -632,8 +649,7 @@ struct Drawer::Impl {
       for (const auto& q : std::get<doc::Points>(p->second)) out->points.push_back({q.x, q.y});
     }
     draw2d::Item item = draw2d::draw(scene, *e, d);
-    const bool thin = (given.type == "dimension" || given.type == "leader" || given.type == "centre_mark" || given.type == "table") &&
-                      !widthSaid(scene, given);
+    const bool thin = drawnThin(scene, given);
     for (Part& p : item.parts) {
       if (!layerShows(scene, p.layer) || p.style.lineType == draw2d::constructionLineType()) continue;
       p.layer = 0;

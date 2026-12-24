@@ -19,16 +19,6 @@ const T& prop(const doc::Entity& e, const char* name) {
   return std::get<T>(e.props.at(name));
 }
 
-doc::Entity textAt(std::string text, Vec2 at, double height, double rotation, const char* halign, const char* valign,
-                   std::string font = "standard") {
-  doc::Entity t;
-  t.type = "text";
-  t.props = {{"position", doc::Point{at.x, at.y}}, {"height", height}, {"rotation", rotation}, {"text", std::move(text)},
-             {"multiline", false}, {"halign", std::string(halign)}, {"valign", std::string(valign)},
-             {"font", std::move(font)}, {"width", 0.0}};
-  return t;
-}
-
 // Text at most `width` wide (0: any): narrower letters where it is too long.
 void squeeze(std::vector<Stroke>& strokes, const doc::Entity& text, double width) {
   if (!(width > 0)) return;
@@ -61,6 +51,16 @@ bool numeric(const std::string& s) {
 
 }  // namespace
 
+doc::Entity textEntity(std::string text, Vec2 at, double height, double rotation, const char* halign, const char* valign,
+                       std::string font) {
+  doc::Entity t;
+  t.type = "text";
+  t.props = {{"position", doc::Point{at.x, at.y}}, {"height", height}, {"rotation", rotation}, {"text", std::move(text)},
+             {"multiline", false}, {"halign", std::string(halign)}, {"valign", std::string(valign)},
+             {"font", std::move(font)}, {"width", 0.0}};
+  return t;
+}
+
 double textWidth(const std::string& text, double height, const std::string& font) {
   double most = 0;
   std::u32string line;
@@ -76,7 +76,7 @@ double textWidth(const std::string& text, double height, const std::string& font
   return most * height / StrokeFont::kCapHeight;
 }
 
-Marks leaderMarks(const doc::Entity& e, double tol) {
+Marks leaderMarks(const doc::Entity& e, double tol, std::vector<doc::Entity>* texts) {
   Marks out;
   const doc::Points& p = prop<doc::Points>(e, "points");
   const double h = prop<double>(e, "height");
@@ -99,7 +99,12 @@ Marks leaderMarks(const doc::Entity& e, double tol) {
   if (!text.empty()) {
     const Vec2 end = last + Vec2{side * h, 0};
     if (std::abs(along.y) > 1e-9 * std::abs(along.x)) line.push_back(end);
-    append(out.strokes, textStrokes(textAt(text, line.back() + Vec2{side * h * 0.4, 0}, h, 0, side < 0 ? "right" : "left", "middle"), tol));
+    doc::Entity t = textEntity(text, line.back() + Vec2{side * h * 0.4, 0}, h, 0, side < 0 ? "right" : "left", "middle");
+    if (texts) {
+      texts->push_back(std::move(t));
+    } else {
+      append(out.strokes, textStrokes(t, tol));
+    }
   }
   out.strokes.push_back(std::move(line));
   return out;
@@ -124,7 +129,7 @@ std::vector<Stroke> centreStrokes(const doc::Entity& e, double beyond) {
   return out;
 }
 
-std::vector<Stroke> tableStrokes(const doc::Entity& e, double tol) {
+std::vector<Stroke> tableStrokes(const doc::Entity& e, double tol, std::vector<doc::Entity>* texts) {
   std::vector<Stroke> out;
   const auto &columns = prop<doc::Numbers>(e, "columns"), &rows = prop<doc::Numbers>(e, "rows");
   const auto& cells = prop<doc::Strings>(e, "cells");
@@ -146,11 +151,16 @@ std::vector<Stroke> tableStrokes(const doc::Entity& e, double tol) {
       const size_t i = r * columns.size() + c;
       if (i < cells.size() && !cells[i].empty()) {
         const bool right = numeric(cells[i]) && !(header && r == 0);
-        const doc::Entity t = textAt(cells[i], at + Vec2{right ? x + columns[c] - pad : x + pad, -(y + rows[r] / 2)}, h, 0,
+        doc::Entity t = textEntity(cells[i], at + Vec2{right ? x + columns[c] - pad : x + pad, -(y + rows[r] / 2)}, h, 0,
                                      right ? "right" : "left", "middle");
-        auto strokes = textStrokes(t, tol);
-        squeeze(strokes, t, columns[c] - 2 * pad);
-        append(out, std::move(strokes));
+        if (texts) {
+          t.props["fit_width"] = columns[c] - 2 * pad;
+          texts->push_back(std::move(t));
+        } else {
+          auto strokes = textStrokes(t, tol);
+          squeeze(strokes, t, columns[c] - 2 * pad);
+          append(out, std::move(strokes));
+        }
       }
       x += columns[c];
     }
@@ -188,7 +198,7 @@ std::vector<Stroke> fieldStrokes(const doc::Entity& e, const doc::Strings* value
                                  double tol) {
   const std::string text = fieldText(e, values, texts);
   if (text.empty()) return {};
-  const doc::Entity t = textAt(text, doc::vec(prop<doc::Point>(e, "position")), prop<double>(e, "height"), prop<double>(e, "rotation"),
+  const doc::Entity t = textEntity(text, doc::vec(prop<doc::Point>(e, "position")), prop<double>(e, "height"), prop<double>(e, "rotation"),
                                prop<std::string>(e, "halign").c_str(), prop<std::string>(e, "valign").c_str(), prop<std::string>(e, "font"));
   auto out = textStrokes(t, tol);
   squeeze(out, t, prop<double>(e, "width"));

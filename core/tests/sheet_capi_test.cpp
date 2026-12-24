@@ -41,6 +41,38 @@ struct Doc {
     EXPECT_EQ(ac_part_wait_idle(d, 20000), AC_OK);
     return body;
   }
+  // Round holes (x, y, radius) through `depth` from below.
+  void drill(uint64_t body, const std::vector<std::array<double, 3>>& holes, double depth) {
+    edit([&] {
+      uint64_t sketch = 0, cut = 0;
+      ASSERT_EQ(ac_document_create_entity(d, "sketch", nullptr, &sketch), AC_OK);
+      for (const auto& [x, y, r] : holes) {
+        uint64_t c = 0;
+        ASSERT_EQ(ac_document_create_entity(d, "circle", nullptr, &c), AC_OK);
+        ASSERT_EQ(ac_document_set_ref(d, c, "owner", sketch), AC_OK);
+        ASSERT_EQ(ac_document_set_point(d, c, "centre", x, y), AC_OK);
+        ASSERT_EQ(ac_document_set_number(d, c, "radius", r), AC_OK);
+      }
+      ASSERT_EQ(ac_document_create_entity(d, "extrude", nullptr, &cut), AC_OK);
+      ASSERT_EQ(ac_document_set_ref(d, cut, "sketch", sketch), AC_OK);
+      ASSERT_EQ(ac_document_set_ref(d, cut, "body", body), AC_OK);
+      ASSERT_EQ(ac_document_set_string(d, cut, "result", "cut"), AC_OK);
+      ASSERT_EQ(ac_document_set_number(d, cut, "length", depth), AC_OK);
+    });
+  }
+  // Runs an export job; its report.
+  json exported(const std::function<int32_t(ac_job**)>& start) const {
+    ac_job* job = nullptr;
+    EXPECT_EQ(start(&job), AC_OK) << ac_last_error();
+    if (!job) return {};
+    EXPECT_EQ(ac_job_wait(job, 60000), AC_OK);
+    int32_t status = -1;
+    EXPECT_EQ(ac_job_status(job, &status), AC_OK);
+    EXPECT_EQ(status, AC_OK);
+    const json report = text([&](char* b, size_t c, size_t* n) { return ac_job_report(job, b, c, n); });
+    ac_job_destroy(job);
+    return report;
+  }
   uint64_t sheet(const json& options) {
     uint64_t id = 0;
     EXPECT_EQ(ac_sheet_add(d, options.dump().c_str(), &id), AC_OK) << ac_last_error();
@@ -261,22 +293,7 @@ TEST(SheetCApi, AutomaticDimensions) {
   Doc t;
   t.box(120, 80, 40);
   uint64_t body = t.list("body").at(0);
-  t.edit([&] {
-    uint64_t sketch = 0, cut = 0;
-    ASSERT_EQ(ac_document_create_entity(t.d, "sketch", nullptr, &sketch), AC_OK);
-    for (const auto& [x, y, r] : {std::tuple{20, 20, 5}, {100, 20, 5}, {60, 40, 15}}) {
-      uint64_t c = 0;
-      ASSERT_EQ(ac_document_create_entity(t.d, "circle", nullptr, &c), AC_OK);
-      ASSERT_EQ(ac_document_set_ref(t.d, c, "owner", sketch), AC_OK);
-      ASSERT_EQ(ac_document_set_point(t.d, c, "centre", x, y), AC_OK);
-      ASSERT_EQ(ac_document_set_number(t.d, c, "radius", r), AC_OK);
-    }
-    ASSERT_EQ(ac_document_create_entity(t.d, "extrude", nullptr, &cut), AC_OK);
-    ASSERT_EQ(ac_document_set_ref(t.d, cut, "sketch", sketch), AC_OK);
-    ASSERT_EQ(ac_document_set_ref(t.d, cut, "body", body), AC_OK);
-    ASSERT_EQ(ac_document_set_string(t.d, cut, "result", "cut"), AC_OK);
-    ASSERT_EQ(ac_document_set_number(t.d, cut, "length", 40), AC_OK);
-  });
+  t.drill(body, {{20, 20, 5}, {100, 20, 5}, {60, 40, 15}}, 40);
   t.sheet({{"content", "part"}});
   const auto views = t.list("view");  // front, side, top, iso
   size_t n = 0;
@@ -308,4 +325,27 @@ TEST(SheetCApi, AutomaticDimensions) {
   ASSERT_EQ(ac_document_undo(t.d), AC_OK);
   ASSERT_EQ(ac_document_undo(t.d), AC_OK);
   EXPECT_EQ(t.list("dimension").size(), 2u);  // the box's own
+}
+
+// A sheet of a real part as a DXF layout and as a PDF page. CI reads both with other programs.
+TEST(SheetCApi, ExportsDxfAndPdf) {
+  Doc t;
+  const uint64_t body = t.box(120, 80, 40);
+  t.drill(body, {{20, 20, 5}, {100, 20, 5}, {60, 40, 15}}, 40);
+  t.sheet({{"content", "part"}, {"title", "iso-large"}, {"paper", "A3"}});
+  const auto views = t.list("view");
+  size_t n = 0;
+  ASSERT_EQ(ac_sheet_auto_dimensions(t.d, views[2], &n), AC_OK) << ac_last_error();
+  const std::string out = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/part_sheet";
+  const json dxf = t.exported([&](ac_job** job) {
+    return ac_job_export_dxf(t.d, (out + ".dxf").c_str(), nullptr, "Bracket", nullptr, nullptr, job);
+  });
+  EXPECT_TRUE(dxf["left_out"].empty()) << dxf;
+  EXPECT_NE(dxf["notes"].dump().find("1 sheet was written as a layout"), std::string::npos) << dxf;
+  // 12 lines a view at least, nine dimensions, the circles, the title block.
+  EXPECT_GT(dxf["converted"].get<int>(), 60);
+  const json pdf = t.exported([&](ac_job** job) {
+    return ac_job_export_sheets_pdf(t.d, (out + ".pdf").c_str(), R"({"title":"Bracket"})", nullptr, nullptr, job);
+  });
+  EXPECT_EQ(pdf["pages"].size(), 1u) << pdf;
 }

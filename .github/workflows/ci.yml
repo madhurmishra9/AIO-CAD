@@ -84,12 +84,14 @@ jobs:
           "$RUNNER_TEMP/ezdxf/bin/python" -I tools/ci/audit_dxf.py build/core/tests/model/roundtrip_AC10{09,15}.dxf \
             build/core/tests/capi_export_r12.dxf \
             --strict build/core/tests/model/roundtrip_AC1027.dxf build/core/tests/model/floorplan_AC1027*.dxf \
-            build/core/tests/model/tables_AC10{27,32}.dxf
+            build/core/tests/model/tables_AC10{27,32}.dxf \
+            build/core/tests/model/sheets_{AC1027,AC1027_kept,m,ft-in}.dxf build/core/tests/part_sheet.dxf
       - name: DXF exports open in LibreCAD (headless dxf2pdf, page must not be blank)
         run: |
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends librecad poppler-utils
           tools/ci/librecad_check.sh linux-dxf-evidence build/core/tests/model/roundtrip_*.dxf \
-            build/core/tests/capi_export_r12.dxf build/core/tests/model/floorplan_AC1027.dxf
+            build/core/tests/capi_export_r12.dxf build/core/tests/model/floorplan_AC1027.dxf \
+            build/core/tests/model/sheets_AC1027.dxf
       - uses: actions/upload-artifact@v4
         if: always()
         with:
