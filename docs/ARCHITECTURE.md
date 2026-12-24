@@ -11,7 +11,8 @@ Status: M5 (Part mode). This document describes what exists **now** and the inte
 │  lib/src/draft/     Draft tools, command line, snaps overlay, grips (M2)       │
 │  lib/src/plan/      Plan tools: walls, openings, rooms, site, furniture,       │
 │                     the 3D preview with Orbit/Walk (M3)                        │
-│  lib/src/part/      Part mode: features, the tree, measuring, export (M5)       │
+│  lib/src/part/      Part mode: features, the tree, measuring, export (M5)      │
+│  lib/src/sheet/     sheets: tabs, new sheet, view and note tools (M6)          │
 │  lib/src/model/     Workspace (open documents) → DocumentSession (one each)    │
 │  lib/src/services/  recent files, recovery store, file dialogs, app storage    │
 │  lib/l10n/          ARB strings (gen-l10n)                                     │
@@ -26,7 +27,7 @@ Status: M5 (Part mode). This document describes what exists **now** and the inte
 ├──────────────────────── C ABI: bindings/aiocad_core.h ────────────────────────┤
 │  ac_* functions, opaque handles, int32 status codes, no exceptions             │
 ├──────────────────────── aiocad_core (core/, C++20) ───────────────────────────┤
-│  document/ entities, schema 5 types, transactions, undo/redo, listeners        │
+│  document/ entities, schema 6 types, transactions, undo/redo, listeners        │
 │  expr/     expressions with units, variables, dependency order (M2)            │
 │  geom2d/   2D curves, intersections, edits (trim, extend, offset, fillet),     │
 │            regions (M2)                                                        │
@@ -39,7 +40,10 @@ Status: M5 (Part mode). This document describes what exists **now** and the inte
 │  jobs/     worker pool, progress, cooperative cancel                           │
 │  geom/     OCCT wrappers: shapes, meshing, STEP I/O        (static aiocad_geom)│
 │  part/     sketches → areas → features → solids; names of faces and edges,     │
-│            the rebuild engine, picking, measuring, STL and STEP (M5)           │
+│            the rebuild engine, picking, measuring, STL and STEP (M5);          │
+│            views: hidden lines and sections (M6)                               │
+│  sheet/    drawing sheets: views placed, dimensions that follow edges, tables, │
+│            title blocks, automatic dimensions (M6)                             │
 │  render/   Filament viewport (own render thread), DocumentView (solids,        │
 │            2D drawings, plan meshes), Vulkan probe                             │
 │  capi/     ABI implementation, error translation                               │
@@ -84,7 +88,7 @@ Materials are compiled at build time (`tools/build_materials.sh` → `core/tools
 
 The Linux core is built with clang + libc++ (Filament's prebuilts require it). The Flutter runner and the GTK plugin use the system C++ runtime and talk to the core only through the C ABI. All of them share one process symbol scope, though, and libstdc++ and libc++abi define the same Itanium ABI names (`__cxa_throw`, the personality routine, `std::exception_ptr`). So the runner links libc++abi and libc++ as its first dependencies, and every C++ exception, the engine's and the runner's, goes through libc++abi.
 
-## Document model (M1, schema 5 since M5)
+## Document model (M1, schema 6 since M6)
 
 - **Entities:** a `Document` holds entities by 64-bit id. Ids are monotonic, never reused, and saved in the file. Each entity has a type, a name and typed properties: number with a unit kind, int, bool, string, colour, and ref. Each type's schema validates them (`core/src/document/schema.cpp`). M1's `box` became a sketch and an extrude in schema 5.
 - **Transactions:** every change is a transaction of before/after entity snapshots, so one undo/redo mechanism serves every entity type. A label names it in the UI. A revision counter and the changed ids drive listeners: the viewport's `DocumentView`, and Dart's `AiocadDocument.changes`.
@@ -127,9 +131,18 @@ The Linux core is built with clang + libc++ (Filament's prebuilts require it). T
 - **Export:** STL is checked for gaps. STEP keeps names and colours.
 - **Fuzzing:** `core/fuzz/part_fuzz.cpp` builds random trees of steps and checks that every result is sound and the same when built from nothing.
 
-## Interchange (M2–M3)
+## Sheets (M6, ADR-022)
+
+- **In the document:** a `sheet` owns ordinary drawing entities in millimetres of paper, so Draft's tools, snaps and undo work on it. A `view` places a window on the drawing, or the part from a direction, at a scale. Dimensions, leaders and centre marks on a view have their points in the view's own coordinates: they move with it and show true sizes.
+- **Lines of a part's view** (`part/view`) are derived like the solids. The part's edges and the outlines of its curved faces are cut where they cross in the view, and each piece is tested against the part's triangles for something in front of it. Straight lines, circles and ellipses stay exact. Every line keeps the name of its edge (ADR-012). A section cuts a copy of the solid first.
+- **What follows what** (`sheet/attach`): after a rebuild, points on a view are found again from the names of their edges, corners and faces. If one is gone, the object stays where it was and is marked `lost`. Projected views and sections stay in line with the view they were made from.
+- **One set of pieces for all outputs** (`sheet/drawing`, `sheet/pieces`): the screen, PDF pages and DXF layouts are drawn from the same strokes. In DXF, views of the drawing are viewports and views of a part plain lines in paper space (`sheet/to_drawing`).
+- **Only the sheet on show is kept up to date** (`ac_viewport_set_sheet`); exports draw every sheet's views themselves.
+- **Fuzzing:** `core/fuzz/view_fuzz.cpp` draws random parts and compares what is visible with rays against the exact surfaces.
+
+## Interchange (M2–M6)
 
 - **DXF and DWG** go through libdxfrw (ADR-016, ADR-005). One reader maps libdxfrw's entities onto ours; DXF records we don't model are kept as `dxf_raw` (with their handles remapped on export) and written back to DXF (G26, G27). The writer is one template over libdxfrw's DXF and DWG writers. DWG export is experimental and keeps nothing raw (G6, G29).
-- **PDF** (`io/pdf`) writes vector pages at a chosen paper size and scale from the same strokes and fills as the screen, with an optional room schedule (G35).
+- **PDF** (`io/pdf`) writes vector pages at a chosen paper size and scale from the same strokes and fills as the screen, with an optional room schedule, or each sheet as a page at its true size (G35).
 - Every importer treats its input as untrusted: size limits, and libFuzzer targets (`core/fuzz`) run with ASan/UBSan in CI. Imports run in the app's process, after an autosave of every open document (G30).
 - CI checks exports with independent readers: ezdxf's audit and LibreCAD for DXF, LibreDWG's `dwg2dxf` for DWG, and qpdf and poppler for PDF.

@@ -2,18 +2,20 @@
 
 One offline-first CAD app for **3D parts**, **2D drafting (DXF)** and **floor plans**, for Android, iOS, macOS, Windows and Linux. It has a Flutter UI over a C++20 engine (Open CASCADE for geometry, Filament for rendering).
 
-**Status: Milestone 4 of 8.** Working today:
+**Status: Milestone 6.** Working today:
+- **Part:** sketches with constraints, extrude, revolve, fillet, chamfer, shell and combine, with a history you can edit; STL and STEP export.
+- **Sheets:** views and sections of a part, or views of a drawing or plan, on paper at a scale, with dimensions, tables and title blocks that follow the model.
 - **Draft:** 2D drawing with typed coordinates, snaps, units (mm to feet and inches), expressions and variables, dimensions, hatches, layers and blocks. Geometric constraints and driving dimensions.
 - **Plan:** walls, doors, windows, rooms with areas, furniture, automatic dimensions, and a 3D view you can walk through.
-- **Files:** `.aiocad` with crash recovery; DXF import and export; DWG import (export is experimental); PDF to scale.
+- **Files:** `.aiocad` with crash recovery; DXF import and export; DWG import (export is experimental); PDF to scale, a page for each sheet.
 
-**Part** mode has only a test box until Milestone 5. No builds are released yet: CI builds the app for all five platforms, and [`docs/KNOWN_GAPS.md`](docs/KNOWN_GAPS.md) says what is missing or not yet tried on real devices.
+No builds are released yet: CI builds the app for all five platforms, and [`docs/KNOWN_GAPS.md`](docs/KNOWN_GAPS.md) says what is missing or not yet tried on real devices.
 
 - Product brief: [`PROMPT.md`](PROMPT.md)
 - Decisions (stack, licensing, DWG): [`docs/DECISIONS.md`](docs/DECISIONS.md)
 - Architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - Known gaps: [`docs/KNOWN_GAPS.md`](docs/KNOWN_GAPS.md)
-- Current plan and demo: [`docs/plans/M4.md`](docs/plans/M4.md), [`docs/demos/M4.md`](docs/demos/M4.md)
+- Current plan and demo: [`docs/plans/M6.md`](docs/plans/M6.md), [`docs/demos/M6.md`](docs/demos/M6.md)
 - Build instructions: [`CLAUDE.md`](CLAUDE.md#build-commands-linux-host)
 
 ## Layout

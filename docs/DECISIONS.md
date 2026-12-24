@@ -458,6 +458,7 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 - **The lines of a view are derived,** as solids are: never saved, never in the undo history.
 - **Hidden lines are found by our own code** (`core/src/part/view.*`): the part's edges and the outlines of its curved faces, cut where they cross, each piece tested against the part's triangles.
 - **Title blocks** are ordinary blocks with `field`s, which each `insert` fills in.
+- **In DXF** a sheet is a layout: views of the drawing are viewports, views of a part plain lines. DWG gets no sheets (G40).
 
 **Measured** (`docs/plans/M6.md`): on 348 views, OCCT's exact method drew 12 wrong, its triangle method 9, ours none. OCCT's don't say which edge a line comes from, so dimensions couldn't follow.
 
