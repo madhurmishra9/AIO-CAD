@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
@@ -86,6 +87,14 @@ class AiocadCore {
           check(call(buf, capacity, len));
           if (len.value < capacity) return buf.cast<Utf8>().toDartString(length: len.value);
         }
+      });
+
+  /// The SHA-256 checksum of [bytes], hexadecimal.
+  String checksum(Uint8List bytes) => using((arena) {
+        final data = arena<Uint8>(bytes.isEmpty ? 1 : bytes.length), out = arena<Uint8>(65);
+        data.asTypedList(bytes.length).setAll(0, bytes);
+        check(raw.ac_checksum(data, bytes.length, out.cast(), 65));
+        return out.cast<Utf8>().toDartString();
       });
 
   /// Highest `.aiocad` schema this engine reads, and the one it writes.

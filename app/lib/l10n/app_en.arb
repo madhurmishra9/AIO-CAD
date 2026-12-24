@@ -1410,5 +1410,20 @@
   "propOpacity": "Opacity (%)",
   "opacityRange": "The opacity is from 0 to 100.",
   "pictureSize": "{width} × {height} pixels",
-  "@pictureSize": {"placeholders": {"width": {"type": "int"}, "height": {"type": "int"}}}
+  "@pictureSize": {"placeholders": {"width": {"type": "int"}, "height": {"type": "int"}}},
+  "toolLink": "Linked drawing",
+  "toolLinkTip": "Linked drawing (XR): show another AIO-CAD, DXF or DWG file here, and update it when that file changes",
+  "linkUpdate": "Update",
+  "linkReplace": "Choose the file",
+  "linkOwn": "Make it part of this drawing",
+  "linkSelect": "Select a linked drawing first.",
+  "linkUpToDate": "It is up to date.",
+  "linkPartial": "Not everything in that file can be shown. Open the file itself to see what.",
+  "linkItself": "A drawing can't be linked into itself.",
+  "promptLinkFile": "Choose an AIO-CAD, DXF or DWG file",
+  "promptLinkPlace": "Pick where its origin goes (Enter: the same place as in its own file)",
+  "linkNotFound": "Can't find {path}. Choose the file.",
+  "@linkNotFound": {"placeholders": {"path": {"type": "String"}}},
+  "linkShows": "Linked: {path}",
+  "@linkShows": {"placeholders": {"path": {"type": "String"}}}
 }

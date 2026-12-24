@@ -48,6 +48,12 @@ class _Host implements ToolHost {
 
   PickedPicture? nextPicture;
 
+  /// What to link to next, by path ('' for the one the user picks).
+  LinkedFile? Function(String? path) nextLink = (_) => null;
+
+  @override
+  Future<LinkedFile?> readLink(String? path) async => nextLink(path);
+
   @override
   Future<PickedPicture?> pickPicture() async => nextPicture;
 
@@ -1482,6 +1488,64 @@ void main() {
       expect(d.tool, isNull);
       expect(pt(all('image').last, 'position'), const Point2(100, 200));
       expect(doc.getNumber(all('image').last, 'width'), 500);
+    });
+
+    test('linked drawings: placed, updated, another file, made our own', () async {
+      final doc = s.document;
+      var length = 1000.0, stamp = 'a', partial = false;
+      LinkedFile read(String path) {
+        final other = AiocadDocument.create(AiocadCore.instance!);
+        other.edit('l', () => other.setPoint(other.createEntity('line'), 'end', Point2(length, 0)));
+        return LinkedFile(name: 'Steel', path: path, stamp: stamp, document: other, partial: partial);
+      }
+
+      // Cancelled; then a file that can't be read.
+      d.submit('xr');
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool, isNull);
+      host.nextLink = (_) => throw StateError('no such file');
+      d.submit('xr');
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool, isNull);
+      expect(d.message, 'no such file');
+
+      host.nextLink = (path) => read(path ?? '/jobs/steel.aiocad');
+      d.submit('xr');
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool!.preview(const Point2(5, 5)), hasLength(1));
+      d.enter(); // where it is there
+      expect(d.tool, isNull);
+      final id = all('insert').single, block = doc.getRef(id, 'block').id;
+      expect(s.selection, [id]);
+      expect(pt(id, 'position'), Point2.zero);
+      expect(doc.entityName(block), 'Steel');
+      expect(linkedPath(doc, block), '/jobs/steel.aiocad');
+      d.start(DraftToolKind.explode);
+      expect(d.message, contains("another file's drawing"));
+      expect(all('insert'), [id]);
+      d.escape();
+
+      // Nothing new there; then something is.
+      s.selection = [id];
+      d.start(DraftToolKind.linkUpdate);
+      await Future<void>.delayed(Duration.zero);
+      expect(d.message, contains('up to date'));
+      length = 7000;
+      stamp = 'b';
+      partial = true;
+      s.selection = [id];
+      d.start(DraftToolKind.linkUpdate);
+      await Future<void>.delayed(Duration.zero);
+      expect(d.message, contains('Not everything'));
+      expect(doc.getPoint(doc.listIn('line', block).single, 'end').x, 7000);
+
+      // Placed a second time from the library, it is the same one.
+      expect(userBlocks(doc), [block]);
+      s.edit('own', () => doc.unlink(block));
+      expect(linkedPath(doc, block), isNull);
+      s.selection = [id];
+      d.start(DraftToolKind.linkUpdate);
+      expect(d.message, contains('Select a linked drawing'));
     });
 
     test('stairs: shape, turn, width, place and way; grips move and turn them', () {

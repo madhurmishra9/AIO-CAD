@@ -3464,4 +3464,48 @@ class AppLocalizationsEn extends AppLocalizations {
   String pictureSize(int width, int height) {
     return '$width × $height pixels';
   }
+
+  @override
+  String get toolLink => 'Linked drawing';
+
+  @override
+  String get toolLinkTip =>
+      'Linked drawing (XR): show another AIO-CAD, DXF or DWG file here, and update it when that file changes';
+
+  @override
+  String get linkUpdate => 'Update';
+
+  @override
+  String get linkReplace => 'Choose the file';
+
+  @override
+  String get linkOwn => 'Make it part of this drawing';
+
+  @override
+  String get linkSelect => 'Select a linked drawing first.';
+
+  @override
+  String get linkUpToDate => 'It is up to date.';
+
+  @override
+  String get linkPartial => 'Not everything in that file can be shown. Open the file itself to see what.';
+
+  @override
+  String get linkItself => 'A drawing can\'t be linked into itself.';
+
+  @override
+  String get promptLinkFile => 'Choose an AIO-CAD, DXF or DWG file';
+
+  @override
+  String get promptLinkPlace => 'Pick where its origin goes (Enter: the same place as in its own file)';
+
+  @override
+  String linkNotFound(String path) {
+    return 'Can\'t find $path. Choose the file.';
+  }
+
+  @override
+  String linkShows(String path) {
+    return 'Linked: $path';
+  }
 }

@@ -564,6 +564,20 @@ AC_API int32_t ac_edit_plan_dimension(ac_document* doc, uint64_t floor, int32_t 
 AC_API int32_t ac_plan_as_drawing(ac_document* doc, ac_document** out, uint64_t* out_plan_objects);
 
 /**
+ * Linked drawings (M6b), in the open transaction. ac_plan_link makes `block` (0: a new one called
+ * `name`) show what `from`, a document loaded from `path`, draws: its drawing and the ground floor
+ * of its plan. The block's `source` is then "link:<path>" and its `stamp` the given checksum of the
+ * file (ac_checksum). Every insert of the block shows the new content, and it can't be exploded.
+ * AC_ERR_INVALID_ARGUMENT if nothing is drawn in `from`. ac_plan_unlink makes it a block like any
+ * other.
+ */
+AC_API int32_t ac_plan_link(ac_document* doc, uint64_t block, const char* name, const char* path, const char* stamp,
+                            const ac_document* from, uint64_t* out_block);
+AC_API int32_t ac_plan_unlink(ac_document* doc, uint64_t block);
+/** The SHA-256 checksum of `bytes`: 64 characters and a null into `buf`. */
+AC_API int32_t ac_checksum(const uint8_t* bytes, size_t size, char* buf, size_t capacity);
+
+/**
  * A dimension's text as drawn (the measured value in the document's units and precision, or its
  * override), and what it measures: mm, or degrees for an angular dimension (NaN if degenerate).
  * out_value may be null.

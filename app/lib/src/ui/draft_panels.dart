@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../draft/constraint_ui.dart';
 import '../draft/dim_tools.dart';
-import '../draft/tools.dart' show DraftToolKind;
+import '../draft/tools.dart' show DraftToolKind, linkedPath;
 import '../model/session.dart';
 import '../part/part_controller.dart';
 import '../part/step_fields.dart';
@@ -357,8 +357,33 @@ class DraftPropertiesPanel extends StatelessWidget {
           choice('valign', l.propVAlign, const ['baseline', 'bottom', 'middle', 'top']),
         ];
       case 'insert':
+        final block = doc.getRef(id, 'block').id;
+        final file = linkedPath(doc, block);
         return [
-          info(s.nameOf(doc.getRef(id, 'block').id)),
+          info(file == null ? s.nameOf(block) : l.linkShows(file)),
+          if (file != null)
+            Wrap(
+              spacing: 8,
+              children: [
+                if (onTool case final start?) ...[
+                  TextButton(
+                    key: Key('linkUpdate-$id'),
+                    onPressed: () => start(DraftToolKind.linkUpdate),
+                    child: Text(l.linkUpdate),
+                  ),
+                  TextButton(
+                    key: Key('linkReplace-$id'),
+                    onPressed: () => start(DraftToolKind.linkReplace),
+                    child: Text(l.linkReplace),
+                  ),
+                ],
+                TextButton(
+                  key: Key('linkOwn-$id'),
+                  onPressed: () => _guard(context, () => s.edit(l.linkOwn, () => doc.unlink(block))),
+                  child: Text(l.linkOwn),
+                ),
+              ],
+            ),
           pt('position', l.propPosition),
           num('scale_x', l.propScaleX, ExprExpect.number),
           num('scale_y', l.propScaleY, ExprExpect.number),

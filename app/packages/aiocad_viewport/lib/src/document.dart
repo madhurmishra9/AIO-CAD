@@ -187,6 +187,18 @@ class AiocadDocument implements Finalizable {
     });
   }
 
+  /// Inside an edit: makes [block] (0: a new one called [name]) show what [from], read from the file
+  /// [path], draws; [stamp] is the file's [AiocadCore.checksum]. The block.
+  int link(int block, String name, String path, String stamp, AiocadDocument from) => using((arena) {
+        final out = arena<Uint64>();
+        Pointer<Char> text(String s) => s.toNativeUtf8(allocator: arena).cast();
+        _core.check(_raw.ac_plan_link(_p, block, text(name), text(path), text(stamp), from._p, out));
+        return out.value;
+      });
+
+  /// Inside an edit: linked drawing [block] no longer follows its file.
+  void unlink(int block) => _core.check(_raw.ac_plan_unlink(_p, block));
+
   /// Loads a `.aiocad` file on the worker pool.
   static AiocadJob<AiocadDocument> load(AiocadCore core, String path) {
     final cPath = path.toNativeUtf8();

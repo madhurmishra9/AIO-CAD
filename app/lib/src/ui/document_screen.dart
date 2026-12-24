@@ -117,6 +117,9 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   }
 
   @override
+  Future<LinkedFile?> readLink(String? path) => ws.readLink(s, path, strings);
+
+  @override
   Future<PickedPicture?> pickPicture() async {
     final f = await widget.workspace.services.dialogs.pickPicture();
     final bytes = f == null ? null : f.bytes ?? await File(f.path!).readAsBytes();

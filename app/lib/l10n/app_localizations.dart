@@ -6299,6 +6299,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{width} × {height} pixels'**
   String pictureSize(int width, int height);
+
+  /// No description provided for @toolLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Linked drawing'**
+  String get toolLink;
+
+  /// No description provided for @toolLinkTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Linked drawing (XR): show another AIO-CAD, DXF or DWG file here, and update it when that file changes'**
+  String get toolLinkTip;
+
+  /// No description provided for @linkUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Update'**
+  String get linkUpdate;
+
+  /// No description provided for @linkReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the file'**
+  String get linkReplace;
+
+  /// No description provided for @linkOwn.
+  ///
+  /// In en, this message translates to:
+  /// **'Make it part of this drawing'**
+  String get linkOwn;
+
+  /// No description provided for @linkSelect.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a linked drawing first.'**
+  String get linkSelect;
+
+  /// No description provided for @linkUpToDate.
+  ///
+  /// In en, this message translates to:
+  /// **'It is up to date.'**
+  String get linkUpToDate;
+
+  /// No description provided for @linkPartial.
+  ///
+  /// In en, this message translates to:
+  /// **'Not everything in that file can be shown. Open the file itself to see what.'**
+  String get linkPartial;
+
+  /// No description provided for @linkItself.
+  ///
+  /// In en, this message translates to:
+  /// **'A drawing can\'t be linked into itself.'**
+  String get linkItself;
+
+  /// No description provided for @promptLinkFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose an AIO-CAD, DXF or DWG file'**
+  String get promptLinkFile;
+
+  /// No description provided for @promptLinkPlace.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick where its origin goes (Enter: the same place as in its own file)'**
+  String get promptLinkPlace;
+
+  /// No description provided for @linkNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t find {path}. Choose the file.'**
+  String linkNotFound(String path);
+
+  /// No description provided for @linkShows.
+  ///
+  /// In en, this message translates to:
+  /// **'Linked: {path}'**
+  String linkShows(String path);
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

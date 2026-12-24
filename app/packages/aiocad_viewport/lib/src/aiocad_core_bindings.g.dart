@@ -117,6 +117,32 @@ class AiocadCoreBindings {
   late final _ac_bytes_size = _ac_bytes_sizePtr
       .asFunction<int Function(ffi.Pointer<ac_bytes>)>();
 
+  /// The SHA-256 checksum of `bytes`: 64 characters and a null into `buf`.
+  int ac_checksum(
+    ffi.Pointer<ffi.Uint8> bytes,
+    int size,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+  ) {
+    return _ac_checksum(bytes, size, buf, capacity);
+  }
+
+  late final _ac_checksumPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Size,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+          )
+        >
+      >('ac_checksum');
+  late final _ac_checksum = _ac_checksumPtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Char>, int)
+      >();
+
   /// A dimension's text as drawn (the measured value in the document's units and precision, or its
   /// override), and what it measures: mm, or degrees for an angular dimension (NaN if degenerate).
   /// out_value may be null.
@@ -4563,6 +4589,51 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Linked drawings (M6b), in the open transaction. ac_plan_link makes `block` (0: a new one called
+  /// `name`) show what `from`, a document loaded from `path`, draws: its drawing and the ground floor
+  /// of its plan. The block's `source` is then "link:<path>" and its `stamp` the given checksum of the
+  /// file (ac_checksum). Every insert of the block shows the new content, and it can't be exploded.
+  /// AC_ERR_INVALID_ARGUMENT if nothing is drawn in `from`. ac_plan_unlink makes it a block like any
+  /// other.
+  int ac_plan_link(
+    ffi.Pointer<ac_document> doc,
+    int block,
+    ffi.Pointer<ffi.Char> name,
+    ffi.Pointer<ffi.Char> path,
+    ffi.Pointer<ffi.Char> stamp,
+    ffi.Pointer<ac_document> from,
+    ffi.Pointer<ffi.Uint64> out_block,
+  ) {
+    return _ac_plan_link(doc, block, name, path, stamp, from, out_block);
+  }
+
+  late final _ac_plan_linkPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_plan_link');
+  late final _ac_plan_link = _ac_plan_linkPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
   /// Move a level `steps` up, or down if negative, among the floors. The ground floor can be passed.
   int ac_plan_move_floor(ffi.Pointer<ac_document> doc, int level, int steps) {
     return _ac_plan_move_floor(doc, level, steps);
@@ -4654,6 +4725,19 @@ class AiocadCoreBindings {
           ffi.Pointer<ffi.Size>,
         )
       >();
+
+  int ac_plan_unlink(ffi.Pointer<ac_document> doc, int block) {
+    return _ac_plan_unlink(doc, block);
+  }
+
+  late final _ac_plan_unlinkPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64)
+        >
+      >('ac_plan_unlink');
+  late final _ac_plan_unlink = _ac_plan_unlinkPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int)>();
 
   /// Filament version string, e.g. "1.82.0" (or "none" if built without rendering). [any thread]
   ffi.Pointer<ffi.Char> ac_renderer_version() {

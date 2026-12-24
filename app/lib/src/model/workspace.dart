@@ -6,6 +6,8 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../../l10n/app_localizations.dart';
+import '../draft/link_tool.dart';
 import '../services/app_services.dart';
 import '../services/file_dialogs.dart';
 import '../services/recent_files.dart';
@@ -163,6 +165,52 @@ class Workspace extends ChangeNotifier {
         importReport: r.report.hasNotice ? r.report : null,
         importFormat: dwg ? 'DWG' : 'DXF',
       ),
+    );
+  }
+
+  /// Reads a drawing for [s] to link to: from [path], or a file the user picks (null: cancelled).
+  /// A file that has moved along with this drawing is found beside it. Throws [StateError] with the
+  /// reason if there is no such file, or it is this one.
+  Future<LinkedFile?> readLink(DocumentSession s, String? path, AppLocalizations l) async {
+    final PickedDocument? picked;
+    if (path == null) {
+      picked = await services.dialogs.pickDocument();
+      if (picked == null) return null;
+    } else {
+      final beside = s.path == null ? null : p.join(p.dirname(s.path!), p.basename(path));
+      final found = [path, ?beside].where((f) => p.isAbsolute(f) && File(f).existsSync()).firstOrNull;
+      if (found == null) throw StateError(l.linkNotFound(path));
+      picked = PickedDocument(name: p.basename(found), path: found);
+    }
+    final from = picked.path == null ? null : p.absolute(picked.path!);
+    if (from != null && s.path != null && p.equals(from, s.path!)) throw StateError(l.linkItself);
+    final Uint8List bytes;
+    try {
+      bytes = picked.bytes ?? await File(from!).readAsBytes();
+    } on FileSystemException catch (e) {
+      throw StateError(e.message);
+    }
+    final AiocadDocument document;
+    var partial = false;
+    if (isDrawingName(picked.name)) {
+      await autosaveAll(); // as when importing one
+      final job = isDwgName(picked.name)
+          ? AiocadDocument.importDwgBytes(core, bytes)
+          : from != null
+          ? AiocadDocument.importDxf(core, from) // its pictures are beside it
+          : AiocadDocument.importDxfBytes(core, bytes);
+      final r = await presentJob(job, l.opening);
+      document = r.document;
+      partial = r.report.hasNotice;
+    } else {
+      document = await presentJob(AiocadDocument.loadBytes(core, bytes), l.opening);
+    }
+    return LinkedFile(
+      name: p.basenameWithoutExtension(picked.name),
+      path: from ?? picked.name,
+      stamp: core.checksum(bytes),
+      document: document,
+      partial: partial,
     );
   }
 

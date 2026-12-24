@@ -12,10 +12,12 @@
 #include "document/building.h"
 #include "document/floors.h"
 #include "error.h"
+#include "media/picture.h"
 #include "plan/dimensions.h"
 #include "plan/plan.h"
 #include "plan/roof.h"
 #include "plan/stairs.h"
+#include "plan/link.h"
 #include "plan/to_drawing.h"
 
 using aiocad::capi::fail;
@@ -146,6 +148,26 @@ int32_t ac_plan_as_drawing(ac_document* d, ac_document** out, uint64_t* out_plan
     r->impl = std::move(x.document);
     if (out_plan_objects) *out_plan_objects = x.planObjects;
     *out = r;
+  });
+}
+
+int32_t ac_plan_link(ac_document* d, uint64_t block, const char* name, const char* path, const char* stamp, const ac_document* from,
+                     uint64_t* out) {
+  if (!d || !name || !path || !stamp || !from || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  if (d == from) return fail(AC_ERR_INVALID_ARGUMENT, "a drawing can't be linked into itself");
+  return guarded([&] { *out = aiocad::plan::link(*d->impl, block, name, path, stamp, *from->impl); });
+}
+
+int32_t ac_plan_unlink(ac_document* d, uint64_t block) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  return guarded([&] { aiocad::plan::unlink(*d->impl, block); });
+}
+
+int32_t ac_checksum(const uint8_t* bytes, size_t size, char* buf, size_t capacity) {
+  if ((!bytes && size) || !buf || capacity < 65) return fail(AC_ERR_INVALID_ARGUMENT, "null argument, or no room for the checksum");
+  return guarded([&] {
+    const std::string s = aiocad::media::sha256(bytes, size);
+    std::copy(s.c_str(), s.c_str() + s.size() + 1, buf);
   });
 }
 

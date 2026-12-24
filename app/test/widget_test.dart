@@ -825,6 +825,77 @@ void main() {
     expect(doc.pictureSize(doc.getString(id, 'media')), (width: 48, height: 32));
   }, skip: engineSkip);
 
+  testWidgets('a linked drawing: read from its file, updated, found beside this one, and in the properties', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final app = await start(tester, dialogs: dialogs);
+    final ws = app.workspace;
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = ws.active!;
+    final doc = s.document;
+    final l = lookupAppLocalizations(const Locale('en'));
+    final dir = Directory.systemTemp.createTempSync('aiocad_link');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/other.aiocad');
+    Future<void> write(double length) => tester.runAsync(() async {
+      final other = AiocadDocument.create(ws.core);
+      other.edit('l', () => other.setPoint(other.createEntity('line'), 'end', Point2(length, 0)));
+      await other.save(file.path).result;
+      other.dispose();
+    });
+
+    await write(1000);
+    dialogs.nextPick = PickedDocument(name: 'other.aiocad', path: file.path);
+    final read = (await tester.runAsync(() => ws.readLink(s, null, l)))!;
+    expect((read.name, read.path, read.partial), ('other', file.path, false));
+    expect(read.stamp, hasLength(64));
+    late int id, block;
+    s.edit('link', () {
+      block = doc.link(0, read.name, read.path, read.stamp, read.document);
+      id = doc.createEntity('insert');
+      doc.setRef(id, 'block', EntityRef(block));
+    });
+    read.document.dispose();
+
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    s.selection = [id];
+    await settle(tester);
+    expect(find.textContaining('Linked: '), findsOneWidget);
+    await write(3000);
+    await tester.tap(find.byKey(Key('linkUpdate-$id')));
+    await settleUntil(tester, () => doc.getPoint(doc.listIn('line', block).single, 'end').x == 3000, 'the update');
+    await tester.tap(find.byKey(Key('linkUpdate-$id')));
+    await settleUntil(tester, () => find.textContaining('up to date').evaluate().isNotEmpty, 'the answer');
+
+    // A DXF, with what can't be shown; the file gone; and found beside this drawing.
+    final dxf = File('${dir.path}/full.dxf')..writeAsBytesSync(File('../tests/fixtures/dxf/full_r2013.dxf').readAsBytesSync());
+    final other = (await tester.runAsync(() => ws.readLink(s, dxf.path, l)))!;
+    expect(other.partial, isTrue);
+    expect(other.document.list('circle'), isNotEmpty);
+    other.document.dispose();
+    Future<String?> failure(String path) => tester.runAsync<String?>(() async {
+      try {
+        await ws.readLink(s, path, l);
+        return null;
+      } on StateError catch (e) {
+        return e.message;
+      }
+    });
+    expect(await failure('/nowhere/other.aiocad'), contains("Can't find"));
+    await tester.runAsync(() => ws.save(s, '', path: '${dir.path}/this.aiocad'));
+    final found = (await tester.runAsync(() => ws.readLink(s, '/nowhere/other.aiocad', l)))!;
+    expect(found.path, file.path);
+    found.document.dispose();
+    expect(await failure('${dir.path}/this.aiocad'), contains('itself'));
+
+    await tester.ensureVisible(find.byKey(Key('linkOwn-$id')));
+    await tester.tap(find.byKey(Key('linkOwn-$id')));
+    await settle(tester);
+    expect(doc.getString(block, 'source'), '');
+    expect(find.byKey(Key('linkOwn-$id')), findsNothing);
+  }, skip: engineSkip);
+
   testWidgets('Plan mode: properties of stairs, beams, slabs and roofs', (tester) async {
     final app = await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));

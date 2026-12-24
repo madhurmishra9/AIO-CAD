@@ -737,6 +737,9 @@ std::vector<EntityId> explodeInsert(Document& d, const Entity& e) {
   }
   const EntityId block = std::get<Ref>(e.props.at("block")).id;
   const Entity b = current(d, block);
+  if (std::get<std::string>(b.props.at("source")).starts_with("link:")) {
+    bad("this is another file's drawing: make it part of this one before exploding it");
+  }
   const Affine m = Affine::translate(-vec(std::get<Point>(b.props.at("base"))))
                        .then(Affine::scale(sx, sy))
                        .then(Affine::rotate(num("rotation") * kDegToRad))

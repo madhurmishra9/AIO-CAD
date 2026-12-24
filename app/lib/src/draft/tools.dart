@@ -20,12 +20,14 @@ import 'annotate_tools.dart';
 import 'auto_rules.dart';
 import 'hatch_tool.dart';
 import 'modify_tools.dart';
+import 'link_tool.dart';
 import 'picture_tools.dart';
 import 'rule_tools.dart';
 
 export 'annotate_tools.dart';
 export 'dim_tools.dart';
 export 'hatch_tool.dart';
+export 'link_tool.dart';
 export 'modify_tools.dart';
 export 'picture_tools.dart';
 export 'rule_tools.dart';
@@ -115,6 +117,10 @@ abstract interface class ToolHost {
   /// symbols) and the document's own blocks; null if dismissed.
   Future<LibraryPick?> pickLibraryItem({required bool symbols});
 
+  /// Reads another drawing to link to, from [path] or a file the user picks (null: cancelled).
+  /// Throws [StateError] with the reason if it can't be read.
+  Future<LinkedFile?> readLink(String? path);
+
   /// Asks for a PNG or JPEG file; null if cancelled.
   Future<PickedPicture?> pickPicture();
 
@@ -147,6 +153,9 @@ enum DraftToolKind {
   picture,
   pictureScale,
   pictureReplace,
+  link,
+  linkUpdate,
+  linkReplace,
   erase,
   move,
   copy,
@@ -227,6 +236,9 @@ enum DraftToolKind {
 
 /// Tools for what a sketch can't hold: it has curves, points, dimensions and constraints.
 const _notInSketches = {
+  DraftToolKind.link,
+  DraftToolKind.linkUpdate,
+  DraftToolKind.linkReplace,
   DraftToolKind.picture,
   DraftToolKind.pictureScale,
   DraftToolKind.pictureReplace,
@@ -281,6 +293,9 @@ bool _notOnSheets(DraftToolKind kind) =>
       DraftToolKind.driveRadius,
       DraftToolKind.driveDiameter,
       DraftToolKind.printWindow,
+      DraftToolKind.link,
+      DraftToolKind.linkUpdate,
+      DraftToolKind.linkReplace,
       DraftToolKind.wall,
       DraftToolKind.door,
       DraftToolKind.window,
@@ -488,6 +503,9 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.picture => PictureTool(host),
   DraftToolKind.pictureScale => PictureScaleTool(host),
   DraftToolKind.pictureReplace => PictureTool(host, replace: true),
+  DraftToolKind.link => LinkTool(host, LinkMode.place),
+  DraftToolKind.linkUpdate => LinkTool(host, LinkMode.update),
+  DraftToolKind.linkReplace => LinkTool(host, LinkMode.replace),
   DraftToolKind.erase => EraseTool(host),
   DraftToolKind.move => TransformTool(host, TransformKind.move),
   DraftToolKind.copy => TransformTool(host, TransformKind.copy),
