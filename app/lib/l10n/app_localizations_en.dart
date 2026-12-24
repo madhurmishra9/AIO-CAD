@@ -2829,6 +2829,206 @@ class AppLocalizationsEn extends AppLocalizations {
   String get typeTable => 'Table';
 
   @override
+  String get groupNotes => 'Notes';
+
+  @override
+  String get toolViewDimensions => 'Automatic dimensions';
+
+  @override
+  String get toolViewDimensionsTip => 'Size and holes of a view, as a start (VIEWDIM, VD)';
+
+  @override
+  String get promptViewDimensions => 'Pick a view of the part to put dimensions on';
+
+  @override
+  String get viewDimensionsNone => 'Nothing more to measure there';
+
+  @override
+  String get toolDimOrdinate => 'Ordinate';
+
+  @override
+  String get toolDimOrdinateTip => 'How far across or up points are from a corner (DIMORDINATE, DOR)';
+
+  @override
+  String get toolLeader => 'Leader';
+
+  @override
+  String get toolLeaderTip => 'A note with an arrow to what it is about (MLEADER, LE)';
+
+  @override
+  String get toolCentreMark => 'Centre mark';
+
+  @override
+  String get toolCentreMarkTip => 'Mark the middle of a hole, or the axis of one seen from the side (CENTERMARK, CM)';
+
+  @override
+  String get toolCentreLine => 'Centre line';
+
+  @override
+  String get toolCentreLineTip => 'A line halfway between two edges, or through two holes (CENTERLINE, CL)';
+
+  @override
+  String get toolTable => 'Table';
+
+  @override
+  String get toolTableTip => 'A table: empty, of the rooms, or of the parts (TABLE, TB)';
+
+  @override
+  String get toolField => 'Field';
+
+  @override
+  String get toolFieldTip => 'A text that each use of a block fills in, for your own title blocks (ATTDEF, ATT)';
+
+  @override
+  String get promptDimEdge => 'Click an edge, a corner or a hole:';
+
+  @override
+  String get promptDimEdgeSecond => 'Click a second one:';
+
+  @override
+  String get promptDimEdgeOrPlace => 'Click a second one, or where the dimension goes:';
+
+  @override
+  String get promptDimHole => 'Click a round edge:';
+
+  @override
+  String get promptOrdinateFrom => 'Click the corner or hole to measure from:';
+
+  @override
+  String get promptOrdinatePoint => 'Click a corner or hole; Enter ends';
+
+  @override
+  String get promptOrdinateText => 'Click where the text goes: above or below for across, beside for up';
+
+  @override
+  String get promptLeaderTip => 'Click what the note is about:';
+
+  @override
+  String get promptLeaderNext => 'Next point:';
+
+  @override
+  String get promptLeaderText => 'Next point, or Enter to write the note';
+
+  @override
+  String get promptCentreMark => 'Click a hole, a round edge or the side of one; Enter ends';
+
+  @override
+  String get promptCentreFirst => 'Click an edge or a hole:';
+
+  @override
+  String get promptCentreSecond => 'Click the other one:';
+
+  @override
+  String get promptTable => 'Click the upper left corner of an empty table';
+
+  @override
+  String get promptTableRooms => 'Click the upper left corner of a table of the rooms';
+
+  @override
+  String get promptTableBodies => 'Click the upper left corner of a table of the parts';
+
+  @override
+  String get promptField => 'Click where the text goes:';
+
+  @override
+  String get optionTableEmpty => 'Empty';
+
+  @override
+  String get optionTableRooms => 'Rooms of the plan';
+
+  @override
+  String get optionTableBodies => 'Parts list';
+
+  @override
+  String get dimPickEdge => 'Click an edge, a corner or a hole of the part';
+
+  @override
+  String get dimPickPoint => 'Click a corner or a hole, not an edge';
+
+  @override
+  String get dimPickHole => 'Click a hole or another round edge';
+
+  @override
+  String get dimSameView => 'Click something in the same view';
+
+  @override
+  String get dimSlanted => 'Lengths look shorter than they are in this view. Use a view from the front, side or top';
+
+  @override
+  String get dimNotParallel => 'These edges aren\'t parallel: use the angle tool';
+
+  @override
+  String get dimLost => 'What this measured is gone. Pick it again, or delete the dimension.';
+
+  @override
+  String get dimAgain => 'Pick what it measures again';
+
+  @override
+  String get dimAgainSelect => 'Select one dimension on a sheet first';
+
+  @override
+  String get centreLineKinds => 'Click two edges, or two holes';
+
+  @override
+  String get leaderTip => 'Tip';
+
+  @override
+  String get leaderTipArrow => 'Arrow';
+
+  @override
+  String get leaderTipDot => 'Dot';
+
+  @override
+  String get leaderTipNone => 'None';
+
+  @override
+  String get tableSource => 'Filled in from';
+
+  @override
+  String get tableHeader => 'First row is a heading';
+
+  @override
+  String get tableEdit => 'Edit cells…';
+
+  @override
+  String get tableCells => 'Table cells';
+
+  @override
+  String get tableWidths => 'Column widths';
+
+  @override
+  String get tableAddRow => 'Add a row';
+
+  @override
+  String get tableAddColumn => 'Add a column';
+
+  @override
+  String get tableDropRow => 'Delete this row';
+
+  @override
+  String get tableDropColumn => 'Delete this column';
+
+  @override
+  String get tableBadWidth => 'Column widths must be numbers above 0';
+
+  @override
+  String get fieldNameTitle => 'Name of the field';
+
+  @override
+  String get fieldPrompt => 'Question to ask';
+
+  @override
+  String get fieldDefault => 'Text unless filled in';
+
+  @override
+  String fieldHint(String names) {
+    return 'On a sheet, these fill themselves in: $names';
+  }
+
+  @override
+  String get fieldWidth => 'Squeeze into (0: any width)';
+
+  @override
   String get viewUnalign => 'Stop keeping it in line';
 
   @override

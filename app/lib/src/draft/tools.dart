@@ -12,6 +12,8 @@ import '../part/project_tool.dart';
 import '../plan/furnish_tools.dart';
 import '../plan/plan_tools.dart';
 import '../plan/site.dart';
+import '../sheet/note_tools.dart';
+import '../sheet/sheet_dims.dart';
 import '../sheet/sheet_tools.dart';
 import 'annotate_tools.dart';
 import 'auto_rules.dart';
@@ -120,6 +122,9 @@ abstract interface class ToolHost {
 
   /// The size of a screen pixel in the drawing (mm): how closely curves need following.
   double get pixelSize;
+
+  /// The view it draws in.
+  AiocadViewportController get viewport;
 }
 
 enum DraftToolKind {
@@ -146,6 +151,7 @@ enum DraftToolKind {
   dimAngular,
   dimRadius,
   dimDiameter,
+  dimOrdinate,
   measure,
   // Driving dimensions (M4)
   dimSize,
@@ -194,6 +200,13 @@ enum DraftToolKind {
   projectView,
   sectionView,
   drawingView,
+  leader,
+  centreMark,
+  centreLine,
+  table,
+  field,
+  dimAgain,
+  viewDimensions,
 }
 
 /// Tools for what a sketch can't hold: it has curves, points, dimensions and constraints.
@@ -215,6 +228,8 @@ const _notInSketches = {
   DraftToolKind.setbacks,
   DraftToolKind.north,
   DraftToolKind.autoDimensions,
+  DraftToolKind.dimOrdinate,
+  DraftToolKind.field,
 };
 
 const _onlyOnSheets = {
@@ -222,6 +237,12 @@ const _onlyOnSheets = {
   DraftToolKind.projectView,
   DraftToolKind.sectionView,
   DraftToolKind.drawingView,
+  DraftToolKind.leader,
+  DraftToolKind.centreMark,
+  DraftToolKind.centreLine,
+  DraftToolKind.table,
+  DraftToolKind.dimAgain,
+  DraftToolKind.viewDimensions,
 };
 
 /// Tools for what a sheet can't hold: it has views, and what is drawn over them. Nothing on it is
@@ -285,6 +306,12 @@ abstract class DraftTool {
 
   /// The previous point: relative input, tracking, perpendicular and tangent snaps start here.
   Point2? get lastPoint;
+
+  /// Whether ortho and polar tracking place its points; false where it picks what is there.
+  bool get tracks => true;
+
+  /// How far around the pointer it finds things, mm: set by the controller.
+  double reach = 1;
 
   /// Set by the controller: call after an asynchronous step (a dialog) changed the tool, with
   /// the message to show if it failed.
@@ -401,7 +428,26 @@ abstract class DraftTool {
   });
 }
 
+/// How tall a new text is, mm: as the dimensions here.
+double newTextHeight(DocumentSession s) => s.sheet == 0
+    ? s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height')
+    : s.document.getNumber(s.sheet, 'text_height');
+
 DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
+  // On a sheet, one tool for them all: it measures parts, drawings and what is on the paper.
+  DraftToolKind.dimLinear ||
+  DraftToolKind.dimAligned ||
+  DraftToolKind.dimAngular ||
+  DraftToolKind.dimRadius ||
+  DraftToolKind.dimDiameter when host.session.sheet != 0 => SheetDimTool(host, kind),
+  DraftToolKind.dimOrdinate => SheetDimTool(host, kind),
+  DraftToolKind.dimAgain => SheetDimTool.again(host, _selectedDimension(host)),
+  DraftToolKind.leader => LeaderTool(host),
+  DraftToolKind.centreMark => CentreMarkTool(host),
+  DraftToolKind.centreLine => CentreLineTool(host),
+  DraftToolKind.table => TableTool(host),
+  DraftToolKind.field => FieldTool(host),
+  DraftToolKind.viewDimensions => ViewDimensionsTool(host),
   DraftToolKind.line => LineTool(host),
   DraftToolKind.polyline => PolylineTool(host),
   DraftToolKind.circle => CircleTool(host),
@@ -467,6 +513,12 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.sectionView => SectionViewTool(host),
   DraftToolKind.drawingView => DrawingViewTool(host),
 };
+
+int _selectedDimension(ToolHost host) {
+  final sel = host.session.selection;
+  if (sel.length == 1 && host.session.document.entityType(sel.single) == 'dimension') return sel.single;
+  throw StateError(host.strings.dimAgainSelect);
+}
 
 /// Consecutive lines, each its own entity and transaction (as AutoCAD's LINE).
 class LineTool extends DraftTool {
@@ -920,11 +972,7 @@ class TextTool extends DraftTool {
     if (_asking) return;
     _asking = true;
     _at = p;
-    final sheet = host.session.sheet;
-    final height = sheet == 0
-        ? doc.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height')
-        : doc.getNumber(sheet, 'text_height');
-    pending = host.askText(height).then((r) {
+    pending = host.askText(newTextHeight(host.session)).then((r) {
       _asking = false;
       if (r != null && r.text.trim().isNotEmpty) {
         create('text', (id) {

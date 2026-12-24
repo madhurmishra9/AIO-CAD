@@ -4,10 +4,12 @@
 // screen here (integration_test/ does that).
 import 'dart:io';
 
+import 'package:aio_cad/l10n/app_localizations.dart';
 import 'package:aio_cad/main.dart';
 import 'package:aio_cad/src/draft/draft_controller.dart';
 import 'package:aio_cad/src/draft/draft_view.dart';
 import 'package:aio_cad/src/draft/grips.dart';
+import 'package:aio_cad/src/draft/tools.dart';
 import 'package:aio_cad/src/model/session.dart';
 import 'package:aio_cad/src/model/units.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
@@ -40,6 +42,7 @@ void main() {
 
   Future<void> tap(WidgetTester tester, String key) async {
     await tester.ensureVisible(find.byKey(Key(key)));
+    await tester.pump();
     await tester.tap(find.byKey(Key(key)));
     await tabs(tester);
   }
@@ -235,4 +238,241 @@ void main() {
     await tap(tester, 'propertiesSheet');
     expect(find.byKey(const Key('sheetProperties')), findsOneWidget);
   }, skip: engineSkip);
+
+  testWidgets('notes and tables', (tester) async {
+    final s = await start(tester);
+    final doc = s.document;
+    await tap(tester, 'addBox');
+    await settleUntil(tester, () => !doc.partBusy, 'the box');
+    s.sheet = s.edit('Sheet', () => doc.addSheet(paper: 'A3'));
+    await settle(tester);
+    final d = draftOf(tester);
+
+    // A leader: two points, Enter, and its text.
+    d
+      ..submit('le')
+      ..submit('50,50')
+      ..submit('70,80')
+      ..enter();
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('textField')), 'Deburr');
+    await tester.tap(find.byKey(const Key('textOk')));
+    await settle(tester);
+    final leader = s.here('leader').single;
+    expect(doc.getString(leader, 'text'), 'Deburr');
+    expect([for (final p in doc.getPoints(leader, 'points')) (p.x, p.y)], [(50, 50), (70, 80)]);
+    expect(d.tool, isNull);
+    // Its grips: every point, as it is on nothing that moves.
+    expect(gripsOf(doc, leader), hasLength(2));
+    s.edit('Move', () => gripsOf(doc, leader).last.apply(doc, const Point2(90, 90)));
+    expect(doc.getPoints(leader, 'points').last.x, 90);
+    s.selected = leader;
+    await settle(tester);
+    await choose(tester, 'prop-tip-$leader', 'Dot');
+    expect(doc.getString(leader, 'tip'), 'dot');
+
+    // A table: typed into, a row more and a column less, as one step.
+    d
+      ..submit('tb')
+      ..submit('100,200');
+    await settle(tester);
+    final table = s.selected!;
+    await tap(tester, 'editTable-$table');
+    await tester.enterText(find.byKey(const Key('tableCell-0-0')), 'Finish');
+    await tester.enterText(find.byKey(const Key('tableWidth-0')), '55');
+    await tap(tester, 'tableAddRow');
+    await tap(tester, 'tableDropColumn-2');
+    await tester.enterText(find.byKey(const Key('tableCell-4-1')), 'last');
+    await tester.enterText(find.byKey(const Key('tableWidth-1')), 'wide');
+    await tap(tester, 'tableApply');
+    expect(find.byKey(const Key('tableError')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('tableWidth-1')), '20');
+    await tap(tester, 'tableApply');
+    expect(doc.getNumbers(table, 'columns'), [55, 20]);
+    expect(doc.getStrings(table, 'cells'), ['Finish', '', '', '', '', '', '', '', '', 'last']);
+    s.undo();
+    await settle(tester);
+    expect(doc.getStrings(table, 'cells'), everyElement(''));
+    // A parts list fills itself in.
+    d
+      ..submit('tb')
+      ..submit('Bodies')
+      ..submit('200,200');
+    await settle(tester);
+    expect(doc.getString(s.selected!, 'source'), 'bodies');
+    expect(find.byKey(Key('editTable-${s.selected}')), findsNothing);
+
+    // Dimensions on the paper itself are its millimetres.
+    d
+      ..submit('dli')
+      ..submit('10,10')
+      ..submit('60,30')
+      ..submit('30,60');
+    final dim = s.here('dimension').single;
+    expect(doc.dimensionText(dim).value, 50);
+    // Automatic ones need a view of the part.
+    final view = s.edit('View', () => doc.addPartView(s.sheet, 'top', const Point2(200, 100)));
+    s.selected = view;
+    d.submit('vd');
+    await settle(tester);
+    expect(s.here('dimension'), hasLength(3));
+    s.selected = view;
+    d.submit('vd');
+    expect(d.message, contains('Nothing more'));
+  }, skip: engineSkip);
+
+  testWidgets('dimensions by what is clicked in a view', (tester) async {
+    final s = await start(tester);
+    final doc = s.document;
+    await tap(tester, 'addBox');
+    await settleUntil(tester, () => !doc.partBusy, 'the box');
+    s.sheet = s.edit('Sheet', () => doc.addSheet(paper: 'A3'));
+    final view = s.edit('View', () => doc.addPartView(s.sheet, 'front', const Point2(200, 100), scale: 2));
+    await settle(tester);
+    // Without a viewport nothing is drawn: this one says what would be.
+    final seen = _Seen(view);
+    final d = DraftController(host: _Eyes(draftOf(tester).host, seen), viewport: seen, evaluate: draftOf(tester).evaluate);
+    addTearDown(d.dispose);
+    const ref = ShapeRef(kind: 'edge', of: 1, name: 'x');
+    ShapeRef edge(String name) => ShapeRef(kind: ref.kind, of: s.bodies.single, name: name);
+    final target = doc.getPoint(view, 'target');
+    SheetShape line(String name, Point2 a, Point2 b, [double radius = 0]) => SheetShape(
+      view: view,
+      ref: edge(name),
+      kind: SheetShapeKind.line,
+      a: target + a,
+      b: target + b,
+      radius: radius,
+    );
+    int made() => s.here('dimension').last;
+    void measure(String command, List<(SheetShape?, String)> clicks) {
+      d.submit(command);
+      for (final (shape, at) in clicks) {
+        seen.shape = shape;
+        d.submit(at);
+      }
+      expect(d.tool, isNull, reason: '$command: ${d.message}');
+    }
+
+    // Two level edges, 40 apart: at the end nearer to where it goes; true size at 1:2.
+    final low = line('low', const Point2(-60, -20), const Point2(60, -20));
+    final high = line('high', const Point2(-60, 20), const Point2(60, 20));
+    measure('dal', [(low, '200,90'), (high, '200,110'), (null, '240,100')]);
+    expect(doc.getString(made(), 'kind'), 'aligned');
+    expect(doc.dimensionText(made()).value, closeTo(40, 1e-9));
+    expect(doc.getShapes(made(), 'shapes'), [low.ref, high.ref]);
+    expect(doc.getPoints(made(), 'points').first.x, closeTo(target.x + 60, 1e-9));
+    // One edge, and where it goes.
+    measure('dli', [(low, '200,90'), (null, '200,80')]);
+    expect(doc.dimensionText(made()).text, '120');
+    // A hole from the side: across it.
+    measure('dli', [(line('hole', const Point2(0, -20), const Point2(0, 20), 15), '207.5,100'), (null, '200,120')]);
+    expect(doc.dimensionText(made()).text, 'Ø30');
+    // An angle, on the side it was clicked.
+    final steep = line('steep', const Point2(-60, -20), const Point2(-20, 20));
+    measure('dan', [(low, '200,90'), (steep, '175,95'), (null, '190,95')]);
+    expect(doc.dimensionText(made()).value, closeTo(45, 1e-9));
+    // What doesn't go together.
+    void refused(String command, List<(SheetShape?, String)> clicks, String why) {
+      d.submit(command);
+      for (final (shape, at) in clicks) {
+        seen.shape = shape;
+        d.submit(at);
+      }
+      expect(d.message, contains(why));
+      d.escape();
+    }
+
+    refused('dal', [(low, '200,90'), (steep, '175,95')], 'parallel');
+    refused('ddi', [(low, '200,90')], 'round');
+    refused('dal', [(null, '200,90')], 'edge');
+    refused('dor', [(low, '200,90')], 'corner');
+
+    // One whose edge is gone gets another, and keeps its text.
+    final lost = made();
+    s.edit('Lose it', () {
+      doc
+        ..setShapes(lost, 'shapes', const [])
+        ..setBool(lost, 'lost', true)
+        ..setString(lost, 'text', 'about <>');
+    });
+    s.selected = lost;
+    await settle(tester);
+    expect(find.byKey(Key('dimLost-$lost')), findsOneWidget);
+    measure('dre', [(low, '200,90'), (steep, '175,95'), (null, '190,95')]);
+    expect(doc.getBool(lost, 'lost'), isFalse);
+    expect(doc.getShapes(lost, 'shapes'), hasLength(2));
+    expect(doc.dimensionText(lost).text, startsWith('about 45'));
+    // Only what isn't on the part has a grip.
+    expect(gripsOf(doc, lost), hasLength(1));
+  }, skip: engineSkip);
+
+  testWidgets('a title block of your own', (tester) async {
+    final s = await start(tester);
+    final doc = s.document;
+    s.mode = WorkMode.draft;
+    await settle(tester);
+    final d = draftOf(tester);
+    d
+      ..submit('rec')
+      ..submit('0,0')
+      ..submit('100,30')
+      ..submit('att')
+      ..submit('5,5');
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('askText')), 'CLIENT');
+    await tester.tap(find.byKey(const Key('askTextOk')));
+    await settle(tester);
+    final field = doc.list('field').single;
+    expect(doc.getString(field, 'tag'), 'CLIENT');
+    s.edit('Text', () => doc.setString(field, 'text', 'nobody yet'));
+    s.edit('Block', () {
+      final block = doc.createEntity('block', name: 'Ours');
+      doc.setPoint(block, 'base', const Point2(100, 0));
+      for (final id in [...doc.list('polyline'), field]) {
+        doc.setRef(id, 'owner', EntityRef(block));
+      }
+    });
+    await tap(tester, 'newSheet');
+    await choose(tester, 'sheet-title', 'Ours');
+    await tap(tester, 'sheetCreate');
+    final title = doc.sheetsInfo[s.sheet]!.title;
+    expect(doc.blockFields(title).single.text, 'nobody yet');
+    final client = find.descendant(of: find.byKey(Key('field-CLIENT-$title')), matching: find.byType(EditableText));
+    await tester.ensureVisible(client);
+    await tester.enterText(client, 'Asha');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(doc.blockFields(title).single.text, 'Asha');
+  }, skip: engineSkip);
+}
+
+/// A viewport that says what is at a point of the sheet.
+class _Seen extends AiocadViewportController {
+  _Seen(this.view);
+
+  final int view;
+  SheetShape? shape;
+
+  @override
+  SheetShape? sheetShapeAt(Point2 paper, double tolerance) => shape;
+  @override
+  int viewAt(Point2 paper) => view;
+}
+
+/// The app's own host, with another viewport.
+class _Eyes implements ToolHost {
+  _Eyes(this._host, this.viewport);
+
+  final ToolHost _host;
+  @override
+  final AiocadViewportController viewport;
+  @override
+  DocumentSession get session => _host.session;
+  @override
+  AppLocalizations get strings => _host.strings;
+  @override
+  double get pixelSize => 0.1;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError('${invocation.memberName}');
 }

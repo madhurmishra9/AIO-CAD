@@ -9,13 +9,16 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../draft/constraint_ui.dart';
 import '../draft/dim_tools.dart';
+import '../draft/tools.dart' show DraftToolKind;
 import '../model/session.dart';
 import '../part/part_controller.dart';
 import '../part/step_fields.dart';
 import '../plan/plan_panels.dart';
 import '../plan/site.dart';
 import '../plan/plan_tools.dart' show openingKindLabel;
+import '../sheet/sheet_dims.dart' show measuresPart;
 import '../sheet/sheet_panels.dart';
+import '../sheet/table_editor.dart';
 import '../model/units.dart';
 import 'dialogs.dart';
 import 'panels.dart';
@@ -183,10 +186,13 @@ class PointPropField extends StatelessWidget {
 
 /// The selected drawing entities: geometry of one, and the style of all.
 class DraftPropertiesPanel extends StatelessWidget {
-  const DraftPropertiesPanel({super.key, required this.session, this.part});
+  const DraftPropertiesPanel({super.key, required this.session, this.part, this.onTool});
 
   final DocumentSession session;
   final PartController? part;
+
+  /// Starts a tool for the selection.
+  final ValueChanged<DraftToolKind>? onTool;
 
   @override
   Widget build(BuildContext context) {
@@ -334,12 +340,50 @@ class DraftPropertiesPanel extends StatelessWidget {
           ...blockFieldEditors(context, s, id),
         ];
       case 'view':
-        return viewProperties(context, s, id);
+        return [
+          ListenableBuilder(
+            listenable: part ?? s,
+            builder: (context, _) => switch (part?.state.viewProblems[id]) {
+              final problem? => Text(
+                problem,
+                key: Key('viewProblem-$id'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+              null => const SizedBox(),
+            },
+          ),
+          ...viewProperties(context, s, id),
+        ];
       case 'dimension':
         final measured = doc.dimensionText(id);
         final driving = doc.getBool(id, 'driving');
         return [
           if (!driving) info('${l.propMeasured}: ${measured.text}'),
+          if (s.sheet != 0 && measuresPart(doc, id))
+            ListenableBuilder(
+              listenable: part ?? s,
+              builder: (context, _) {
+                if (!doc.exists(id)) return const SizedBox();
+                final lost = doc.getBool(id, 'lost') || (part?.state.lost.contains(id) ?? false);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (lost)
+                      Text(
+                        l.dimLost,
+                        key: Key('dimLost-$id'),
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      ),
+                    if (onTool case final start?)
+                      TextButton(
+                        key: Key('dimAgain-$id'),
+                        onPressed: () => start(DraftToolKind.dimAgain),
+                        child: Text(l.dimAgain),
+                      ),
+                  ],
+                );
+              },
+            ),
           if (canDrive(doc, id))
             SwitchListTile(
               key: Key('prop-driving-$id'),
@@ -360,6 +404,60 @@ class DraftPropertiesPanel extends StatelessWidget {
             value: doc.getString(id, 'text'),
             onCommit: (t) => s.edit(l.opChange(l.propDimText), () => doc.setString(id, 'text', t)),
           ),
+        ];
+      case 'leader':
+        return [
+          ValueField(
+            key: Key('prop-text-$id'),
+            label: l.propText,
+            value: doc.getString(id, 'text'),
+            multiline: true,
+            onCommit: (t) => s.edit(l.opChange(l.propText), () => doc.setString(id, 'text', t)),
+          ),
+          num('height', l.propTextHeight),
+          choice('tip', l.leaderTip, const ['arrow', 'dot', 'none'], {
+            'arrow': l.leaderTipArrow,
+            'dot': l.leaderTipDot,
+            'none': l.leaderTipNone,
+          }),
+        ];
+      case 'table':
+        final source = doc.getString(id, 'source');
+        return [
+          choice('source', l.tableSource, const ['', 'rooms', 'bodies'], {
+            '': l.optionTableEmpty,
+            'rooms': l.optionTableRooms,
+            'bodies': l.optionTableBodies,
+          }),
+          pt('position', l.propPosition),
+          num('height', l.propTextHeight),
+          toggle('header', l.tableHeader),
+          if (source.isEmpty)
+            OutlinedButton.icon(
+              key: Key('editTable-$id'),
+              onPressed: () => editTable(context, s, id),
+              icon: const Icon(Icons.table_chart_outlined),
+              label: Text(l.tableEdit),
+            ),
+        ];
+      case 'field':
+        ValueField said(String prop, String label) => ValueField(
+          key: Key('prop-$prop-$id'),
+          label: label,
+          value: doc.getString(id, prop),
+          onCommit: (t) => s.edit(l.opChange(label), () => doc.setString(id, prop, t)),
+        );
+        return [
+          said('tag', l.propName),
+          said('prompt', l.fieldPrompt),
+          said('text', l.fieldDefault),
+          info(l.fieldHint('{sheet}, {number}, {count}, {scale}, {paper}, {document}')),
+          pt('position', l.propPosition),
+          num('height', l.propTextHeight),
+          num('width', l.fieldWidth),
+          num('rotation', l.propRotation, ExprExpect.angle),
+          choice('halign', l.propHAlign, const ['left', 'center', 'right']),
+          choice('valign', l.propVAlign, const ['baseline', 'bottom', 'middle', 'top']),
         ];
       case 'hatch':
         return _hatch(context, l, id, info, num);

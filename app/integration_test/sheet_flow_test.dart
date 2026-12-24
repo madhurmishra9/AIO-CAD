@@ -110,6 +110,63 @@ void main() {
     }
     await f.hold('sheet');
 
+    // --- dimensions: the length of an edge, across the hole, between the hole and a side
+    final dims = <int>[];
+    if (f.hasViewport) {
+      final area = doc.viewArea(top), scale = doc.getNumber(top, 'scale');
+      final hole = f.middle(top), r = 15 / scale;
+      Future<int> dimension(String command, List<Point2> clicks) async {
+        f.draft.submit(command);
+        final seen = <String>[];
+        for (final c in clicks) {
+          final v = f.vp.view2d.value, there = f.vp.sheetShapeAt(c, 1);
+          await f.click(c);
+          seen.add('$c -> ${f.draft.cursor}, ${there?.ref}, ${v.mmPerPixel} mm/px, ${f.draft.snap?.kind}');
+        }
+        expect(f.draft.tool, isNull, reason: '$command: ${f.draft.message}\n${seen.join('\n')}');
+        final id = doc.list('dimension').last;
+        expect(doc.getRef(id, 'view').id, top);
+        dims.add(id);
+        return id;
+      }
+
+      final length = await dimension('dli', [Point2(hole.x + 20, area.min.y), Point2(hole.x + 20, area.min.y - 8)]);
+      expect(doc.getShapes(length, 'shapes').single.kind, 'edge');
+      expect(doc.dimensionText(length).value, closeTo(120, 1e-9));
+      final across = await dimension('ddi', [hole + Point2(r * 0.6, r * 0.8), hole + Point2(r + 6, r + 6)]);
+      expect(doc.dimensionText(across).value, closeTo(30, 1e-9));
+      final aside = await dimension('dal', [
+        hole + Point2(-r, 0),
+        Point2(area.min.x, hole.y + 10),
+        Point2(hole.x - 10, area.max.y + 6),
+      ]);
+      expect(doc.getShapes(aside, 'shapes'), hasLength(2));
+      expect(doc.dimensionText(aside).value, closeTo(60, 1e-9));
+      // Lengths can't be read off a slanted view.
+      f.draft.submit('dal');
+      final corner = doc.viewArea(iso);
+      await f.click(Point2(corner.min.x, (corner.min.y + corner.max.y) / 2));
+      expect(f.draft.message, contains('front, side or top'));
+      f.draft.escape();
+      await f.settle();
+
+      f.draft.submit('cm');
+      await f.click(hole + Point2(r, 0));
+      f.draft.submit('');
+      expect(doc.list('centre_mark'), hasLength(1));
+      f.draft.submit('dor');
+      await f.click(area.min);
+      await f.click(hole);
+      await f.click(Point2(hole.x, area.max.y + 14));
+      f.draft.submit('');
+      expect(doc.dimensionText(doc.list('dimension').last).value, closeTo(60, 1e-9));
+      await f.hold('dimensions');
+      s.selected = front;
+      f.draft.submit('vd');
+      await f.settle();
+      expect([for (final d in doc.list('dimension')) doc.getRef(d, 'view').id].where((v) => v == front), hasLength(2));
+    }
+
     // --- a view picked and dragged by its grip: the one beside it stays in line
     await f.selectView(front);
     final from = f.middle(front), to = from + const Point2(5, -10);
@@ -153,6 +210,27 @@ void main() {
     s.edit('Higher', () => doc.setNumber(extrude, 'length', 60));
     await f.built();
     await f.settle();
+    if (dims.isNotEmpty) {
+      s.edit('Wider', () => doc.setNumber(doc.list('circle').single, 'radius', 20));
+      await f.built();
+      await f.settle();
+      expect(doc.dimensionText(dims[1]).value, closeTo(40, 1e-9));
+      expect(doc.partState.lost, isEmpty);
+      // Without the hole, what measured it says so and stays.
+      s.edit('No hole', () => doc.setBool(doc.steps.last, 'suppressed', true));
+      await f.built();
+      await f.settle();
+      expect(doc.partState.lost, contains(dims[1]));
+      expect(doc.partState.lost, contains(dims[2]));
+      expect(doc.partState.lost, isNot(contains(dims[0])));
+      s.selected = dims[2];
+      await f.settle();
+      await f.hold('lost');
+      s.undo();
+      await f.built();
+      await f.settle();
+      expect(doc.partState.lost, isEmpty);
+    }
     final taller = doc.viewArea(front);
     expect(taller.max.y - taller.min.y, closeTo(60 / doc.getNumber(front, 'scale'), 1e-3));
     if (f.hasViewport) {

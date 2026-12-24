@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 
+import '../sheet/on_view.dart';
 import 'tools.dart';
 
 final class Grip {
@@ -30,6 +31,11 @@ double _rad(double deg) => deg * math.pi / 180;
 double _deg(double rad) => rad * 180 / math.pi;
 Point2 _polar(Point2 c, double r, double a) => Point2(c.x + r * math.cos(a), c.y + r * math.sin(a));
 
+bool _onSheet(AiocadDocument doc, int id) {
+  final owner = doc.getRef(id, 'owner').id;
+  return owner != 0 && doc.entityType(owner) == 'sheet';
+}
+
 /// Moves the whole entity: its grip goes to `to`.
 Grip _mover(int id, Point2 at, List<Preview> Function(Point2 delta) ghost, {String? part}) => Grip(
   id,
@@ -39,8 +45,46 @@ Grip _mover(int id, Point2 at, List<Preview> Function(Point2 delta) ghost, {Stri
   part: part,
 );
 
-/// The grips of entity `id`, or none for types without any.
-List<Grip> gripsOf(AiocadDocument doc, int id) {
+/// Grips on the points of a dimension, leader or centre mark on a sheet. They are where it is
+/// drawn, which may have followed a part since; what is attached keeps to that, so only the rest
+/// has grips.
+List<Grip> _noteGrips(AiocadDocument doc, int id, List<Point2> drawn) {
+  final view = switch (doc.getRef(id, 'view').id) {
+    0 => null,
+    final v => ViewFrame.of(doc, v),
+  };
+  final type = doc.entityType(id);
+  final pts = drawn.isNotEmpty
+      ? drawn
+      : [for (final p in doc.getPoints(id, 'points')) view?.toSheet(Point2(p.x, p.y)) ?? Point2(p.x, p.y)];
+  final held =
+      doc.getShapes(id, 'shapes').isNotEmpty || (type == 'dimension' && doc.getAnchors(id, 'anchors').isNotEmpty);
+  final from = !held
+      ? 0
+      : switch (type) {
+          'dimension' => pts.length - 1,
+          'leader' => 1,
+          _ => pts.length,
+        };
+  return [
+    for (var i = from; i < pts.length; ++i)
+      Grip(
+        id,
+        pts[i],
+        (to) => type == 'leader'
+            ? [PreviewPolyline([for (var k = 0; k < pts.length; ++k) k == i ? to : pts[k]])]
+            : [PreviewLine(pts[i], to)],
+        (d, to) => d.setPoints(id, 'points', [
+          for (var k = 0; k < pts.length; ++k)
+            if (view?.toView(k == i ? to : pts[k]) ?? (k == i ? to : pts[k]) case final p) PointW(p.x, p.y),
+        ]),
+      ),
+  ];
+}
+
+/// The grips of entity `id`, or none for types without any. [drawn]: where the points of what is
+/// on a sheet are now.
+List<Grip> gripsOf(AiocadDocument doc, int id, {List<Point2> Function(int id)? drawn}) {
   switch (doc.entityType(id)) {
     case 'line':
       final a = doc.getPoint(id, 'start'), b = doc.getPoint(id, 'end');
@@ -124,6 +168,12 @@ List<Grip> gripsOf(AiocadDocument doc, int id) {
     case 'ellipse':
       final c = doc.getPoint(id, 'centre');
       return [_mover(id, c, (_) => const [], part: 'centre')];
+    case 'leader' || 'centre_mark':
+      return _noteGrips(doc, id, drawn?.call(id) ?? const []);
+    case 'dimension' when _onSheet(doc, id):
+      return _noteGrips(doc, id, drawn?.call(id) ?? const []);
+    case 'table' || 'field':
+      return [_mover(id, doc.getPoint(id, 'position'), (_) => const [])];
     case 'dimension':
       final pts = doc.getPoints(id, 'points');
       return [

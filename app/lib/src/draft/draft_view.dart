@@ -585,6 +585,7 @@ List<ToolEntry> drawTools(AppLocalizations l) => [
   (kind: DraftToolKind.point, icon: Icons.scatter_plot_outlined, label: l.toolPoint, tip: l.toolPointTip),
   (kind: DraftToolKind.text, icon: Icons.text_fields, label: l.toolText, tip: l.toolTextTip),
   (kind: DraftToolKind.hatch, icon: Icons.texture, label: l.toolHatch, tip: l.toolHatchTip),
+  (kind: DraftToolKind.field, icon: Icons.input, label: l.toolField, tip: l.toolFieldTip),
 ];
 
 /// The Annotate tools (dimensions).
@@ -594,6 +595,7 @@ List<ToolEntry> annotateTools(AppLocalizations l) => [
   (kind: DraftToolKind.dimAngular, icon: Icons.square_foot, label: l.toolDimAngular, tip: l.toolDimAngularTip),
   (kind: DraftToolKind.dimRadius, icon: Icons.adjust, label: l.toolDimRadius, tip: l.toolDimRadiusTip),
   (kind: DraftToolKind.dimDiameter, icon: Icons.blur_circular, label: l.toolDimDiameter, tip: l.toolDimDiameterTip),
+  (kind: DraftToolKind.dimOrdinate, icon: Icons.straighten, label: l.toolDimOrdinate, tip: l.toolDimOrdinateTip),
 ];
 
 /// A tool's icon: constraints have symbols of their own.
@@ -694,6 +696,21 @@ List<(String, List<ToolEntry>)> sheetToolGroups(AppLocalizations l) => [
         label: l.toolDrawingView,
         tip: l.toolDrawingViewTip,
       ),
+    ],
+  ),
+  (
+    l.groupNotes,
+    [
+      (
+        kind: DraftToolKind.viewDimensions,
+        icon: Icons.auto_fix_high,
+        label: l.toolViewDimensions,
+        tip: l.toolViewDimensionsTip,
+      ),
+      (kind: DraftToolKind.leader, icon: Icons.north_west, label: l.toolLeader, tip: l.toolLeaderTip),
+      (kind: DraftToolKind.centreMark, icon: Icons.gps_fixed, label: l.toolCentreMark, tip: l.toolCentreMarkTip),
+      (kind: DraftToolKind.centreLine, icon: Icons.more_horiz, label: l.toolCentreLine, tip: l.toolCentreLineTip),
+      (kind: DraftToolKind.table, icon: Icons.table_chart_outlined, label: l.toolTable, tip: l.toolTableTip),
     ],
   ),
   for (final (name, tools) in toolGroups(l))

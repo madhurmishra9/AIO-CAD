@@ -198,3 +198,41 @@ class SectionViewTool extends _PlaceTool with _FromView {
     _ => const [],
   };
 }
+
+/// The usual dimensions of a view of the part: its size and its holes.
+class ViewDimensionsTool extends DraftTool with _FromView {
+  ViewDimensionsTool(super.host) {
+    takeSelected();
+    if (from != 0) _make();
+  }
+
+  @override
+  DraftToolKind get kind => DraftToolKind.viewDimensions;
+  @override
+  String get name => l.toolViewDimensions;
+  @override
+  String get prompt => l.promptViewDimensions;
+  @override
+  Point2? get lastPoint => null;
+
+  @override
+  void pickEntity(int id, Point2 at) {
+    super.pickEntity(id, at);
+    _make();
+  }
+
+  void _make() {
+    final view = from;
+    from = 0; // another one, if this can't have any
+    host.session.edit(name, () {
+      if (doc.autoDimensions(view) == 0) throw StateError(l.viewDimensionsNone);
+    });
+    finish();
+  }
+
+  @override
+  void point(Point2 p) {}
+
+  @override
+  List<Preview> preview(Point2 cursor) => const [];
+}

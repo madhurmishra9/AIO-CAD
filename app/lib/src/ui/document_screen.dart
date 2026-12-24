@@ -121,6 +121,9 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   double get pixelSize => _viewport.view2d.value.mmPerLogicalPixel;
 
   @override
+  AiocadViewportController get viewport => _viewport;
+
+  @override
   void initState() {
     super.initState();
     _viewport.document = s.document;
@@ -561,6 +564,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           drafting: _drafting,
                           planning: s.plans,
                           part: _part,
+                          onTool: _startTool,
                         ),
                       ),
                     ),
@@ -742,7 +746,16 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                                   ? DraftObjectsPanel(session: s, onPicked: () => Navigator.of(context).pop())
                                   : PartTree(session: s, part: _part, onEdit: () => Navigator.of(context).pop())),
                           onProperties: () => _showSheet(
-                            (_) => _drafting ? DraftPropertiesPanel(session: s, part: _part) : PropertiesPanel(session: s, part: _part),
+                            (context) => _drafting
+                                ? DraftPropertiesPanel(
+                                    session: s,
+                                    part: _part,
+                                    onTool: (kind) {
+                                      Navigator.of(context).pop(); // the drawing is behind it
+                                      _startTool(kind);
+                                    },
+                                  )
+                                : PropertiesPanel(session: s, part: _part),
                           ),
                           onLayers: () => _showSheet(
                             (_) => LayersAndVariables(session: s, planning: s.plans),

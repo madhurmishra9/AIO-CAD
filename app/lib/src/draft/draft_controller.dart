@@ -145,6 +145,27 @@ const toolAliases = {
   'vs': DraftToolKind.sectionView,
   'mview': DraftToolKind.drawingView,
   'mv': DraftToolKind.drawingView,
+  'dor': DraftToolKind.dimOrdinate,
+  'dimordinate': DraftToolKind.dimOrdinate,
+  'dre': DraftToolKind.dimAgain,
+  'vd': DraftToolKind.viewDimensions,
+  'viewdim': DraftToolKind.viewDimensions,
+  'dimreassociate': DraftToolKind.dimAgain,
+  'le': DraftToolKind.leader,
+  'mld': DraftToolKind.leader,
+  'mleader': DraftToolKind.leader,
+  'leader': DraftToolKind.leader,
+  'cm': DraftToolKind.centreMark,
+  'centermark': DraftToolKind.centreMark,
+  'centremark': DraftToolKind.centreMark,
+  'cl': DraftToolKind.centreLine,
+  'centerline': DraftToolKind.centreLine,
+  'centreline': DraftToolKind.centreLine,
+  'tb': DraftToolKind.table,
+  'table': DraftToolKind.table,
+  'att': DraftToolKind.field,
+  'attdef': DraftToolKind.field,
+  'field': DraftToolKind.field,
 };
 
 /// A selection box being dragged (world mm). Left to right selects what is inside (window);
@@ -230,7 +251,7 @@ class DraftController extends ChangeNotifier {
     final sel = host.session.selection;
     if (sel.isEmpty || sel.length > maxGripEntities) return const [];
     final doc = host.session.document;
-    return [for (final id in sel) ...gripsOf(doc, id)];
+    return [for (final id in sel) ...gripsOf(doc, id, drawn: viewport.drawnPoints)];
   }
 
   /// Whether a click places a point (a drawing tool, or a modify tool's point step).
@@ -247,9 +268,10 @@ class DraftController extends ChangeNotifier {
     final id = viewport.pickAt(screen, radius: aperture / 2);
     final sketch = host.session.sketch;
     if (id != 0 || sketch == 0 || !(_tool?.picksAxes ?? false)) return id;
-    final reach = aperture / 2 * viewport.view2d.value.mmPerLogicalPixel;
-    return cursor.x.abs() <= reach || cursor.y.abs() <= reach ? sketch : 0;
+    return cursor.x.abs() <= _reach || cursor.y.abs() <= _reach ? sketch : 0;
   }
+
+  double get _reach => aperture / 2 * viewport.view2d.value.mmPerLogicalPixel;
 
   /// The face or edge of the part at a point of the screen.
   ShapeRef? _shapeAt(Offset screen) {
@@ -467,6 +489,7 @@ class DraftController extends ChangeNotifier {
   }
 
   void _update() {
+    _tool?.reach = _reach;
     if ((!placesPoints || !_tool!.snaps) && hotGrip == null) {
       // Selecting and picking work on the raw cursor.
       snap = null;
@@ -481,7 +504,7 @@ class DraftController extends ChangeNotifier {
         : viewport.snap(cursor, aperture: aperture, kinds: kinds, from: from, gridMm: viewport.view2d.value.gridMinor);
     if (snap?.kind == null) snap = null;
     _tracked = null;
-    if (from != null && snap == null) {
+    if (from != null && snap == null && (hotGrip != null || (_tool?.tracks ?? true))) {
       if (ortho) {
         _tracked = trackPolar(from, cursor, 90);
       } else if (polar) {

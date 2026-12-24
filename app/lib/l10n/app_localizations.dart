@@ -5124,6 +5124,402 @@ abstract class AppLocalizations {
   /// **'Table'**
   String get typeTable;
 
+  /// No description provided for @groupNotes.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes'**
+  String get groupNotes;
+
+  /// No description provided for @toolViewDimensions.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic dimensions'**
+  String get toolViewDimensions;
+
+  /// No description provided for @toolViewDimensionsTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Size and holes of a view, as a start (VIEWDIM, VD)'**
+  String get toolViewDimensionsTip;
+
+  /// No description provided for @promptViewDimensions.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a view of the part to put dimensions on'**
+  String get promptViewDimensions;
+
+  /// No description provided for @viewDimensionsNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing more to measure there'**
+  String get viewDimensionsNone;
+
+  /// No description provided for @toolDimOrdinate.
+  ///
+  /// In en, this message translates to:
+  /// **'Ordinate'**
+  String get toolDimOrdinate;
+
+  /// No description provided for @toolDimOrdinateTip.
+  ///
+  /// In en, this message translates to:
+  /// **'How far across or up points are from a corner (DIMORDINATE, DOR)'**
+  String get toolDimOrdinateTip;
+
+  /// No description provided for @toolLeader.
+  ///
+  /// In en, this message translates to:
+  /// **'Leader'**
+  String get toolLeader;
+
+  /// No description provided for @toolLeaderTip.
+  ///
+  /// In en, this message translates to:
+  /// **'A note with an arrow to what it is about (MLEADER, LE)'**
+  String get toolLeaderTip;
+
+  /// No description provided for @toolCentreMark.
+  ///
+  /// In en, this message translates to:
+  /// **'Centre mark'**
+  String get toolCentreMark;
+
+  /// No description provided for @toolCentreMarkTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark the middle of a hole, or the axis of one seen from the side (CENTERMARK, CM)'**
+  String get toolCentreMarkTip;
+
+  /// No description provided for @toolCentreLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Centre line'**
+  String get toolCentreLine;
+
+  /// No description provided for @toolCentreLineTip.
+  ///
+  /// In en, this message translates to:
+  /// **'A line halfway between two edges, or through two holes (CENTERLINE, CL)'**
+  String get toolCentreLineTip;
+
+  /// No description provided for @toolTable.
+  ///
+  /// In en, this message translates to:
+  /// **'Table'**
+  String get toolTable;
+
+  /// No description provided for @toolTableTip.
+  ///
+  /// In en, this message translates to:
+  /// **'A table: empty, of the rooms, or of the parts (TABLE, TB)'**
+  String get toolTableTip;
+
+  /// No description provided for @toolField.
+  ///
+  /// In en, this message translates to:
+  /// **'Field'**
+  String get toolField;
+
+  /// No description provided for @toolFieldTip.
+  ///
+  /// In en, this message translates to:
+  /// **'A text that each use of a block fills in, for your own title blocks (ATTDEF, ATT)'**
+  String get toolFieldTip;
+
+  /// No description provided for @promptDimEdge.
+  ///
+  /// In en, this message translates to:
+  /// **'Click an edge, a corner or a hole:'**
+  String get promptDimEdge;
+
+  /// No description provided for @promptDimEdgeSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a second one:'**
+  String get promptDimEdgeSecond;
+
+  /// No description provided for @promptDimEdgeOrPlace.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a second one, or where the dimension goes:'**
+  String get promptDimEdgeOrPlace;
+
+  /// No description provided for @promptDimHole.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a round edge:'**
+  String get promptDimHole;
+
+  /// No description provided for @promptOrdinateFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'Click the corner or hole to measure from:'**
+  String get promptOrdinateFrom;
+
+  /// No description provided for @promptOrdinatePoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a corner or hole; Enter ends'**
+  String get promptOrdinatePoint;
+
+  /// No description provided for @promptOrdinateText.
+  ///
+  /// In en, this message translates to:
+  /// **'Click where the text goes: above or below for across, beside for up'**
+  String get promptOrdinateText;
+
+  /// No description provided for @promptLeaderTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Click what the note is about:'**
+  String get promptLeaderTip;
+
+  /// No description provided for @promptLeaderNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next point:'**
+  String get promptLeaderNext;
+
+  /// No description provided for @promptLeaderText.
+  ///
+  /// In en, this message translates to:
+  /// **'Next point, or Enter to write the note'**
+  String get promptLeaderText;
+
+  /// No description provided for @promptCentreMark.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a hole, a round edge or the side of one; Enter ends'**
+  String get promptCentreMark;
+
+  /// No description provided for @promptCentreFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Click an edge or a hole:'**
+  String get promptCentreFirst;
+
+  /// No description provided for @promptCentreSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Click the other one:'**
+  String get promptCentreSecond;
+
+  /// No description provided for @promptTable.
+  ///
+  /// In en, this message translates to:
+  /// **'Click the upper left corner of an empty table'**
+  String get promptTable;
+
+  /// No description provided for @promptTableRooms.
+  ///
+  /// In en, this message translates to:
+  /// **'Click the upper left corner of a table of the rooms'**
+  String get promptTableRooms;
+
+  /// No description provided for @promptTableBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Click the upper left corner of a table of the parts'**
+  String get promptTableBodies;
+
+  /// No description provided for @promptField.
+  ///
+  /// In en, this message translates to:
+  /// **'Click where the text goes:'**
+  String get promptField;
+
+  /// No description provided for @optionTableEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Empty'**
+  String get optionTableEmpty;
+
+  /// No description provided for @optionTableRooms.
+  ///
+  /// In en, this message translates to:
+  /// **'Rooms of the plan'**
+  String get optionTableRooms;
+
+  /// No description provided for @optionTableBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Parts list'**
+  String get optionTableBodies;
+
+  /// No description provided for @dimPickEdge.
+  ///
+  /// In en, this message translates to:
+  /// **'Click an edge, a corner or a hole of the part'**
+  String get dimPickEdge;
+
+  /// No description provided for @dimPickPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a corner or a hole, not an edge'**
+  String get dimPickPoint;
+
+  /// No description provided for @dimPickHole.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a hole or another round edge'**
+  String get dimPickHole;
+
+  /// No description provided for @dimSameView.
+  ///
+  /// In en, this message translates to:
+  /// **'Click something in the same view'**
+  String get dimSameView;
+
+  /// No description provided for @dimSlanted.
+  ///
+  /// In en, this message translates to:
+  /// **'Lengths look shorter than they are in this view. Use a view from the front, side or top'**
+  String get dimSlanted;
+
+  /// No description provided for @dimNotParallel.
+  ///
+  /// In en, this message translates to:
+  /// **'These edges aren\'t parallel: use the angle tool'**
+  String get dimNotParallel;
+
+  /// No description provided for @dimLost.
+  ///
+  /// In en, this message translates to:
+  /// **'What this measured is gone. Pick it again, or delete the dimension.'**
+  String get dimLost;
+
+  /// No description provided for @dimAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick what it measures again'**
+  String get dimAgain;
+
+  /// No description provided for @dimAgainSelect.
+  ///
+  /// In en, this message translates to:
+  /// **'Select one dimension on a sheet first'**
+  String get dimAgainSelect;
+
+  /// No description provided for @centreLineKinds.
+  ///
+  /// In en, this message translates to:
+  /// **'Click two edges, or two holes'**
+  String get centreLineKinds;
+
+  /// No description provided for @leaderTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Tip'**
+  String get leaderTip;
+
+  /// No description provided for @leaderTipArrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrow'**
+  String get leaderTipArrow;
+
+  /// No description provided for @leaderTipDot.
+  ///
+  /// In en, this message translates to:
+  /// **'Dot'**
+  String get leaderTipDot;
+
+  /// No description provided for @leaderTipNone.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get leaderTipNone;
+
+  /// No description provided for @tableSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Filled in from'**
+  String get tableSource;
+
+  /// No description provided for @tableHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'First row is a heading'**
+  String get tableHeader;
+
+  /// No description provided for @tableEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit cells…'**
+  String get tableEdit;
+
+  /// No description provided for @tableCells.
+  ///
+  /// In en, this message translates to:
+  /// **'Table cells'**
+  String get tableCells;
+
+  /// No description provided for @tableWidths.
+  ///
+  /// In en, this message translates to:
+  /// **'Column widths'**
+  String get tableWidths;
+
+  /// No description provided for @tableAddRow.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a row'**
+  String get tableAddRow;
+
+  /// No description provided for @tableAddColumn.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a column'**
+  String get tableAddColumn;
+
+  /// No description provided for @tableDropRow.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this row'**
+  String get tableDropRow;
+
+  /// No description provided for @tableDropColumn.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this column'**
+  String get tableDropColumn;
+
+  /// No description provided for @tableBadWidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Column widths must be numbers above 0'**
+  String get tableBadWidth;
+
+  /// No description provided for @fieldNameTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Name of the field'**
+  String get fieldNameTitle;
+
+  /// No description provided for @fieldPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Question to ask'**
+  String get fieldPrompt;
+
+  /// No description provided for @fieldDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Text unless filled in'**
+  String get fieldDefault;
+
+  /// No description provided for @fieldHint.
+  ///
+  /// In en, this message translates to:
+  /// **'On a sheet, these fill themselves in: {names}'**
+  String fieldHint(String names);
+
+  /// No description provided for @fieldWidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Squeeze into (0: any width)'**
+  String get fieldWidth;
+
   /// No description provided for @viewUnalign.
   ///
   /// In en, this message translates to:

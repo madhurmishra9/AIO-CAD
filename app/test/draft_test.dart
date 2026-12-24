@@ -65,6 +65,9 @@ class _Host implements ToolHost {
     if (nextLength case final v?) session.edit('len', () => session.document.setPlanDimension(dimension, v));
   }
 
+  @override
+  final AiocadViewportController viewport = AiocadViewportController();
+
   int? askedLost;
   bool loseRules = true;
 
