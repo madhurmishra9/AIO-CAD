@@ -11,6 +11,7 @@ import '../model/session.dart';
 import '../model/units.dart';
 import '../part/assembly_ui.dart' show newAssembly;
 import '../plan/floors.dart';
+import '../ui/gestures.dart';
 import '../ui/dialogs.dart';
 
 String titleBlockLabel(AppLocalizations l, String title) => switch (title) {
@@ -79,7 +80,9 @@ class SheetTabs extends StatelessWidget {
     }
     Widget tab(int id, String name, {bool assembly = false}) {
       final on = shown == id;
-      return Semantics(
+      return RowMenu(
+        before: on || id == 0 ? null : () => _show(id),
+        child: Semantics(
         selected: on,
         button: true,
         child: InkWell(
@@ -99,6 +102,7 @@ class SheetTabs extends StatelessWidget {
               ],
             ),
           ),
+        ),
         ),
       );
     }

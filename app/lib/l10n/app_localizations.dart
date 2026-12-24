@@ -5586,6 +5586,312 @@ abstract class AppLocalizations {
   /// **'Select several'**
   String get selectSeveral;
 
+  /// No description provided for @forgetRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from this list'**
+  String get forgetRecent;
+
+  /// No description provided for @nameTaken.
+  ///
+  /// In en, this message translates to:
+  /// **'There is already a document called {name}'**
+  String nameTaken(String name);
+
+  /// No description provided for @deleteDocumentMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'It is deleted from this device. This can\'t be undone.'**
+  String get deleteDocumentMessage;
+
+  /// No description provided for @closeOthers.
+  ///
+  /// In en, this message translates to:
+  /// **'Close the others'**
+  String get closeOthers;
+
+  /// No description provided for @repeatTool.
+  ///
+  /// In en, this message translates to:
+  /// **'{tool} again'**
+  String repeatTool(String tool);
+
+  /// No description provided for @hideBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide {name}'**
+  String hideBody(String name);
+
+  /// No description provided for @keyCtrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Ctrl+{key}'**
+  String keyCtrl(String key);
+
+  /// No description provided for @keyCtrlShift.
+  ///
+  /// In en, this message translates to:
+  /// **'Ctrl+Shift+{key}'**
+  String keyCtrlShift(String key);
+
+  /// No description provided for @keyEnter.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter'**
+  String get keyEnter;
+
+  /// No description provided for @keyEsc.
+  ///
+  /// In en, this message translates to:
+  /// **'Esc'**
+  String get keyEsc;
+
+  /// No description provided for @keyDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get keyDelete;
+
+  /// No description provided for @keyShift.
+  ///
+  /// In en, this message translates to:
+  /// **'Shift'**
+  String get keyShift;
+
+  /// No description provided for @keysTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keys and gestures'**
+  String get keysTitle;
+
+  /// No description provided for @keysEverywhere.
+  ///
+  /// In en, this message translates to:
+  /// **'Everywhere'**
+  String get keysEverywhere;
+
+  /// No description provided for @keysDrawing.
+  ///
+  /// In en, this message translates to:
+  /// **'Draft and Plan'**
+  String get keysDrawing;
+
+  /// No description provided for @keysTyping.
+  ///
+  /// In en, this message translates to:
+  /// **'Typing points and lengths'**
+  String get keysTyping;
+
+  /// No description provided for @keysGestures.
+  ///
+  /// In en, this message translates to:
+  /// **'Touch, pen and mouse'**
+  String get keysGestures;
+
+  /// No description provided for @keysWalk.
+  ///
+  /// In en, this message translates to:
+  /// **'Walking through a plan'**
+  String get keysWalk;
+
+  /// No description provided for @keysTools.
+  ///
+  /// In en, this message translates to:
+  /// **'{group}: names to type'**
+  String keysTools(String group);
+
+  /// No description provided for @keysPrint.
+  ///
+  /// In en, this message translates to:
+  /// **'PDF to print'**
+  String get keysPrint;
+
+  /// No description provided for @keysModes.
+  ///
+  /// In en, this message translates to:
+  /// **'Part, Draft, Plan'**
+  String get keysModes;
+
+  /// No description provided for @keysDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete what is selected'**
+  String get keysDelete;
+
+  /// No description provided for @keysEsc.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel the tool, or select nothing'**
+  String get keysEsc;
+
+  /// No description provided for @keysEnter.
+  ///
+  /// In en, this message translates to:
+  /// **'Finish the tool'**
+  String get keysEnter;
+
+  /// No description provided for @keysSnap.
+  ///
+  /// In en, this message translates to:
+  /// **'Snap to objects, on or off'**
+  String get keysSnap;
+
+  /// No description provided for @keysOrtho.
+  ///
+  /// In en, this message translates to:
+  /// **'Only across and up, on or off'**
+  String get keysOrtho;
+
+  /// No description provided for @keysGrid.
+  ///
+  /// In en, this message translates to:
+  /// **'Snap to the grid, on or off'**
+  String get keysGrid;
+
+  /// No description provided for @keysPolar.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow angles, on or off'**
+  String get keysPolar;
+
+  /// No description provided for @keysShift.
+  ///
+  /// In en, this message translates to:
+  /// **'With a click: take an object out of the selection'**
+  String get keysShift;
+
+  /// No description provided for @keysAbsolute.
+  ///
+  /// In en, this message translates to:
+  /// **'The point at x 3000, y 2000'**
+  String get keysAbsolute;
+
+  /// No description provided for @keysRelative.
+  ///
+  /// In en, this message translates to:
+  /// **'500 to the right of the last point'**
+  String get keysRelative;
+
+  /// No description provided for @keysAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'4000 from the last point, at 30 degrees'**
+  String get keysAngle;
+
+  /// No description provided for @keysDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'That far towards the pointer. Sums and variables work too.'**
+  String get keysDistance;
+
+  /// No description provided for @keysWalkMove.
+  ///
+  /// In en, this message translates to:
+  /// **'Walk and step aside'**
+  String get keysWalkMove;
+
+  /// No description provided for @keysWalkTurn.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn'**
+  String get keysWalkTurn;
+
+  /// No description provided for @gestureOne.
+  ///
+  /// In en, this message translates to:
+  /// **'One finger'**
+  String get gestureOne;
+
+  /// No description provided for @gestureOneDoes.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to select. Drag to move the drawing or turn the part. With a tool: aim, and lift to place the point.'**
+  String get gestureOneDoes;
+
+  /// No description provided for @gestureTwo.
+  ///
+  /// In en, this message translates to:
+  /// **'Two fingers'**
+  String get gestureTwo;
+
+  /// No description provided for @gestureTwoDoes.
+  ///
+  /// In en, this message translates to:
+  /// **'Move the view, and pinch to zoom'**
+  String get gestureTwoDoes;
+
+  /// No description provided for @gestureThree.
+  ///
+  /// In en, this message translates to:
+  /// **'Three fingers'**
+  String get gestureThree;
+
+  /// No description provided for @gestureThreeDoes.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe left to undo, right to redo'**
+  String get gestureThreeDoes;
+
+  /// No description provided for @gestureLong.
+  ///
+  /// In en, this message translates to:
+  /// **'Long press'**
+  String get gestureLong;
+
+  /// No description provided for @gestureLongDoes.
+  ///
+  /// In en, this message translates to:
+  /// **'A menu for what is there. In a drawing, drag on to select with a box.'**
+  String get gestureLongDoes;
+
+  /// No description provided for @gesturePen.
+  ///
+  /// In en, this message translates to:
+  /// **'Pen'**
+  String get gesturePen;
+
+  /// No description provided for @gesturePenDoes.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold it just above the screen to see where the point will snap. Its button opens the menu.'**
+  String get gesturePenDoes;
+
+  /// No description provided for @gestureWheel.
+  ///
+  /// In en, this message translates to:
+  /// **'Mouse wheel'**
+  String get gestureWheel;
+
+  /// No description provided for @gestureWheelDoes.
+  ///
+  /// In en, this message translates to:
+  /// **'Zoom'**
+  String get gestureWheelDoes;
+
+  /// No description provided for @gestureMiddle.
+  ///
+  /// In en, this message translates to:
+  /// **'Middle or right button'**
+  String get gestureMiddle;
+
+  /// No description provided for @gestureMiddleDoes.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag to move the view'**
+  String get gestureMiddleDoes;
+
+  /// No description provided for @gestureRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Right click'**
+  String get gestureRight;
+
+  /// No description provided for @gestureRightDoes.
+  ///
+  /// In en, this message translates to:
+  /// **'A menu for what is there'**
+  String get gestureRightDoes;
+
   /// No description provided for @selectHere.
   ///
   /// In en, this message translates to:

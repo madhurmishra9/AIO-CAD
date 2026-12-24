@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:aio_cad/src/draft/draft_view.dart' show DraftViewport;
 import 'package:aio_cad/src/model/session.dart' show WorkMode;
 import 'package:aio_cad/src/ui/pdf_ui.dart' show PdfExportDialog, PdfExportDialogState;
 import 'package:aiocad_viewport/aiocad_viewport.dart';
@@ -227,6 +228,32 @@ void main() {
     await f.shot('unused');
     await tap('purge-remove');
     expect([for (final id in doc.list('layer')) doc.entityName(id)], ['0', 'Walls']);
+
+    // --- a long press on a wall: its menu
+    tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).clearSnackBars();
+    f.vp.fitAll();
+    await settle(10);
+    if (f.hasViewport) {
+      final wall = doc.list('wall').first;
+      s.selection = const [];
+      final view = find.byType(DraftViewport);
+      final at = tester.getTopLeft(view) + f.vp.view2d.value.worldToScreen(const Point2(2000, 2000));
+      final press = await tester.startGesture(at);
+      await tester.pump(const Duration(milliseconds: 700));
+      await press.up();
+      await settle(10);
+      expect(s.selection, [wall]);
+      await f.shot('menu');
+      await tap('here-delete');
+      expect(doc.exists(wall), isFalse);
+      s.undo();
+      await settle();
+    }
+    await tap('menu');
+    await tap('menu-keys');
+    await f.shot('keys');
+    Navigator.of(tester.element(find.byKey(const Key('keysList')))).pop();
+    await settle();
     expect(tester.takeException(), isNull);
     debugPrint('release_flow: done');
   });

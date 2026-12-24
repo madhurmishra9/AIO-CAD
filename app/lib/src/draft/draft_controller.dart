@@ -210,6 +210,9 @@ class DraftController extends ChangeNotifier {
   DraftTool? _tool;
   DraftTool? get tool => _tool;
 
+  /// The tool started last, to start it again.
+  DraftToolKind? last;
+
   /// The raw cursor (world mm) and the point a click would place there.
   Point2 cursor = const Point2(0, 0);
   Snap? snap;
@@ -312,6 +315,7 @@ class DraftController extends ChangeNotifier {
   // ------------------------------------------------------------------ tools
 
   void start(DraftToolKind kind) {
+    last = kind;
     _tool?.cancel();
     message = null;
     box = null;
@@ -614,6 +618,20 @@ class DraftController extends ChangeNotifier {
               if (!ids.contains(s)) s,
           ]
         : [...sel, ...ids];
+  }
+
+  /// Before a menu at `screen`: what is there becomes the selection, unless it is part of it already.
+  /// Where nothing is, the selection stays.
+  void selectForMenu(Offset screen) {
+    final id = _entityAt(screen);
+    if (id != 0 && !host.session.selection.contains(id)) select(host.session.withGroups([id]));
+  }
+
+  /// All that is drawn and can be selected here.
+  void selectAll() {
+    if (_tool?.picksEntity ?? false) return;
+    const most = 1e9; // mm
+    select(viewport.pickBox(const Point2(-most, -most), const Point2(most, most), crossing: false));
   }
 
   /// The grip within reach of `screen`, if grips show.

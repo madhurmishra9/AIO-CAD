@@ -129,20 +129,22 @@ IconData _shapeIcon(String kind) => switch (kind) {
   _ => Icons.view_in_ar,
 };
 
-/// Offers all that is at a point of the view, also what lies behind; the one chosen is selected.
+/// A menu for a point of the view: all that is there, also what lies behind (the one chosen is selected),
+/// hiding the body in front, and what is always there.
 Future<void> selectFromList(BuildContext context, PartController part, Offset at, Offset global, double radius) async {
   if (part.grab != null) return; // a feature takes what is tapped
   final refs = part.allAt(at, radius: radius);
-  if (refs.isEmpty) return;
   // Faces come from front to back.
   final front = refs.where((r) => r.kind == 'face').firstOrNull;
   final l = AppLocalizations.of(context);
   final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
-  final chosen = await showMenu<ShapeRef>(
+  final s = part.session, doc = s.document;
+  final body = front != null && doc.entityType(front.of) == 'body' ? front.of : null;
+  final chosen = await showMenu<Object>(
     context: context,
     position: RelativeRect.fromRect(overlay.globalToLocal(global) & Size.zero, Offset.zero & overlay.size),
     items: [
-      PopupMenuItem(enabled: false, height: 32, child: Text(l.selectHere)),
+      if (refs.isNotEmpty) PopupMenuItem(enabled: false, height: 32, child: Text(l.selectHere)),
       for (final (i, r) in refs.indexed)
         PopupMenuItem(
           key: Key('here-$i'),
@@ -165,8 +167,19 @@ Future<void> selectFromList(BuildContext context, PartController part, Offset at
             ),
           ),
         ),
+      if (refs.isNotEmpty) const PopupMenuDivider(),
+      if (body != null)
+        PopupMenuItem<VoidCallback>(
+          key: const Key('here-hide'),
+          value: () => s.edit(l.opHide(s.nameOf(body)), () => doc.setBool(body, 'visible', false)),
+          child: Text(l.hideBody(s.nameOf(body))),
+        ),
+      if (doc.canUndo) PopupMenuItem<VoidCallback>(key: const Key('here-undo'), value: s.undo, child: Text(l.undoWhat(doc.undoLabel))),
+      if (doc.canRedo) PopupMenuItem<VoidCallback>(key: const Key('here-redo'), value: s.redo, child: Text(l.redoWhat(doc.redoLabel))),
+      PopupMenuItem<VoidCallback>(key: const Key('here-fit'), value: part.viewport.fitAll, child: Text(l.fitView)),
     ],
   );
   part.peeked = null;
-  if (chosen != null) part.selectAt(chosen, add: part.several);
+  if (chosen is ShapeRef) part.selectAt(chosen, add: part.several);
+  if (chosen is VoidCallback) chosen();
 }

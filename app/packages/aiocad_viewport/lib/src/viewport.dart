@@ -790,6 +790,7 @@ class _AiocadViewportState extends State<AiocadViewport> {
             },
             onScaleUpdate: (d) {
               if (_grabbed) return widget.onDrag?.call(d.localFocalPoint);
+              if (d.pointerCount > 2) return; // three fingers undo and redo
               if (flat) {
                 if (d.pointerCount >= 2 && d.scale > 0) {
                   _controller.zoomAt(_lastScale / d.scale, d.localFocalPoint);

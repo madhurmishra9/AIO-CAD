@@ -398,8 +398,42 @@ class Workspace extends ChangeNotifier {
     _notify();
   }
 
+  Future<void> forgetRecent(String path) async {
+    await services.recent.remove(path);
+    recent = services.recent.load();
+    _notify();
+  }
+
+  bool isOpen(String path) => sessions.any((s) => s.path == path);
+
+  /// Phones, tablets: gives a document on the device, which isn't open, another name. False if there is one
+  /// with that name.
+  Future<bool> renameOnDevice(String path, String name) async {
+    final to = appStoragePath(name);
+    if (to == path) return true;
+    if (File(to).existsSync()) return false;
+    await File(path).rename(to);
+    if (recent.any((f) => f.path == path)) {
+      await services.recent.remove(path);
+      await services.recent.add(to);
+    }
+    await refreshLists();
+    return true;
+  }
+
+  /// Phones, tablets: deletes a document that isn't open from the device.
+  Future<void> deleteFromDevice(String path) async {
+    await File(path).delete();
+    await services.recent.remove(path);
+    await refreshLists();
+  }
+
   /// The path a phone or tablet saves [name] to.
-  String appStoragePath(String name) => p.join(services.documentsDir.path, withAiocadExtension(name));
+  String appStoragePath(String name) {
+    // No folders, and nothing that file systems refuse or hide.
+    final plain = name.replaceAll(RegExp(r'[/\\:*?"<>|\x00-\x1f]'), '_').trim().replaceFirst(RegExp(r'^\.+'), '');
+    return p.join(services.documentsDir.path, withAiocadExtension(plain.isEmpty ? '_' : plain));
+  }
 
   /// Crash-safe save to [path] (the session's own path if omitted).
   Future<void> save(DocumentSession s, String savingLabel, {String? path}) async {

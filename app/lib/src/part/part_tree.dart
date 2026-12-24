@@ -9,6 +9,7 @@ import '../model/session.dart';
 import '../model/workspace.dart';
 import '../ui/dialogs.dart';
 import '../ui/dxf_ui.dart';
+import '../ui/gestures.dart';
 import 'feature_editor.dart' show FeatureKind;
 import 'feature_ui.dart' show featureIcon;
 import 'part_controller.dart';
@@ -226,7 +227,9 @@ class _PartTreeState extends State<PartTree> {
         : state?.message ?? '';
     final off = suppressed || after;
     final colour = failed ? theme.colorScheme.error : (off ? theme.disabledColor : null);
-    return ListTile(
+    return RowMenu(
+      key: ValueKey(id),
+      child: ListTile(
       key: Key('step-row-$id'),
       contentPadding: const EdgeInsets.only(left: 16, right: 4),
       horizontalTitleGap: 12,
@@ -256,6 +259,7 @@ class _PartTreeState extends State<PartTree> {
           ),
           _handle(index),
         ],
+      ),
       ),
     );
   }

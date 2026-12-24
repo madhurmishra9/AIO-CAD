@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
 import 'dart:io';
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
@@ -12,6 +13,7 @@ import '../services/recovery_store.dart';
 import 'about_screen.dart';
 import 'dialogs.dart';
 import 'file_thumbnail.dart';
+import 'gestures.dart';
 
 /// New / Open, crash recovery, recent files, and (phones, tablets) the documents on the device.
 class StartScreen extends StatelessWidget {
@@ -116,22 +118,39 @@ class StartScreen extends StatelessWidget {
                 const SizedBox(height: 24),
                 Text(l.recentFiles, style: theme.textTheme.titleMedium),
                 for (final f in ws.recent)
-                  ListTile(
-                    leading: FileThumbnail(core: ws.services.core, path: f.path, icon: Icons.history),
-                    title: Text(f.name),
-                    subtitle: Text('${f.path}\n${l.openedAt(f.openedAt)}'),
-                    isThreeLine: true,
-                    onTap: engineMissing ? null : () => _open(context, f.path),
+                  RowMenu(
+                    child: ListTile(
+                      leading: FileThumbnail(core: ws.services.core, path: f.path, icon: Icons.history),
+                      title: Text(f.name),
+                      subtitle: Text('${f.path}\n${l.openedAt(f.openedAt)}'),
+                      isThreeLine: true,
+                      onTap: engineMissing ? null : () => _open(context, f.path),
+                      trailing: PopupMenuButton<void>(
+                        key: Key('recent-menu-${f.name}'),
+                        tooltip: l.stepMenu(f.name),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            key: const Key('recent-forget'),
+                            onTap: () => ws.forgetRecent(f.path),
+                            child: Text(l.forgetRecent),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
               ],
               if (ws.services.dialogs.savesInAppStorage && ws.deviceDocuments.isNotEmpty) ...[
                 const SizedBox(height: 24),
                 Text(l.onThisDevice, style: theme.textTheme.titleMedium),
                 for (final f in ws.deviceDocuments)
-                  ListTile(
-                    leading: FileThumbnail(core: ws.services.core, path: f.path, icon: Icons.description_outlined),
-                    title: Text(p.basenameWithoutExtension(f.path)),
-                    onTap: engineMissing ? null : () => _open(context, f.path),
+                  RowMenu(
+                    key: Key('document-${p.basenameWithoutExtension(f.path)}'),
+                    child: ListTile(
+                      leading: FileThumbnail(core: ws.services.core, path: f.path, icon: Icons.description_outlined),
+                      title: Text(p.basenameWithoutExtension(f.path)),
+                      onTap: engineMissing ? null : () => _open(context, f.path),
+                      trailing: _DeviceDocumentMenu(workspace: ws, path: f.path),
+                    ),
                   ),
               ],
             ],
@@ -157,6 +176,50 @@ class StartScreen extends StatelessWidget {
     } on Object catch (e) {
       if (context.mounted) showError(context, e);
     }
+  }
+}
+
+/// Export a copy of, rename or delete a document in the app's own storage.
+class _DeviceDocumentMenu extends StatelessWidget {
+  const _DeviceDocumentMenu({required this.workspace, required this.path});
+
+  final Workspace workspace;
+  final String path;
+
+  Future<void> _run(BuildContext context, String what) async {
+    final l = AppLocalizations.of(context);
+    final name = p.basenameWithoutExtension(path);
+    try {
+      switch (what) {
+        case 'export':
+          await workspace.services.dialogs.exportCopy(name, await File(path).readAsBytes());
+        case 'rename':
+          final to = await askText(context, title: l.rename, initial: name, action: l.rename);
+          if (to == null || !context.mounted) return;
+          if (!await workspace.renameOnDevice(path, to) && context.mounted) showError(context, l.nameTaken(to));
+        case 'delete':
+          final sure = await confirm(context, title: l.deleteWhat(name), message: l.deleteDocumentMessage, action: l.delete);
+          if (sure) await workspace.deleteFromDevice(path);
+      }
+    } on Object catch (e) {
+      if (context.mounted) showError(context, e is FileSystemException ? e.message : e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final name = p.basenameWithoutExtension(path), open = workspace.isOpen(path);
+    return PopupMenuButton<String>(
+      key: Key('document-menu-$name'),
+      tooltip: l.stepMenu(name),
+      onSelected: (v) => unawaited(_run(context, v)),
+      itemBuilder: (_) => [
+        PopupMenuItem(key: const Key('document-export'), value: 'export', child: Text(l.exportCopy)),
+        PopupMenuItem(key: const Key('document-rename'), value: 'rename', enabled: !open, child: Text(l.rename)),
+        PopupMenuItem(key: const Key('document-delete'), value: 'delete', enabled: !open, child: Text(l.delete)),
+      ],
+    );
   }
 }
 

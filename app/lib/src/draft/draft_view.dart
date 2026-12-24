@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,6 +25,7 @@ class DraftViewport extends StatefulWidget {
     required this.viewport,
     this.offsetCursor = false,
     this.onPointerDown,
+    this.onMenu,
   });
 
   final DraftController draft;
@@ -32,6 +33,9 @@ class DraftViewport extends StatefulWidget {
 
   /// Called on every press in the drawing (the screen hands focus back to the command line).
   final VoidCallback? onPointerDown;
+
+  /// A right click, or a long press that didn't move, in the view and on the screen.
+  final void Function(Offset at, Offset global)? onMenu;
 
   /// Touch: aim 90 logical pixels (about 15 mm) above the finger, so it doesn't hide the point.
   final bool offsetCursor;
@@ -66,12 +70,26 @@ class _DraftViewportState extends State<DraftViewport> {
 
   DraftController get d => widget.draft;
 
-  Offset _aimPoint(Offset finger) => widget.offsetCursor ? finger + _offset : finger;
+  /// A finger hides the point under it; a pen doesn't.
+  bool _pen = false;
+
+  /// Where the right button went down. A drag with it pans.
+  Offset? _rightDown;
+
+  /// The long press began a selection box: without one, it opens the menu.
+  bool _longPressed = false;
+
+  Offset _aimPoint(Offset finger) => widget.offsetCursor && !_pen ? finger + _offset : finger;
 
   bool get _shift => HardwareKeyboard.instance.isShiftPressed;
 
   void _down(PointerDownEvent e) {
     widget.onPointerDown?.call();
+    _rightDown = null;
+    if (e.buttons == kSecondaryButton) {
+      _rightDown = e.localPosition;
+      return;
+    }
     if (e.kind == PointerDeviceKind.mouse) {
       d.aperture = 12;
       if (e.buttons != kPrimaryButton) return;
@@ -86,7 +104,8 @@ class _DraftViewportState extends State<DraftViewport> {
       setState(() {});
       return;
     }
-    d.aperture = 20;
+    _pen = e.kind == PointerDeviceKind.stylus || e.kind == PointerDeviceKind.invertedStylus;
+    d.aperture = _pen ? 12 : 20;
     _touches[e.pointer] = e.localPosition;
     if (_touches.length > 1) {
       // Two fingers: pan and zoom; whatever one finger began is dropped.
@@ -102,12 +121,16 @@ class _DraftViewportState extends State<DraftViewport> {
     } else {
       _touch = e.pointer;
       _touchDownAt = e.localPosition;
-      _touchMoved = false;
+      _touchMoved = _longPressed = false;
       _touchDragging = d.gripAt(e.localPosition) != null && d.beginDrag(e.localPosition);
       if (!_touchDragging) {
         _longPress = Timer(const Duration(milliseconds: 450), () {
           if (_touch != null && !_touchMoved && mounted) {
-            setState(() => _touchDragging = d.beginDrag(_touchDownAt!, forceBox: true));
+            Feedback.forLongPress(context);
+            setState(() {
+              _longPressed = true;
+              _touchDragging = d.beginDrag(_touchDownAt!, forceBox: true);
+            });
           }
         });
       }
@@ -116,6 +139,10 @@ class _DraftViewportState extends State<DraftViewport> {
   }
 
   void _move(PointerMoveEvent e) {
+    if (_rightDown case final from?) {
+      if ((e.localPosition - from).distance > 6) _rightDown = null;
+      return;
+    }
     if (e.kind == PointerDeviceKind.mouse) {
       if (_mouseDragging) {
         d.dragTo(e.localPosition);
@@ -135,6 +162,11 @@ class _DraftViewportState extends State<DraftViewport> {
   }
 
   void _up(PointerUpEvent e) {
+    if (_rightDown != null) {
+      _rightDown = null;
+      widget.onMenu?.call(e.localPosition, e.position);
+      return;
+    }
     if (e.kind == PointerDeviceKind.mouse) {
       if (_dragFrom case final from?) {
         _dragFrom = null;
@@ -154,7 +186,10 @@ class _DraftViewportState extends State<DraftViewport> {
       d.click(_aimPoint(e.localPosition));
     } else if (_touch == e.pointer) {
       final moved = _touchMoved;
-      if (_touchDragging) {
+      if (_longPressed && !moved) {
+        if (_touchDragging) d.escapeDrag();
+        widget.onMenu?.call(e.localPosition, e.position);
+      } else if (_touchDragging) {
         if (!d.endDrag(e.localPosition)) d.click(e.localPosition);
       } else if (!moved) {
         d.click(e.localPosition);
@@ -173,6 +208,7 @@ class _DraftViewportState extends State<DraftViewport> {
   }
 
   void _cancel(PointerCancelEvent e) {
+    _rightDown = null;
     _touches.remove(e.pointer);
     if (_aiming == e.pointer) _aiming = null;
     if (_touch == e.pointer) _endTouch(cancel: true);
@@ -201,7 +237,11 @@ class _DraftViewportState extends State<DraftViewport> {
           cursor: d.placesPoints || d.hotGrip != null ? SystemMouseCursors.precise : MouseCursor.defer,
           onEnter: (_) => setState(() => _mouseInside = true),
           onExit: (_) => setState(() => _mouseInside = false),
-          onHover: (e) => d.hover(e.localPosition),
+          // A pen near the screen, too: its snap shows before it touches.
+          onHover: (e) {
+            d.aperture = 12;
+            d.hover(e.localPosition);
+          },
           child: Listener(
             onPointerDown: _down,
             onPointerMove: _move,

@@ -31,14 +31,17 @@ SketchCurve arc(const std::string& name, double x, double y, double r, double fr
 }
 // Upright, facing along -X: its x is world y, its y is world z.
 const Frame kUpright{gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0), gp_Dir(0, 1, 0))};
-const Solid kPlate = raise(rect(0, 0, 100, 60), 0, 10, 1);
+const Solid& thePlate() {  // on first use: where OCCT is linked statically, its globals may come after ours
+  static const Solid s = raise(rect(0, 0, 100, 60), 0, 10, 1);
+  return s;
+}
 }  // namespace
 
 TEST(Holes, PlainBoredAndSunk) {
   const std::vector<HoleAt> at{{"5", {20, 20}}, {"6", {80, 20}}};
   HoleForm h;
   h.diameter = 6;
-  const auto drill = [&] { return combineAll(kPlate, holes(at, level(10), h, &kPlate, 9), Result::Cut, 9); };
+  const auto drill = [&] { return combineAll(thePlate(), holes(at, level(10), h, &thePlate(), 9), Result::Cut, 9); };
   const double plate = 60000, pipe = 9 * kPi;
   EXPECT_NEAR(vol(drill()), plate - 2 * pipe * 10, 1e-6);
   EXPECT_EQ(names(drill()), (std::vector<std::string>{"1/1", "1/2", "1/3", "1/4", "1/end", "1/start", "9/5", "9/6"}));
@@ -55,7 +58,7 @@ TEST(Holes, PlainBoredAndSunk) {
   EXPECT_EQ(drill().unnamed(), 0u);
   h.through = true, h.reverse = true;
   EXPECT_EQ(failure(drill), "the body is on the other side of the sketch");
-  EXPECT_EQ(failure([&] { holes({}, level(10), h, &kPlate, 9); }), "the sketch has no points or circles to drill at");
+  EXPECT_EQ(failure([&] { holes({}, level(10), h, &thePlate(), 9); }), "the sketch has no points or circles to drill at");
 }
 
 TEST(Copies, MovedTurnedAndMirrored) {
@@ -66,7 +69,7 @@ TEST(Copies, MovedTurnedAndMirrored) {
     t.SetTranslation(gp_Vec(20 * i, 0, 0));
     row.push_back({t, "*" + std::to_string(i + 1)});
   }
-  const Solid all = combineAll(combine(kPlate, peg, Result::Add, 2), copies(peg, row, 20), Result::Add, 20);
+  const Solid all = combineAll(combine(thePlate(), peg, Result::Add, 2), copies(peg, row, 20), Result::Add, 20);
   EXPECT_NEAR(vol(all), 60000 + 5 * 9 * kPi * 5, 1e-6);
   EXPECT_EQ(all.unnamed(), 0u);
   EXPECT_EQ(all.name(through(all, TopAbs_FACE, {{53, 10, 12}}).at(0)), "20<2/5*3>");
@@ -78,18 +81,18 @@ TEST(Copies, MovedTurnedAndMirrored) {
     t.SetTranslation(gp_Vec(4 * i, 0, i == 11 ? 500 : -5));
     dense.push_back({t, "*" + std::to_string(i)});
   }
-  const Solid slot = combineAll(kPlate, copies(peg, dense, 20), Result::Cut, 20);
+  const Solid slot = combineAll(thePlate(), copies(peg, dense, 20), Result::Cut, 20);
   const double lens = 2 * 9 * std::acos(2.0 / 3) - 4 * std::sqrt(5.0);  // where two of them overlap
   EXPECT_NEAR(vol(slot), 60000 - 5 * (10 * 9 * kPi - 9 * lens), 1e-5);
   gp_Trsf mirror;
   mirror.SetMirror(gp_Ax2(gp_Pnt(50, 0, 0), gp_Dir(1, 0, 0)));
   const Solid wedge = raise({line("1", 5, 5, 25, 5), line("2", 25, 5, 5, 15), line("3", 5, 15, 5, 5)}, 10, 5, 3);
-  const Solid twin = combineAll(kPlate, copies(wedge, {{mirror, ""}}, 21), Result::Add, 21);
+  const Solid twin = combineAll(thePlate(), copies(wedge, {{mirror, ""}}, 21), Result::Add, 21);
   EXPECT_NEAR(vol(twin), 60000 + 500, 1e-6);
   EXPECT_EQ(twin.name(through(twin, TopAbs_FACE, {{95, 10, 12}}).at(0)), "21<3/3>");
   gp_Trsf away;
   away.SetTranslation(gp_Vec(0, 0, 900));
-  EXPECT_NE(failure([&] { combineAll(kPlate, copies(peg, {{away, ""}}, 20), Result::Cut, 20); }), "");
+  EXPECT_NE(failure([&] { combineAll(thePlate(), copies(peg, {{away, ""}}, 20), Result::Cut, 20); }), "");
 }
 
 TEST(Sweep, AlongLinesAndArcs) {

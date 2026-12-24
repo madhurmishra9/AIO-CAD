@@ -11,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
 import '../model/units.dart';
 import '../model/workspace.dart';
+import '../ui/gestures.dart';
 import '../ui/dialogs.dart';
 import '../ui/draft_panels.dart' show NumberPropField;
 import '../ui/panels.dart' show ValueField;
@@ -421,7 +422,8 @@ class AssemblyTree extends StatelessWidget {
     final on = doc.getBool(id, 'visible'), fixed = doc.getBool(id, 'fixed'), name = s.nameOf(id);
     final body = doc.getRef(id, 'body').id;
     final missing = !part.busy && !doc.partBusy && !part.state.bodies.contains(body);
-    return ListTile(
+    return RowMenu(
+      child: ListTile(
       key: Key('instance-$id'),
       contentPadding: const EdgeInsets.only(left: 16, right: 4),
       selected: s.selection.contains(id),
@@ -456,6 +458,7 @@ class AssemblyTree extends StatelessWidget {
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -468,7 +471,8 @@ class AssemblyTree extends StatelessWidget {
         : off
         ? Theme.of(context).disabledColor
         : null;
-    return ListTile(
+    return RowMenu(
+      child: ListTile(
       key: Key('mate-row-$id'),
       contentPadding: const EdgeInsets.only(left: 16, right: 4),
       selected: s.selected == id || part.assembly.mate == id,
@@ -489,6 +493,7 @@ class AssemblyTree extends StatelessWidget {
           _item(_Action.suppress, off ? l.unsuppress : l.suppress),
           _item(_Action.delete, l.delete),
         ],
+      ),
       ),
     );
   }

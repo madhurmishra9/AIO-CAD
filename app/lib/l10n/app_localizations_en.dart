@@ -3126,6 +3126,173 @@ class AppLocalizationsEn extends AppLocalizations {
   String get selectSeveral => 'Select several';
 
   @override
+  String get forgetRecent => 'Remove from this list';
+
+  @override
+  String nameTaken(String name) {
+    return 'There is already a document called $name';
+  }
+
+  @override
+  String get deleteDocumentMessage => 'It is deleted from this device. This can\'t be undone.';
+
+  @override
+  String get closeOthers => 'Close the others';
+
+  @override
+  String repeatTool(String tool) {
+    return '$tool again';
+  }
+
+  @override
+  String hideBody(String name) {
+    return 'Hide $name';
+  }
+
+  @override
+  String keyCtrl(String key) {
+    return 'Ctrl+$key';
+  }
+
+  @override
+  String keyCtrlShift(String key) {
+    return 'Ctrl+Shift+$key';
+  }
+
+  @override
+  String get keyEnter => 'Enter';
+
+  @override
+  String get keyEsc => 'Esc';
+
+  @override
+  String get keyDelete => 'Delete';
+
+  @override
+  String get keyShift => 'Shift';
+
+  @override
+  String get keysTitle => 'Keys and gestures';
+
+  @override
+  String get keysEverywhere => 'Everywhere';
+
+  @override
+  String get keysDrawing => 'Draft and Plan';
+
+  @override
+  String get keysTyping => 'Typing points and lengths';
+
+  @override
+  String get keysGestures => 'Touch, pen and mouse';
+
+  @override
+  String get keysWalk => 'Walking through a plan';
+
+  @override
+  String keysTools(String group) {
+    return '$group: names to type';
+  }
+
+  @override
+  String get keysPrint => 'PDF to print';
+
+  @override
+  String get keysModes => 'Part, Draft, Plan';
+
+  @override
+  String get keysDelete => 'Delete what is selected';
+
+  @override
+  String get keysEsc => 'Cancel the tool, or select nothing';
+
+  @override
+  String get keysEnter => 'Finish the tool';
+
+  @override
+  String get keysSnap => 'Snap to objects, on or off';
+
+  @override
+  String get keysOrtho => 'Only across and up, on or off';
+
+  @override
+  String get keysGrid => 'Snap to the grid, on or off';
+
+  @override
+  String get keysPolar => 'Follow angles, on or off';
+
+  @override
+  String get keysShift => 'With a click: take an object out of the selection';
+
+  @override
+  String get keysAbsolute => 'The point at x 3000, y 2000';
+
+  @override
+  String get keysRelative => '500 to the right of the last point';
+
+  @override
+  String get keysAngle => '4000 from the last point, at 30 degrees';
+
+  @override
+  String get keysDistance => 'That far towards the pointer. Sums and variables work too.';
+
+  @override
+  String get keysWalkMove => 'Walk and step aside';
+
+  @override
+  String get keysWalkTurn => 'Turn';
+
+  @override
+  String get gestureOne => 'One finger';
+
+  @override
+  String get gestureOneDoes =>
+      'Tap to select. Drag to move the drawing or turn the part. With a tool: aim, and lift to place the point.';
+
+  @override
+  String get gestureTwo => 'Two fingers';
+
+  @override
+  String get gestureTwoDoes => 'Move the view, and pinch to zoom';
+
+  @override
+  String get gestureThree => 'Three fingers';
+
+  @override
+  String get gestureThreeDoes => 'Swipe left to undo, right to redo';
+
+  @override
+  String get gestureLong => 'Long press';
+
+  @override
+  String get gestureLongDoes => 'A menu for what is there. In a drawing, drag on to select with a box.';
+
+  @override
+  String get gesturePen => 'Pen';
+
+  @override
+  String get gesturePenDoes =>
+      'Hold it just above the screen to see where the point will snap. Its button opens the menu.';
+
+  @override
+  String get gestureWheel => 'Mouse wheel';
+
+  @override
+  String get gestureWheelDoes => 'Zoom';
+
+  @override
+  String get gestureMiddle => 'Middle or right button';
+
+  @override
+  String get gestureMiddleDoes => 'Drag to move the view';
+
+  @override
+  String get gestureRight => 'Right click';
+
+  @override
+  String get gestureRightDoes => 'A menu for what is there';
+
+  @override
   String get selectHere => 'Select here';
 
   @override
