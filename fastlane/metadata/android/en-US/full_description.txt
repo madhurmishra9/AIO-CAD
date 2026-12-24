@@ -1,0 +1,29 @@
+AIO-CAD is a CAD app with three modes that share one document: solid parts, flat drawings, and floor plans. It works without a network and without an account. There are no ads, nothing to buy, and nothing is collected.
+
+PARTS
+• Sketches with constraints and sizes that hold
+• Extrude, revolve, sweep, loft, holes to standard sizes, patterns, mirror, rounding, chamfer, shell
+• A history you can go back into and change
+• Assemblies, materials and mass, a view cut open
+
+DRAWINGS
+• Lines, arcs, splines, ellipses, polygons, text, hatches, blocks and layers
+• Snaps, typed coordinates, short names for the tools, and values like 3*12+5
+• Millimetres to feet and inches
+• Dimensions that drive the drawing
+
+FLOOR PLANS
+• Walls, doors, windows, rooms with their areas, furniture
+• Several floors, with stairs, slabs, beams and roofs
+• A 3D view you can walk through
+
+SHEETS
+• Views and sections with dimensions, hole notes, parts lists and title blocks, which follow the model
+• PDF true to scale
+
+FILES
+• Opens DXF, DWG, STEP, IGES, STL and OBJ
+• Writes DXF, STEP, IGES, STL, OBJ, glTF, PDF, SVG and PNG; DWG as an experiment
+• Your documents stay on your device
+
+AIO-CAD is free software under the GNU General Public License, version 3 or later. The guide is in the app.

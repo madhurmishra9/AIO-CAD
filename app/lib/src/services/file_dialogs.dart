@@ -43,8 +43,7 @@ abstract class FileDialogs {
   /// written into the same folder; only where [exportsBeside].
   Future<bool> exportFile(String fileName, Uint8List bytes, {Map<String, Uint8List> beside = const {}});
 
-  /// Whether the app may write more than the file the user chose: not on phones, nor in macOS's
-  /// sandbox.
+  /// Whether the app may write more than the file the user chose: not on phones and tablets.
   bool get exportsBeside;
 }
 
@@ -104,7 +103,7 @@ class PlatformFileDialogs implements FileDialogs {
   }
 
   @override
-  bool get exportsBeside => Platform.isLinux || Platform.isWindows;
+  bool get exportsBeside => !_mobile;
 
   @override
   Future<PickedDocument?> pickPicture() async {

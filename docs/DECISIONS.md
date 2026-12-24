@@ -585,3 +585,25 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
     - `upgrade(8 → 9)` adds the new properties with their defaults.
   - **Saving:** crash-safe. Write `<file>.tmp`, flush it (`F_FULLFSYNC` on Apple), rename it over the file, then flush the directory. On Windows: `FlushFileBuffers` + `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`. Destinations that aren't paths (SAF, iOS document URIs) use `ac_document_serialize` and then confirm with a save token.
   - **Crash recovery:** a 30 s autosave snapshot to app-private storage (M1 step 7). The append-only command journal is deferred to M5 (G17).
+
+---
+
+## ADR-027 — Packages
+
+**Status:** Accepted (M8, 2026-12-24, under the owner's approval of M8)
+
+**Context.** The brief asks for installable packages on all platforms. They must carry the source offer the GPL asks for, work without the developer's computer, and not cost anything. Only the owner has store accounts and signing keys.
+
+**Decision.**
+- **One workflow, `release.yml`, makes all packages from a tag** and puts them into a *draft* release, which a person publishes. It checks the tag against `pubspec.yaml` and takes the notes from `CHANGELOG.md`. A change under `packaging/` runs it without releasing anything.
+- **Without its key a package is made, but never released.** It goes into an artifact called `test-…`. An APK with a test signature would stand in the way of every later update.
+- **The source archive has the libraries' source, too:** OCCT, libdxfrw, PlaneGCS, Eigen, HarfBuzz and SheenBidi at the versions used. It meets the GPL and LGPL even if those projects move.
+- **Linux:** an archive, an AppImage, and a Flatpak. The Flatpak may read and write the home folder, because linked drawings and pictures lie beside a document. The app finds all its own libraries through `DT_RPATH`, and packaging refuses a bundle that would take one of them from the system.
+- **Windows:** an Inno Setup installer that needs no administrator, with the Visual C++ runtime beside the app; and an unsigned MSIX for the Microsoft Store, which signs it.
+- **macOS:** a disk image, without Apple's sandbox. Inside it, linked drawings, files of earlier sessions and pictures beside a DXF can't be reached without asking for each one again. Only the Mac App Store needs it, and the app isn't meant for there.
+- **iOS:** an IPA for App Store Connect, made only if the owner decides so (ADR-004, Q13).
+- **Store builds have no check for new versions:** the store does that.
+
+**Consequences.**
+- An unsigned Windows installer brings up SmartScreen's warning, and a disk image without a Developer ID has to be allowed in System Settings. `docs/RELEASING.md` says what signing costs.
+- Without the sandbox, macOS doesn't confine what a malicious file could do through a fault in a reader, as Windows and Linux don't. The readers are fuzzed (G30).

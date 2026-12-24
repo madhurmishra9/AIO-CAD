@@ -305,4 +305,8 @@ jobs:
         run: |
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
           awk -v v="## $VERSION" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
-          gh release create "v$VERSION" --verify-tag --draft --title "AIO-CAD $VERSION" --notes-file notes.md dist/*
+          # It may be there already, from an earlier try that lacked a package.
+          gh release view "v$VERSION" --json isDraft --jq .isDraft > state 2> /dev/null ||
+            gh release create "v$VERSION" --verify-tag --draft --title "AIO-CAD $VERSION" --notes-file notes.md
+          if grep -q false state; then echo "::error::v$VERSION is published already"; exit 1; fi
+          gh release upload "v$VERSION" --clobber dist/*

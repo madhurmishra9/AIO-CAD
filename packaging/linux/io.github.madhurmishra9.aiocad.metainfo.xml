@@ -25,6 +25,20 @@
   </categories>
   <launchable type="desktop-id">io.github.madhurmishra9.aiocad.desktop</launchable>
   <icon type="stock">io.github.madhurmishra9.aiocad</icon>
+  <screenshots>
+    <screenshot type="default">
+      <caption>A floor plan, and the same plan in 3D</caption>
+      <image>https://raw.githubusercontent.com/madhurmishra9/aio-cad/main/docs/images/plan.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A part</caption>
+      <image>https://raw.githubusercontent.com/madhurmishra9/aio-cad/main/docs/images/part.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Views of the part on a sheet</caption>
+      <image>https://raw.githubusercontent.com/madhurmishra9/aio-cad/main/docs/images/sheet.png</image>
+    </screenshot>
+  </screenshots>
   <url type="homepage">https://github.com/madhurmishra9/aio-cad</url>
   <url type="bugtracker">https://github.com/madhurmishra9/aio-cad/issues</url>
   <url type="help">https://github.com/madhurmishra9/aio-cad/blob/main/docs/guide/README.md</url>
