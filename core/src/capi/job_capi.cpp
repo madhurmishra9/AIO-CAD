@@ -2,6 +2,7 @@
 // C ABI: background jobs (bindings/aiocad_core.h, "jobs"; ADR-009).
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <memory>
 #include <numbers>
 #include <sstream>
@@ -17,10 +18,12 @@
 #include "document/infer.h"
 #include "document/shapes.h"
 #include "geom/exchange.h"
+#include "geom/scene_file.h"
 #include "io/aiocad_file.h"
 #include "io/atomic_file.h"
 #include "io/dxf.h"
 #include "io/pdf.h"
+#include "io/png.h"
 #include "io/thumbnail.h"
 #include "jobs/job.h"
 #include "part/engine.h"
@@ -29,6 +32,7 @@
 #include "part/insert.h"
 #include "part/measure.h"
 #include "part/sample.h"
+#include "plan/scene.h"
 
 using aiocad::Progress;
 using aiocad::capi::copyOut;
@@ -357,13 +361,24 @@ int32_t ac_job_pdf_preview(ac_document* d, const char* options, int32_t width, a
       cb, user, out);
 }
 
+int32_t ac_job_encode_png(ac_bytes* rgba, uint32_t width, uint32_t height, ac_job_callback cb, void* user, ac_job** out) {
+  if (!rgba || !width || !height || rgba->data.size() != size_t(width) * height * 4) return fail(AC_ERR_INVALID_ARGUMENT, "bad picture");
+  const auto pixels = std::make_shared<std::vector<uint8_t>>(std::move(rgba->data));
+  return startJob(
+      [pixels, width, height](ac_job_state& s, Progress&) {
+        s.bytes = std::make_unique<ac_bytes>();
+        s.bytes->data = io::encodePng(pixels->data(), int(width), int(height), 4);
+      },
+      cb, user, out);
+}
+
 int32_t ac_job_export_part(ac_document* d, const char* path, const char* options, ac_job_callback cb, void* user,
                            ac_job** out) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
   if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
   using nlohmann::json;
   struct {
-    bool step = false;
+    std::string format = "stl";
     double deviation = 0.05, angle = 0.26;
     std::string title;
     std::vector<doc::EntityId> bodies;
@@ -374,7 +389,7 @@ int32_t ac_job_export_part(ac_document* d, const char* path, const char* options
     const json j = json::parse(options ? options : "", nullptr, false);
     if (!j.is_object()) bad("options must be a JSON object");
     for (const auto& [key, v] : j.items()) {
-      if (key == "format" && (v == "stl" || v == "step")) o.step = v == "step";
+      if (key == "format" && (v == "stl" || v == "step" || v == "iges" || v == "obj" || v == "gltf")) o.format = v.get<std::string>();
       else if (key == "deviation" && v.is_number()) o.deviation = v.get<double>();
       else if (key == "angle" && v.is_number()) o.angle = v.get<double>() * std::numbers::pi / 180;
       else if (key == "assembly" && v.is_number_unsigned()) o.assembly = v.get<doc::EntityId>();
@@ -404,11 +419,27 @@ int32_t ac_job_export_part(ac_document* d, const char* path, const char* options
                                                      : aiocad::part::exportBodies(all, *state, o.bodies));
           });
         }
-        if (bodies.empty()) throw aiocad::Error(aiocad::ErrorKind::State, "there is no solid to export that shows");
+        const bool scene = o.format == "obj" || o.format == "gltf";
+        if (bodies.empty() && !scene) throw aiocad::Error(aiocad::ErrorKind::State, "there is no solid to export that shows");
         json report{{"bodies", bodies.size()}};
         std::vector<uint8_t> bytes;
-        if (o.step) {
-          const std::string text = aiocad::part::toStep(bodies, o.title, &progress);
+        if (scene) {
+          aiocad::geom::SceneFile all;
+          all.title = o.title;
+          aiocad::part::addTo(all, bodies, o.deviation, o.angle, &progress);
+          if (!o.assembly && o.bodies.empty()) aiocad::plan::addTo(all, docRef->snapshot());
+          if (o.format == "gltf") {
+            bytes = aiocad::geom::toGlb(all, &progress);
+          } else {
+            std::string name;  // of the files: no blanks, which OBJ readers stumble over
+            for (const char c : o.title) name += static_cast<unsigned char>(c) <= 0x20 || std::strchr("/\\:*?\"<>|", c) ? '_' : c;
+            if (name.empty() || name[0] == '.') name = "model" + name;
+            const auto files = aiocad::geom::toObj(all, name + ".mtl", &progress);
+            bytes = io::zipOf({{name + ".obj", files.obj}, {name + ".mtl", files.mtl}});
+          }
+          report["bodies"] = all.objects.size(), report["triangles"] = all.triangles();
+        } else if (o.format != "stl") {
+          const std::string text = o.format == "step" ? aiocad::part::toStep(bodies, o.title, &progress) : aiocad::part::toIges(bodies, &progress);
           bytes.assign(text.begin(), text.end());
         } else {
           auto stl = aiocad::part::toStl(bodies, o.deviation, o.angle, &progress);
@@ -418,7 +449,7 @@ int32_t ac_job_export_part(ac_document* d, const char* path, const char* options
         progress.check();
         report["bytes"] = bytes.size();
         json failed = json::array();
-        for (const auto& step : state->steps) {
+        for (const auto& step : state ? state->steps : std::vector<aiocad::part::StepState>{}) {
           if (step.status == aiocad::part::StepState::Failed) failed.push_back(step.id);
         }
         report["failed"] = failed;

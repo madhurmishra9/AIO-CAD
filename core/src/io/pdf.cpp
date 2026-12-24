@@ -18,6 +18,7 @@
 #include "draw2d/linetypes.h"
 #include "error.h"
 #include "io/atomic_file.h"
+#include "io/png.h"
 #include "plan/drawing.h"
 #include "plan/plan.h"
 #include "plan/to_drawing.h"
@@ -34,6 +35,10 @@ using Path = std::vector<Vec2>;
 constexpr double kMinWidth = 0.13;      // mm: no hairlines (readers disagree on them)
 constexpr double kMinDashRepeat = 3.0;  // mm on paper: finer patterns are scaled up to this
 constexpr double kStripHeight = 20, kTableWidth = 80, kAreaPad = 4;
+constexpr double kOverlap = 10;       // mm: what neighbouring pages of one drawing both show
+constexpr int kMostPages = 100;
+constexpr double kMostPaper = 5000;   // mm: the longest page a PDF reader must show
+constexpr const char* kPaperOfDrawing = "drawing";
 
 // ---- the page: paths in paper mm (y up)
 struct PagePath {
@@ -169,6 +174,9 @@ Box2 extentsOf(const std::vector<draw2d::Item>& items) {
   return b;
 }
 
+// Several pages have no room for the schedule.
+bool hasTable(const PdfOptions& o, const Drawing& dr) { return o.schedule && !o.tiles && !dr.schedule.rows.empty(); }
+
 // The document's entities to plot (a plan as its drawing), and what the sheet needs to know.
 std::vector<doc::Entity> plotted(const doc::Document& d, doc::EntityId floor, Drawing& dr) {
   if (floor) {
@@ -195,9 +203,29 @@ std::vector<doc::Entity> plotted(const doc::Document& d, doc::EntityId floor, Dr
   return all;
 }
 
+// Paper as large as the drawing at its scale, without a frame or title.
+PdfLayout cutToDrawing(const PdfOptions& o, const Box2& extents) {
+  const Box2 m = o.window && !o.window->empty() ? *o.window : extents;
+  if (!(o.scale >= 1 && o.scale <= 100000)) throw Error(ErrorKind::InvalidArgument, "paper as large as the drawing needs a scale");
+  if (!(o.margin >= 0 && o.margin <= 200)) throw Error(ErrorKind::InvalidArgument, "the margin is too wide");
+  PdfLayout l;
+  l.scale = o.scale;
+  l.empty = m.empty();
+  const Vec2 size = m.empty() ? Vec2{100, 100} : Vec2{std::max((m.max.x - m.min.x) / o.scale, 1.0), std::max((m.max.y - m.min.y) / o.scale, 1.0)};
+  if (std::max(size.x, size.y) > kMostPaper) throw Error(ErrorKind::InvalidArgument, "the paper would be more than 5 m long: choose a smaller scale");
+  const Vec2 pad{o.margin, o.margin};
+  l.area = {pad, pad + size};
+  l.width = size.x + 2 * pad.x, l.height = size.y + 2 * pad.y;
+  if (!m.empty()) l.model = {(m.min + m.max) / 2 - size * (o.scale / 2), (m.min + m.max) / 2 + size * (o.scale / 2)};
+  // Lines at its edge are as wide as elsewhere, unless it is a window of something larger.
+  l.clip = o.clip && o.window ? l.area : Box2{{0, 0}, {l.width, l.height}};
+  return l;
+}
+
 PdfLayout layoutFor(const PdfOptions& o, const Box2& extents, bool table) {
   PdfLayout l;
   double w = 0, h = 0;
+  if (o.paper == kPaperOfDrawing) return cutToDrawing(o, extents);
   if (!paperSize(o.paper, &w, &h)) throw Error(ErrorKind::InvalidArgument, "unknown paper size '" + o.paper + "'");
   if (o.landscape) std::swap(w, h);
   l.width = w;
@@ -238,10 +266,23 @@ PdfLayout layoutFor(const PdfOptions& o, const Box2& extents, bool table) {
   }
   l.model = {lo, lo + size};
   l.clip = l.area;
+  if (o.tiles && o.scale > 0) {
+    // Pages side by side, each showing a little of its neighbours, all together around the drawing.
+    const Vec2 step = size - Vec2{kOverlap, kOverlap} * l.scale, whole = m.max - m.min;
+    const auto count = [](double need, double page, double each) { return need <= page * (1 + 1e-9) ? 1.0 : 1 + std::ceil((need - page) / each - 1e-9); };
+    const double cols = count(whole.x, size.x, step.x), rows = count(whole.y, size.y, step.y);
+    if (cols * rows > kMostPages) throw Error(ErrorKind::InvalidArgument, "that would be more than 100 pages: choose larger paper or a smaller scale");
+    l.cols = int(cols), l.rows = int(rows);
+    l.page = std::clamp(o.page, 0, l.cols * l.rows - 1);
+    const Vec2 all = size + Vec2{step.x * (cols - 1), step.y * (rows - 1)};
+    lo = (o.centre ? (m.min + m.max) / 2 - all / 2 : m.min) + Vec2{step.x * (l.page % l.cols), step.y * (l.rows - 1 - l.page / l.cols)};
+    l.model = {lo, lo + size};
+  }
   if (o.clip && o.window) {
     const Vec2 a = l.area.min + (m.min - lo) / l.scale, b = l.area.min + (m.max - lo) / l.scale;
     l.clip = {{std::max(a.x, l.area.min.x), std::max(a.y, l.area.min.y)},
               {std::min(b.x, l.area.max.x), std::min(b.y, l.area.max.y)}};
+    if (l.clip.empty()) l.clip = {l.area.min, l.area.min};
   }
   return l;
 }
@@ -363,6 +404,7 @@ void addSheet(Page& pg, const Drawing& dr, const PdfOptions& o) {
   const PdfLayout& l = pg.layout;
   PagePath frame;
   frame.width = 0.5;
+  if (l.frame.empty()) return;  // cut to the drawing
   auto box = [](const Box2& b) { return Path{b.min, {b.max.x, b.min.y}, b.max, {b.min.x, b.max.y}, b.min}; };
   frame.pieces.push_back(box(l.frame));
   frame.pieces.push_back({{l.strip.min.x, l.strip.max.y}, {l.strip.max.x, l.strip.max.y}});
@@ -431,7 +473,22 @@ void addSheet(Page& pg, const Drawing& dr, const PdfOptions& o) {
     }
     addText(label, {a.x + w, a.y - 1}, 1.8, "center", "top");
   }
-  const std::string title = o.title.empty() ? std::string("Untitled") : o.title;
+  std::string title = o.title.empty() ? std::string("Untitled") : o.title;
+  if (l.cols * l.rows > 1) {
+    // Which page it is, and where its neighbours begin.
+    title += "  -  " + std::to_string(l.page + 1) + " / " + std::to_string(l.cols * l.rows);
+    PagePath edge;
+    edge.width = 0.13;
+    edge.rgb = 0x808080;
+    edge.dash = {1, 2};
+    const int c = l.page % l.cols, r = l.page / l.cols;
+    const double x0 = l.area.min.x + kOverlap, x1 = l.area.max.x - kOverlap, y2 = l.area.min.y + kOverlap, y3 = l.area.max.y - kOverlap;
+    if (c > 0) edge.pieces.push_back({{x0, l.area.min.y}, {x0, l.area.max.y}});
+    if (c + 1 < l.cols) edge.pieces.push_back({{x1, l.area.min.y}, {x1, l.area.max.y}});
+    if (r + 1 < l.rows) edge.pieces.push_back({{l.area.min.x, y2}, {l.area.max.x, y2}});
+    if (r > 0) edge.pieces.push_back({{l.area.min.x, y3}, {l.area.max.x, y3}});
+    pg.paths.push_back(std::move(edge));
+  }
   addText(title, {l.strip.min.x + 4, ym}, 5, "left", "middle");
 
   // The room schedule: name, carpet and built-up areas, and the totals.
@@ -468,22 +525,35 @@ void addSheet(Page& pg, const Drawing& dr, const PdfOptions& o) {
   pg.paths.push_back(std::move(lines));
 }
 
-Page buildPage(const doc::Document& d, const PdfOptions& o) {
+// The page asked for (o.page), or all pages of the drawing.
+std::vector<Page> buildPages(const doc::Document& d, PdfOptions o, bool all_) {
   Drawing dr;
   const std::vector<doc::Entity> all = plotted(d, o.floor, dr);
   // A coarse pass for the extents and the scale, then the tolerance for 0.01 mm on paper.
   std::vector<draw2d::Item> coarse = drawItems(all, 1.0, dr.ltscale);
   const Box2 ext = extentsOf(coarse);
-  const bool table = o.schedule && !dr.schedule.rows.empty();
-  Page pg;
-  pg.layout = layoutFor(o, ext, table);
-  if (!pg.layout.empty) {
-    const double tol = std::max(0.01 * pg.layout.scale, 1e-4);
+  const bool table = hasTable(o, dr);
+  std::vector<Page> out;
+  PdfLayout l = layoutFor(o, ext, table);
+  if (!l.empty) {
+    const double tol = std::max(0.01 * l.scale, 1e-4);
     dr.items = tol == 1.0 ? std::move(coarse) : drawItems(all, tol, dr.ltscale);
-    addDrawing(pg, d, dr, o);
   }
-  addSheet(pg, dr, o);
-  return pg;
+  const int count = all_ ? l.cols * l.rows : 1;
+  for (int i = 0; i < count; ++i) {
+    if (all_) o.page = i, l = layoutFor(o, ext, table);
+    Page& pg = out.emplace_back();
+    pg.layout = l;
+    pg.name = std::to_string(l.page + 1);
+    if (!l.empty) addDrawing(pg, d, dr, o);
+    addSheet(pg, dr, o);
+  }
+  return out;
+}
+
+// SVG is one page, and so is a PNG.
+void onePage(const std::vector<Page>& pages) {
+  if (pages.size() != 1) throw Error(ErrorKind::InvalidArgument, "only PDF files have several pages");
 }
 
 std::vector<Page> buildSheets(const doc::Document& d, const sheet::PartViewsPtr& parts, const PdfSheetOptions& o) {
@@ -772,10 +842,13 @@ std::vector<uint8_t> writePdf(const std::vector<Page>& pages, const std::string&
   return {out.begin(), out.end()};
 }
 
-// ---- the preview raster (y down)
+// ---- pictures
+constexpr double kMostPixels = 60e6;
+
+// ---- the page in pixels (y down)
 class Raster {
  public:
-  Raster(int w, int h, double pxPerMm, double pageH) : w_(w), h_(h), k_(pxPerMm), pageH_(pageH), px_(size_t(w) * h * 3, 1.0f) {}
+  Raster(int w, int h, double pxPerMm, double pageH) : w_(w), h_(h), k_(pxPerMm), pageH_(pageH), px_(size_t(w) * size_t(h) * 3, 255) {}
   Vec2 at(Vec2 p) const { return {p.x * k_, (pageH_ - p.y) * k_}; }
   void line(Vec2 a, Vec2 b, double halfWidth, const float* c, const Box2* clip) {
     const Vec2 d = b - a;
@@ -784,9 +857,18 @@ class Raster {
     const int x1 = std::min(w_ - 1, int(std::ceil(std::max(a.x, b.x) + halfWidth + 1)));
     const int y0 = std::max(0, int(std::floor(std::min(a.y, b.y) - halfWidth - 1)));
     const int y1 = std::min(h_ - 1, int(std::ceil(std::max(a.y, b.y) + halfWidth + 1)));
-    if (double(x1 - x0) * double(y1 - y0) > 4e6) return;  // a giant segment: off the preview anyway
+    // In each row, only where the line is.
+    const double reach = d.y == 0 ? 0 : (halfWidth + 1) * std::sqrt(len2) / std::abs(d.y);
     for (int y = y0; y <= y1; ++y) {
-      for (int x = x0; x <= x1; ++x) {
+      int from = x0, to = x1;
+      if (d.y != 0) {
+        const double on = a.x + (y + 0.5 - a.y) * d.x / d.y;
+        // Near its ends the round caps reach past the line's own strip.
+        const double lo = std::max(on - reach, std::min(a.x, b.x) - halfWidth - 1), hi = std::min(on + reach, std::max(a.x, b.x) + halfWidth + 1);
+        const bool ends = std::min(std::abs(y + 0.5 - a.y), std::abs(y + 0.5 - b.y)) <= halfWidth + 1;
+        if (!ends) from = std::max(x0, int(std::floor(std::max(lo, double(x0))))), to = std::min(x1, int(std::ceil(std::min(hi, double(x1)))));
+      }
+      for (int x = from; x <= to; ++x) {
         const Vec2 p{x + 0.5, y + 0.5};
         if (clip && !inside(*clip, p)) continue;
         const double s = len2 > 0 ? std::clamp(geom2d::dot(p - a, d) / len2, 0.0, 1.0) : 0.0;
@@ -795,7 +877,7 @@ class Raster {
       }
     }
   }
-  // Even-odd fill of rings (pixel centres).
+  // Even-odd fill of rings, smooth at the edges: four rows of samples a pixel, each as long as it is.
   void fill(const std::vector<Path>& rings, const float* c, const Box2* clip) {
     Box2 b;
     for (const auto& r : rings) {
@@ -803,22 +885,52 @@ class Raster {
     }
     if (b.empty()) return;
     const int y0 = std::max(0, int(std::floor(b.min.y))), y1 = std::min(h_ - 1, int(std::ceil(b.max.y)));
+    const int xl = std::max(0, int(std::floor(b.min.x))), xr = std::min(w_ - 1, int(std::floor(b.max.x)));
+    if (xl > xr || y0 > y1) return;
+    constexpr int kRows = 4;
+    // The edges that cross each row, so that a large area with many edges doesn't take its square.
+    struct Edge {
+      Vec2 p, q;  // upwards
+    };
+    std::vector<Edge> edges;
+    for (const auto& r : rings) {
+      for (size_t i = 0, n = r.size(); i < n; ++i) {
+        Vec2 p = r[i], q = r[(i + 1) % n];
+        if (p.y > q.y) std::swap(p, q);
+        if (p.y != q.y && q.y >= y0 && p.y <= y1 + 1) edges.push_back({p, q});
+      }
+    }
+    std::sort(edges.begin(), edges.end(), [](const Edge& a, const Edge& c) { return a.p.y < c.p.y; });
+    std::vector<size_t> active;
+    size_t next = 0;
     std::vector<double> xs;
+    std::vector<float> cover(size_t(xr - xl) + 1);
     for (int y = y0; y <= y1; ++y) {
-      const double cy = y + 0.5;
-      xs.clear();
-      for (const auto& r : rings) {
-        for (size_t i = 0, n = r.size(); i < n; ++i) {
-          const Vec2 p = r[i], q = r[(i + 1) % n];
-          if ((p.y <= cy) != (q.y <= cy)) xs.push_back(p.x + (cy - p.y) / (q.y - p.y) * (q.x - p.x));
+      while (next < edges.size() && edges[next].p.y < y + 1) active.push_back(next++);
+      std::erase_if(active, [&](size_t i) { return edges[i].q.y <= y; });
+      if (active.empty()) continue;
+      std::fill(cover.begin(), cover.end(), 0.0f);
+      for (int k = 0; k < kRows; ++k) {
+        const double cy = y + (k + 0.5) / kRows;
+        xs.clear();
+        for (const size_t i : active) {
+          const auto& [p, q] = edges[i];
+          if (p.y <= cy && q.y > cy) xs.push_back(p.x + (cy - p.y) / (q.y - p.y) * (q.x - p.x));
+        }
+        std::sort(xs.begin(), xs.end());
+        for (size_t i = 0; i + 1 < xs.size(); i += 2) {
+          double from = std::max(xs[i], double(xl)), to = std::min(xs[i + 1], double(xr) + 1);
+          if (clip) from = std::max(from, clip->min.x), to = std::min(to, clip->max.x);
+          if (clip && (cy < clip->min.y || cy > clip->max.y)) continue;
+          for (int x = int(from); from < to; ++x) {
+            const double end = std::min(to, double(x + 1));
+            cover[size_t(x - xl)] += float((end - from) / kRows);
+            from = end;
+          }
         }
       }
-      std::sort(xs.begin(), xs.end());
-      for (size_t i = 0; i + 1 < xs.size(); i += 2) {
-        const int xa = std::max(0, int(std::ceil(xs[i] - 0.5))), xb = std::min(w_ - 1, int(std::floor(xs[i + 1] - 0.5)));
-        for (int x = xa; x <= xb; ++x) {
-          if (!clip || inside(*clip, {x + 0.5, cy})) plot(x, y, 1, c);
-        }
+      for (int x = xl; x <= xr; ++x) {
+        if (const float a = cover[size_t(x - xl)]; a > 0.002f) plot(x, y, std::min(a, 1.0f), c);
       }
     }
   }
@@ -849,27 +961,20 @@ class Raster {
       }
     }
   }
-  std::vector<uint8_t> png() const {
-    std::vector<uint8_t> rgb(px_.size());
-    for (size_t i = 0; i < px_.size(); ++i) rgb[i] = uint8_t(std::lround(std::clamp(px_[i], 0.0f, 1.0f) * 255));
-    size_t len = 0;
-    void* png = tdefl_write_image_to_png_file_in_memory_ex(rgb.data(), w_, h_, 3, &len, MZ_DEFAULT_LEVEL, MZ_FALSE);
-    if (!png) throw Error(ErrorKind::Internal, "PDF preview: PNG encoding failed");
-    std::vector<uint8_t> out(static_cast<uint8_t*>(png), static_cast<uint8_t*>(png) + len);
-    mz_free(png);
-    return out;
+  std::vector<uint8_t> png(double dpi) const {
+    return encodePng(px_.data(), w_, h_, 3, dpi);
   }
 
  private:
   static bool inside(const Box2& b, Vec2 p) { return p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y && p.y <= b.max.y; }
   void plot(int x, int y, double alpha, const float* c) {
-    float* p = &px_[(size_t(y) * w_ + x) * 3];
+    uint8_t* p = &px_[(size_t(y) * size_t(w_) + size_t(x)) * 3];
     const float a = float(alpha);
-    for (int k = 0; k < 3; ++k) p[k] = p[k] * (1 - a) + c[k] * a;
+    for (int k = 0; k < 3; ++k) p[k] = uint8_t(float(p[k]) * (1 - a) + c[k] * 255 * a + 0.5f);
   }
   int w_, h_;
   double k_, pageH_;
-  std::vector<float> px_;
+  std::vector<uint8_t> px_;
 };
 
 // Splits a polyline into its dashes (mm on paper); a zero-length dash is a dot.
@@ -912,7 +1017,8 @@ std::vector<Path> dashes(const Path& p, const std::vector<double>& dash) {
   return out;
 }
 
-std::vector<uint8_t> rasterize(const Page& pg, int widthPx, bool monochrome) {
+// `dpi`: said in the file; 0: not.
+std::vector<uint8_t> rasterize(const Page& pg, int widthPx, bool monochrome, double dpi = 0) {
   const double k = widthPx / pg.layout.width;
   const int h = std::max(1, int(std::lround(pg.layout.height * k)));
   Raster r(widthPx, h, k, pg.layout.height);
@@ -946,7 +1052,145 @@ std::vector<uint8_t> rasterize(const Page& pg, int widthPx, bool monochrome) {
       }
     }
   }
-  return r.png();
+  return r.png(dpi);
+}
+
+std::string base64(const std::vector<uint8_t>& in) {
+  static constexpr char k[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  out.reserve((in.size() + 2) / 3 * 4);
+  for (size_t i = 0; i < in.size(); i += 3) {
+    const uint32_t v = uint32_t(in[i]) << 16 | (i + 1 < in.size() ? uint32_t(in[i + 1]) << 8 : 0) | (i + 2 < in.size() ? in[i + 2] : 0);
+    out += k[v >> 18];
+    out += k[v >> 12 & 63];
+    out += i + 1 < in.size() ? k[v >> 6 & 63] : '=';
+    out += i + 2 < in.size() ? k[v & 63] : '=';
+  }
+  return out;
+}
+
+std::string xml(const std::string& s) {
+  std::string out;
+  for (const char c : s) {
+    if (c == '<') out += "&lt;";
+    else if (c == '>') out += "&gt;";
+    else if (c == '&') out += "&amp;";
+    else if (static_cast<unsigned char>(c) >= 0x20) out += c;
+  }
+  return out;
+}
+
+// A page in mm, as the PDF has it.
+std::string writeSvg(const Page& pg, const std::string& title, bool monochrome) {
+  const double h = pg.layout.height;
+  const std::string size = num(pg.layout.width) + "mm\" height=\"" + num(h) + "mm\" viewBox=\"0 0 " + num(pg.layout.width) + " " + num(h);
+  std::string s = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + size + "\">\n<title>" +
+                  xml(title.empty() ? "Untitled" : title) + "</title>\n<desc>AIO-CAD</desc>\n";
+  const auto at = [&](Vec2 p) { return num(p.x) + " " + num(h - p.y); };
+  const auto pathOf = [&](const std::vector<Path>& pieces, bool closed) {
+    std::string d;
+    for (const Path& piece : pieces) {
+      if (piece.empty()) continue;
+      d += "M" + at(piece[0]);
+      if (piece.size() == 1) d += "h0";  // a dot
+      for (size_t i = 1; i < piece.size(); ++i) d += "L" + at(piece[i]);
+      if (closed) d += "Z";
+    }
+    return d;
+  };
+  const auto hex = [](uint32_t rgb) {
+    char b[8];
+    std::snprintf(b, sizeof b, "#%06X", unsigned(rgb & 0xFFFFFF));
+    return std::string(b);
+  };
+  const Box2& a = pg.layout.empty ? pg.layout.area : pg.layout.clip;
+  std::string defs = "<clipPath id=\"area\"><rect x=\"" + num(a.min.x) + "\" y=\"" + num(h - a.max.y) + "\" width=\"" + num(a.max.x - a.min.x) +
+                     "\" height=\"" + num(a.max.y - a.min.y) + "\"/></clipPath>\n";
+  std::string pictures;
+  std::map<std::string, std::string> ids;  // each picture once; "": damaged
+  std::map<std::string, double> longest;
+  for (const PagePicture& p : pg.pictures) longest[p.picture->id] = std::max({longest[p.picture->id], geom2d::norm(p.along), geom2d::norm(p.up)});
+  for (size_t i = 0; i < pg.pictures.size(); ++i) {
+    const PagePicture& p = pg.pictures[i];
+    const auto [it, first] = ids.emplace(p.picture->id, "");
+    if (first) {
+      try {
+        // A photo as it is, if it is stored the right way up; else its pixels.
+        std::string data;
+        if (p.picture->jpeg && p.picture->turn == 1 && (p.picture->components == 1 || (p.picture->components == 3 && !monochrome))) {
+          data = "data:image/jpeg;base64," + base64({p.picture->bytes.begin(), p.picture->bytes.end()});
+        } else {
+          media::Pixels px = media::decode(*p.picture, int(std::clamp(longest[p.picture->id] / 25.4 * 600, 256.0, 8192.0)));
+          if (monochrome) {
+            for (size_t k = 0; k < px.rgba.size(); k += 4) {
+              px.rgba[k] = px.rgba[k + 1] = px.rgba[k + 2] = uint8_t((px.rgba[k] * 299 + px.rgba[k + 1] * 587 + px.rgba[k + 2] * 114 + 500) / 1000);
+            }
+          }
+          data = "data:image/png;base64," + base64(encodePng(px.rgba.data(), px.width, px.height, 4));
+        }
+        it->second = "p" + std::to_string(i);
+        defs += "<image id=\"" + it->second + "\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\" href=\"" + data + "\"/>\n";
+      } catch (const Error&) {  // damaged: left out, as on the screen
+      }
+    }
+    if (it->second.empty()) continue;
+    const std::string shown = "o" + std::to_string(i);
+    defs += "<clipPath id=\"" + shown + "\"><path d=\"" + pathOf({p.outline}, true) + "\"/></clipPath>\n";
+    // The unit square, y down, to the page. (More digits: they are multiplied.)
+    char m[160];
+    const Vec2 o = p.at + p.up;
+    std::snprintf(m, sizeof m, "matrix(%.6f %.6f %.6f %.6f %.6f %.6f)", p.along.x, -p.along.y, -p.up.x, p.up.y, o.x, h - o.y);
+    pictures += "<g clip-path=\"url(#" + shown + ")\"" + (p.opacity < 1 ? " opacity=\"" + num(p.opacity) + "\"" : "") + "><use href=\"#" + it->second +
+                "\" transform=\"" + m + "\"/></g>\n";
+  }
+  s += "<defs>\n" + defs + "</defs>\n<rect width=\"100%\" height=\"100%\" fill=\"#FFFFFF\"/>\n";
+  const auto emit = [&](const PagePath& p) {
+    const std::string d = pathOf(p.pieces, p.fill);
+    if (d.empty()) return;
+    s += "<path d=\"" + d + "\"";
+    if (p.fill) {
+      s += " fill=\"" + hex(p.rgb) + "\" fill-rule=\"evenodd\"/>\n";
+      return;
+    }
+    s += " fill=\"none\" stroke=\"" + hex(p.rgb) + "\" stroke-width=\"" + num(p.width) + "\"";
+    if (!p.dash.empty()) {
+      s += " stroke-dasharray=\"";
+      for (size_t i = 0; i < p.dash.size(); ++i) s += (i ? " " : "") + num(p.dash[i]);
+      s += "\"";
+    }
+    s += "/>\n";
+  };
+  s += "<g stroke-linecap=\"round\" stroke-linejoin=\"round\">\n<g clip-path=\"url(#area)\">\n" + pictures;
+  for (const auto& p : pg.paths) {
+    if (p.clipped) emit(p);
+  }
+  s += "</g>\n";
+  for (const auto& p : pg.paths) {
+    if (!p.clipped) emit(p);
+  }
+  return s + "</g>\n</svg>\n";
+}
+
+std::vector<uint8_t> write(const std::vector<Page>& pages, const std::string& title, bool monochrome, const std::string& format, double dpi) {
+  if (format == "pdf") return writePdf(pages, title, monochrome);
+  onePage(pages);
+  const Page& pg = pages[0];
+  if (format == "svg") {
+    const std::string s = writeSvg(pg, title, monochrome);
+    return {s.begin(), s.end()};
+  }
+  if (!(dpi >= 20 && dpi <= 2400)) throw Error(ErrorKind::InvalidArgument, "the resolution must be from 20 to 2400 dots per inch");
+  const double w = pg.layout.width / 25.4 * dpi, h = pg.layout.height / 25.4 * dpi;
+  if (w * h > kMostPixels || std::max(w, h) > 30000) {
+    throw Error(ErrorKind::InvalidArgument, "the picture would have more than 60 million pixels: choose fewer dots per inch");
+  }
+  return rasterize(pg, std::max(1, int(std::lround(w))), monochrome, dpi);
+}
+
+void formatFromJson(const nlohmann::json& j, std::string& format, double& dpi) {
+  if (j.contains("format")) format = j.at("format").get<std::string>();
+  if (format != "pdf" && format != "svg" && format != "png") throw Error(ErrorKind::InvalidArgument, "unknown format '" + format + "'");
+  if (j.contains("dpi")) dpi = j.at("dpi").get<double>();
 }
 
 nlohmann::json boxJson(const Box2& b) {
@@ -963,14 +1207,13 @@ const std::vector<std::string>& paperNames() { return doc::paperNames(); }
 PdfLayout pdfLayout(const doc::Document& d, const PdfOptions& o) {
   Drawing dr;
   const std::vector<doc::Entity> all = plotted(d, o.floor, dr);
-  return layoutFor(o, extentsOf(drawItems(all, 1.0, dr.ltscale)), o.schedule && !dr.schedule.rows.empty());
+  return layoutFor(o, extentsOf(drawItems(all, 1.0, dr.ltscale)), hasTable(o, dr));
 }
 
 std::vector<uint8_t> pdfBytes(const doc::Document& d, const PdfOptions& o, PdfLayout* layout) {
-  std::vector<Page> pages;
-  pages.push_back(buildPage(d, o));
+  const std::vector<Page> pages = buildPages(d, o, true);
   if (layout) *layout = pages[0].layout;
-  return writePdf(pages, o.title, o.monochrome);
+  return write(pages, o.title, o.monochrome, o.format, o.dpi);
 }
 
 PdfLayout exportPdf(const doc::Document& d, const std::string& path, const PdfOptions& o) {
@@ -981,9 +1224,11 @@ PdfLayout exportPdf(const doc::Document& d, const std::string& path, const PdfOp
 
 std::vector<uint8_t> pdfPreviewPng(const doc::Document& d, const PdfOptions& o, int widthPx, PdfLayout* layout) {
   if (widthPx < 64 || widthPx > 4096) throw Error(ErrorKind::InvalidArgument, "preview width out of range");
-  const Page pg = buildPage(d, o);
+  const Page pg = std::move(buildPages(d, o, false)[0]);
   if (layout) *layout = pg.layout;
-  return rasterize(pg, widthPx, o.monochrome);
+  // Long pages aren't larger pictures.
+  const double most = 4 * widthPx * (pg.layout.width / std::max(pg.layout.width, pg.layout.height));
+  return rasterize(pg, std::max(1, int(std::min(double(widthPx), most))), o.monochrome);
 }
 
 std::vector<uint8_t> sheetsPdfBytes(const doc::Document& d, const sheet::PartViewsPtr& parts, const PdfSheetOptions& o,
@@ -994,7 +1239,7 @@ std::vector<uint8_t> sheetsPdfBytes(const doc::Document& d, const sheet::PartVie
     for (const Page& pg : all) pages->push_back({pg.sheet, pg.name, pg.layout.width, pg.layout.height});
   }
   const auto document = d.get(doc::kDocumentEntity);
-  return writePdf(all, o.title.empty() && document ? document->name : o.title, o.monochrome);
+  return write(all, o.title.empty() && document ? document->name : o.title, o.monochrome, o.format, o.dpi);
 }
 
 std::vector<PdfPage> exportSheetsPdf(const doc::Document& d, const sheet::PartViewsPtr& parts, const std::string& path,
@@ -1019,6 +1264,7 @@ PdfSheetOptions pdfSheetOptionsFromJson(const std::string& text) {
     if (j.contains("title")) o.title = j.at("title").get<std::string>();
     if (j.contains("sheets")) o.sheets = j.at("sheets").get<std::vector<doc::EntityId>>();
     if (j.contains("monochrome")) o.monochrome = j.at("monochrome").get<bool>();
+    formatFromJson(j, o.format, o.dpi);
   } catch (const nlohmann::json::exception& e) {
     throw Error(ErrorKind::InvalidArgument, std::string("bad PDF options: ") + e.what());
   }
@@ -1054,6 +1300,9 @@ PdfOptions pdfOptionsFromJson(const std::string& text) {
     if (j.contains("date")) o.date = j.at("date").get<std::string>();
     if (j.contains("schedule")) o.schedule = j.at("schedule").get<bool>();
     if (j.contains("floor")) o.floor = j.at("floor").get<uint64_t>();
+    if (j.contains("tiles")) o.tiles = j.at("tiles").get<bool>();
+    if (j.contains("page")) o.page = j.at("page").get<int>();
+    formatFromJson(j, o.format, o.dpi);
   } catch (const nlohmann::json::exception& e) {
     throw Error(ErrorKind::InvalidArgument, std::string("bad PDF options: ") + e.what());
   }
@@ -1063,7 +1312,8 @@ PdfOptions pdfOptionsFromJson(const std::string& text) {
 std::string pdfLayoutJson(const PdfLayout& l) {
   nlohmann::json j{{"width", l.width},         {"height", l.height},      {"frame", boxJson(l.frame)},
                    {"strip", boxJson(l.strip)}, {"table", boxJson(l.table)}, {"area", boxJson(l.area)},
-                   {"scale", l.scale},          {"model", boxJson(l.model)}, {"empty", l.empty}};
+                   {"scale", l.scale},          {"model", boxJson(l.model)}, {"empty", l.empty},
+                   {"cols", l.cols},            {"rows", l.rows},         {"page", l.page}};
   return j.dump();
 }
 

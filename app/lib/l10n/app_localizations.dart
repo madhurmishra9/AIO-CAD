@@ -2346,12 +2346,6 @@ abstract class AppLocalizations {
   /// **'Dismiss'**
   String get dismiss;
 
-  /// No description provided for @exportDxf.
-  ///
-  /// In en, this message translates to:
-  /// **'Export as DXF…'**
-  String get exportDxf;
-
   /// No description provided for @dxfExportVersion.
   ///
   /// In en, this message translates to:
@@ -2441,12 +2435,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{kept, plural, =0{} =1{1 item from the {format} file isn\'t shown. } other{{kept} items from the {format} file aren\'t shown. }}{leftOut, plural, =0{} =1{1 item wasn\'t imported.} other{{leftOut} items weren\'t imported.}}'**
   String dxfImportSummary(int kept, int leftOut, String format);
-
-  /// No description provided for @exportDwg.
-  ///
-  /// In en, this message translates to:
-  /// **'Export as DWG (experimental)…'**
-  String get exportDwg;
 
   /// No description provided for @dwgExportVersion.
   ///
@@ -3414,17 +3402,221 @@ abstract class AppLocalizations {
   /// **'{title} (drawing)'**
   String drawingTitle(String title);
 
-  /// No description provided for @exportPdf.
+  /// No description provided for @exportMenu.
   ///
   /// In en, this message translates to:
-  /// **'Export as PDF…'**
-  String get exportPdf;
+  /// **'Export…'**
+  String get exportMenu;
 
-  /// No description provided for @pdfDialogTitle.
+  /// No description provided for @exportTitle.
   ///
   /// In en, this message translates to:
-  /// **'Export as PDF'**
-  String get pdfDialogTitle;
+  /// **'Export as'**
+  String get exportTitle;
+
+  /// No description provided for @exportAs.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as {format}'**
+  String exportAs(String format);
+
+  /// No description provided for @exportPictures.
+  ///
+  /// In en, this message translates to:
+  /// **'To print or show'**
+  String get exportPictures;
+
+  /// No description provided for @exportDrawings.
+  ///
+  /// In en, this message translates to:
+  /// **'For other drawing programs'**
+  String get exportDrawings;
+
+  /// No description provided for @export3d.
+  ///
+  /// In en, this message translates to:
+  /// **'In 3D'**
+  String get export3d;
+
+  /// No description provided for @exportPdfUse.
+  ///
+  /// In en, this message translates to:
+  /// **'To print, true to scale'**
+  String get exportPdfUse;
+
+  /// No description provided for @exportSvgUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Lines for web pages, documents and laser cutters'**
+  String get exportSvgUse;
+
+  /// No description provided for @exportPngUse.
+  ///
+  /// In en, this message translates to:
+  /// **'A picture of the drawing'**
+  String get exportPngUse;
+
+  /// No description provided for @exportPictureName.
+  ///
+  /// In en, this message translates to:
+  /// **'PNG of the 3D view'**
+  String get exportPictureName;
+
+  /// No description provided for @exportPictureUse.
+  ///
+  /// In en, this message translates to:
+  /// **'A picture of what the 3D view shows now'**
+  String get exportPictureUse;
+
+  /// No description provided for @exportDxfUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Read by nearly every CAD program'**
+  String get exportDxfUse;
+
+  /// No description provided for @exportDwgName.
+  ///
+  /// In en, this message translates to:
+  /// **'DWG (experimental)'**
+  String get exportDwgName;
+
+  /// No description provided for @exportDwgUse.
+  ///
+  /// In en, this message translates to:
+  /// **'AutoCAD\'s own format. Send DXF where you can'**
+  String get exportDwgUse;
+
+  /// No description provided for @exportStepUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Exact solids for other CAD programs'**
+  String get exportStepUse;
+
+  /// No description provided for @exportIgesUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Exact surfaces for older CAD programs'**
+  String get exportIgesUse;
+
+  /// No description provided for @exportStlUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Triangles for 3D printing'**
+  String get exportStlUse;
+
+  /// No description provided for @exportGltfUse.
+  ///
+  /// In en, this message translates to:
+  /// **'One file with colours, for renderers, viewers and web pages'**
+  String get exportGltfUse;
+
+  /// No description provided for @exportObjUse.
+  ///
+  /// In en, this message translates to:
+  /// **'A ZIP with the model and its colours, for renderers'**
+  String get exportObjUse;
+
+  /// No description provided for @gltfNote.
+  ///
+  /// In en, this message translates to:
+  /// **'For renderers and viewers. In metres, with names and colours.'**
+  String get gltfNote;
+
+  /// No description provided for @objNote.
+  ///
+  /// In en, this message translates to:
+  /// **'For renderers. In millimetres, with the colours in a file of their own.'**
+  String get objNote;
+
+  /// No description provided for @igesExported.
+  ///
+  /// In en, this message translates to:
+  /// **'{bodies, plural, =1{Exported 1 body} other{Exported {bodies} bodies}} as IGES'**
+  String igesExported(int bodies);
+
+  /// No description provided for @sceneExported.
+  ///
+  /// In en, this message translates to:
+  /// **'{objects, plural, =1{Exported 1 object} other{Exported {objects} objects}} as {format}: {triangles} triangles'**
+  String sceneExported(String format, int objects, int triangles);
+
+  /// No description provided for @pictureExported.
+  ///
+  /// In en, this message translates to:
+  /// **'Picture exported'**
+  String get pictureExported;
+
+  /// No description provided for @pageExported.
+  ///
+  /// In en, this message translates to:
+  /// **'{format} exported at {scale}'**
+  String pageExported(String format, String scale);
+
+  /// No description provided for @pdfPagesExported.
+  ///
+  /// In en, this message translates to:
+  /// **'PDF of {count} pages exported at {scale}'**
+  String pdfPagesExported(int count, String scale);
+
+  /// No description provided for @sheetExported.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} exported as {format}'**
+  String sheetExported(String name, String format);
+
+  /// No description provided for @pdfSheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Sheet'**
+  String get pdfSheet;
+
+  /// No description provided for @pdfDpi.
+  ///
+  /// In en, this message translates to:
+  /// **'Dots per inch'**
+  String get pdfDpi;
+
+  /// No description provided for @pdfPaperOfDrawing.
+  ///
+  /// In en, this message translates to:
+  /// **'As large as the drawing'**
+  String get pdfPaperOfDrawing;
+
+  /// No description provided for @pdfSize.
+  ///
+  /// In en, this message translates to:
+  /// **'{width} × {height} mm'**
+  String pdfSize(int width, int height);
+
+  /// No description provided for @pdfTiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Over several pages'**
+  String get pdfTiles;
+
+  /// No description provided for @pdfTilesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Each shows a little of the next, to glue them together'**
+  String get pdfTilesHint;
+
+  /// No description provided for @pdfPageOf.
+  ///
+  /// In en, this message translates to:
+  /// **'Page {page} of {pages}'**
+  String pdfPageOf(int page, int pages);
+
+  /// No description provided for @pdfPreviousPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous page'**
+  String get pdfPreviousPage;
+
+  /// No description provided for @pdfNextPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Next page'**
+  String get pdfNextPage;
 
   /// No description provided for @pdfPaper.
   ///
@@ -3551,12 +3743,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Nothing visible to print'**
   String get pdfNothing;
-
-  /// No description provided for @pdfExported.
-  ///
-  /// In en, this message translates to:
-  /// **'PDF exported at {scale}'**
-  String pdfExported(String scale);
 
   /// No description provided for @ruleCoincident.
   ///
@@ -5219,24 +5405,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Meshes'**
   String get treeMeshes;
-
-  /// No description provided for @exportStl.
-  ///
-  /// In en, this message translates to:
-  /// **'Export as STL…'**
-  String get exportStl;
-
-  /// No description provided for @exportStep.
-  ///
-  /// In en, this message translates to:
-  /// **'Export as STEP…'**
-  String get exportStep;
-
-  /// No description provided for @stlTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Export as STL'**
-  String get stlTitle;
 
   /// No description provided for @stlNote.
   ///

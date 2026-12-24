@@ -767,7 +767,10 @@ void main() {
     final s = await start(tester, dialogs: dialogs);
     final doc = s.document;
     await tap(tester, 'menu');
+    await tap(tester, 'menu-export');
+    expect(find.byKey(const Key('menu-export-dxf')), findsOneWidget);
     expect(find.byKey(const Key('menu-export-stl')), findsNothing); // no solids yet
+    expect(find.byKey(const Key('menu-export-gltf')), findsNothing);
     await tester.tapAt(const Offset(5, 400));
     await tabs(tester);
 
@@ -814,17 +817,31 @@ void main() {
     expect(find.byKey(const Key('measurement')), findsNothing);
 
     await tap(tester, 'menu');
+    await tap(tester, 'menu-export');
     await tap(tester, 'menu-export-stl');
     expect(find.byKey(const Key('stlSelected')), findsNothing); // no bodies are selected
     await tap(tester, 'stl-coarse');
     await tap(tester, 'stlExport');
     await settleUntil(tester, () => find.textContaining('as STL: 12 triangles').evaluate().isNotEmpty, 'the STL');
     expect(dialogs.exported['Untitled 1.stl']!.length, 84 + 12 * 50);
+    for (final (format, file, start, said) in [
+      ('iges', 'Untitled 1.igs', ' ' * 72, 'Exported 1 body as IGES'),
+      ('gltf', 'Untitled 1.glb', 'glTF', 'Exported 1 object as glTF: 12 triangles'),
+      ('obj', 'Untitled 1.zip', 'PK', 'Exported 1 object as OBJ: 12 triangles'),
+    ]) {
+      await tap(tester, 'menu');
+      await tap(tester, 'menu-export');
+      await tap(tester, 'menu-export-$format');
+      if (format != 'iges') await tap(tester, 'stlExport');
+      await settleUntil(tester, () => find.text(said).evaluate().isNotEmpty, format);
+      expect(String.fromCharCodes(dialogs.exported[file]!), startsWith(start));
+    }
 
     // What the file lacks is said. Before the second box the first one is all there is.
     s.edit('Box', () => doc.addBox(x: 300));
     s.edit('Roll', () => doc.rollTo(doc.steps.last));
     await tap(tester, 'menu');
+    await tap(tester, 'menu-export');
     await tap(tester, 'menu-export-step');
     await settleUntil(tester, () => find.byKey(const Key('exportProblems')).evaluate().isNotEmpty, 'the STEP');
     expect(find.textContaining('Exported 1 body as STEP'), findsOneWidget);

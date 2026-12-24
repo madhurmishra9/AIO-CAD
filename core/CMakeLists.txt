@@ -97,7 +97,7 @@ endif()
 add_library(aiocad_io STATIC
   src/io/atomic_file.cpp
   src/io/aiocad_file.cpp
-  src/io/thumbnail.cpp src/io/shaded_image.cpp)
+  src/io/png.cpp src/io/thumbnail.cpp src/io/shaded_image.cpp)
 target_include_directories(aiocad_io SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 target_link_libraries(aiocad_io PUBLIC aiocad_document PRIVATE aiocad_miniz aiocad_draw2d aiocad_plan)  # plan: thumbnails of plans
 target_compile_definitions(aiocad_io PRIVATE AIOCAD_VERSION="${PROJECT_VERSION}")
@@ -165,7 +165,7 @@ if(NOT MSVC)
 endif()
 
 # Plan mode geometry (ADR-019): walls, joins, openings, spaces. No OCCT or Filament.
-add_library(aiocad_plan STATIC src/plan/plan.cpp src/plan/drawing.cpp src/plan/dimensions.cpp src/plan/mesh.cpp src/plan/walk.cpp
+add_library(aiocad_plan STATIC src/plan/plan.cpp src/plan/scene.cpp src/plan/drawing.cpp src/plan/dimensions.cpp src/plan/mesh.cpp src/plan/walk.cpp
             src/plan/to_drawing.cpp src/plan/link.cpp src/plan/stairs.cpp src/plan/roof.cpp src/plan/building.cpp src/plan/furniture.cpp)
 target_include_directories(aiocad_plan SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/earcut/include")
 target_link_libraries(aiocad_plan PUBLIC aiocad_document aiocad_geom2d aiocad_draw2d PRIVATE aiocad_clipper2)
@@ -184,9 +184,10 @@ target_include_directories(aiocad_pdf SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/
                            "${CMAKE_CURRENT_LIST_DIR}/../third_party/miniz")
 
 # Other programs' 3D files, as far as they need no OCCT: meshes, and what STEP and IGES files may hold (M7).
-add_library(aiocad_files STATIC src/geom/exchange_check.cpp src/geom/mesh_file.cpp)
+add_library(aiocad_files STATIC src/geom/exchange_check.cpp src/geom/mesh_file.cpp src/geom/scene_file.cpp)
 target_include_directories(aiocad_files PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
-target_include_directories(aiocad_files SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/earcut/include")
+target_include_directories(aiocad_files SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/earcut/include"
+                           "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 
 add_library(aiocad_jobs STATIC src/jobs/job.cpp)
 target_include_directories(aiocad_jobs PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")

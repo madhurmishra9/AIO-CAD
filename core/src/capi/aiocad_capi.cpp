@@ -459,6 +459,16 @@ int32_t ac_viewport_render_sync(ac_viewport* vp) {
   return guarded([&] { vp->impl->renderSync(); });
 }
 
+int32_t ac_viewport_picture(ac_viewport* vp, ac_bytes** out, uint32_t* out_w, uint32_t* out_h) {
+  if (!vp || !out || !out_w || !out_h) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  *out = nullptr;
+  return guarded([&] {
+    auto bytes = std::make_unique<ac_bytes>();
+    bytes->data = vp->impl->picture(out_w, out_h);
+    *out = bytes.release();
+  });
+}
+
 uint64_t ac_viewport_frame_count(const ac_viewport* vp) { return vp ? vp->impl->frameCount() : 0; }
 
 int32_t ac_viewport_frame_size(ac_viewport* vp, uint32_t* out_w, uint32_t* out_h) {
@@ -543,6 +553,7 @@ int32_t ac_viewport_set_tints(ac_viewport*, const uint64_t*, const uint32_t*, si
 int32_t ac_viewport_set_hover(ac_viewport*, uint64_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_request_frame(ac_viewport*) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_render_sync(ac_viewport*) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_picture(ac_viewport*, ac_bytes**, uint32_t*, uint32_t*) { return fail(AC_ERR_RENDER, "built without rendering"); }
 uint64_t ac_viewport_frame_count(const ac_viewport*) { return 0; }
 int32_t ac_viewport_frame_size(ac_viewport*, uint32_t*, uint32_t*) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_copy_rgba(ac_viewport*, uint8_t*, size_t, uint32_t*, uint32_t*) {

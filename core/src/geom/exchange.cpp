@@ -228,7 +228,26 @@ class Collector {
       const uint32_t c = rgba ? rgba : colourOf(ex.Current());
       add(ex.Current().Moved(at), own, c);
     }
-    for (TopExp_Explorer ex(shape, TopAbs_FACE, TopAbs_SOLID); ex.More(); ex.Next()) faces_.push_back(ex.Current().Moved(at));
+    // Surfaces that are one thing, and enclose something: a solid with its name and colour, as programs
+    // write solids to IGES. Others may only do so together.
+    std::vector<TopoDS_Shape> faces;
+    uint32_t all = 0;
+    bool one = true;  // colour
+    for (TopExp_Explorer ex(shape, TopAbs_FACE, TopAbs_SOLID); ex.More(); ex.Next()) {
+      const uint32_t c = rgba ? rgba : colourOf<TopoDS_Shape>(ex.Current());
+      if (!faces.empty()) one = one && c == all;
+      all = c;
+      faces.push_back(ex.Current().Moved(at));
+    }
+    if (faces.size() > 1 || (faces.size() == 1 && !own.empty())) {
+      size_t loose = 0;
+      const auto solids = sewn(faces, loose, progress_);
+      if (!solids.empty() && loose == 0) {
+        for (const TopoDS_Shape& s : solids) add(s, own, one ? all : 0);
+        return;
+      }
+    }
+    faces_.insert(faces_.end(), faces.begin(), faces.end());
   }
 
   void add(const TopoDS_Shape& solid, const std::string& name, uint32_t rgba) {

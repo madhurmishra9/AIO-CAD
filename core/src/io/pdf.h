@@ -5,8 +5,8 @@
 // a plan with rooms, the room schedule beside it. Our own small PDF 1.4 writer: paths, fills,
 // line widths in mm, dashes, pictures, Flate compression; no fonts (text is stroked, G22).
 //
-// The page is built once, in paper mm, and either written as PDF or rasterized for the
-// preview, so the preview shows what the file holds.
+// The page is built once, in paper mm, and written as PDF, as SVG, or as pixels (PNG, and the
+// preview, so that it shows what the file holds).
 #pragma once
 
 #include <cstdint>
@@ -21,7 +21,7 @@
 namespace aiocad::io {
 
 struct PdfOptions {
-  std::string paper = "A3";  // A0-A4, Letter, Legal, ANSI-B-ANSI-E
+  std::string paper = "A3";  // A0-A4, Letter, Legal, ANSI-B-ANSI-E, or "drawing": as large as it is, without a frame
   bool landscape = true;
   double margin = 10;   // mm, each side, to the frame
   double scale = 100;   // the plot scale 1:scale; 0 fits the drawing to its area
@@ -33,6 +33,10 @@ struct PdfOptions {
   std::string date;     // printed as given (the app passes the local date)
   bool schedule = true;  // a plan's room schedule beside the drawing
   doc::EntityId floor = 0;  // which floor; 0: the ground floor, or the drawing
+  bool tiles = false;       // as many pages as the drawing needs at its scale, without the schedule
+  int page = 0;             // which of them the preview and the layout show
+  std::string format = "pdf";  // or "svg" or "png", which hold one page
+  double dpi = 300;            // of a PNG
 };
 
 struct PdfLayout {
@@ -42,6 +46,7 @@ struct PdfLayout {
   geom2d::Box2 model;            // the model area (mm) the drawing area shows
   geom2d::Box2 clip;             // where the drawing shows: the area, or the window's part of it
   bool empty = true;             // nothing visible to plot
+  int cols = 1, rows = 1, page = 0;  // of several pages: which this is, along the rows from the top
 };
 
 // Paper sizes, portrait, mm. False for an unknown name.
@@ -65,6 +70,8 @@ struct PdfSheetOptions {
   std::vector<doc::EntityId> sheets;  // in this order; empty: all of them, in theirs
   bool monochrome = false;            // black lines, grey fills
   std::string title;                  // of the file; the document's name
+  std::string format = "pdf";         // or "svg" or "png", of one sheet
+  double dpi = 300;
 };
 struct PdfPage {
   doc::EntityId sheet = 0;

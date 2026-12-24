@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "geom/scene_file.h"
 #include "part/build.h"
 
 namespace aiocad::part {
@@ -40,6 +41,13 @@ struct StlResult {
 // Binary STL in mm. `deviation`: the furthest a triangle is from the surface, in mm; `angle`: the
 // largest turn between neighbours, in radians. Throws Error(Geometry), Error(Cancelled).
 StlResult toStl(const std::vector<ExportBody>& bodies, double deviation, double angle, Progress* progress = nullptr);
+
+// The same for renderers: triangles as fine as for STL, each body's once.
+void addTo(geom::SceneFile& scene, const std::vector<ExportBody>& bodies, double deviation, double angle, Progress* progress = nullptr);
+
+// IGES in mm, as faces, each body with its name and colour, an assembly's parts where they are.
+// Throws Error(Geometry), Error(Cancelled).
+std::string toIges(const std::vector<ExportBody>& bodies, Progress* progress = nullptr);
 
 // STEP AP214 in mm, each body with its name and colour. Throws Error(Geometry), Error(Cancelled).
 std::string toStep(const std::vector<ExportBody>& bodies, const std::string& title, Progress* progress = nullptr);

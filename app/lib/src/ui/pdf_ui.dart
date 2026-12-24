@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Export as PDF… (M3): the sheet options beside a preview of the page, then the file.
+// A page as PDF (M3), SVG or PNG (M8): the options beside a preview of the page, then the file.
 import 'dart:async';
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
@@ -17,13 +17,14 @@ const pdfScales = <double>[50, 100, 0, 1, 2, 5, 10, 20, 25, 200, 250, 500, 1000]
 /// has been picked in the drawing.
 typedef PdfChoice = ({PdfOptions options, bool pickWindow});
 
-/// Shows the export dialog for [s] and writes the PDF the user asks for. [pickWindow] lets them
+/// Shows the export dialog for [s] and writes the file the user asks for. [pickWindow] lets them
 /// pick a window in the drawing, while the dialog is away; null ends the export.
-Future<void> exportPdf(
+Future<void> exportPage(
   BuildContext context,
   Workspace ws,
   DocumentSession s,
-  AiocadViewportController viewport, {
+  AiocadViewportController viewport,
+  PageFormat format, {
   required Future<({PdfBox? window})?> Function() pickWindow,
 }) async {
   final l = AppLocalizations.of(context);
@@ -41,7 +42,7 @@ Future<void> exportPdf(
     if (!context.mounted) return;
     final choice = await showDialog<PdfChoice>(
       context: context,
-      builder: (context) => PdfExportDialog(session: s, currentView: currentView, initial: options),
+      builder: (context) => PdfExportDialog(session: s, format: format, currentView: currentView, initial: options),
     );
     if (choice == null) return;
     options = choice.options;
@@ -54,27 +55,54 @@ Future<void> exportPdf(
   try {
     final layout = await ws.exportPdf(s, options, l.saving);
     if (layout == null || !context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.pdfExported(scaleLabel(layout.scale)))));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+          layout.pages > 1 && format == PageFormat.pdf
+              ? l.pdfPagesExported(layout.pages, scaleLabel(layout.scale))
+              : l.pageExported(format.name.toUpperCase(), scaleLabel(layout.scale)),
+        )));
   } on Object catch (e) {
     if (context.mounted) showError(context, e);
   }
 }
 
-/// The sheets as a PDF, a page each: all of them, or the one that shows.
-Future<void> exportSheetsPdf(BuildContext context, Workspace ws, DocumentSession s) async {
+/// The 3D view as it is on the screen.
+Future<void> exportPicture(BuildContext context, Workspace ws, DocumentSession s, AiocadViewportController viewport) async {
   final l = AppLocalizations.of(context);
-  final count = s.document.list('sheet').length;
-  var all = true, monochrome = false;
+  try {
+    if (!await ws.exportPicture(s, viewport) || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.pictureExported)));
+  } on Object catch (e) {
+    if (context.mounted) showError(context, e);
+  }
+}
+
+/// The sheets as a PDF, a page each: all of them, or the one that shows. Other formats hold one.
+Future<void> exportSheets(BuildContext context, Workspace ws, DocumentSession s, PageFormat format) async {
+  final l = AppLocalizations.of(context);
+  final sheets = s.document.list('sheet');
+  final count = sheets.length, single = format != PageFormat.pdf;
+  var all = !single, monochrome = false, sheet = s.sheet != 0 ? s.sheet : sheets.first, dpi = 300;
   final go = await showDialog<bool>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => AlertDialog(
-        title: Text(l.pdfDialogTitle),
+        title: Text(l.exportAs(format.name.toUpperCase())),
+        scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (s.sheet != 0 && count > 1)
+            if (single && count > 1)
+              DropdownButtonFormField<int>(
+                key: const Key('pdf-sheet'),
+                isExpanded: true,
+                initialValue: sheet,
+                decoration: InputDecoration(labelText: l.pdfSheet),
+                items: [for (final id in sheets) DropdownMenuItem(value: id, child: Text(s.nameOf(id)))],
+                onChanged: (v) => setState(() => sheet = v!),
+              ),
+            if (format == PageFormat.png) DpiField(value: dpi, onChanged: (v) => setState(() => dpi = v)),
+            if (!single && s.sheet != 0 && count > 1)
               SegmentedButton<bool>(
                 key: const Key('pdf-sheets'),
                 segments: [
@@ -91,7 +119,7 @@ Future<void> exportSheetsPdf(BuildContext context, Workspace ws, DocumentSession
               value: monochrome,
               onChanged: (v) => setState(() => monochrome = v),
             ),
-            Text(l.pdfActualSize, style: Theme.of(context).textTheme.bodySmall),
+            if (!single) Text(l.pdfActualSize, style: Theme.of(context).textTheme.bodySmall),
           ],
         ),
         actions: [
@@ -110,14 +138,33 @@ Future<void> exportSheetsPdf(BuildContext context, Workspace ws, DocumentSession
     final pages = await ws.exportSheetsPdf(
       s,
       l.saving,
-      sheets: all ? const [] : [s.sheet],
+      sheets: all ? const [] : [sheet],
       monochrome: monochrome,
+      format: format,
+      dpi: dpi,
     );
     if (pages == null || !context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.pdfSheetsExported(pages))));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(single ? l.sheetExported(s.nameOf(sheet), format.name.toUpperCase()) : l.pdfSheetsExported(pages))));
   } on Object catch (e) {
     if (context.mounted) showError(context, e);
   }
+}
+
+/// Dots per inch of a PNG.
+class DpiField extends StatelessWidget {
+  const DpiField({super.key, required this.value, required this.onChanged});
+  final int value;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) => DropdownButtonFormField<int>(
+    key: const Key('pdf-dpi'),
+    isExpanded: true,
+    initialValue: value,
+    decoration: InputDecoration(labelText: AppLocalizations.of(context).pdfDpi),
+    items: [for (final d in const [72, 96, 150, 300, 600]) DropdownMenuItem(value: d, child: Text('$d'))],
+    onChanged: (v) => onChanged(v!),
+  );
 }
 
 String scaleLabel(double s) => s == s.roundToDouble() ? '1:${s.round()}' : '1:${s.toStringAsFixed(1)}';
@@ -131,7 +178,8 @@ String _today() {
 enum _Area { extents, view, window }
 
 class PdfExportDialog extends StatefulWidget {
-  const PdfExportDialog({super.key, required this.session, this.currentView, this.initial});
+  const PdfExportDialog({super.key, required this.session, this.format = PageFormat.pdf, this.currentView, this.initial});
+  final PageFormat format;
   final DocumentSession session;
   final PdfOptions? initial; // from before a window was picked
   final PdfBox? currentView; // the 2D view's visible area, model mm
@@ -165,7 +213,10 @@ class PdfExportDialogState extends State<PdfExportDialog> {
           title: widget.session.title,
           date: _today(),
           floor: widget.session.floor,
+          format: widget.format,
         );
+    // A picture is mostly put into something else: without a frame, as large as it is.
+    if (widget.initial == null && widget.format != PageFormat.pdf) options = _cut(options);
     _refresh();
   }
 
@@ -174,6 +225,25 @@ class PdfExportDialogState extends State<PdfExportDialog> {
     _debounce?.cancel();
     super.dispose();
   }
+
+  /// [o] on paper as large as the drawing, at the first usual scale that doesn't make it larger than A3.
+  PdfOptions _cut(PdfOptions o) {
+    double scale = 1;
+    try {
+      final fit = widget.session.document.pdfLayout(o.copyWith(paper: 'A3', scale: 0, tiles: false)).scale;
+      final usual = [...pdfScales.where((s) => s > 0)]..sort();
+      scale = usual.firstWhere((s) => s >= fit, orElse: () => (fit / 1000).ceil() * 1000);
+    } on AiocadCoreException {
+      // Its message comes with the preview.
+    }
+    return o.copyWith(paper: paperOfDrawing, scale: scale, margin: 5, tiles: false);
+  }
+
+  void _setPaper(String paper) => _set(
+    paper == paperOfDrawing
+        ? _cut(options)
+        : options.copyWith(paper: paper, margin: 10, scale: options.paper == paperOfDrawing ? (_plan ? 100 : 0) : null),
+  );
 
   void _set(PdfOptions o) {
     setState(() => options = o);
@@ -205,6 +275,7 @@ class PdfExportDialogState extends State<PdfExportDialog> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final narrow = MediaQuery.sizeOf(context).width < 720;
+    final cut = options.paper == paperOfDrawing;
     final controls = ListView(
       key: const Key('pdf-options'),
       shrinkWrap: narrow,
@@ -226,11 +297,14 @@ class PdfExportDialogState extends State<PdfExportDialog> {
           isExpanded: true,
           initialValue: options.paper,
           decoration: InputDecoration(labelText: l.pdfPaper),
-          items: [for (final p in pdfPapers) DropdownMenuItem(value: p, child: Text(p))],
-          onChanged: (v) => _set(options.copyWith(paper: v)),
+          items: [
+            DropdownMenuItem(value: paperOfDrawing, child: Text(l.pdfPaperOfDrawing, overflow: TextOverflow.ellipsis)),
+            for (final p in pdfPapers) DropdownMenuItem(value: p, child: Text(p)),
+          ],
+          onChanged: (v) => _setPaper(v!),
         ),
         const SizedBox(height: 12),
-        SegmentedButton<bool>(
+        if (!cut) SegmentedButton<bool>(
           key: const Key('pdf-orientation'),
           segments: [
             ButtonSegment(value: false, label: Text(l.pdfPortrait), icon: const Icon(Icons.crop_portrait)),
@@ -246,7 +320,9 @@ class PdfExportDialogState extends State<PdfExportDialog> {
           initialValue: options.scale,
           decoration: InputDecoration(labelText: l.pdfScale),
           items: [
-            for (final s in pdfScales) DropdownMenuItem(value: s, child: Text(s == 0 ? l.pdfFit : scaleLabel(s))),
+            for (final s in {...pdfScales, options.scale})
+              if (s > 0 || (!cut && !options.tiles))
+                DropdownMenuItem(value: s, child: Text(s == 0 ? l.pdfFit : scaleLabel(s))),
           ],
           onChanged: (v) => _set(options.copyWith(scale: v)),
         ),
@@ -295,7 +371,20 @@ class PdfExportDialogState extends State<PdfExportDialog> {
           value: options.monochrome,
           onChanged: (v) => _set(options.copyWith(monochrome: v)),
         ),
-        if (_plan)
+        if (widget.format == PageFormat.png) ...[
+          DpiField(value: options.dpi, onChanged: (v) => _set(options.copyWith(dpi: v))),
+          const SizedBox(height: 8),
+        ],
+        if (widget.format == PageFormat.pdf && !cut)
+          SwitchListTile(
+            key: const Key('pdf-tiles'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.pdfTiles),
+            subtitle: Text(l.pdfTilesHint),
+            value: options.tiles,
+            onChanged: options.scale == 0 ? null : (v) => _set(options.copyWith(tiles: v, page: 0)),
+          ),
+        if (_plan && !cut && !options.tiles)
           SwitchListTile(
             key: const Key('pdf-schedule'),
             contentPadding: EdgeInsets.zero,
@@ -303,7 +392,7 @@ class PdfExportDialogState extends State<PdfExportDialog> {
             value: options.schedule,
             onChanged: (v) => _set(options.copyWith(schedule: v)),
           ),
-        TextFormField(
+        if (!cut) TextFormField(
           key: const Key('pdf-title'),
           initialValue: options.title,
           decoration: InputDecoration(labelText: l.pdfTitle),
@@ -324,12 +413,35 @@ class PdfExportDialogState extends State<PdfExportDialog> {
     ];
     final scale = preview == null || preview!.layout.empty
         ? ''
-        : '${options.paper} · ${scaleLabel(preview!.layout.scale)}';
+        : '${cut ? l.pdfSize(preview!.layout.width.round(), preview!.layout.height.round()) : options.paper} · ${scaleLabel(preview!.layout.scale)}';
+    // Of several pages: which one shows.
+    final pages = preview?.layout.pages ?? 1;
+    final summary = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(scale, key: const Key('pdf-summary')),
+        if (pages > 1) ...[
+          IconButton(
+            key: const Key('pdf-previous'),
+            tooltip: l.pdfPreviousPage,
+            icon: const Icon(Icons.chevron_left),
+            onPressed: preview!.layout.page > 0 ? () => _set(options.copyWith(page: preview!.layout.page - 1)) : null,
+          ),
+          Text(l.pdfPageOf(preview!.layout.page + 1, pages), key: const Key('pdf-page')),
+          IconButton(
+            key: const Key('pdf-next'),
+            tooltip: l.pdfNextPage,
+            icon: const Icon(Icons.chevron_right),
+            onPressed: preview!.layout.page + 1 < pages ? () => _set(options.copyWith(page: preview!.layout.page + 1)) : null,
+          ),
+        ],
+      ],
+    );
     if (narrow) {
       return Dialog.fullscreen(
         child: Scaffold(
           appBar: AppBar(
-            title: Text(l.pdfDialogTitle),
+            title: Text(l.exportAs(widget.format.name.toUpperCase())),
             leading: IconButton(
               tooltip: l.cancel,
               icon: const Icon(Icons.close),
@@ -342,7 +454,7 @@ class PdfExportDialogState extends State<PdfExportDialog> {
               Expanded(
                 child: Padding(padding: const EdgeInsets.all(12), child: page),
               ),
-              Text(scale, key: const Key('pdf-summary')),
+              summary,
               Expanded(child: controls),
             ],
           ),
@@ -357,7 +469,7 @@ class PdfExportDialogState extends State<PdfExportDialog> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(l.pdfDialogTitle, style: Theme.of(context).textTheme.titleLarge),
+              Text(l.exportAs(widget.format.name.toUpperCase()), style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 8),
               Expanded(
                 child: Row(
@@ -370,7 +482,7 @@ class PdfExportDialogState extends State<PdfExportDialog> {
               ),
               Row(
                 children: [
-                  Text(scale, key: const Key('pdf-summary')),
+                  summary,
                   const Spacer(),
                   ...actions,
                 ],

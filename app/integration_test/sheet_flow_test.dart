@@ -249,6 +249,7 @@ void main() {
 
     // --- exported: a PDF page, and a layout in a DXF file
     await f.tap('menu');
+    await f.tap('menu-export');
     await f.tap('menu-export-pdf');
     await tester.tap(find.byKey(const Key('pdf-export')));
     await f.waitFor(() => f.dialogs.exported.containsKey('bracket.pdf'), 'the PDF');
@@ -257,6 +258,7 @@ void main() {
     expect(RegExp(r'/Type /Page\b').allMatches(pdf), hasLength(1));
     await f.settle();
     await f.tap('menu');
+    await f.tap('menu-export');
     await f.tap('menu-export-dxf');
     await tester.tap(find.byKey(const Key('dxf-version-AC1027')));
     await f.waitFor(() => f.dialogs.exported.containsKey('bracket.dxf'), 'the DXF');

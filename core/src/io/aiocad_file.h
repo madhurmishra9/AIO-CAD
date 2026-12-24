@@ -16,6 +16,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "document/document.h"
@@ -45,6 +46,9 @@ std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress
 // Parses .aiocad bytes. Throws Error(Format) for anything malformed, unsupported or newer.
 std::unique_ptr<doc::Document> deserialize(const uint8_t* data, size_t size, const LoadLimits& limits = {},
                                            Progress* progress = nullptr);
+
+// A zip archive of these files: names (UTF-8) and what is in them.
+std::vector<uint8_t> zipOf(const std::vector<std::pair<std::string, std::string>>& files);
 
 // document.json alone (used by deserialize; exposed for tests and the JSON fuzzer).
 std::string documentJson(const doc::SaveSnapshot& snap, Progress* progress = nullptr);

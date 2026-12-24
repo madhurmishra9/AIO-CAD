@@ -417,10 +417,100 @@ TEST(Pdf, SheetsArePagesTrueToScale) {
   EXPECT_NEAR(two.second, 1500, 4);
 }
 
+// How often `what` is in it.
+size_t times(const std::string& s, const std::string& what) {
+  size_t n = 0;
+  for (size_t at = s.find(what); at != std::string::npos; at = s.find(what, at + what.size())) ++n;
+  return n;
+}
+void save(const std::string& name, const std::vector<uint8_t>& bytes) {
+  std::ofstream(out(name), std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+}
+
+TEST(Pdf, ALargeDrawingOnSeveralPages) {
+  auto ten = tenMetreLine();
+  io::PdfOptions o;
+  o.paper = "A4";
+  o.scale = 20;  // 500 mm of line; an A4 sheet across shows 269 of it
+  o.tiles = true;
+  const io::PdfLayout first = io::pdfLayout(*ten, o);
+  EXPECT_EQ(first.cols, 2);
+  EXPECT_EQ(first.rows, 1);
+  o.page = 1;
+  const io::PdfLayout second = io::pdfLayout(*ten, o);
+  EXPECT_EQ(second.page, 1);
+  EXPECT_LE(first.model.min.x, 0);
+  EXPECT_GE(second.model.max.x, 10000);
+  EXPECT_NEAR(first.model.max.x - second.model.min.x, 10 * 20, 1e-6);  // both show 10 mm of paper
+  const std::vector<uint8_t> pdf = io::pdfBytes(*ten, o);
+  save("two_pages.pdf", pdf);
+  EXPECT_EQ(times(std::string(pdf.begin(), pdf.end()), "/Type /Page "), 2u);
+  o.format = "svg";
+  EXPECT_THROW(io::pdfBytes(*ten, o), Error);
+  o.format = "pdf";
+  o.scale = 1;  // 38 pages across
+  EXPECT_EQ(io::pdfLayout(*ten, o).cols, 39);
+  ten->begin("up");
+  const doc::EntityId up = ten->create("line", "");
+  ten->set(up, "start", doc::Point{0, 0});
+  ten->set(up, "end", doc::Point{0, 10000});
+  ten->commit();
+  EXPECT_THROW(io::pdfLayout(*ten, o), Error);  // too many
+  o.scale = 20;
+  const io::PdfLayout grid = io::pdfLayout(*ten, o);
+  EXPECT_EQ(grid.cols, 2);
+  EXPECT_EQ(grid.rows, 4);
+  o.page = 0;
+  EXPECT_GT(io::pdfLayout(*ten, o).model.min.y, io::pdfLayout(*ten, [&] { auto p = o; p.page = 7; return p; }()).model.min.y);  // from the top
+}
+
+TEST(Pdf, PaperAsLargeAsTheDrawing) {
+  auto ten = tenMetreLine(0x2060FFFF);
+  io::PdfOptions o;
+  o.paper = "drawing";
+  o.margin = 5;
+  o.scale = 50;
+  const io::PdfLayout l = io::pdfLayout(*ten, o);
+  EXPECT_DOUBLE_EQ(l.width, 210);
+  EXPECT_DOUBLE_EQ(l.height, 11);
+  EXPECT_TRUE(l.frame.empty());
+  o.scale = 0;
+  EXPECT_THROW(io::pdfLayout(*ten, o), Error);
+  o.scale = 1;
+  EXPECT_THROW(io::pdfLayout(*ten, o), Error);  // ten metres of paper
+
+  // SVG: millimetres, the line 5 to 205 mm along, in its colour.
+  o.scale = 50;
+  o.format = "svg";
+  o.monochrome = false;
+  o.title = "Ten <metres> & more";
+  const std::vector<uint8_t> bytes = io::pdfBytes(*ten, o);
+  save("ten.svg", bytes);
+  const std::string svg(bytes.begin(), bytes.end());
+  EXPECT_NE(svg.find("width=\"210mm\" height=\"11mm\" viewBox=\"0 0 210 11\""), std::string::npos);
+  EXPECT_NE(svg.find("Ten &lt;metres&gt; &amp; more"), std::string::npos);
+  EXPECT_NE(svg.find("M5 5.5L205 5.5"), std::string::npos) << svg;
+  EXPECT_NE(svg.find("stroke=\"#2060FF\""), std::string::npos);
+
+  // PNG: as many pixels as asked for, and it says how large it is.
+  o.format = "png";
+  o.dpi = 254;  // ten pixels a millimetre
+  const std::vector<uint8_t> png = io::pdfBytes(*ten, o);
+  save("ten.png", png);
+  const auto be32 = [&](size_t at) { return uint32_t(png[at]) << 24 | uint32_t(png[at + 1]) << 16 | uint32_t(png[at + 2]) << 8 | png[at + 3]; };
+  EXPECT_EQ(be32(16), 2100u);
+  EXPECT_EQ(be32(20), 110u);
+  EXPECT_EQ(std::string(png.begin() + 37, png.begin() + 41), "pHYs");
+  EXPECT_EQ(be32(41), 10000u);
+  o.dpi = 2400;
+  o.paper = "A0";
+  EXPECT_THROW(io::pdfBytes(*ten, o), Error);  // billions of pixels
+}
+
 TEST(Pdf, OptionsFromJson) {
   const io::PdfOptions o = io::pdfOptionsFromJson(
       R"({"paper":"A1","landscape":false,"margin":15,"scale":50,"window":[1000,2000,0,0],"centre":false,
-          "monochrome":false,"title":"T","date":"D","schedule":false})");
+          "monochrome":false,"title":"T","date":"D","schedule":false,"tiles":true,"format":"png","dpi":96})");
   EXPECT_EQ(o.paper, "A1");
   EXPECT_FALSE(o.landscape);
   EXPECT_DOUBLE_EQ(o.margin, 15);
@@ -432,6 +522,10 @@ TEST(Pdf, OptionsFromJson) {
   EXPECT_FALSE(o.monochrome);
   EXPECT_EQ(o.title, "T");
   EXPECT_FALSE(o.schedule);
+  EXPECT_TRUE(o.tiles);
+  EXPECT_EQ(o.format, "png");
+  EXPECT_DOUBLE_EQ(o.dpi, 96);
+  EXPECT_THROW(io::pdfOptionsFromJson(R"({"format":"gif"})"), Error);
   EXPECT_EQ(io::pdfOptionsFromJson("").paper, "A3");
   EXPECT_THROW(io::pdfOptionsFromJson("[1]"), Error);
   EXPECT_THROW(io::pdfOptionsFromJson(R"({"scale":"big"})"), Error);

@@ -311,6 +311,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('menu')));
     await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export')));
+    await settle(tester);
     await tester.tap(find.byKey(const Key('menu-export-dxf')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('dxf-version-AC1009')));
@@ -346,6 +348,8 @@ void main() {
     expect(s.document.list('dimension'), hasLength(7));
 
     await tester.tap(find.byKey(const Key('menu')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('menu-export-dwg')));
     await settle(tester);
@@ -800,6 +804,8 @@ void main() {
 
     // In a DXF, beside the drawing.
     await tester.tap(find.byKey(const Key('menu')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('menu-export-dxf')));
     await settle(tester);
@@ -1715,6 +1721,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const Key('menu')));
     await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export')));
+    await settle(tester);
     await tester.tap(find.byKey(const Key('menu-export-pdf')));
     await settleUntil(tester, () => find.byKey(const Key('pdf-preview')).evaluate().isNotEmpty, 'the preview');
     final state = tester.state<PdfExportDialogState>(find.byType(PdfExportDialog));
@@ -1735,6 +1743,73 @@ void main() {
     expect(find.text('PDF exported at 1:50'), findsOneWidget);
   }, skip: engineSkip);
 
+  testWidgets('Export a drawing over several pages, as SVG and as PNG', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final app = await start(tester, dialogs: dialogs);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    s.edit('line', () => doc.setPoint(doc.createEntity('line'), 'end', const Point2(300, 20)));
+    s.mode = WorkMode.draft;
+    await settle(tester);
+    Future<PdfExportDialogState> open(String format) async {
+      await tester.tap(find.byKey(const Key('menu')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('menu-export')));
+      await settle(tester);
+      await tester.tap(find.byKey(Key('menu-export-$format')));
+      await settleUntil(tester, () => find.byKey(const Key('pdf-preview')).evaluate().isNotEmpty, 'the preview');
+      return tester.state<PdfExportDialogState>(find.byType(PdfExportDialog));
+    }
+
+    Future<void> choose(PdfExportDialogState state, String field, String value) async {
+      await tester.ensureVisible(find.byKey(Key(field)));
+      await tester.tap(find.byKey(Key(field)));
+      await settle(tester);
+      await tester.tap(find.text(value).last);
+      await settle(tester);
+      await settleUntil(tester, () => !state.loading, value);
+    }
+
+    Future<List<int>> export(String name) async {
+      await tester.tap(find.byKey(const Key('pdf-export')));
+      await settleUntil(tester, () => dialogs.exported.containsKey(name), name);
+      await settle(tester);
+      return dialogs.exported[name]!;
+    }
+
+    // Fitted, it is one page. At 1:1 on A4 the line needs two.
+    var state = await open('pdf');
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('pdf-tiles'))).onChanged, isNull);
+    await choose(state, 'pdf-paper', 'A4');
+    await choose(state, 'pdf-scale', '1:1');
+    await tester.ensureVisible(find.byKey(const Key('pdf-tiles')));
+    await tester.tap(find.byKey(const Key('pdf-tiles')));
+    await settleUntil(tester, () => find.text('Page 1 of 2').evaluate().isNotEmpty, 'two pages');
+    await tester.tap(find.byKey(const Key('pdf-next')));
+    await settleUntil(tester, () => find.text('Page 2 of 2').evaluate().isNotEmpty, 'the second');
+    expect(String.fromCharCodes(await export('${s.title}.pdf')), contains('/Count 2'));
+    expect(find.text('PDF of 2 pages exported at 1:1'), findsOneWidget);
+
+    // SVG: cut to the drawing at first.
+    state = await open('svg');
+    expect(state.options.paper, paperOfDrawing);
+    expect(state.options.scale, 1);
+    expect(find.text('310 × 30 mm · 1:1'), findsOneWidget);
+    expect(find.byKey(const Key('pdf-tiles')), findsNothing);
+    expect(String.fromCharCodes(await export('${s.title}.svg')), contains('width="310mm" height="30mm"'));
+
+    state = await open('png');
+    await choose(state, 'pdf-dpi', '150');
+    await choose(state, 'pdf-paper', 'A4');
+    expect(state.options.scale, 0); // fits the page again
+    final png = await export('${s.title}.png');
+    expect(png.sublist(1, 4), 'PNG'.codeUnits);
+    expect(png[18] * 256 + png[19], (297 / 25.4 * 150).round());
+    expect(tester.takeException(), isNull);
+  }, skip: engineSkip);
+
   testWidgets('Export as PDF: pick a window in the drawing', (tester) async {
     final app = await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));
@@ -1751,6 +1826,8 @@ void main() {
 
     Future<void> open() async {
       await tester.tap(find.byKey(const Key('menu')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('menu-export')));
       await settle(tester);
       await tester.tap(find.byKey(const Key('menu-export-pdf')));
       await dialog();

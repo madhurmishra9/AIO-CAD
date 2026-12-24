@@ -1241,9 +1241,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dismiss => 'Dismiss';
 
   @override
-  String get exportDxf => 'Export as DXF…';
-
-  @override
   String get dxfExportVersion => 'DXF version';
 
   @override
@@ -1330,9 +1327,6 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0$_temp1';
   }
-
-  @override
-  String get exportDwg => 'Export as DWG (experimental)…';
 
   @override
   String get dwgExportVersion => 'DWG version (via libdxfrw)';
@@ -1848,10 +1842,140 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get exportPdf => 'Export as PDF…';
+  String get exportMenu => 'Export…';
 
   @override
-  String get pdfDialogTitle => 'Export as PDF';
+  String get exportTitle => 'Export as';
+
+  @override
+  String exportAs(String format) {
+    return 'Export as $format';
+  }
+
+  @override
+  String get exportPictures => 'To print or show';
+
+  @override
+  String get exportDrawings => 'For other drawing programs';
+
+  @override
+  String get export3d => 'In 3D';
+
+  @override
+  String get exportPdfUse => 'To print, true to scale';
+
+  @override
+  String get exportSvgUse => 'Lines for web pages, documents and laser cutters';
+
+  @override
+  String get exportPngUse => 'A picture of the drawing';
+
+  @override
+  String get exportPictureName => 'PNG of the 3D view';
+
+  @override
+  String get exportPictureUse => 'A picture of what the 3D view shows now';
+
+  @override
+  String get exportDxfUse => 'Read by nearly every CAD program';
+
+  @override
+  String get exportDwgName => 'DWG (experimental)';
+
+  @override
+  String get exportDwgUse => 'AutoCAD\'s own format. Send DXF where you can';
+
+  @override
+  String get exportStepUse => 'Exact solids for other CAD programs';
+
+  @override
+  String get exportIgesUse => 'Exact surfaces for older CAD programs';
+
+  @override
+  String get exportStlUse => 'Triangles for 3D printing';
+
+  @override
+  String get exportGltfUse => 'One file with colours, for renderers, viewers and web pages';
+
+  @override
+  String get exportObjUse => 'A ZIP with the model and its colours, for renderers';
+
+  @override
+  String get gltfNote => 'For renderers and viewers. In metres, with names and colours.';
+
+  @override
+  String get objNote => 'For renderers. In millimetres, with the colours in a file of their own.';
+
+  @override
+  String igesExported(int bodies) {
+    String _temp0 = intl.Intl.pluralLogic(
+      bodies,
+      locale: localeName,
+      other: 'Exported $bodies bodies',
+      one: 'Exported 1 body',
+    );
+    return '$_temp0 as IGES';
+  }
+
+  @override
+  String sceneExported(String format, int objects, int triangles) {
+    String _temp0 = intl.Intl.pluralLogic(
+      objects,
+      locale: localeName,
+      other: 'Exported $objects objects',
+      one: 'Exported 1 object',
+    );
+    return '$_temp0 as $format: $triangles triangles';
+  }
+
+  @override
+  String get pictureExported => 'Picture exported';
+
+  @override
+  String pageExported(String format, String scale) {
+    return '$format exported at $scale';
+  }
+
+  @override
+  String pdfPagesExported(int count, String scale) {
+    return 'PDF of $count pages exported at $scale';
+  }
+
+  @override
+  String sheetExported(String name, String format) {
+    return '$name exported as $format';
+  }
+
+  @override
+  String get pdfSheet => 'Sheet';
+
+  @override
+  String get pdfDpi => 'Dots per inch';
+
+  @override
+  String get pdfPaperOfDrawing => 'As large as the drawing';
+
+  @override
+  String pdfSize(int width, int height) {
+    return '$width × $height mm';
+  }
+
+  @override
+  String get pdfTiles => 'Over several pages';
+
+  @override
+  String get pdfTilesHint => 'Each shows a little of the next, to glue them together';
+
+  @override
+  String pdfPageOf(int page, int pages) {
+    return 'Page $page of $pages';
+  }
+
+  @override
+  String get pdfPreviousPage => 'Previous page';
+
+  @override
+  String get pdfNextPage => 'Next page';
 
   @override
   String get pdfPaper => 'Paper';
@@ -1920,11 +2044,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pdfNothing => 'Nothing visible to print';
-
-  @override
-  String pdfExported(String scale) {
-    return 'PDF exported at $scale';
-  }
 
   @override
   String get ruleCoincident => 'Coincident';
@@ -2869,15 +2988,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get treeMeshes => 'Meshes';
-
-  @override
-  String get exportStl => 'Export as STL…';
-
-  @override
-  String get exportStep => 'Export as STEP…';
-
-  @override
-  String get stlTitle => 'Export as STL';
 
   @override
   String get stlNote => 'For 3D printing. In millimetres.';

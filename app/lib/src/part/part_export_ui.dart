@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Export as STL… and Export as STEP… (M5).
+// Export of solids: STL, STEP (M5), IGES, glTF and OBJ (M8).
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,21 +8,20 @@ import '../model/session.dart';
 import '../model/workspace.dart';
 import '../ui/dialogs.dart';
 
-typedef _StlChoice = ({StlFineness fineness, bool selected});
+typedef _Choice = ({StlFineness fineness, bool selected});
 
-/// Asks how fine it should be, and exports.
-Future<void> exportStl(BuildContext context, Workspace ws, DocumentSession s) async {
+/// The solids, or the assembly's parts, in [format]. Asks how fine it should be where that matters.
+Future<void> exportSolids(BuildContext context, Workspace ws, DocumentSession s, SolidFormat format) async {
   final bodies = s.assembly != 0 ? const <int>[] : _selectedBodies(s);
-  final choice = await showDialog<_StlChoice>(
+  // A plan's faces are flat.
+  if (!format.meshed || (s.bodies.isEmpty && s.meshes.isEmpty)) return _export(context, ws, s, format, StlFineness.normal, const []);
+  final choice = await showDialog<_Choice>(
     context: context,
-    builder: (context) => _StlDialog(selection: bodies.isNotEmpty),
+    builder: (context) => _MeshDialog(format: format, selection: bodies.isNotEmpty),
   );
   if (choice == null || !context.mounted) return;
-  await _export(context, ws, s, choice.fineness, choice.selected ? bodies : const []);
+  await _export(context, ws, s, format, choice.fineness, choice.selected ? bodies : const []);
 }
-
-/// STEP has nothing to choose: all bodies that show, or the assembly's parts, exactly.
-Future<void> exportStep(BuildContext context, Workspace ws, DocumentSession s) => _export(context, ws, s, null, const []);
 
 List<int> _selectedBodies(DocumentSession s) => [
   for (final id in s.selection)
@@ -33,14 +32,21 @@ Future<void> _export(
   BuildContext context,
   Workspace ws,
   DocumentSession s,
-  StlFineness? fineness,
+  SolidFormat format,
+  StlFineness fineness,
   List<int> bodies,
 ) async {
   final l = AppLocalizations.of(context);
   try {
-    final r = await ws.exportPart(s, fineness, l.saving, bodies: bodies);
+    final r = await ws.exportPart(s, format, l.saving, fineness: fineness, bodies: bodies);
     if (r == null || !context.mounted) return;
-    final done = fineness == null ? l.stepExported(r.bodies) : l.stlExported(r.bodies, r.triangles);
+    final done = switch (format) {
+      SolidFormat.stl => l.stlExported(r.bodies, r.triangles),
+      SolidFormat.step => l.stepExported(r.bodies),
+      SolidFormat.iges => l.igesExported(r.bodies),
+      SolidFormat.gltf => l.sceneExported('glTF', r.bodies, r.triangles),
+      SolidFormat.obj => l.sceneExported('OBJ', r.bodies, r.triangles),
+    };
     final doc = s.document;
     final problems = [
       if (r.failed.isNotEmpty) l.exportFailedSteps([for (final id in r.failed) if (doc.exists(id)) s.nameOf(id)].join(', ')),
@@ -65,17 +71,18 @@ Future<void> _export(
   }
 }
 
-class _StlDialog extends StatefulWidget {
-  const _StlDialog({required this.selection});
+class _MeshDialog extends StatefulWidget {
+  const _MeshDialog({required this.format, required this.selection});
+  final SolidFormat format;
 
   /// Bodies are selected.
   final bool selection;
 
   @override
-  State<_StlDialog> createState() => _StlDialogState();
+  State<_MeshDialog> createState() => _MeshDialogState();
 }
 
-class _StlDialogState extends State<_StlDialog> {
+class _MeshDialogState extends State<_MeshDialog> {
   StlFineness _fineness = StlFineness.normal;
   late bool _selected = widget.selection;
 
@@ -83,7 +90,7 @@ class _StlDialogState extends State<_StlDialog> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return AlertDialog(
-      title: Text(l.stlTitle),
+      title: Text(l.exportAs(switch (widget.format) { SolidFormat.gltf => 'glTF', SolidFormat.obj => 'OBJ', _ => 'STL' })),
       content: SingleChildScrollView(
         child: RadioGroup<StlFineness>(
           groupValue: _fineness,
@@ -92,7 +99,11 @@ class _StlDialogState extends State<_StlDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(l.stlNote),
+              Text(switch (widget.format) {
+                SolidFormat.gltf => l.gltfNote,
+                SolidFormat.obj => l.objNote,
+                _ => l.stlNote,
+              }),
               for (final (f, name) in [
                 (StlFineness.coarse, l.stlCoarse),
                 (StlFineness.normal, l.stlNormal),
@@ -121,7 +132,7 @@ class _StlDialogState extends State<_StlDialog> {
         TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l.cancel)),
         FilledButton(
           key: const Key('stlExport'),
-          onPressed: () => Navigator.of(context).pop<_StlChoice>((fineness: _fineness, selected: _selected)),
+          onPressed: () => Navigator.of(context).pop<_Choice>((fineness: _fineness, selected: _selected)),
           child: Text(l.export),
         ),
       ],

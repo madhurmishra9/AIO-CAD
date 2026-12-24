@@ -15,6 +15,11 @@
 #include <APIHeaderSection_MakeHeader.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <DESTEP_Parameters.hxx>
+#include <IGESCAFControl_Writer.hxx>
+#include <IGESControl_Controller.hxx>
+#include <IGESData_GlobalSection.hxx>
+#include <IGESData_IGESModel.hxx>
+#include <Interface_Static.hxx>
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
 #include <Quantity_Color.hxx>
@@ -26,6 +31,7 @@
 #include <XCAFDoc_ColorTool.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
+#include <XSControl_WorkSession.hxx>
 
 #include "error.h"
 #include "geom/exchange.h"
@@ -228,6 +234,74 @@ StlResult toStl(const std::vector<ExportBody>& bodies, double deviation, double 
   if (out.triangles > UINT32_MAX) throw Error(ErrorKind::Geometry, "too many triangles for an STL file");
   for (int k = 0; k < 4; ++k) out.bytes[size_t(80 + k)] = uint8_t(uint32_t(out.triangles) >> (8 * k));
   return out;
+}
+
+void addTo(geom::SceneFile& scene, const std::vector<ExportBody>& bodies, double deviation, double angle, Progress* progress) {
+  std::map<EntityId, std::shared_ptr<const geom::Mesh>> meshes;
+  std::map<std::pair<const geom::Mesh*, uint32_t>, int> shapes;
+  int group = -1;
+  for (const ExportBody& b : bodies) {
+    checkCancel(progress);
+    auto& mesh = meshes[b.body ? b.body : b.id];
+    if (!mesh) {
+      mesh = b.solid ? std::make_shared<geom::Mesh>(geom::meshShape(b.solid->shape(), {deviation, angle}, progress))
+                     : std::shared_ptr<const geom::Mesh>(b.mesh, &b.mesh->shown->mesh);
+    }
+    const auto [shape, fresh] = shapes.emplace(std::pair{mesh.get(), b.rgba}, int(scene.shapes.size()));
+    if (fresh) scene.shapes.push_back({mesh, b.rgba, !b.solid && !b.mesh->closed});
+    if (b.body && group < 0) group = int(scene.groups.size()), scene.groups.push_back(scene.title.empty() ? "Assembly" : scene.title);
+    scene.objects.push_back({b.name, shape->second, b.body ? group : -1, {b.place.at[0], b.place.at[1], b.place.at[2]}, b.place.turn});
+  }
+}
+
+std::string toIges(const std::vector<ExportBody>& bodies, Progress* progress) {
+  std::lock_guard lock(geom::exchangeMutex());
+  Message::DefaultMessenger()->ChangePrinters().Clear();  // it prints statistics
+  // IGES files hold ASCII only.
+  const auto plain = [](const std::string& utf8) {
+    std::string out;
+    for (const char c : utf8) {
+      const auto u = static_cast<unsigned char>(c);
+      if (u >= 0x20 && u < 0x7F) out += c;
+      else if ((u & 0xC0) != 0x80) out += '_';  // once for each character
+    }
+    return out;
+  };
+  try {
+    Handle(TDocStd_Document) d = new TDocStd_Document("BinXCAF");
+    XCAFDoc_DocumentTool::SetLengthUnit(d, 0.001);
+    const Handle(XCAFDoc_ShapeTool) shapes = XCAFDoc_DocumentTool::ShapeTool(d->Main());
+    const Handle(XCAFDoc_ColorTool) colours = XCAFDoc_DocumentTool::ColorTool(d->Main());
+    for (const auto& b : bodies) {
+      if (!b.solid) continue;
+      const TDF_Label at = shapes->AddShape(b.body ? placed(b.solid, b.place)->shape() : b.solid->shape(), Standard_False);
+      TDataStd_Name::Set(at, TCollection_ExtendedString(plain(b.name).c_str()));
+      const auto part = [&](int shift) { return double((b.rgba >> shift) & 0xFF) / 255; };
+      colours->SetColor(at, Quantity_Color(part(24), part(16), part(8), Quantity_TOC_sRGB), XCAFDoc_ColorSurf);
+    }
+    checkCancel(progress);
+    IGESControl_Controller::Init();  // its settings are there from here on
+    Interface_Static::SetIVal("write.iges.brep.mode", 0);  // faces: what every program reads
+    Handle(XSControl_WorkSession) session = new XSControl_WorkSession;
+    session->SelectNorm("IGES");
+    IGESCAFControl_Writer out(session, "MM");
+    out.SetColorMode(Standard_True);
+    out.SetNameMode(Standard_True);
+    if (!out.Transfer(d)) throw Error(ErrorKind::Geometry, "the solids can't be written as IGES");
+    checkCancel(progress);
+    report(progress, 0.6);
+    IGESData_GlobalSection head = out.Model()->GlobalSection();
+    const auto text = [](const char* s) { return new TCollection_HAsciiString(s); };
+    head.SetAuthorName(text("")), head.SetCompanyName(text("")), head.SetFileName(text("")), head.SetSystemId(text("AIO-CAD"));
+    head.SetSendName(text("")), head.SetReceiveName(text(""));
+    out.Model()->SetGlobalSection(head);
+    std::ostringstream s;
+    if (!out.Write(s)) throw Error(ErrorKind::Geometry, "writing IGES failed");
+    report(progress, 0.95);
+    return s.str();
+  } catch (const Standard_Failure& e) {
+    throw Error(ErrorKind::Geometry, std::string("OCCT IGES write: ") + e.GetMessageString());
+  }
 }
 
 std::string toStep(const std::vector<ExportBody>& bodies, const std::string& title, Progress* progress) {

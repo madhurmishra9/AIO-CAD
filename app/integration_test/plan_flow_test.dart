@@ -335,6 +335,9 @@ void main() {
     // --- a 1:100 PDF on A3, with the room schedule
     await tester.tap(find.byKey(const Key('menu')));
     await settle();
+    await tester.ensureVisible(find.byKey(const Key('menu-export')));
+    await tester.tap(find.byKey(const Key('menu-export')));
+    await settle();
     await tester.ensureVisible(find.byKey(const Key('menu-export-pdf'))); // it scrolls on small screens
     await tester.pump();
     await tester.tap(find.byKey(const Key('menu-export-pdf')));
@@ -353,6 +356,9 @@ void main() {
 
     // --- an R2013 DXF: the plan as lines, hatches, text and dimensions on A- layers
     await tester.tap(find.byKey(const Key('menu')));
+    await settle();
+    await tester.ensureVisible(find.byKey(const Key('menu-export')));
+    await tester.tap(find.byKey(const Key('menu-export')));
     await settle();
     await tester.ensureVisible(find.byKey(const Key('menu-export-dxf'))); // it scrolls on small screens
     await tester.pump();

@@ -5,6 +5,8 @@
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
 
+#include <fstream>
+
 #include "document/box.h"
 #include "document/steps.h"
 #include "enclosure.h"
@@ -235,4 +237,48 @@ TEST(Assembly, GoesToStepAndStl) {
   const StlResult stl = toStl(bodies, 0.05, 0.3);
   EXPECT_EQ(stl.triangles, 36u);
   EXPECT_TRUE(stl.closed);
+
+  // glTF: the lid's shape is there once, in two colours and places; metres.
+  geom::SceneFile scene;
+  scene.title = "Case";
+  addTo(scene, bodies, 0.05, 0.3);
+  ASSERT_EQ(scene.objects.size(), 3u);
+  EXPECT_EQ(scene.shapes.size(), 3u);
+  EXPECT_EQ(scene.shapes[1].mesh, scene.shapes[2].mesh);
+  EXPECT_EQ(scene.triangles(), 36u);
+  const std::vector<uint8_t> glb = geom::toGlb(scene);
+  std::ofstream(std::string(AIOCAD_TEST_OUTPUT_DIR) + "/case.glb", std::ios::binary).write(reinterpret_cast<const char*>(glb.data()), std::streamsize(glb.size()));
+  const auto u32 = [&](size_t at) { return uint32_t(glb[at]) | uint32_t(glb[at + 1]) << 8 | uint32_t(glb[at + 2]) << 16 | uint32_t(glb[at + 3]) << 24; };
+  EXPECT_EQ(u32(0), 0x46546C67u);
+  EXPECT_EQ(u32(8), glb.size());
+  const std::string json(glb.begin() + 20, glb.begin() + 20 + long(u32(12)));
+  EXPECT_NE(json.find("\"name\":\"Lid 2\""), std::string::npos);
+  EXPECT_NE(json.find("\"baseColorFactor\":[1.0,0.0,0.0,1.0]"), std::string::npos) << json;
+  size_t meshes = 0;
+  for (size_t i = json.find("\"NORMAL\""); i != std::string::npos; i = json.find("\"NORMAL\"", i + 1)) ++meshes;
+  EXPECT_EQ(meshes, 3u);  // of two shapes of points: 2 x (points, normals, corners)
+  size_t accessors = 0;
+  for (size_t i = json.find("\"componentType\""); i != std::string::npos; i = json.find("\"componentType\"", i + 1)) ++accessors;
+  EXPECT_EQ(accessors, 6u);
+
+  // OBJ: where they are, in mm.
+  const geom::ObjFiles obj = geom::toObj(scene, "case.mtl");
+  std::ofstream(std::string(AIOCAD_TEST_OUTPUT_DIR) + "/case.obj", std::ios::binary) << obj.obj;
+  std::ofstream(std::string(AIOCAD_TEST_OUTPUT_DIR) + "/case.mtl", std::ios::binary) << obj.mtl;
+  EXPECT_NE(obj.obj.find("\no Case/Lid_1\nusemtl colour_"), std::string::npos);
+  EXPECT_NE(obj.mtl.find("newmtl colour_FF0000FF\nKd 1.0000 0.0000 0.0000"), std::string::npos);
+  const geom::Triangles read = geom::readObj(obj.obj);
+  EXPECT_EQ(read.corners.size(), 36u);
+  const geom::ShownMesh shown = geom::toShow(read, {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0});
+  double volume = 0;
+  for (const auto& b : bodies) volume += volumeOf(b.solid->shape());
+  double six = 0;  // (the parts touch, so it isn't one closed mesh)
+  for (const auto& t : read.corners) {
+    const auto &p = read.points[t[0]], &q = read.points[t[1]], &r = read.points[t[2]];
+    six += p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) + p[2] * (q[0] * r[1] - q[1] * r[0]);
+  }
+  EXPECT_NEAR(six / 6, volume, volume * 1e-6);
+  EXPECT_NEAR(shown.mesh.boundsMax[0], back.parts[1].high[0], 1e-3);
+  EXPECT_THROW(geom::toGlb({}), Error);
+  EXPECT_THROW(geom::toObj({}, "x"), Error);
 }

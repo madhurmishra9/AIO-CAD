@@ -36,6 +36,7 @@ import 'dialogs.dart';
 import 'dim_style_ui.dart';
 import 'dialogs.dart' as dialogs show askText;
 import 'dxf_ui.dart';
+import 'export_ui.dart';
 import 'draft_panels.dart';
 import 'panels.dart';
 import 'pdf_ui.dart';
@@ -445,6 +446,41 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     if (mounted && !s.document.isDisposed && s.document.revision != before) _viewport.fitAll();
   }
 
+  Future<void> _exportAs() async {
+    final shows3d = _viewport.isReady && (!s.mode.is2d || _preview);
+    final format = await pickExportFormat(context, s, shows3d: shows3d);
+    if (format == null || !mounted) return;
+    if (!s.mode.is2d) _part.editor.done();
+    // The drawing, if that is what shows; else the sheets.
+    Future<void> page(PageFormat f) => s.mode.is2d && s.sheet == 0
+        ? exportPage(context, ws, s, _viewport, f, pickWindow: _pickPrintWindow)
+        : exportSheets(context, ws, s, f);
+    switch (format) {
+      case ExportFormat.pdf:
+        await page(PageFormat.pdf);
+      case ExportFormat.svg:
+        await page(PageFormat.svg);
+      case ExportFormat.png:
+        await page(PageFormat.png);
+      case ExportFormat.picture:
+        await exportPicture(context, ws, s, _viewport);
+      case ExportFormat.dxf:
+        await exportDxf(context, ws, s);
+      case ExportFormat.dwg:
+        await exportDwg(context, ws, s);
+      case ExportFormat.step:
+        await exportSolids(context, ws, s, SolidFormat.step);
+      case ExportFormat.iges:
+        await exportSolids(context, ws, s, SolidFormat.iges);
+      case ExportFormat.stl:
+        await exportSolids(context, ws, s, SolidFormat.stl);
+      case ExportFormat.gltf:
+        await exportSolids(context, ws, s, SolidFormat.gltf);
+      case ExportFormat.obj:
+        await exportSolids(context, ws, s, SolidFormat.obj);
+    }
+  }
+
   Future<void> _exportCopy() async {
     try {
       await ws.exportCopy(s, AppLocalizations.of(context).saving);
@@ -709,26 +745,11 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               unawaited(_save(saveAs: true));
                             case 'export':
                               unawaited(_exportCopy());
-                            case 'exportDxf':
-                              unawaited(exportDxf(context, ws, s));
-                            case 'exportDwg':
-                              unawaited(exportDwg(context, ws, s));
-                            case 'exportPdf':
-                              // The drawing, if that is what shows; else the sheets.
-                              if (s.mode.is2d && s.sheet == 0) {
-                                unawaited(exportPdf(context, ws, s, _viewport, pickWindow: _pickPrintWindow));
-                              } else {
-                                unawaited(exportSheetsPdf(context, ws, s));
-                              }
+                            case 'exportAs':
+                              unawaited(_exportAs());
                             case 'importModel':
                               _part.editor.done();
                               unawaited(s.assembly == 0 ? _importModel() : addPartsFromFile(context, ws, s));
-                            case 'exportStl':
-                              _part.editor.done();
-                              unawaited(exportStl(context, ws, s));
-                            case 'exportStep':
-                              _part.editor.done();
-                              unawaited(exportStep(context, ws, s));
                             case 'exportDrawing':
                               ws.exportAsDrawing(s, l.drawingTitle(s.title));
                             case 'newAssembly':
@@ -765,34 +786,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             ),
                           PopupMenuItem(value: 'saveAs', child: Text(l.saveAs)),
                           if (mobileStorage) PopupMenuItem(value: 'export', child: Text(l.exportCopy)),
-                          PopupMenuItem(
-                            key: const Key('menu-export-dxf'),
-                            value: 'exportDxf',
-                            child: Text(l.exportDxf),
-                          ),
-                          PopupMenuItem(
-                            key: const Key('menu-export-dwg'),
-                            value: 'exportDwg',
-                            child: Text(l.exportDwg),
-                          ),
-                          if (s.mode == WorkMode.part && (s.bodies.isNotEmpty || s.meshes.isNotEmpty)) ...[
-                            PopupMenuItem(
-                              key: const Key('menu-export-stl'),
-                              value: 'exportStl',
-                              child: Text(l.exportStl),
-                            ),
-                            PopupMenuItem(
-                              key: const Key('menu-export-step'),
-                              value: 'exportStep',
-                              child: Text(l.exportStep),
-                            ),
-                          ],
-                          if (s.mode.is2d || s.document.list('sheet').isNotEmpty) // a sketch isn't a drawing
-                            PopupMenuItem(
-                              key: const Key('menu-export-pdf'),
-                              value: 'exportPdf',
-                              child: Text(l.exportPdf),
-                            ),
+                          PopupMenuItem(key: const Key('menu-export'), value: 'exportAs', child: Text(l.exportMenu)),
                           if (s.plans)
                             PopupMenuItem(
                               key: const Key('menu-export-drawing'),
@@ -1295,11 +1289,35 @@ class _PartPane extends StatelessWidget {
         ),
         Positioned(
           right: 12,
+          top: 12,
           bottom: 12,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          // From the corner up, and in a second column where the view is too short for one.
+          child: Wrap(
+            direction: Axis.vertical,
+            verticalDirection: VerticalDirection.up,
+            textDirection: TextDirection.rtl,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
             children: [
+              FloatingActionButton.small(
+                heroTag: null,
+                tooltip: l.fitView,
+                onPressed: controller.fitAll,
+                child: const Icon(Icons.fit_screen),
+              ),
+              PopupMenuButton<String>(
+                key: const Key('viewFrom'),
+                tooltip: l.viewFrom,
+                icon: const Icon(Icons.threed_rotation),
+                onSelected: (v) => controller.lookFrom(_views[v]!.$1, _views[v]!.$2),
+                itemBuilder: (context) => [
+                  for (final v in _views.keys)
+                    PopupMenuItem(key: Key('view-$v'), value: v, child: Text(name(v))),
+                ],
+              ),
               if (session.bodies.isNotEmpty || session.meshes.isNotEmpty) ...[
+                SectionButton(part: part),
                 ListenableBuilder(
                   listenable: part,
                   builder: (context, _) => IconButton(
@@ -1313,27 +1331,7 @@ class _PartPane extends StatelessWidget {
                     onPressed: () => part.several = !part.several,
                   ),
                 ),
-                const SizedBox(height: 8),
-                SectionButton(part: part),
-                const SizedBox(height: 8),
               ],
-              PopupMenuButton<String>(
-                key: const Key('viewFrom'),
-                tooltip: l.viewFrom,
-                icon: const Icon(Icons.threed_rotation),
-                onSelected: (v) => controller.lookFrom(_views[v]!.$1, _views[v]!.$2),
-                itemBuilder: (context) => [
-                  for (final v in _views.keys)
-                    PopupMenuItem(key: Key('view-$v'), value: v, child: Text(name(v))),
-                ],
-              ),
-              const SizedBox(height: 8),
-              FloatingActionButton.small(
-                heroTag: null,
-                tooltip: l.fitView,
-                onPressed: controller.fitAll,
-                child: const Icon(Icons.fit_screen),
-              ),
             ],
           ),
         ),

@@ -1509,6 +1509,53 @@ void Viewport::renderSync() {
   });
 }
 
+std::vector<uint8_t> Viewport::picture(uint32_t* w, uint32_t* h) {
+  std::vector<uint8_t> out;
+  postAndWait([&](Impl& i) {
+    land(i);
+    SwapChain* const shown = i.swapChain;
+    const bool offscreen = i.offscreen;
+    i.swapChain = i.engine->createSwapChain(i.width, i.height, SwapChain::CONFIG_READABLE);
+    i.offscreen = true;
+    const auto restore = [&] {
+      i.engine->flushAndWait();
+      i.engine->destroy(i.swapChain);
+      i.swapChain = shown, i.offscreen = offscreen;
+      i.engine->flushAndWait();
+    };
+    try {
+      for (int attempt = 0; !i.submit(); ++attempt) {
+        if (attempt == 4) throw Error(ErrorKind::Render, "no frame could be rendered");
+        i.engine->flushAndWait();
+      }
+      std::unique_ptr<Frame> f;
+      for (int k = 0; k < 100 && !f; ++k) {
+        i.engine->flushAndWait();
+        f = i.finished();
+      }
+      if (!f) throw Error(ErrorKind::Render, "the frame did not complete");
+      topRowFirst(i, *f);
+      out = std::move(f->pixels);
+      *w = f->width, *h = f->height;
+    } catch (...) {
+      restore();
+      throw;
+    }
+    restore();
+  });
+  for (size_t k = 3; k < out.size(); k += 4) out[k] = 255;
+  requestFrame();
+  return out;
+}
+
+void Viewport::topRowFirst(Impl& i, Frame& f) {
+  if (!i.readbackBottomUp) return;
+  const size_t row = size_t(f.width) * 4;
+  for (uint32_t y = 0; y < f.height / 2; ++y) {
+    std::swap_ranges(f.pixels.data() + row * y, f.pixels.data() + row * (y + 1), f.pixels.data() + row * (f.height - 1 - y));
+  }
+}
+
 void Viewport::land(Impl& i) {
   // Waiting for the GPU also lets the backend deliver what was read back.
   for (int k = 0; k < 100 && !i.flying.empty(); ++k) {
@@ -1520,13 +1567,7 @@ void Viewport::land(Impl& i) {
 
 void Viewport::publish(Impl& i, Frame& f) {
   if (!f.pixels.empty()) {
-    if (i.readbackBottomUp) {
-      const size_t row = size_t(f.width) * 4;
-      for (uint32_t y = 0; y < f.height / 2; ++y) {
-        std::swap_ranges(f.pixels.data() + row * y, f.pixels.data() + row * (y + 1),
-                         f.pixels.data() + row * (f.height - 1 - y));
-      }
-    }
+    topRowFirst(i, f);
     std::lock_guard<std::mutex> lock(frameMutex_);
     front_.swap(f.pixels);
     frontW_ = f.width;

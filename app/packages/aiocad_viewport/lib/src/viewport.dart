@@ -2,7 +2,7 @@
 import 'dart:async';
 import 'dart:convert' show jsonDecode, jsonEncode;
 import 'dart:ffi' as ffi show Size;
-import 'dart:ffi' show AbiSpecificIntegerPointer, AllocatorAlloc, Double, DoublePointer, Pointer, StructPointer, Uint32, Uint32Pointer, Uint64, Uint64Pointer, nullptr;
+import 'dart:ffi' show AbiSpecificIntegerPointer, AllocatorAlloc, Double, DoublePointer, Pointer, PointerPointer, StructPointer, Uint32, Uint32Pointer, Uint64, Uint64Pointer, nullptr;
 
 import 'package:ffi/ffi.dart' show StringUtf8Pointer, calloc, using;
 import 'dart:math' as math;
@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 
 import 'core.dart';
 import 'document.dart';
+import 'job.dart';
 import 'part.dart';
 import 'sheet.dart';
 import 'snap.dart';
@@ -60,6 +61,22 @@ class AiocadViewportController extends ChangeNotifier {
       final w = arena<Uint32>(), h = arena<Uint32>();
       if (core.raw.ac_viewport_frame_size(_vp, w, h) != AC_OK || w.value == 0) return null;
       return Size(w.value.toDouble(), h.value.toDouble());
+    });
+  }
+
+  /// The view as it is now, as a PNG file. Throws [AiocadCoreException].
+  Future<Uint8List> picture() {
+    final core = AiocadCore.instance!;
+    return using((arena) {
+      final rgba = arena<Pointer<ac_bytes>>();
+      final w = arena<Uint32>(), h = arena<Uint32>();
+      core.check(core.raw.ac_viewport_picture(_vp, rgba, w, h));
+      try {
+        return AiocadJob.start(core, (cb, out) => core.raw.ac_job_encode_png(rgba.value, w.value, h.value, cb, nullptr, out), takeBytes)
+            .result;
+      } finally {
+        core.raw.ac_bytes_destroy(rgba.value);
+      }
     });
   }
 

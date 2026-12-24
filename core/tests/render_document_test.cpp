@@ -2,6 +2,7 @@
 // The viewport follows a document (M1 step 5): colours, layer visibility, undo, edits, removal.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -72,6 +73,45 @@ class RenderDocument : public ::testing::Test {
 };
 
 }  // namespace
+
+TEST_F(RenderDocument, APictureOfTheView) {
+  ASSERT_EQ(ac_document_begin(doc, "box"), AC_OK);
+  uint64_t id = 0;
+  ASSERT_EQ(ac_document_create_entity(doc, "layer", "Red", &id), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK);
+  uint64_t body = 0;
+  ASSERT_EQ(ac_document_add_box(doc, 0, 0, 0, 60, 40, 30, "Box", &body), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK);
+  ASSERT_EQ(ac_viewport_fit_all(vp), AC_OK);
+  frame();
+  std::vector<uint8_t> shown(size_t(W) * H * 4);
+  uint32_t w = 0, h = 0;
+  ASSERT_EQ(ac_viewport_copy_rgba(vp, shown.data(), shown.size(), &w, &h), AC_OK);
+  const uint64_t frames = ac_viewport_frame_count(vp);
+  for (int again = 0; again < 3; ++again) {
+    ac_bytes* rgba = nullptr;
+    ASSERT_EQ(ac_viewport_picture(vp, &rgba, &w, &h), AC_OK) << ac_last_error();
+    EXPECT_EQ(w, W);
+    EXPECT_EQ(h, H);
+    ASSERT_EQ(ac_bytes_size(rgba), shown.size());
+    // What the screen shows, but for the dithering, which is new in each frame and moves some edge pixels.
+    size_t other = 0;
+    for (size_t i = 0; i < shown.size(); ++i) other += std::abs(int(shown[i]) - int(ac_bytes_data(rgba)[i])) > 3;
+    EXPECT_LT(other, shown.size() / 500);
+    ac_job* job = nullptr;
+    ASSERT_EQ(ac_job_encode_png(rgba, w, h, nullptr, nullptr, &job), AC_OK) << ac_last_error();
+    ac_bytes_destroy(rgba);
+    ASSERT_EQ(ac_job_wait(job, 20000), AC_OK);
+    ac_bytes* png = nullptr;
+    uint64_t token = 0;
+    ASSERT_EQ(ac_job_take_bytes(job, &png, &token), AC_OK) << ac_last_error();
+    EXPECT_EQ(ac_bytes_data(png)[1], 'P');
+    ac_bytes_destroy(png);
+    ac_job_destroy(job);
+  }
+  frame();  // the view goes on
+  EXPECT_GT(ac_viewport_frame_count(vp), frames);
+}
 
 TEST_F(RenderDocument, FollowsEditsLayersAndUndo) {
   // An empty document: nothing but background.

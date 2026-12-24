@@ -253,19 +253,7 @@ class AiocadDocument implements Finalizable {
   static AiocadJob<Uint8List> readThumbnail(AiocadCore core, String path) {
     final cPath = path.toNativeUtf8();
     try {
-      return AiocadJob.start(core, (cb, out) => core.raw.ac_job_thumbnail(cPath.cast(), cb, nullptr, out), (core, job) {
-        return using((arena) {
-          final bytes = arena<Pointer<ac_bytes>>();
-          final token = arena<Uint64>();
-          core.check(core.raw.ac_job_take_bytes(job, bytes, token));
-          try {
-            final size = core.raw.ac_bytes_size(bytes.value);
-            return size == 0 ? Uint8List(0) : Uint8List.fromList(core.raw.ac_bytes_data(bytes.value).asTypedList(size));
-          } finally {
-            core.raw.ac_bytes_destroy(bytes.value);
-          }
-        });
-      });
+      return AiocadJob.start(core, (cb, out) => core.raw.ac_job_thumbnail(cPath.cast(), cb, nullptr, out), takeBytes);
     } finally {
       calloc.free(cPath);
     }
@@ -414,18 +402,8 @@ class AiocadDocument implements Finalizable {
   /// with the token once the bytes are safely stored.
   AiocadJob<SerializedDocument> serialize() {
     return AiocadJob.start(core, (cb, out) => _raw.ac_job_serialize(_p, cb, nullptr, out), (core, job) {
-      return using((arena) {
-        final bytes = arena<Pointer<ac_bytes>>();
-        final token = arena<Uint64>();
-        core.check(core.raw.ac_job_take_bytes(job, bytes, token));
-        try {
-          final data = core.raw.ac_bytes_data(bytes.value);
-          final size = core.raw.ac_bytes_size(bytes.value);
-          return (bytes: Uint8List.fromList(data.asTypedList(size)), saveToken: token.value);
-        } finally {
-          core.raw.ac_bytes_destroy(bytes.value);
-        }
-      });
+      final r = takeBytesAndToken(core, job);
+      return (bytes: r.bytes, saveToken: r.token);
     });
   }
 

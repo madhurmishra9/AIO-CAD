@@ -560,6 +560,24 @@ std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress
   return out;
 }
 
+std::vector<uint8_t> zipOf(const std::vector<std::pair<std::string, std::string>>& files) {
+  mz_zip_archive zip{};
+  if (!mz_zip_writer_init_heap(&zip, 0, 0)) throw Error(ErrorKind::Internal, "zip: init failed");
+  void* buf = nullptr;
+  size_t size = 0;
+  try {
+    for (const auto& [name, bytes] : files) addMember(zip, name.c_str(), bytes);
+    if (!mz_zip_writer_finalize_heap_archive(&zip, &buf, &size)) throw Error(ErrorKind::Internal, "zip: finalize failed");
+  } catch (...) {
+    mz_zip_writer_end(&zip);
+    throw;
+  }
+  std::vector<uint8_t> out(static_cast<uint8_t*>(buf), static_cast<uint8_t*>(buf) + size);
+  mz_free(buf);
+  mz_zip_writer_end(&zip);
+  return out;
+}
+
 std::unique_ptr<doc::Document> deserialize(const uint8_t* data, size_t size, const LoadLimits& limits,
                                            Progress* progress) {
   if (!data && size) throw Error(ErrorKind::InvalidArgument, "null data");

@@ -147,7 +147,7 @@ The Linux core is built with clang + libc++ (Filament's prebuilts require it). T
 - **Checking results:** OCCT can return a broken solid without an error. After every feature the new faces, how the whole closes up and its volume are checked (`part/features.cpp`).
 - **When OCCT ends the app:** the engine keeps a file in the recovery folder while it builds, with the document in it if the build adds a step (`ac_part_set_guard`). One left over at the next start is offered for recovery and opens rolled back to the start, as does the document's own file. OCCT is built with its range checks on and patches for null shapes and handles (`third_party/patches/occt`), so that most of its mistakes are errors instead.
 - **In the view:** bodies are drawn with their triangles' faces and edges known, so a tap finds a face, edge or body on the CPU (`part/pick`). Edges are ribbons with a width in pixels.
-- **Export:** STL is checked for gaps. STEP keeps names and colours.
+- **Export** (`part/export`, `geom/scene_file`): STL is checked for gaps. STEP and IGES keep names and colours. glTF (`.glb`, metres) and OBJ (a zip with its colours) are written by our own code from the same meshes, and also hold a plan (`plan/scene`).
 - **Fuzzing:** `core/fuzz/part_fuzz.cpp` builds random trees of steps and checks that every result is sound and the same when built from nothing.
 
 ### More steps (M7, ADR-024)
@@ -181,6 +181,6 @@ The Linux core is built with clang + libc++ (Filament's prebuilts require it). T
 
 - **Floors and pictures in DXF:** the ground floor is drawn where it is, and each other floor is a block beside it. Pictures are IMAGE records that point to files written next to the DXF (G42).
 - **DXF and DWG** go through libdxfrw (ADR-016, ADR-005). One reader maps libdxfrw's entities onto ours; DXF records we don't model are kept as `dxf_raw` (with their handles remapped on export) and written back to DXF (G26, G27). The writer is one template over libdxfrw's DXF and DWG writers. DWG export is experimental and keeps nothing raw (G6, G29).
-- **PDF** (`io/pdf`) writes vector pages at a chosen paper size and scale from the same strokes and fills as the screen, with an optional room schedule, or each sheet as a page at its true size (G35).
+- **PDF, SVG and PNG** (`io/pdf`) are pages at a chosen paper size and scale, made of the same strokes and fills as the screen, with an optional room schedule; or a page cut to the drawing; or each sheet at its true size (G35). A PDF can spread a drawing over several pages that overlap by 10 mm. The PNG is drawn on the CPU, as the preview is. A picture of the 3D view is rendered once more off screen (`Viewport::picture`).
 - Every importer treats its input as untrusted: size limits, and libFuzzer targets (`core/fuzz`) run with ASan/UBSan in CI. Imports run in the app's process, after an autosave of every open document (G30).
-- CI checks exports with independent readers: ezdxf's audit and LibreCAD for DXF, LibreDWG's `dwg2dxf` for DWG, and qpdf and poppler for PDF.
+- CI checks exports with independent readers: ezdxf's audit and LibreCAD for DXF, LibreDWG's `dwg2dxf` for DWG, and qpdf and poppler for PDF, gmsh for STEP and IGES, trimesh for glTF and OBJ.

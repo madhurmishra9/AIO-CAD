@@ -169,6 +169,10 @@ class Viewport {
   void flush();  // blocking: runs the tasks posted so far
   void renderSync();  // blocking: renders one frame and waits until it is available
 
+  // Blocking: the view as it is now, on a surface of its own, so also where frames go straight to a window.
+  // RGBA8, top row first, opaque.
+  std::vector<uint8_t> picture(uint32_t* w, uint32_t* h);
+
   uint64_t frameCount() const { return frames_.load(); }
   // Offscreen mode: copies the latest frame (RGBA8, top row first). Returns false if none yet.
   bool copyRgba(uint8_t* dst, size_t dstSize, uint32_t* w, uint32_t* h);
@@ -182,6 +186,7 @@ class Viewport {
   void postAndWait(std::function<void(Impl&)> task);
   void threadMain(ViewportDesc desc, std::promise<void>* ready);
   void publish(Impl& i, Frame& f);  // render thread only
+  void topRowFirst(Impl& i, Frame& f);
   void land(Impl& i);               // waits until the GPU is done with all frames, and publishes them
   void publishView(Impl& i);  // render thread only
   void publishCamera(Impl& i, const double (&eye)[3], double yaw, double pitch, double fov);

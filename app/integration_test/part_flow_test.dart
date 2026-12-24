@@ -99,16 +99,32 @@ class Flow {
   Future<void> built() => waitFor(() => !doc.partBusy, 'the solids');
 
   Future<void> tap(String key) async {
-    if (key.startsWith('menu-')) {
-      await tester.ensureVisible(find.byKey(Key(key))); // the menu scrolls on small screens
+    final target = find.byKey(Key(key));
+    if (target.evaluate().length == 1 && target.hitTestable().evaluate().isEmpty) {
+      await tester.ensureVisible(target); // menus and panels scroll on small screens
       await tester.pump();
     }
-    await tester.tap(find.byKey(Key(key)));
+    await tester.tap(target);
     await settle();
   }
 
   /// Where a point of the part shows, once `what` is what a click there finds.
   Future<Offset> shows(Point3 p, String name) async {
+    var at = await _find(p, name);
+    // Under one of the view's buttons, on a small screen: moved out from there.
+    for (var i = 0; i < 3 && !_free(at); i++) {
+      vp.pan(const Offset(-50, 0));
+      await settle();
+      at = await _find(p, name);
+    }
+    expect(_free(at), isTrue, reason: '$name is covered at $at');
+    return at;
+  }
+
+  bool _free(Offset at) =>
+      tester.hitTestOnBinding(at).path.any((e) => e.target == tester.renderObject(view));
+
+  Future<Offset> _find(Point3 p, String name) async {
     Offset? at;
     await waitFor(() {
       at = vp.camera?.project(p);
@@ -529,11 +545,13 @@ void main() {
 
     // --- exported
     await tap('menu');
+    await tap('menu-export');
     await tap('menu-export-stl');
     await tap('stlExport');
     await waitFor(() => f.dialogs.exported.keys.any((n) => n.endsWith('.stl')), 'the STL');
     await settle(10);
     await tap('menu');
+    await tap('menu-export');
     await tap('menu-export-step');
     await waitFor(() => f.dialogs.exported.keys.any((n) => n.endsWith('.step')), 'the STEP');
     final stl = f.dialogs.exported.entries.firstWhere((e) => e.key.endsWith('.stl')).value;

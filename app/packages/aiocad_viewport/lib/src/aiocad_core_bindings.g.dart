@@ -3288,6 +3288,44 @@ class AiocadCoreBindings {
   late final _ac_job_destroy = _ac_job_destroyPtr
       .asFunction<void Function(ffi.Pointer<ac_job>)>();
 
+  /// Pixels (RGBA8, top row first), which it takes out of `rgba`, as a PNG file: take that with
+  /// ac_job_take_bytes.
+  int ac_job_encode_png(
+    ffi.Pointer<ac_bytes> rgba,
+    int width,
+    int height,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_encode_png(rgba, width, height, cb, user_data, out);
+  }
+
+  late final _ac_job_encode_pngPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_bytes>,
+            ffi.Uint32,
+            ffi.Uint32,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_encode_png');
+  late final _ac_job_encode_png = _ac_job_encode_pngPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_bytes>,
+          int,
+          int,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
   /// The final error message ("" on success), per the string-out convention.
   int ac_job_error(
     ffi.Pointer<ac_job> job,
@@ -3417,11 +3455,14 @@ class AiocadCoreBindings {
       >();
 
   /// Writes the solids to `path` (replaced atomically), once they are up to date. `options` is JSON:
-  /// "format": "stl" (binary, mm) or "step" (AP214, with names and colours); "bodies": ids, or left
-  /// out for all that show; "assembly": the one to write instead (STEP keeps its structure); "title": of a STEP file; for STL "deviation": the furthest a triangle is
+  /// "format": "stl" (binary, mm), "step" (AP214, with names and colours), "iges" (mm, the same),
+  /// "gltf" (one .glb file: metres, y up, names and colours) or "obj" (a zip archive of an OBJ and its
+  /// MTL: mm, z up); "bodies": ids, or left out for all that show; "assembly": the one to write instead
+  /// (STEP and glTF keep its structure); "title": of the file. Without "bodies" and "assembly", glTF and
+  /// OBJ also have the plan's floors as they are in 3D. For STL, glTF and OBJ "deviation": the furthest a triangle is
   /// from the surface in mm (0.05), and "angle": the largest turn between neighbours in degrees (15).
   /// The report (ac_job_report): {"bodies": n, "bytes": n, "failed": [ids of steps that failed],
-  /// and for STL "triangles": n, "closed": whether it has no gaps}.
+  /// for STL, glTF and OBJ "triangles": n, and for STL "closed": whether it has no gaps}.
   int ac_job_export_part(
     ffi.Pointer<ac_document> doc,
     ffi.Pointer<ffi.Char> path,
@@ -3458,7 +3499,7 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// Writes a one-page PDF of the committed state, replacing `path` atomically. The report
+  /// Writes the committed state as a PDF, SVG or PNG file, replacing `path` atomically. The report
   /// (ac_job_report) is the layout.
   int ac_job_export_pdf(
     ffi.Pointer<ac_document> doc,
@@ -3497,7 +3538,7 @@ class AiocadCoreBindings {
       >();
 
   /// Writes a PDF of sheets (ADR-022), a page each at true size. `options`: {"sheets":[ids] (none: all),
-  /// "monochrome":false, "title":""}. Waits for the solids. The report: {"pages":[{"sheet","name",
+  /// "monochrome":false, "title":"", "format":"pdf" ("svg" or "png": of one sheet), "dpi":300}. Waits for the solids. The report: {"pages":[{"sheet","name",
   /// "width","height"}]}.
   int ac_job_export_sheets_pdf(
     ffi.Pointer<ac_document> doc,
@@ -5949,6 +5990,38 @@ class AiocadCoreBindings {
           ffi.Pointer<ffi.Uint64>,
           int,
           ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// The view as it is now, tightly packed RGBA8, top row first, opaque. Blocks until it is rendered; works
+  /// in every mode. Destroy *out with ac_bytes_destroy. [any thread]
+  int ac_viewport_picture(
+    ffi.Pointer<ac_viewport> vp,
+    ffi.Pointer<ffi.Pointer<ac_bytes>> out,
+    ffi.Pointer<ffi.Uint32> out_w,
+    ffi.Pointer<ffi.Uint32> out_h,
+  ) {
+    return _ac_viewport_picture(vp, out, out_w, out_h);
+  }
+
+  late final _ac_viewport_picturePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Pointer<ffi.Pointer<ac_bytes>>,
+            ffi.Pointer<ffi.Uint32>,
+            ffi.Pointer<ffi.Uint32>,
+          )
+        >
+      >('ac_viewport_picture');
+  late final _ac_viewport_picture = _ac_viewport_picturePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_viewport>,
+          ffi.Pointer<ffi.Pointer<ac_bytes>>,
+          ffi.Pointer<ffi.Uint32>,
+          ffi.Pointer<ffi.Uint32>,
         )
       >();
 

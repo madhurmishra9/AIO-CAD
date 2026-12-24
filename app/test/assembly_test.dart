@@ -284,6 +284,7 @@ void main() {
     // STEP is of what shows.
     await tap(tester, 'sheetTab-$all');
     await tap(tester, 'menu');
+    await tap(tester, 'menu-export');
     await tap(tester, 'menu-export-step');
     await settleUntil(tester, () => dialogs.exported.isNotEmpty, 'the file');
     final step = String.fromCharCodes(dialogs.exported['Assembly 1.step']!);

@@ -284,6 +284,25 @@ enum StlFineness {
   final double deviation, angle;
 }
 
+/// What solids are written as: STL for printing (mm), STEP and IGES for other CAD (mm, with names and
+/// colours), glTF (one .glb file) and OBJ (a zip archive with its colours) for renderers.
+enum SolidFormat {
+  stl('stl'),
+  step('step'),
+  iges('igs'),
+  gltf('glb'),
+  obj('zip');
+
+  const SolidFormat(this.extension);
+  final String extension;
+
+  /// Triangles: how fine they are matters. The others are exact.
+  bool get meshed => this != step && this != iges;
+
+  /// They also hold a plan as it is in 3D.
+  bool get scene => this == gltf || this == obj;
+}
+
 /// What [DocumentParts.exportStl] and [DocumentParts.exportStep] wrote.
 final class PartExport {
   const PartExport({
@@ -310,7 +329,7 @@ final class PartExport {
   /// The steps that failed, whose work the solids lack.
   final List<int> failed;
 
-  /// STL: its triangles, and whether they leave no gaps, as 3D printing needs.
+  /// STL, glTF and OBJ: the triangles; and STL: whether they leave no gaps, as 3D printing needs.
   final int triangles;
   final bool closed;
 }
@@ -488,6 +507,19 @@ extension DocumentParts on AiocadDocument {
             (cb, out) => core.raw.ac_job_export_part(handle, cPath, cOptions, cb, nullptr, out),
             (core, job) =>
                 PartExport._parse(core.readString((buf, cap, len) => core.raw.ac_job_report(job, buf, cap, len))));
+      });
+
+  /// Writes the solids: all bodies that show, or [bodies], or the parts of an [assembly]. glTF and OBJ also
+  /// have the plan, unless bodies or an assembly are given.
+  AiocadJob<PartExport> exportSolids(String path, SolidFormat format,
+          {StlFineness fineness = StlFineness.normal, String title = '', List<int> bodies = const [], int assembly = 0}) =>
+      _export(path, {
+        'format': format.name,
+        'title': title,
+        if (format.meshed) 'deviation': fineness.deviation,
+        if (format.meshed) 'angle': fineness.angle,
+        'bodies': bodies,
+        if (assembly != 0) 'assembly': assembly,
       });
 
   /// Writes the solids as binary STL in mm to a local path: all bodies that show, or [bodies], or the

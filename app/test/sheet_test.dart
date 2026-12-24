@@ -423,6 +423,8 @@ void main() {
     }
 
     await menu();
+    await tap(tester, 'menu-export');
+    expect(find.byKey(const Key('menu-export-dxf')), findsOneWidget);
     expect(find.byKey(const Key('menu-export-pdf')), findsNothing); // a part isn't a page
     await tester.tapAt(Offset.zero);
     await tabs(tester);
@@ -440,14 +442,23 @@ void main() {
     }
 
     await menu();
+    await tap(tester, 'menu-export');
     await tap(tester, 'menu-export-pdf');
     expect(await export(), allOf(contains('/Count 2'), contains('1190.551 841.89'), contains('841.89 595.276')));
     expect(find.textContaining('2 pages'), findsOneWidget);
     await menu();
+    await tap(tester, 'menu-export');
     await tap(tester, 'menu-export-pdf');
     await tester.tap(find.text('This sheet'));
     await tap(tester, 'pdf-monochrome');
     expect(await export(), allOf(contains('/Count 1'), isNot(contains('1190.551'))));
+    // One of them as another format.
+    tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).clearSnackBars();
+    await menu();
+    await tap(tester, 'menu-export');
+    await tap(tester, 'menu-export-svg');
+    expect(await export(), allOf(contains('<svg'), contains('width="297mm" height="210mm"')));
+    expect(find.textContaining('exported as SVG'), findsOneWidget);
   }, skip: engineSkip);
 
   testWidgets('a title block of your own', (tester) async {

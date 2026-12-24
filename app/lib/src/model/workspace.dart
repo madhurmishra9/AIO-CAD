@@ -279,14 +279,14 @@ class Workspace extends ChangeNotifier {
   DocumentSession exportAsDrawing(DocumentSession s, String title) =>
       _add(DocumentSession(document: s.document.asDrawing(), title: title));
 
-  /// "Export as PDF": the core writes a temporary file, the platform dialog saves its bytes.
+  /// A page as PDF, SVG or PNG: the core writes a temporary file, the platform dialog saves its bytes.
   /// Null if the user cancelled the dialog; else the layout (with the scale used).
   Future<PdfLayout?> exportPdf(DocumentSession s, PdfOptions o, String savingLabel) async {
     final dir = await Directory.systemTemp.createTemp('aiocad_pdf');
     try {
-      final tmp = p.join(dir.path, 'export.pdf');
+      final tmp = p.join(dir.path, 'export.${o.format.name}');
       final layout = await presentJob(s.document.exportPdf(tmp, o), savingLabel);
-      final saved = await services.dialogs.exportFile(withExtension(s.title, 'pdf'), await File(tmp).readAsBytes());
+      final saved = await services.dialogs.exportFile(withExtension(s.title, o.format.name), await File(tmp).readAsBytes());
       return saved ? layout : null;
     } finally {
       await dir.delete(recursive: true);
@@ -294,38 +294,36 @@ class Workspace extends ChangeNotifier {
   }
 
   /// As [exportPdf], of sheets (all of them, if none are given). How many pages it has.
-  Future<int?> exportSheetsPdf(DocumentSession s, String savingLabel, {List<int> sheets = const [], bool monochrome = false}) async {
+  Future<int?> exportSheetsPdf(DocumentSession s, String savingLabel, {List<int> sheets = const [], bool monochrome = false, PageFormat format = PageFormat.pdf, int dpi = 300}) async {
     final dir = await Directory.systemTemp.createTemp('aiocad_pdf');
     try {
-      final tmp = p.join(dir.path, 'export.pdf');
+      final tmp = p.join(dir.path, 'export.${format.name}');
       final pages = await presentJob(
-        s.document.exportSheetsPdf(tmp, sheets: sheets, monochrome: monochrome, title: s.title),
+        s.document.exportSheetsPdf(tmp, sheets: sheets, monochrome: monochrome, title: s.title, format: format, dpi: dpi),
         savingLabel,
       );
-      final saved = await services.dialogs.exportFile(withExtension(s.title, 'pdf'), await File(tmp).readAsBytes());
+      final saved = await services.dialogs.exportFile(withExtension(sheets.length == 1 ? '${s.title} - ${s.nameOf(sheets.single)}' : s.title, format.name), await File(tmp).readAsBytes());
       return saved ? pages : null;
     } finally {
       await dir.delete(recursive: true);
     }
   }
 
-  /// The solids, or the parts of the assembly that shows, as STL, or as STEP without a [fineness]. Null
-  /// if the user cancelled the dialog.
+  /// The solids, or the parts of the assembly that shows. Null if the user cancelled the dialog.
   Future<PartExport?> exportPart(
     DocumentSession s,
-    StlFineness? fineness,
+    SolidFormat format,
     String savingLabel, {
+    StlFineness fineness = StlFineness.normal,
     List<int> bodies = const [],
   }) async {
-    final extension = fineness == null ? 'step' : 'stl';
+    final extension = format.extension;
     final title = s.assembly == 0 ? s.title : s.nameOf(s.assembly);
     final dir = await Directory.systemTemp.createTemp('aiocad_part');
     try {
       final tmp = p.join(dir.path, 'export.$extension');
       final report = await presentJob(
-        fineness == null
-            ? s.document.exportStep(tmp, title: title, bodies: bodies, assembly: s.assembly)
-            : s.document.exportStl(tmp, fineness: fineness, bodies: bodies, assembly: s.assembly),
+        s.document.exportSolids(tmp, format, fineness: fineness, title: title, bodies: bodies, assembly: s.assembly),
         savingLabel,
       );
       final saved = await services.dialogs.exportFile(withExtension(title, extension), await File(tmp).readAsBytes());
@@ -334,6 +332,10 @@ class Workspace extends ChangeNotifier {
       await dir.delete(recursive: true);
     }
   }
+
+  /// What [viewport] shows, as a PNG. False if the user cancelled the dialog.
+  Future<bool> exportPicture(DocumentSession s, AiocadViewportController viewport) async =>
+      services.dialogs.exportFile(withExtension(s.title, 'png'), await viewport.picture());
 
   /// "Export as DWG (experimental)": as [exportDxf], through libdxfrw's DWG writer.
   Future<DxfReport?> exportDwg(DocumentSession s, String version, String savingLabel) async {

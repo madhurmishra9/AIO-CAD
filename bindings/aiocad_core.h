@@ -830,20 +830,24 @@ AC_API int32_t ac_job_report(const ac_job* job, char* buf, size_t capacity, size
  *   {"paper":"A3", "landscape":true, "margin":10, "scale":100 (1:100; 0 fits the page),
  *    "window":[x0,y0,x1,y1] or null (the drawing's extents), "clip":false (true: print nothing
  *    outside the window), "centre":true, "monochrome":true,
- *    "title":"", "date":"", "schedule":true}
- * Paper: A0-A4, Letter, Legal, ANSI-B-ANSI-E. A plan is plotted as its drawing (Plan to Draft),
+ *    "title":"", "date":"", "schedule":true,
+ *    "tiles":false (true: as many pages as the drawing needs at its scale, without the schedule),
+ *    "page":0 (which of them the layout and the preview show),
+ *    "format":"pdf" ("svg" or "png": one page), "dpi":300 (of a PNG)}
+ * Paper: A0-A4, Letter, Legal, ANSI-B-ANSI-E, or "drawing": as large as the drawing at its scale and
+ * the margin, without frame and title. A plan is plotted as its drawing (Plan to Draft),
  * with its room schedule beside it. The layout is JSON, paper mm:
  *   {"width","height","frame":[x0,y0,x1,y1],"strip":[..],"table":[..]|null,"area":[..],
- *    "scale":s,"model":[..]|null (the model mm the area shows),"empty":b}
+ *    "scale":s,"model":[..]|null (the model mm the area shows),"empty":b,"cols":n,"rows":n,"page":n}
  */
 /** The page layout for the committed state, per the string-out convention. [any thread] */
 AC_API int32_t ac_pdf_layout(ac_document* doc, const char* options, char* buf, size_t capacity, size_t* out_len);
-/** Writes a one-page PDF of the committed state, replacing `path` atomically. The report
+/** Writes the committed state as a PDF, SVG or PNG file, replacing `path` atomically. The report
  * (ac_job_report) is the layout. */
 AC_API int32_t ac_job_export_pdf(ac_document* doc, const char* path, const char* options, ac_job_callback cb,
                                  void* user_data, ac_job** out);
 /** Writes a PDF of sheets (ADR-022), a page each at true size. `options`: {"sheets":[ids] (none: all),
- * "monochrome":false, "title":""}. Waits for the solids. The report: {"pages":[{"sheet","name",
+ * "monochrome":false, "title":"", "format":"pdf" ("svg" or "png": of one sheet), "dpi":300}. Waits for the solids. The report: {"pages":[{"sheet","name",
  * "width","height"}]}. */
 AC_API int32_t ac_job_export_sheets_pdf(ac_document* doc, const char* path, const char* options, ac_job_callback cb,
                                         void* user_data, ac_job** out);
@@ -858,13 +862,20 @@ AC_API int32_t ac_job_pdf_preview(ac_document* doc, const char* options, int32_t
  */
 AC_API int32_t ac_job_thumbnail(const char* path, ac_job_callback cb, void* user_data, ac_job** out);
 
+/** Pixels (RGBA8, top row first), which it takes out of `rgba`, as a PNG file: take that with
+ * ac_job_take_bytes. */
+AC_API int32_t ac_job_encode_png(ac_bytes* rgba, uint32_t width, uint32_t height, ac_job_callback cb, void* user_data,
+                                 ac_job** out);
 /**
  * Writes the solids to `path` (replaced atomically), once they are up to date. `options` is JSON:
- * "format": "stl" (binary, mm) or "step" (AP214, with names and colours); "bodies": ids, or left
- * out for all that show; "assembly": the one to write instead (STEP keeps its structure); "title": of a STEP file; for STL "deviation": the furthest a triangle is
+ * "format": "stl" (binary, mm), "step" (AP214, with names and colours), "iges" (mm, the same),
+ * "gltf" (one .glb file: metres, y up, names and colours) or "obj" (a zip archive of an OBJ and its
+ * MTL: mm, z up); "bodies": ids, or left out for all that show; "assembly": the one to write instead
+ * (STEP and glTF keep its structure); "title": of the file. Without "bodies" and "assembly", glTF and
+ * OBJ also have the plan's floors as they are in 3D. For STL, glTF and OBJ "deviation": the furthest a triangle is
  * from the surface in mm (0.05), and "angle": the largest turn between neighbours in degrees (15).
  * The report (ac_job_report): {"bodies": n, "bytes": n, "failed": [ids of steps that failed],
- * and for STL "triangles": n, "closed": whether it has no gaps}.
+ * for STL, glTF and OBJ "triangles": n, and for STL "closed": whether it has no gaps}.
  */
 AC_API int32_t ac_job_export_part(ac_document* doc, const char* path, const char* options, ac_job_callback cb,
                                   void* user_data, ac_job** out);
@@ -1119,6 +1130,12 @@ AC_API int32_t ac_viewport_set_hover(ac_viewport* vp, uint64_t id);
 AC_API int32_t ac_viewport_request_frame(ac_viewport* vp);
 /** Render one frame and wait until it is available. For tests and first frames. [any thread] */
 AC_API int32_t ac_viewport_render_sync(ac_viewport* vp);
+
+/**
+ * The view as it is now, tightly packed RGBA8, top row first, opaque. Blocks until it is rendered; works
+ * in every mode. Destroy *out with ac_bytes_destroy. [any thread]
+ */
+AC_API int32_t ac_viewport_picture(ac_viewport* vp, ac_bytes** out, uint32_t* out_w, uint32_t* out_h);
 
 /** Number of frames produced so far. [any thread] */
 AC_API uint64_t ac_viewport_frame_count(const ac_viewport* vp);
