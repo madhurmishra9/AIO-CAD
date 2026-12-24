@@ -1,6 +1,6 @@
 # AIO-CAD architecture
 
-Status: M5 (Part mode). This document describes what exists **now** and the intended shape. Sections marked *(planned)* aren't built yet.
+Status: M7 (advanced 3D). This document describes what exists **now** and the intended shape. Sections marked *(planned)* aren't built yet.
 
 ## Layers
 
@@ -12,7 +12,8 @@ Status: M5 (Part mode). This document describes what exists **now** and the inte
 │  lib/src/plan/      Plan tools: walls, openings, rooms, site, furniture,       │
 │                     the 3D preview with Orbit/Walk (M3); floors, stairs,       │
 │                     beams, slabs, roofs (M6b)                                  │
-│  lib/src/part/      Part mode: features, the tree, measuring, export (M5)      │
+│  lib/src/part/      Part mode: features, the tree, measuring, export (M5);     │
+│                     import, section view, materials, assemblies (M7)           │
 │  lib/src/sheet/     sheets: tabs, new sheet, view and note tools (M6)          │
 │  lib/src/model/     Workspace (open documents) → DocumentSession (one each)    │
 │  lib/src/services/  recent files, recovery store, file dialogs, app storage    │
@@ -28,7 +29,7 @@ Status: M5 (Part mode). This document describes what exists **now** and the inte
 ├──────────────────────── C ABI: bindings/aiocad_core.h ────────────────────────┤
 │  ac_* functions, opaque handles, int32 status codes, no exceptions             │
 ├──────────────────────── aiocad_core (core/, C++20) ───────────────────────────┤
-│  document/ entities, schema 7 types, transactions, undo/redo, listeners        │
+│  document/ entities, schema 8 types, transactions, undo/redo, listeners        │
 │  expr/     expressions with units, variables, dependency order (M2)            │
 │  geom2d/   2D curves, intersections, edits (trim, extend, offset, fillet),     │
 │            regions (M2)                                                        │
@@ -41,16 +42,19 @@ Status: M5 (Part mode). This document describes what exists **now** and the inte
 │  io/       .aiocad files, crash-safe save, thumbnails; DXF and DWG (libdxfrw), │
 │            PDF                                                                 │
 │  jobs/     worker pool, progress, cooperative cancel                           │
-│  geom/     OCCT wrappers: shapes, meshing, STEP I/O        (static aiocad_geom)│
+│  geom/     OCCT wrappers: shapes, meshing, STEP and IGES; checks of such files │
+│            before OCCT reads them; readers for STL and OBJ (M7)                │
 │  part/     sketches → areas → features → solids; names of faces and edges,     │
 │            the rebuild engine, picking, measuring, STL and STEP (M5);          │
-│            views: hidden lines and sections (M6)                               │
+│            views: hidden lines and sections (M6); holes, repeats, sweeps,      │
+│            lofts, imported parts, the section view, assemblies (M7)            │
 │  sheet/    drawing sheets: views placed, dimensions that follow edges, tables, │
 │            title blocks, automatic dimensions (M6)                             │
 │  render/   Filament viewport (own render thread), DocumentView (solids,        │
 │            2D drawings, plan meshes), Vulkan probe                             │
 │  capi/     ABI implementation, error translation                               │
-│  solver/   constraints on 2D geometry: PlaneGCS adapter, analysis, drags (M4)  │
+│  solver/   constraints on 2D geometry: PlaneGCS adapter, analysis, drags (M4); │
+│            mates between the parts of an assembly, on Eigen (M7)               │
 ├─────────────────────────────── third party ────────────────────────────────────┤
 │  OCCT 7.9.3, patched (shared; static in AIOCADCore.framework on Apple)         │
 │  Filament 1.82.0 (static)   miniz, nlohmann/json, Clipper2, earcut (vendored)  │
@@ -91,11 +95,11 @@ Materials are compiled at build time (`tools/build_materials.sh` → `core/tools
 
 The Linux core is built with clang + libc++ (Filament's prebuilts require it). The Flutter runner and the GTK plugin use the system C++ runtime and talk to the core only through the C ABI. All of them share one process symbol scope, though, and libstdc++ and libc++abi define the same Itanium ABI names (`__cxa_throw`, the personality routine, `std::exception_ptr`). So the runner links libc++abi and libc++ as its first dependencies, and every C++ exception, the engine's and the runner's, goes through libc++abi.
 
-## Document model (M1, schema 7 since M6b)
+## Document model (M1, schema 8 since M7)
 
 - **Entities:** a `Document` holds entities by 64-bit id. Ids are monotonic, never reused, and saved in the file. Each entity has a type, a name and typed properties: number with a unit kind, int, bool, string, colour, and ref. Each type's schema validates them (`core/src/document/schema.cpp`). M1's `box` became a sketch and an extrude in schema 5.
 - **Transactions:** every change is a transaction of before/after entity snapshots, so one undo/redo mechanism serves every entity type. A label names it in the UI. A revision counter and the changed ids drive listeners: the viewport's `DocumentView`, and Dart's `AiocadDocument.changes`.
-- **Files (ADR-013):** `.aiocad` is a zip of `manifest.json` (`format`, `schema`) and `document.json`, the drawing's pictures as `media/<checksum>`, plus an optional `thumb.png` drawn on the CPU at save (start-screen thumbnails). It holds no solids (ADR-021). The loader treats every file as untrusted, with size limits, schema checks and reference validation, and migrates older schemas through an upgrade chain. Saves are crash-safe (temp file, fsync, rename, fsync of the directory; `MoveFileEx` on Windows). Where the folder refuses new files but the file is writable (the macOS sandbox grants only the chosen file), the temp file goes to the user's temporary folder and is renamed over the target; if that is refused too, the file is overwritten in place. A libFuzzer job fuzzes the loader.
+- **Files (ADR-013):** `.aiocad` is a zip of `manifest.json` (`format`, `schema`) and `document.json`, the drawing's pictures and imported 3D files as `media/<checksum>`, plus an optional `thumb.png` drawn on the CPU at save (start-screen thumbnails). It holds no solids (ADR-021). The loader treats every file as untrusted, with size limits, schema checks and reference validation, and migrates older schemas through an upgrade chain. Saves are crash-safe (temp file, fsync, rename, fsync of the directory; `MoveFileEx` on Windows). Where the folder refuses new files but the file is writable (the macOS sandbox grants only the chosen file), the temp file goes to the user's temporary folder and is renamed over the target; if that is refused too, the file is overwritten in place. A libFuzzer job fuzzes the loader.
 - **App side:**
   - `Workspace` holds the open documents. A `DocumentSession` adds a title, path, selection and recovery key to an `AiocadDocument`, and makes every edit one labelled transaction.
   - Autosave writes each changed document into the recovery store every 30 s and when the app is paused or hidden. Start-up offers copies that are newer than their files.
@@ -146,16 +150,34 @@ The Linux core is built with clang + libc++ (Filament's prebuilts require it). T
 - **Export:** STL is checked for gaps. STEP keeps names and colours.
 - **Fuzzing:** `core/fuzz/part_fuzz.cpp` builds random trees of steps and checks that every result is sound and the same when built from nothing.
 
+### More steps (M7, ADR-024)
+
+- **Holes, sweeps and lofts** (`part/forms`), **patterns, mirrors and slanted faces** (`part/repeat`) are steps like the others. A repeat moves the *tool* that a step added or cut, puts all copies into one solid and applies that once. The copies' faces are called `20<7/12*3>`: the third copy, by step 20, of face `7/12`.
+- **Two edges between the same two faces**, as the rims of a groove, are told apart by where they are. While the part is as it was, that is exact. After an edit the reference must clearly fit one of them, or the step says it can't tell.
+- **Imported parts** (`part/import`, `geom/exchange`): the STEP or IGES file is in the document and read again when the part is built. `geom/exchange_check` looks at a file before OCCT does: size, number of records, and numbers no real part has. The part engine keeps what it read, by checksum.
+- **STL and OBJ** (`geom/mesh_file`) have readers of our own and stay triangles.
+- **Parts of another document** (`part/insert`) are copied with everything their steps need: sketches, variables, files. Names in references are changed to the new ids.
+- **The section view** cuts copies of the solids on the part engine's thread and is never in the document. The last cut stays until the new one is there.
+
+### Assemblies (M7, ADR-024)
+
+- **In the document:** an `assembly` owns `instance`s (a body, a place, fixed or not) and `mate`s (two faces, round faces or edges, on two instances).
+- **Solving** (`solver/mates`): six numbers per loose part, least squares from where the parts are now. If they don't all hold, mates are added one after the other, and those that can't hold with the ones before them are marked. The freedom left is the rank of what remains, which the list shows as "Can move in 3 ways".
+- **Solved places are stored** in the edit that moved the parts (`Document::amend`), so undo takes both back and a file shows the same without solving.
+- **Dragging** pulls one point of a part towards the finger, as far as the mates that hold let it. It is on screen only until the finger lifts.
+- **Solids are placed, not rebuilt:** an instance is its body's solid with a transformation, and shares its triangles' work.
+
 ## Sheets (M6, ADR-022)
 
 - **In the document:** a `sheet` owns ordinary drawing entities in millimetres of paper, so Draft's tools, snaps and undo work on it. A `view` places a window on the drawing, or the part from a direction, at a scale. Dimensions, leaders and centre marks on a view have their points in the view's own coordinates: they move with it and show true sizes.
 - **Lines of a part's view** (`part/view`) are derived like the solids. The part's edges and the outlines of its curved faces are cut where they cross in the view, and each piece is tested against the part's triangles for something in front of it. Straight lines, circles and ellipses stay exact. Every line keeps the name of its edge (ADR-012). A section cuts a copy of the solid first.
 - **What follows what** (`sheet/attach`): after a rebuild, points on a view are found again from the names of their edges, corners and faces. If one is gone, the object stays where it was and is marked `lost`. Projected views and sections stay in line with the view they were made from.
 - **One set of pieces for all outputs** (`sheet/drawing`, `sheet/pieces`): the screen, PDF pages and DXF layouts are drawn from the same strokes. In DXF, views of the drawing are viewports and views of a part plain lines in paper space (`sheet/to_drawing`).
+- **Views, tables and notes of assemblies and holes (M7):** a view can show an assembly, a table can list its parts with their mass, and a leader with the note `hole` says what the hole step under it makes and how many of them the part has.
 - **Only the sheet on show is kept up to date** (`ac_viewport_set_sheet`); exports draw every sheet's views themselves.
 - **Fuzzing:** `core/fuzz/view_fuzz.cpp` draws random parts and compares what is visible with rays against the exact surfaces.
 
-## Interchange (M2–M6b)
+## Interchange (M2–M7)
 
 - **Floors and pictures in DXF:** the ground floor is drawn where it is, and each other floor is a block beside it. Pictures are IMAGE records that point to files written next to the DXF (G42).
 - **DXF and DWG** go through libdxfrw (ADR-016, ADR-005). One reader maps libdxfrw's entities onto ours; DXF records we don't model are kept as `dxf_raw` (with their handles remapped on export) and written back to DXF (G26, G27). The writer is one template over libdxfrw's DXF and DWG writers. DWG export is experimental and keeps nothing raw (G6, G29).

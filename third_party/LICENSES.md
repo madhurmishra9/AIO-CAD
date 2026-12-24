@@ -6,7 +6,7 @@ The manifest required by ADR-004. AIO-CAD itself is GPL-3.0-or-later (`LICENSE`)
 
 | Component | Version | Licence | Linking | Notes |
 |---|---|---|---|---|
-| Open CASCADE Technology (OCCT) | 7.9.3 | LGPL-2.1 + Open CASCADE exception 1.0 | shared on Linux, Android and Windows; **static** inside `AIOCADCore.framework` on macOS and iOS (ADR-003 Apple note; the whole app is GPL-3 with full source, ADR-004) | **Modified:** `third_party/patches/occt` turns the use of null shapes and null handles into errors. Source: https://github.com/Open-Cascade-SAS/OCCT/tree/V7_9_3 |
+| Open CASCADE Technology (OCCT) | 7.9.3 | LGPL-2.1 + Open CASCADE exception 1.0 | shared on Linux, Android and Windows; **static** inside `AIOCADCore.framework` on macOS and iOS (ADR-003 Apple note; the whole app is GPL-3 with full source, ADR-004) | **Modified:** `third_party/patches/occt` turns the use of null shapes and null handles, failed allocations, and trims that are not numbers into errors. Source: https://github.com/Open-Cascade-SAS/OCCT/tree/V7_9_3 |
 | Filament | 1.82.0 | Apache-2.0 | static | Prebuilt release packages; NOTICE text in the in-app licences screen |
 | Filament bundled deps (abseil, perfetto, zstd, smol-v, bluevk/bluegl, Dawn on Linux) | as shipped in Filament 1.82.0 | Apache-2.0 / BSD-3 / BSD / MIT | static (inside Filament) | Covered by Filament's LICENSE / third_party notices |
 | LLVM libc++ / libc++abi | system (Linux), NDK 30.0.16248370 (Android) | Apache-2.0 WITH LLVM-exception | shared | Linux bundle and `libc++_shared.so` on Android |

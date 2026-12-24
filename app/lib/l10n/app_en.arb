@@ -1178,7 +1178,7 @@
   "@importMeshNote": {"placeholders": {"n": {"type": "int"}}},
   "importMeshOpen": "It has gaps, so it has no volume. Most slicers can repair that.",
   "importUnit": "Unit of the file",
-  "importUnknown": "{name} is not a STEP, IGES, STL or OBJ file",
+  "importUnknown": "{name} is not a STEP, IGES, STL, OBJ or AIO-CAD file",
   "@importUnknown": {"placeholders": {"name": {"type": "String"}}},
   "opImport": "Import {name}",
   "@opImport": {"placeholders": {"name": {"type": "String"}}},
