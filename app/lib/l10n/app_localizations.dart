@@ -5061,7 +5061,7 @@ abstract class AppLocalizations {
   /// No description provided for @importUnknown.
   ///
   /// In en, this message translates to:
-  /// **'{name} is not a STEP, IGES, STL or OBJ file'**
+  /// **'{name} is not a STEP, IGES, STL, OBJ or AIO-CAD file'**
   String importUnknown(String name);
 
   /// No description provided for @opImport.

@@ -2783,7 +2783,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String importUnknown(String name) {
-    return '$name is not a STEP, IGES, STL or OBJ file';
+    return '$name is not a STEP, IGES, STL, OBJ or AIO-CAD file';
   }
 
   @override
