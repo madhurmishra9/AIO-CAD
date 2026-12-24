@@ -127,6 +127,7 @@ endif()
 
 # 2D drawing: entities as styled strokes and wide-line meshes (no Filament; render/ draws them).
 add_library(aiocad_draw2d STATIC
+  src/draw2d/annotate.cpp
   src/draw2d/font.cpp
   src/draw2d/linetypes.cpp
   src/draw2d/drawing.cpp
@@ -164,6 +165,11 @@ target_include_directories(aiocad_plan SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}
 target_link_libraries(aiocad_plan PUBLIC aiocad_document aiocad_geom2d aiocad_draw2d PRIVATE aiocad_clipper2)
 target_include_directories(aiocad_plan PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 
+# Drawing sheets (ADR-022): views, dimensions and tables in mm of paper. No OCCT or Filament.
+add_library(aiocad_sheet STATIC src/sheet/attach.cpp src/sheet/drawing.cpp)
+target_link_libraries(aiocad_sheet PUBLIC aiocad_document aiocad_geom2d aiocad_draw2d aiocad_plan PRIVATE aiocad_clipper2)
+target_include_directories(aiocad_sheet PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+
 # PDF export at scale (M3): our own small writer, through Plan to Draft for plans.
 add_library(aiocad_pdf STATIC src/io/pdf.cpp)
 target_link_libraries(aiocad_pdf PUBLIC aiocad_document aiocad_geom2d PRIVATE aiocad_io aiocad_plan aiocad_draw2d aiocad_miniz)
@@ -176,7 +182,7 @@ find_package(Threads REQUIRED)
 target_link_libraries(aiocad_jobs PUBLIC Threads::Threads)
 
 set_target_properties(aiocad_expr aiocad_geom2d aiocad_document aiocad_draw2d aiocad_io aiocad_miniz aiocad_dxf aiocad_jobs
-  aiocad_clipper2 aiocad_plan aiocad_pdf PROPERTIES
+  aiocad_clipper2 aiocad_plan aiocad_sheet aiocad_pdf PROPERTIES
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON C_VISIBILITY_PRESET hidden)
 
 if(AIOCAD_MODEL_ONLY)
@@ -234,7 +240,7 @@ add_library(aiocad_core SHARED
 target_include_directories(aiocad_core
   PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../bindings"
   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src")
-target_link_libraries(aiocad_core PRIVATE aiocad_part aiocad_geom aiocad_io aiocad_draw2d aiocad_plan aiocad_dxf aiocad_pdf aiocad_jobs ${CMAKE_DL_LIBS})
+target_link_libraries(aiocad_core PRIVATE aiocad_part aiocad_geom aiocad_io aiocad_draw2d aiocad_plan aiocad_sheet aiocad_dxf aiocad_pdf aiocad_jobs ${CMAKE_DL_LIBS})
 target_include_directories(aiocad_core SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 target_compile_definitions(aiocad_core PRIVATE AIOCAD_CORE_BUILD AIOCAD_VERSION="${PROJECT_VERSION}")
 set_target_properties(aiocad_core PROPERTIES

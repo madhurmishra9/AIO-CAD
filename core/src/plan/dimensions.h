@@ -21,8 +21,8 @@ class Document;
 namespace aiocad::plan {
 
 // The style automatic dimensions are drawn in: the document's, or for a style sized for paper
-// (text under 50 mm) the same ×100, the 1:100 a plan prints at (as the room labels).
-draw2d::DimStyle planDimStyle(const doc::Entity* document);
+// (text under 50 mm) the same for the scale 1:`scale` it is drawn at (as the room labels).
+draw2d::DimStyle planDimStyle(const doc::Entity* document, double scale = 100);
 
 // What is at an end of an automatic dimension: the walls whose face it is (they cross the
 // string), a wall that simply ends there, or an opening's jamb.

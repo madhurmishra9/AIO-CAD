@@ -789,6 +789,17 @@ AC_API int32_t ac_viewport_set_dimmed(ac_viewport* vp, int32_t on);
  * sketch finds them (without what comes after it) faded behind. ac_viewport_get_camera and
  * ac_viewport_pick_3d then go by the 2D view. 0: the drawing. */
 AC_API int32_t ac_viewport_set_sketch(ac_viewport* vp, uint64_t sketch);
+/** Show a sheet (ADR-022) in the 2D view instead of the drawing: x and y are then mm of its paper,
+ * from the lower left corner, and lines are as wide as they are printed. Snapping to what a view of
+ * the drawing shows gives that object's id. 0: the drawing. It ends a sketch, and a sketch ends it. */
+AC_API int32_t ac_viewport_set_sheet(ac_viewport* vp, uint64_t sheet);
+/** The view at a point of the sheet, the smallest where they overlap; *out = 0: none. */
+AC_API int32_t ac_viewport_view_at(ac_viewport* vp, double x, double y, uint64_t* out);
+/** The corner, edge or round face of a part that is drawn nearest to a point of the sheet, within
+ * `tolerance` mm of paper, as JSON: {"view": id, "ref": as an item of ac_document_set_shapes,
+ * "distance": mm of paper}; "null" if there is none. */
+AC_API int32_t ac_viewport_shape_at(ac_viewport* vp, double x, double y, double tolerance, char* buf, size_t capacity,
+                                    size_t* out_len);
 
 /** The 3D camera: a point p shows at width/2 + (p-eye).right / (p-eye).forward * pixels_per_unit,
  * height/2 - (p-eye).up / (p-eye).forward * pixels_per_unit. Device pixels from the top left.

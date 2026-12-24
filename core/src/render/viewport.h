@@ -42,6 +42,7 @@ struct ItemStyle {
 struct LineStyle {
   float rgba[4] = {0, 0, 0, 1};  // sRGB, straight alpha. Pure white shows as the foreground colour.
   float widthPx = 1;             // logical pixels; the viewport multiplies by the pixel ratio
+  float widthMm = 0;             // > 0: this wide in the world instead, but never too thin to see
   float pattern[6] = {};         // world mm: dash > 0, gap < 0, dot 0
   int patternCount = 0;          // 0: continuous
   bool visible = true;

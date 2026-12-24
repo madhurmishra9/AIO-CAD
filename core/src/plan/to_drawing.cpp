@@ -83,7 +83,7 @@ DrawingExport asDrawing(std::vector<doc::Entity> all, EntityId nextId) {
         if (const auto* c = std::get_if<doc::Colour>(&it->second)) return c->rgba | 0xFF;
       }
     }
-    return 0x5B7FB5FF;
+    return doc::kLayerColour;
   };
   auto standardLayer = [&](const std::string& name, EntityId from) {
     const std::string key = upper(name);

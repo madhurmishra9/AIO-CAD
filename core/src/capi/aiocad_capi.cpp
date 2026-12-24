@@ -245,6 +245,34 @@ int32_t ac_viewport_set_sketch(ac_viewport* vp, uint64_t sketch) {
   return guarded([&] { vp->view->setSketch(sketch); });
 }
 
+int32_t ac_viewport_set_sheet(ac_viewport* vp, uint64_t sheet) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] { vp->view->setSheet(sheet); });
+}
+
+int32_t ac_viewport_view_at(ac_viewport* vp, double x, double y, uint64_t* out) {
+  if (!vp || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] { *out = vp->view->viewAt(x, y); });
+}
+
+int32_t ac_viewport_shape_at(ac_viewport* vp, double x, double y, double tolerance, char* buf, size_t capacity,
+                             size_t* out_len) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] {
+    std::string text = "null";
+    if (const auto h = vp->view->shapeAt(x, y, tolerance)) {
+      const std::string ref = aiocad::doc::shapesText({h->ref});  // "[{...}]"
+      char end[64];
+      std::snprintf(end, sizeof end, ",\"distance\":%.9g}", h->distance);
+      text = "{\"view\":" + std::to_string(h->view) + ",\"ref\":" + ref.substr(1, ref.size() - 2) + end;
+    }
+    aiocad::capi::copyOut(text, buf, capacity, out_len);
+  });
+}
+
 int32_t ac_viewport_set_mode_2d(ac_viewport* vp, int32_t on) {
   if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
   return guarded([&] { vp->impl->setMode2D(on != 0); });
@@ -445,6 +473,11 @@ int32_t ac_viewport_pick_3d(ac_viewport*, double, double, double, char*, size_t,
 }
 int32_t ac_viewport_set_shapes(ac_viewport*, const char*, const char*) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_set_sketch(ac_viewport*, uint64_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_set_sheet(ac_viewport*, uint64_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_view_at(ac_viewport*, double, double, uint64_t*) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_shape_at(ac_viewport*, double, double, double, char*, size_t, size_t*) {
+  return fail(AC_ERR_RENDER, "built without rendering");
+}
 int32_t ac_viewport_set_mode_2d(ac_viewport*, int32_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_pan(ac_viewport*, float, float) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_zoom_at(ac_viewport*, float, float, float) { return fail(AC_ERR_RENDER, "built without rendering"); }

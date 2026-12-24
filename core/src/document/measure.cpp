@@ -58,20 +58,24 @@ double measure(const Entity& e) {
 
 std::optional<Points> followedPoints(const Entity& e, const FindEntity& find) {
   const Anchors& as = std::get<Anchors>(e.props.at("anchors"));
-  const Points& old = std::get<Points>(e.props.at("points"));
-  if (as.empty()) return std::nullopt;
-  std::vector<std::optional<Vec2>> pts;
-  std::vector<std::optional<geom2d::Curve>> curves;
+  std::vector<Measured> on;
   for (const auto& a : as) {
     const Entity* t = find(a.id);
     const auto part = parsePart(a.part);
     if (!t || !part) return std::nullopt;
-    pts.push_back(anchorPoint(*t, *part));
-    curves.push_back(anchorCurve(*t, *part));
-    if (!pts.back() && !curves.back()) return std::nullopt;
+    on.push_back({anchorPoint(*t, *part), anchorCurve(*t, *part)});
+  }
+  return followedPoints(e, on);
+}
+
+std::optional<Points> followedPoints(const Entity& e, const std::vector<Measured>& as) {
+  const Points& old = std::get<Points>(e.props.at("points"));
+  if (as.empty()) return std::nullopt;
+  for (const Measured& m : as) {
+    if (!m.point && !m.curve) return std::nullopt;
   }
   const auto line = [&](size_t i) -> const geom2d::Line* {
-    return i < curves.size() && curves[i] ? std::get_if<geom2d::Line>(&*curves[i]) : nullptr;
+    return i < as.size() && as[i].curve ? std::get_if<geom2d::Line>(&*as[i].curve) : nullptr;
   };
   const std::string& kind = kindOfDimension(e);
 
@@ -81,11 +85,26 @@ std::optional<Points> followedPoints(const Entity& e, const FindEntity& find) {
     if (as.size() == 1) {
       if (!line(0)) return std::nullopt;
       a = line(0)->a, b = line(0)->b;
-    } else if (pts[0] && pts[1]) {
-      a = *pts[0], b = *pts[1];
-    } else if (pts[0] && line(1)) {
-      const Vec2 u = geom2d::unit(line(1)->b - line(1)->a);
-      a = *pts[0], b = line(1)->a + u * geom2d::dot(a - line(1)->a, u);
+    } else if (as[0].point && as[1].point) {
+      a = *as[0].point, b = *as[1].point;
+    } else if ((as[0].point && line(1)) || (line(0) && as[1].point)) {
+      const size_t p = as[0].point ? 0 : 1;
+      const geom2d::Line& l = *line(1 - p);
+      const Vec2 u = geom2d::unit(l.b - l.a), q = *as[p].point, foot = l.a + u * geom2d::dot(q - l.a, u);
+      a = p == 0 ? q : foot, b = p == 0 ? foot : q;
+    } else if (line(0) && line(1)) {
+      // Between two lines: from the end of each that is nearer the dimension line, or straight across.
+      const Vec2 dir = kind == "linear" ? geom2d::polar(rotationOf(e)) : geom2d::perp(geom2d::unit(line(0)->b - line(0)->a));
+      const Vec2 n = geom2d::perp(dir), to = at(old, 2);
+      const auto closer = [&](const geom2d::Line& l) {
+        return std::abs(geom2d::dot(l.a - to, n)) <= std::abs(geom2d::dot(l.b - to, n)) ? l.a : l.b;
+      };
+      a = closer(*line(0)), b = closer(*line(1));
+      if (kind == "aligned") {
+        const Vec2 u = geom2d::unit(line(1)->b - line(1)->a);
+        if (std::abs(geom2d::cross(u, n)) > 1e-6) return std::nullopt;  // not parallel: no one distance
+        b = line(1)->a + u * geom2d::dot(a - line(1)->a, u);
+      }
     } else {
       return std::nullopt;
     }
@@ -133,17 +152,17 @@ std::optional<Points> followedPoints(const Entity& e, const FindEntity& find) {
 
   if (kind == "ordinate") {
     // The text keeps its place beside the point.
-    if (old.size() != 3 || as.size() != 2 || !pts[0] || !pts[1]) return std::nullopt;
-    return Points{pw(*pts[0]), pw(*pts[1]), pw(at(old, 2) + (*pts[1] - at(old, 1)))};
+    if (old.size() != 3 || as.size() != 2 || !as[0].point || !as[1].point) return std::nullopt;
+    return Points{pw(*as[0].point), pw(*as[1].point), pw(at(old, 2) + (*as[1].point - at(old, 1)))};
   }
 
   // Radial and diameter: the text keeps its direction from the centre, and its distance beyond the
   // circle (or its share of the radius, inside).
-  if (old.size() != 3 || !curves[0]) return std::nullopt;
+  if (old.size() != 3 || !as[0].curve) return std::nullopt;
   Vec2 c;
   double r = 0;
-  if (const auto* k = std::get_if<geom2d::Circle>(&*curves[0])) c = k->c, r = k->r;
-  if (const auto* k = std::get_if<geom2d::Arc>(&*curves[0])) c = k->c, r = k->r;
+  if (const auto* k = std::get_if<geom2d::Circle>(&*as[0].curve)) c = k->c, r = k->r;
+  if (const auto* k = std::get_if<geom2d::Arc>(&*as[0].curve)) c = k->c, r = k->r;
   if (!(r > 0)) return std::nullopt;
   const bool radial = kind == "radial";
   const Vec2 c0 = radial ? at(old, 0) : (at(old, 0) + at(old, 1)) / 2;

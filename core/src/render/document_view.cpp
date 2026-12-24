@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "document/geometry.h"
+#include "document/sheets.h"
 #include "draw2d/index.h"
 #include "draw2d/linetypes.h"
 #include "error.h"
@@ -22,6 +23,7 @@
 #include "plan/drawing.h"
 #include "plan/mesh.h"
 #include "plan/walk.h"
+#include "sheet/drawing.h"
 
 namespace aiocad::render {
 
@@ -78,6 +80,8 @@ struct Drawn {
   bool curved = false;      // regenerated when the tolerance changes
   draw2d::SnapGeometry snap;  // exact geometry
   uint32_t tint = 0;          // drawn in this colour instead (0: its own)
+  std::shared_ptr<const sheet::Shown> onSheet;  // null: it isn't on a sheet
+  geom2d::Box2 frame;  // of a view on a sheet: picked anywhere inside, and highlighted as this
 
   draw2d::BatchKey batch(const draw2d::Part& p) const {
     draw2d::BatchKey key{p.layer, p.style};
@@ -94,13 +98,14 @@ struct LayerState {
 // Draft mode shows 0.25 mm (the default weight) as one pixel.
 constexpr float kMmPerPixelWeight = 0.25f;
 constexpr int kMinLevel = -14, kMaxLevel = 10;  // tolerance 2^level mm
-constexpr uint64_t kSelectionKey = UINT64_MAX - 1, kHoverKey = UINT64_MAX - 2;
+constexpr uint64_t kSelectionKey = UINT64_MAX - 1, kHoverKey = UINT64_MAX - 2, kPaperKey = UINT64_MAX - 3;
 // The plan's 3D preview: one viewport item per surface (walls, glass, ...), after the entities' ids.
 constexpr uint64_t kPlanItemKey = UINT64_MAX - 100;
 // Highlights in 3D.
 constexpr uint64_t kSelectedShapesKey = UINT64_MAX - 201, kHoveredShapesKey = UINT64_MAX - 202;
 
-LineStyle lineStyleOf(const draw2d::BatchKey& key, bool visible, double ltscale) {
+// `trueWidth`: on paper, where lines are as wide as they are printed.
+LineStyle lineStyleOf(const draw2d::BatchKey& key, bool visible, double ltscale, bool trueWidth) {
   LineStyle st;
   const uint32_t c = key.style.rgba;
   st.rgba[0] = float((c >> 24) & 0xFF) / 255.0f;
@@ -108,6 +113,7 @@ LineStyle lineStyleOf(const draw2d::BatchKey& key, bool visible, double ltscale)
   st.rgba[2] = float((c >> 8) & 0xFF) / 255.0f;
   st.rgba[3] = float(c & 0xFF) / 255.0f;
   st.widthPx = std::max(1.0f, key.style.weight / kMmPerPixelWeight);
+  if (trueWidth) st.widthMm = std::max(0.05f, key.style.weight);
   const auto& types = draw2d::lineTypes();
   if (key.style.lineType < types.size()) {
     const auto& pat = types[key.style.lineType].pattern;
@@ -144,11 +150,12 @@ struct DocumentView::State {
   doc::Shapes selectedShapes, hoveredShapes;
   doc::EntityId sketch = 0;        // the one shown in 2D
   doc::EntityId syncedSketch = 0;  // by the last sync
+  doc::EntityId sheet = 0, syncedSheet = 0;  // the same for sheets; never both
   uint64_t syncedRevision = UINT64_MAX;  // revision the last sync read
   bool syncQueued = false;
   bool syncAgain = false;
   bool fitted = false;  // framed since the scene last became non-empty
-  doc::EntityId framedSketch = 0;  // the sketch the 2D view was framed for
+  doc::EntityId framed = 0;  // the sketch or sheet the 2D view was framed for
 
   // ---- 2D, under `mutex` unless noted
   draw2d::Scene scene2d;  // sync only (one sync at a time)
@@ -158,6 +165,10 @@ struct DocumentView::State {
   int drawnLevel = INT_MIN;           // sync only: tolerance level of the drawn curves
   std::atomic<int> wantedLevel{-2};   // from the 2D view (0.25 px at 1 mm per pixel)
   double ltscale = 1;                 // sync only
+  sheet::Drawer sheets;               // sync only
+  sheet::PartViewsPtr sheetParts;     // sync only: what the views on the sheet were drawn from
+  std::map<doc::EntityId, std::shared_ptr<const sheet::Shown>> sheetItems;  // sync only
+  bool paper = false;                 // what is drawn is a sheet
   std::unordered_map<doc::EntityId, Drawn> drawn;
   std::map<draw2d::BatchKey, std::set<doc::EntityId>> batchMembers;
   std::map<draw2d::BatchKey, uint64_t> batchHandles;
@@ -190,7 +201,11 @@ struct DocumentView::State {
     if (!indexDirty) return;
     std::vector<std::pair<doc::EntityId, geom2d::Box2>> boxes;
     boxes.reserve(drawn.size());
-    for (const auto& [id, d] : drawn) boxes.emplace_back(id, d.item.bounds);
+    for (const auto& [id, d] : drawn) {
+      geom2d::Box2 b = d.item.bounds;
+      b.add(d.frame);
+      boxes.emplace_back(id, b);
+    }
     index.build(std::move(boxes));
     indexDirty = false;
   }
@@ -205,11 +220,12 @@ struct DocumentView::State {
     std::optional<plan::Model3D> model;  // the plan's 3D preview, when it changed
     std::optional<plan::Obstacles> obstacles;  // with the model
     geom2d::Vec2 walkStart;
+    std::optional<geom2d::Vec2> paper;  // a sheet of this size is shown
     bool any() const { return full || restyle || !removed.empty() || !items.empty(); }
   };
 
   // Sync thread: reads the changes since the last 2D sync and draws what they affect.
-  static Update2D prepare2d(State& s, uint64_t revision, doc::EntityId space) {
+  static Update2D prepare2d(State& s, uint64_t revision, doc::EntityId space, const sheet::PartViewsPtr& parts) {
     Update2D u;
     const int level = std::clamp(s.wantedLevel.load(), kMinLevel, kMaxLevel);
     const bool regen = s.drawnLevel != INT_MIN && (level < s.drawnLevel || level > s.drawnLevel + 2);
@@ -219,12 +235,13 @@ struct DocumentView::State {
     bool redrawAll = space != s.space2d, replan = false, furnish = false;
     s.space2d = space;
     const auto here = [&](const doc::Entity& e) { return refOf(e, "owner") == space; };
-    // On another sketch, which doesn't show.
+    bool modelChanged = !complete, sheetChanged = redrawAll || !complete || parts != s.sheetParts;
+    // On another sketch or sheet, which doesn't show.
     const auto elsewhere = [&](const doc::Entity* e) {
       const doc::EntityId owner = e ? refOf(*e, "owner") : 0;
       if (owner == 0 || owner == space) return false;
       const doc::Entity* o = s.scene2d.find(owner);
-      return o && o->type == "sketch";
+      return o && (o->type == "sketch" || o->type == "sheet");
     };
     std::vector<doc::EntityId> redraw;
     if (!complete) {
@@ -236,6 +253,10 @@ struct DocumentView::State {
         const doc::Entity* old = s.scene2d.find(id);
         std::optional<doc::Entity> now = s.doc->get(id);
         const std::string_view type = now ? std::string_view(now->type) : old ? std::string_view(old->type) : "";
+        const doc::EntityId owner = now ? refOf(*now, "owner") : old ? refOf(*old, "owner") : 0;
+        const doc::Entity* o = owner ? s.scene2d.find(owner) : nullptr;
+        if (type != "sheet" && type != "view" && !(o && o->type == "sheet")) modelChanged = true;
+        sheetChanged = true;
         // In a block, or it changes places.
         const bool member = (old && !here(*old)) || (now && !here(*now));
         if (type == "layer") {
@@ -297,7 +318,41 @@ struct DocumentView::State {
       d.snap = draw2d::snapGeometry(s.scene2d, e);
       u.items.emplace_back(e.id, std::move(d));
     };
-    if (redrawAll || regen) {
+    if (modelChanged) s.sheets.modelChanged();
+    const doc::Entity* page = space ? s.scene2d.find(space) : nullptr;
+    if (page && page->type != "sheet") page = nullptr;
+    if (page) {
+      u.paper = doc::sheetSize(*page);
+      if (redrawAll) u.full = true;
+      if (u.full) s.sheetItems.clear();
+      if (sheetChanged || regen) {
+        sheet::Options sopt;
+        sopt.tolerance = std::min(opt.tolerance, 0.05);
+        sopt.parts = parts;
+        const doc::Entity* document = s.scene2d.find(doc::kDocumentEntity);
+        sopt.texts["document"] = document ? document->name : "";
+        std::map<doc::EntityId, std::shared_ptr<const sheet::Shown>> now;
+        for (auto& shown : s.sheets.draw(s.scene2d, space, sopt)) {
+          now[shown->id] = shown;
+          const auto was = s.sheetItems.find(shown->id);
+          if (was != s.sheetItems.end() && was->second == shown) continue;
+          const doc::Entity* e = s.scene2d.find(shown->id);
+          Drawn d;
+          d.item = shown->item;
+          d.layer = e ? refOf(*e, "layer") : doc::kNoEntity;
+          d.area = e && (e->type == "text" || e->type == "field" || e->type == "table");
+          d.behind = !e ? 0 : e->type == "view" ? 2 : e->type == "dimension" ? 0.25 : e->type == "hatch" ? 1 : 0;
+          if (e && e->type == "view") d.frame = shown->area;
+          d.onSheet = std::move(shown);
+          u.items.emplace_back(d.onSheet->id, std::move(d));
+        }
+        for (const auto& [id, _] : s.sheetItems) {
+          if (!now.count(id)) u.removed.push_back(id);
+        }
+        s.sheetItems = std::move(now);
+        s.sheetParts = parts;
+      }
+    } else if (redrawAll || regen) {
       if (redrawAll) u.full = true;
       s.scene2d.forEach([&](const doc::Entity& e) {
         if (!drawnType(e.type) || !here(e)) return;
@@ -316,6 +371,7 @@ struct DocumentView::State {
         }
       }
     }
+    if (!page) s.sheetItems.clear();
     // The plan: rebuilt whole when any plan object, layer or setting changes (7 ms for 200 walls).
     if (replan || redrawAll || regen || furnish) {
       std::vector<doc::Entity> objects;
@@ -373,6 +429,27 @@ struct DocumentView::State {
       s.batchMembers.clear();
       s.drawn.clear();
     }
+    if (u.paper) {
+      const geom2d::Vec2 size = *u.paper;
+      const draw2d::Stroke edge{{0, 0}, {size.x, 0}, size, {0, size.y}, {0, 0}};
+      draw2d::FillMesh fill;
+      fill.append({{edge.begin(), edge.end() - 1}});
+      FillStyle white;
+      white.rgba[0] = white.rgba[1] = white.rgba[2] = 0.988f;  // pure white stands for the foreground
+      white.priority = 1;
+      s.viewport->setFills(kPaperKey, std::move(fill), white);
+      draw2d::LineMesh lines;
+      lines.append(edge);
+      LineStyle grey;
+      grey.rgba[0] = grey.rgba[1] = grey.rgba[2] = 0.62f;
+      grey.priority = 1;
+      s.viewport->setLines(kPaperKey, std::move(lines), grey);
+    } else if (s.paper) {
+      s.viewport->removeFills(kPaperKey);
+      s.viewport->removeLines(kPaperKey);
+    }
+    s.paper = u.paper.has_value();
+    const double ltscale = s.paper ? sheet::kPatternScale : s.ltscale;
     bool highlight = false;
     auto touchesHighlight = [&](doc::EntityId id) {
       if (id == s.hover || std::binary_search(s.selection.begin(), s.selection.end(), id)) highlight = true;
@@ -434,7 +511,7 @@ struct DocumentView::State {
       if (mesh.vertices.empty()) {
         s.viewport->removeLines(handle->second);
       } else {
-        s.viewport->setLines(handle->second, std::move(mesh), lineStyleOf(key, s.layerVisible(key.layer), s.ltscale));
+        s.viewport->setLines(handle->second, std::move(mesh), lineStyleOf(key, s.layerVisible(key.layer), ltscale, s.paper));
       }
       if (fills.indices.empty()) {
         s.viewport->removeFills(handle->second);
@@ -445,7 +522,7 @@ struct DocumentView::State {
     if (layersChanged || u.restyle) {
       for (const auto& [key, handle] : s.batchHandles) {
         if (dirty.count(key)) continue;
-        s.viewport->setLineStyle(handle, lineStyleOf(key, s.layerVisible(key.layer), s.ltscale));
+        s.viewport->setLineStyle(handle, lineStyleOf(key, s.layerVisible(key.layer), ltscale, s.paper));
         s.viewport->setFillStyle(handle, fillStyleOf(key, s.layerVisible(key.layer)));
       }
       highlight = true;
@@ -464,6 +541,10 @@ struct DocumentView::State {
         if (!originSet && !it->second.item.bounds.empty()) {
           mesh.origin = {std::round(it->second.item.bounds.centre().x), std::round(it->second.item.bounds.centre().y)};
           originSet = true;
+        }
+        if (const geom2d::Box2& f = it->second.frame; !f.empty()) {
+          mesh.append({f.min, {f.max.x, f.min.y}, f.max, {f.min.x, f.max.y}, f.min});
+          continue;
         }
         for (const auto& part : it->second.item.parts) {
           if (!s.layerVisible(part.layer)) continue;
@@ -521,10 +602,11 @@ struct DocumentView::State {
       for (doc::EntityId id : s->doc->list("layer")) {
         if (auto e = s->doc->get(id)) layers.emplace(id, std::move(*e));
       }
-      doc::EntityId sketch = 0;
+      doc::EntityId sketch = 0, sheet = 0;
       {
         std::lock_guard lock(s->mutex);
         sketch = s->sketch;
+        sheet = s->sheet;
       }
       const part::PartPtr parts = s->parts->state();
       std::vector<std::pair<doc::Entity, part::BodyMeshPtr>> solids;  // and sketches
@@ -545,7 +627,7 @@ struct DocumentView::State {
           plane->y[k] = a.YDirection().Coord(k + 1);
         }
       }
-      Update2D update = prepare2d(*s, revision, sketch);
+      Update2D update = prepare2d(*s, revision, sheet ? sheet : sketch, parts->views);
 
       std::unique_lock lock(s->mutex);
       if (!s->viewport) return;
@@ -603,6 +685,7 @@ struct DocumentView::State {
       if (s->shown.empty() && s->drawn.empty()) s->fitted = false;
       s->syncedRevision = revision;
       s->syncedSketch = sketch;
+      s->syncedSheet = sheet;
       if (s->syncAgain) {
         s->syncAgain = false;
         continue;
@@ -709,10 +792,11 @@ struct DocumentView::State {
       s.fitted = !s.shown.empty() || !s.drawn.empty();
     }
     // A sketch is framed once its solids are behind it; after it, the drawing is as it was left.
-    if (s.viewport && s.framedSketch != s.sketch && s.syncedSketch == s.sketch &&
+    const doc::EntityId space = s.sheet ? s.sheet : s.sketch;
+    if (s.viewport && s.framed != space && s.syncedSketch == s.sketch && s.syncedSheet == s.sheet &&
         (!s.sketch || (s.shownParts && s.shownParts->sketch == s.sketch))) {
-      s.viewport->frameAside(s.sketch != 0);
-      s.framedSketch = s.sketch;
+      s.viewport->frameAside(space != 0);
+      s.framed = space;
     }
     s.idle.notify_all();
   }
@@ -754,7 +838,7 @@ DocumentView::~DocumentView() {
     vp = state_->viewport;
   }
   if (vp) vp->setView2DListener({});  // waits for the render thread: not under our lock
-  if (vp && state_->framedSketch) vp->frameAside(false);
+  if (vp && state_->framed) vp->frameAside(false);
   std::lock_guard lock(state_->mutex);
   state_->viewport = nullptr;
   state_->idle.notify_all();
@@ -766,7 +850,7 @@ bool DocumentView::waitIdle(std::chrono::milliseconds timeout) {
   std::unique_lock lock(state_->mutex);
   return state_->idle.wait_until(lock, until, [this] {
     return !state_->viewport || (!state_->busy() && state_->syncedRevision == state_->doc->revision() &&
-                                 state_->syncedSketch == state_->sketch &&
+                                 state_->syncedSketch == state_->sketch && state_->syncedSheet == state_->sheet &&
                                  state_->shownParts == state_->parts->state());
   });
 }
@@ -776,8 +860,22 @@ void DocumentView::setSketch(doc::EntityId sketch) {
     std::lock_guard lock(state_->mutex);
     if (state_->sketch == sketch) return;
     state_->sketch = sketch;
+    if (sketch) state_->sheet = 0;
   }
   state_->parts->setSketch(sketch);
+  if (sketch) state_->parts->setSheets({});
+  State::requestSync(state_);
+}
+
+void DocumentView::setSheet(doc::EntityId sheet) {
+  {
+    std::lock_guard lock(state_->mutex);
+    if (state_->sheet == sheet) return;
+    state_->sheet = sheet;
+    if (sheet) state_->sketch = 0;
+  }
+  if (sheet) state_->parts->setSketch(0);
+  state_->parts->setSheets(sheet ? std::vector<doc::EntityId>{sheet} : std::vector<doc::EntityId>{});
   State::requestSync(state_);
 }
 
@@ -827,8 +925,8 @@ doc::EntityId DocumentView::pick(double x, double y, double tolerance) const {
   double bestD = HUGE_VAL;
   s.index.query(geom2d::Box2{p, p}.inflated(tolerance), [&](doc::EntityId id, const geom2d::Box2&) {
     const Drawn& d = s.drawn.at(id);
-    if (id == doc::kDocumentEntity || !s.pickable(d)) return;  // the automatic dimensions
-    double dist = draw2d::distanceTo(d.item, p, d.area, filter);
+    if (id == doc::kDocumentEntity || id == s.sheet || !s.pickable(d)) return;  // the automatic dimensions, the frame
+    double dist = !d.frame.empty() && d.frame.contains(p) ? 0 : draw2d::distanceTo(d.item, p, d.area, filter);
     if (dist >= tolerance) return;
     dist += d.behind * tolerance;
     // Ties (overlapping entities) go to the newest, which is drawn on top.
@@ -848,7 +946,12 @@ std::vector<doc::EntityId> DocumentView::pickBox(const geom2d::Box2& box, bool c
   std::vector<doc::EntityId> out;
   s.index.query(box, [&](doc::EntityId id, const geom2d::Box2&) {
     const Drawn& d = s.drawn.at(id);
-    if (id == doc::kDocumentEntity || !s.pickable(d)) return;  // the automatic dimensions
+    if (id == doc::kDocumentEntity || id == s.sheet || !s.pickable(d)) return;  // the automatic dimensions, the frame
+    // A view is as large as what is on it: only all of it means the view.
+    if (!d.frame.empty()) {
+      if (box.contains(d.frame.min) && box.contains(d.frame.max)) out.push_back(id);
+      return;
+    }
     if (crossing ? draw2d::crosses(d.item, box, filter) : draw2d::inside(d.item, box, filter)) out.push_back(id);
   });
   std::sort(out.begin(), out.end());
@@ -904,13 +1007,56 @@ draw2d::SnapResult DocumentView::snap(const draw2d::SnapQuery& q) const {
   std::vector<draw2d::SnapCandidate> close;
   s.index.query(geom2d::Box2{q.cursor, q.cursor}.inflated(q.aperture), [&](doc::EntityId id, const geom2d::Box2&) {
     const Drawn& d = s.drawn.at(id);
-    if (s.layerVisible(d.layer)) close.push_back({id, &d.snap});
+    if (d.onSheet) {
+      for (const auto& on : d.onSheet->snaps) {
+        if (on.bounds.inflated(q.aperture).contains(q.cursor)) close.push_back({on.of, &on.geometry});
+      }
+    } else if (s.layerVisible(d.layer)) {
+      close.push_back({id, &d.snap});
+    }
   });
   std::sort(close.begin(), close.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
   // A sketch's origin, after what is drawn there.
   static const draw2d::SnapGeometry origin{{}, {{{0, 0}, draw2d::kSnapEndpoint}}};
   if (s.sketch) close.push_back({s.sketch, &origin});
   return draw2d::snap(close, q);
+}
+
+doc::EntityId DocumentView::viewAt(double x, double y) const {
+  std::lock_guard lock(state_->mutex);
+  doc::EntityId best = doc::kNoEntity;
+  double size = HUGE_VAL;
+  for (const auto& [id, d] : state_->drawn) {
+    if (d.frame.empty() || !d.frame.contains({x, y})) continue;
+    const double a = (d.frame.max.x - d.frame.min.x) * (d.frame.max.y - d.frame.min.y);
+    if (a < size || (a == size && id > best)) best = id, size = a;
+  }
+  return best;
+}
+
+std::optional<DocumentView::SheetHit> DocumentView::shapeAt(double x, double y, double tolerance) const {
+  sheet::PartViewsPtr parts;
+  std::vector<doc::EntityId> close;
+  {
+    std::lock_guard lock(state_->mutex);
+    if (!state_->sheet || !state_->shownParts) return std::nullopt;
+    parts = state_->shownParts->views;
+    for (const auto& [id, d] : state_->drawn) {
+      if (!d.frame.empty() && d.frame.inflated(tolerance).contains({x, y})) close.push_back(id);
+    }
+  }
+  if (!parts) return std::nullopt;
+  std::sort(close.begin(), close.end());
+  std::optional<SheetHit> best;
+  for (doc::EntityId id : close) {
+    const auto view = state_->doc->get(id);
+    const auto part = parts->views.find(id);
+    if (!view || view->type != "view" || part == parts->views.end()) continue;
+    if (auto hit = sheet::shapeAt(*view, *part->second, {x, y}, tolerance); hit && (!best || hit->distance < best->distance)) {
+      best = SheetHit{id, std::move(hit->ref), hit->distance};
+    }
+  }
+  return best;
 }
 
 size_t DocumentView::drawnCount() const {

@@ -22,7 +22,7 @@ add_executable(aiocad_model_tests
   jobs_test.cpp
   dxf_test.cpp
   thumbnail_test.cpp
-  schema3_test.cpp schema4_test.cpp schema5_test.cpp schema6_test.cpp steps_test.cpp constraints_test.cpp attachments_test.cpp rule_state_test.cpp drag_test.cpp infer_test.cpp hatching_test.cpp plan_dimensions_test.cpp
+  schema3_test.cpp schema4_test.cpp schema5_test.cpp schema6_test.cpp sheet_test.cpp steps_test.cpp constraints_test.cpp attachments_test.cpp rule_state_test.cpp drag_test.cpp infer_test.cpp hatching_test.cpp plan_dimensions_test.cpp
   plan_test.cpp
   plan_mesh_test.cpp
   fill_test.cpp
@@ -33,7 +33,7 @@ add_executable(aiocad_model_tests
   region_test.cpp
   solver_test.cpp
 )
-target_link_libraries(aiocad_model_tests PRIVATE aiocad_solver aiocad_plan aiocad_pdf aiocad_dxf aiocad_draw2d aiocad_io aiocad_jobs aiocad_document aiocad_expr aiocad_geom2d aiocad_miniz GTest::gtest_main)
+target_link_libraries(aiocad_model_tests PRIVATE aiocad_solver aiocad_sheet aiocad_plan aiocad_pdf aiocad_dxf aiocad_draw2d aiocad_io aiocad_jobs aiocad_document aiocad_expr aiocad_geom2d aiocad_miniz GTest::gtest_main)
 target_include_directories(aiocad_model_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../src")
 target_include_directories(aiocad_model_tests SYSTEM PRIVATE "${AIOCAD_LIBDXFRW_DIR}/src"
   "${CMAKE_CURRENT_LIST_DIR}/../../../third_party/nlohmann_json")

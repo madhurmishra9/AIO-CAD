@@ -1,0 +1,676 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "sheet/drawing.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <optional>
+#include <set>
+
+#include "clipper2/clipper.h"
+#include "document/document.h"
+#include "document/geometry.h"
+#include "document/schema.h"
+#include "document/sheets.h"
+#include "draw2d/annotate.h"
+#include "draw2d/dimension.h"
+#include "draw2d/linetypes.h"
+#include "plan/drawing.h"
+#include "plan/plan.h"
+#include "sheet/attach.h"
+
+namespace aiocad::sheet {
+
+namespace C = Clipper2Lib;
+using draw2d::Part;
+using draw2d::Polygon;
+using draw2d::Scene;
+using draw2d::Stroke;
+using draw2d::Style;
+using geom2d::Affine;
+using geom2d::Box2;
+using geom2d::Vec2;
+using ShownPtr = std::shared_ptr<const Shown>;
+
+namespace {
+
+// Line widths on paper, mm (ISO 128: the 0.35 group).
+constexpr float kThick = 0.35f, kThin = 0.18f, kFrame = 0.5f;
+constexpr uint32_t kBlack = 0x000000FF;
+
+template <class T>
+const T& prop(const doc::Entity& e, const char* name) {
+  return std::get<T>(e.props.at(name));
+}
+EntityId refOf(const doc::Entity& e, const char* name) {
+  const auto it = e.props.find(name);
+  const doc::Ref* r = it == e.props.end() ? nullptr : std::get_if<doc::Ref>(&it->second);
+  return r ? r->id : doc::kNoEntity;
+}
+
+bool layerShows(const Scene& scene, EntityId layer) {
+  const doc::Entity* l = scene.find(layer);
+  return !l || prop<bool>(*l, "visible");
+}
+
+// Annotations are thin where neither they nor their layer say otherwise.
+bool widthSaid(const Scene& scene, const doc::Entity& e) {
+  const int64_t own = prop<int64_t>(e, "lineweight");
+  if (own != -1) return own >= 0;
+  const doc::Entity* layer = scene.find(refOf(e, "layer"));
+  return layer && prop<int64_t>(*layer, "lineweight") >= 0;
+}
+
+void add(draw2d::Item& item, const Style& style, std::vector<Stroke> strokes, std::vector<Polygon> fills = {}) {
+  if (strokes.empty() && fills.empty()) return;
+  for (const auto& s : strokes) {
+    for (Vec2 p : s) item.bounds.add(p);
+  }
+  for (const auto& f : fills) {
+    for (const auto& ring : f) {
+      for (Vec2 p : ring) item.bounds.add(p);
+    }
+  }
+  for (Part& p : item.parts) {
+    if (p.style == style && !p.wide) {
+      std::move(strokes.begin(), strokes.end(), std::back_inserter(p.strokes));
+      std::move(fills.begin(), fills.end(), std::back_inserter(p.fills));
+      return;
+    }
+  }
+  Part p;
+  p.style = style;
+  p.strokes = std::move(strokes);
+  p.fills = std::move(fills);
+  item.parts.push_back(std::move(p));
+}
+
+std::vector<Stroke> text(const std::string& s, Vec2 at, double height, const char* halign, const char* valign, double tol) {
+  doc::Entity t;
+  t.type = "text";
+  t.props = {{"position", doc::Point{at.x, at.y}}, {"height", height}, {"rotation", 0.0}, {"text", s},
+             {"multiline", false}, {"halign", std::string(halign)}, {"valign", std::string(valign)},
+             {"font", std::string("standard")}, {"width", 0.0}};
+  return draw2d::textStrokes(t, tol);
+}
+
+// ---- what a window shows of strokes and areas
+
+void clipStroke(const Stroke& s, const Box2& w, std::vector<Stroke>& out) {
+  Box2 b;
+  for (Vec2 p : s) b.add(p);
+  if (b.empty() || !b.overlaps(w)) return;
+  if (w.contains(b.min) && w.contains(b.max)) {
+    out.push_back(s);
+    return;
+  }
+  Stroke run;
+  for (size_t i = 0; i + 1 < s.size(); ++i) {
+    const Vec2 a = s[i], d = s[i + 1] - a;
+    double from = 0, to = 1;
+    const auto side = [&](double v, double dv, double lo, double hi) {
+      if (dv == 0) return v >= lo && v <= hi;
+      const double t0 = (lo - v) / dv, t1 = (hi - v) / dv;
+      from = std::max(from, std::min(t0, t1));
+      to = std::min(to, std::max(t0, t1));
+      return from <= to;
+    };
+    const bool seen = side(a.x, d.x, w.min.x, w.max.x) && side(a.y, d.y, w.min.y, w.max.y);
+    if (!seen || from > 0) {
+      if (run.size() > 1) out.push_back(std::move(run));
+      run.clear();
+    }
+    if (!seen) continue;
+    if (run.empty()) run.push_back(from > 0 ? a + d * from : a);
+    run.push_back(to < 1 ? a + d * to : s[i + 1]);
+    if (to < 1) {
+      out.push_back(std::move(run));
+      run.clear();
+    }
+  }
+  if (run.size() > 1) out.push_back(std::move(run));
+}
+
+void clipFill(const Polygon& f, const Box2& w, std::vector<Polygon>& out) {
+  Box2 b;
+  for (const auto& r : f) {
+    for (Vec2 p : r) b.add(p);
+  }
+  if (b.empty() || !b.overlaps(w)) return;
+  if (w.contains(b.min) && w.contains(b.max)) {
+    out.push_back(f);
+    return;
+  }
+  constexpr double k = 1e4;  // units per mm of paper
+  // What lies far outside is cut first: the numbers must fit.
+  const auto to = [&](double v) { return int64_t(std::llround(std::clamp(v, -1e9, 1e9) * k)); };
+  C::Paths64 paths;
+  for (const auto& r : f) {
+    C::Path64 p;
+    for (Vec2 v : r) p.push_back({to(v.x), to(v.y)});
+    paths.push_back(std::move(p));
+  }
+  const C::Rect64 rect(to(w.min.x), to(w.min.y), to(w.max.x), to(w.max.y));
+  std::vector<Stroke> loops;
+  for (const auto& p : C::RectClip(rect, paths)) {
+    Stroke s;
+    for (const auto& v : p) s.push_back({double(v.x) / k, double(v.y) / k});
+    if (s.size() > 2) loops.push_back(std::move(s));
+  }
+  for (auto& p : draw2d::fillPolygons(loops)) out.push_back(std::move(p));
+}
+
+// ---- the drawing or plan, as it is shown at one scale
+
+struct ModelItem {
+  EntityId id = 0;
+  draw2d::Item item;
+  draw2d::SnapGeometry snap;
+};
+using Model = std::vector<ModelItem>;
+
+Model modelOf(const Scene& scene, double scale, double tolerance) {
+  Model out;
+  draw2d::DrawOptions opt;
+  opt.tolerance = tolerance * scale;
+  opt.pointSize = scale;
+  opt.ltscale = kPatternScale * scale;  // the dashes of wide lines are drawn as areas
+  std::vector<const doc::Entity*> drawn, planned;
+  scene.forEach([&](const doc::Entity& e) {
+    const doc::TypeSpec* t = doc::findType(e.type);
+    if (!t || refOf(e, "owner") != doc::kNoEntity) return;
+    if (t->plan) planned.push_back(&e);
+    if (t->drawable2d) drawn.push_back(&e);
+  });
+  const auto byId = [](const doc::Entity* a, const doc::Entity* b) { return a->id < b->id; };
+  std::sort(drawn.begin(), drawn.end(), byId);
+  std::sort(planned.begin(), planned.end(), byId);
+  if (!planned.empty()) {
+    std::vector<doc::Entity> objects;
+    for (const doc::Entity* e : planned) objects.push_back(*e);
+    const plan::Input in = plan::inputFrom(objects);
+    plan::DrawOptions popt;
+    popt.tolerance = opt.tolerance;
+    popt.scale = scale;
+    for (auto& d : plan::draw(scene, in, plan::build(in), popt)) out.push_back({d.id, std::move(d.item), std::move(d.snap)});
+  }
+  for (const doc::Entity* e : drawn) out.push_back({e->id, draw2d::draw(scene, *e, opt), draw2d::snapGeometry(scene, *e)});
+  // Construction geometry isn't printed.
+  const uint8_t construction = draw2d::constructionLineType();
+  for (auto& m : out) std::erase_if(m.item.parts, [&](const Part& p) { return p.style.lineType == construction; });
+  std::erase_if(out, [](const ModelItem& m) { return m.item.parts.empty(); });
+  return out;
+}
+
+// ---- views
+
+Affine affineOf(const doc::ViewMap& m) {
+  return Affine::translate(-m.target).then(Affine::scale(1 / m.scale, 1 / m.scale)).then(Affine::translate(m.position));
+}
+
+void addSnap(Shown& out, EntityId of, const draw2d::SnapGeometry& g, const Affine& m, const std::optional<Box2>& window) {
+  Shown::Snap s;
+  s.of = of;
+  for (const auto& c : g.curves) {
+    geom2d::Curve on = geom2d::transform(c, m);
+    const Box2 b = geom2d::bounds(on);
+    if (window && !b.overlaps(*window)) continue;
+    s.bounds.add(b);
+    s.geometry.curves.push_back(std::move(on));
+  }
+  for (const auto& p : g.points) {
+    const Vec2 at = m.apply(p.p);
+    if (window && !window->contains(at)) continue;
+    s.bounds.add(at);
+    s.geometry.points.push_back({at, p.kind});
+  }
+  if (!s.bounds.empty()) out.snaps.push_back(std::move(s));
+}
+
+void drawModel(const Scene& scene, const doc::Entity& view, const Model& model, Shown& out) {
+  const Affine m = affineOf(doc::mapOf(view));
+  const std::optional<Box2> window = doc::viewWindow(view);
+  const doc::Refs& off = prop<doc::Refs>(view, "hidden");
+  std::map<EntityId, bool> shows;
+  const auto visible = [&](EntityId layer) {
+    const auto [it, fresh] = shows.try_emplace(layer, false);
+    if (fresh) it->second = layerShows(scene, layer) && std::find(off.begin(), off.end(), layer) == off.end();
+    return it->second;
+  };
+  std::map<Style, Part> parts;
+  for (const ModelItem& item : model) {
+    bool any = false;
+    for (const Part& p : item.item.parts) {
+      if (!visible(p.layer)) continue;
+      any = true;
+      Style style = p.style;
+      style.rgba = onPaper(style.rgba);
+      if (p.wide) style.lineType = 0;  // its dashes are areas
+      Part& to = parts[style];
+      to.style = style;
+      const auto map = [&](Stroke s) {
+        for (Vec2& q : s) q = m.apply(q);
+        return s;
+      };
+      if (!p.wide || p.style.lineType == 0) {
+        for (const Stroke& s : p.strokes) {
+          if (window) {
+            clipStroke(map(s), *window, to.strokes);
+          } else {
+            to.strokes.push_back(map(s));
+          }
+        }
+      }
+      for (const Polygon& f : p.fills) {
+        Polygon on;
+        for (const Stroke& r : f) on.push_back(map(r));
+        if (window) {
+          clipFill(on, *window, to.fills);
+        } else {
+          to.fills.push_back(std::move(on));
+        }
+      }
+    }
+    if (any) addSnap(out, item.id, item.snap, m, window);
+  }
+  for (auto& [style, p] : parts) add(out.item, style, std::move(p.strokes), std::move(p.fills));
+}
+
+void drawPart(const Scene& scene, const doc::Entity& view, const PartView& part, double tol, Shown& out) {
+  const doc::ViewMap map = doc::mapOf(view);
+  const Affine m = affineOf(map);
+  const std::optional<Box2> window = doc::viewWindow(view);
+  const bool dashed = prop<std::string>(view, "hidden_lines") == "dashed", tangent = prop<bool>(view, "tangent_edges");
+  doc::Entity like;  // the view's layer decides the colour
+  like.type = "line";
+  like.props = {{"layer", doc::Ref{refOf(view, "layer")}}};
+  const uint32_t rgba = onPaper(draw2d::styleOf(scene, like).rgba);
+  std::vector<Stroke> thick, thin, hidden;
+  draw2d::SnapGeometry snap;
+  for (const PartLine& l : part.lines) {
+    if ((l.hidden && !dashed) || (l.kind == PartLine::Smooth && (!tangent || l.hidden))) continue;
+    Stroke s = l.stroke(tol * map.scale);
+    for (Vec2& p : s) p = m.apply(p);
+    auto& to = l.hidden ? hidden : l.kind == PartLine::Smooth ? thin : thick;
+    if (window) {
+      clipStroke(s, *window, to);
+    } else {
+      to.push_back(std::move(s));
+    }
+    if (l.points.empty()) snap.curves.push_back(l.curve);
+  }
+  for (const auto& spot : part.spots) snap.points.push_back({spot.at, spot.ref.kind == "vertex" ? draw2d::kSnapEndpoint : draw2d::kSnapCentre});
+  addSnap(out, view.id, snap, m, window);
+
+  // Cut faces are hatched, neighbours in another direction.
+  std::map<EntityId, size_t> bodies;
+  for (const auto& cut : part.cuts) bodies.try_emplace(cut.body, bodies.size());
+  for (const auto& cut : part.cuts) {
+    std::vector<Stroke> loops;
+    for (Stroke l : cut.loops) {
+      for (Vec2& p : l) p = m.apply(p);
+      loops.push_back(std::move(l));
+    }
+    std::vector<Polygon> area;
+    for (const auto& f : draw2d::fillPolygons(loops)) {
+      if (window) {
+        clipFill(f, *window, area);
+      } else {
+        area.push_back(f);
+      }
+    }
+    Box2 b;
+    for (const auto& f : area) {
+      for (Vec2 p : f[0]) b.add(p);
+    }
+    if (b.empty()) continue;
+    const size_t k = bodies.at(cut.body);
+    const double angle = k % 2 ? 135 : 45, size = std::min(b.max.x - b.min.x, b.max.y - b.min.y);
+    const double apart = (size > 40 ? 4 : size < 8 ? 1.5 : 2.5) * (k % 4 > 1 ? 0.7 : 1);
+    std::vector<Stroke> lines;
+    const Vec2 off = geom2d::polar(angle * doc::kDegToRad + geom2d::kPi / 2, apart);
+    draw2d::patternStrokes(area, {{angle, m.apply({0, 0}), off, {}}}, draw2d::kMaxPatternSegments, lines);
+    add(out.item, {rgba, kThin, 0}, std::move(lines));
+  }
+  add(out.item, {rgba, kThin, draw2d::lineTypeIndex("dashed")}, std::move(hidden));
+  add(out.item, {rgba, kThin, 0}, std::move(thin));
+  add(out.item, {rgba, kThick, 0}, std::move(thick));
+}
+
+std::string sectionName(const doc::Entity& view) {
+  const std::string& l = prop<std::string>(view, "letter");
+  return l.empty() ? "" : l + "-" + l;
+}
+
+// Where a section is cut, on the view it is cut from.
+void drawCut(const doc::Entity& section, const doc::Entity& parent, double height, double tol, Shown& out) {
+  const doc::Points& cut = prop<doc::Points>(section, "cut");
+  if (cut.size() != 2) return;
+  const doc::ViewMap map = doc::mapOf(parent);
+  Vec2 a = map.toSheet({cut[0].x, cut[0].y}), b = map.toSheet({cut[1].x, cut[1].y});
+  const Vec2 u = geom2d::unit(b - a);
+  const doc::Vec3 z = doc::axesOf(section).z;
+  const Vec2 look = geom2d::unit(doc::axesOf(parent).seen({-z[0], -z[1], -z[2]}));
+  const double end = std::min(2.5 * height, geom2d::dist(a, b) / 3);
+  add(out.item, {kBlack, kThin, draw2d::lineTypeIndex("center")}, {{a, b}});
+  std::vector<Stroke> thick, arrows, letters;
+  std::vector<Polygon> tips;
+  const std::string& letter = prop<std::string>(section, "letter");
+  for (const auto& [at, in] : {std::pair{a, u}, std::pair{b, -u}}) {
+    thick.push_back({at, at + in * end});
+    const Vec2 tip = at + look * (3 * height), base = tip - look * height, n = geom2d::perp(look) * (height / 5);
+    arrows.push_back({at, base});
+    tips.push_back({{tip, base + n, base - n}});
+    for (auto& s : text(letter, tip - in * height + look * (0.2 * height), 1.4 * height, "center", "middle", tol)) letters.push_back(std::move(s));
+  }
+  add(out.item, {kBlack, 2 * kThick, 0}, std::move(thick));
+  add(out.item, {kBlack, kThin, 0}, std::move(arrows), std::move(tips));
+  add(out.item, {kBlack, 0.25f, 0}, std::move(letters));
+}
+
+// ---- tables filled in from the document
+
+std::optional<doc::Entity> filledIn(const Scene& scene, const doc::Entity& table) {
+  const std::string& source = prop<std::string>(table, "source");
+  if (source.empty()) return std::nullopt;
+  std::vector<doc::Strings> rows;
+  if (source == "rooms") {
+    std::vector<doc::Entity> objects;
+    std::string units = "mm";
+    scene.forEach([&](const doc::Entity& e) {
+      const doc::TypeSpec* t = doc::findType(e.type);
+      if (t && t->plan && refOf(e, "owner") == doc::kNoEntity) objects.push_back(e);
+      if (e.type == "document") units = prop<std::string>(e, "units");
+    });
+    std::sort(objects.begin(), objects.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+    const plan::Schedule s = plan::schedule(plan::build(plan::inputFrom(objects)));
+    rows.push_back({"Room", "Carpet area", "Built-up area"});
+    for (const auto& r : s.rows) {
+      const doc::Entity* room = r.room ? scene.find(r.room) : nullptr;
+      rows.push_back({room && !room->name.empty() ? room->name : r.name, plan::formatArea(r.carpetArea, units), plan::formatArea(r.builtUpArea, units)});
+    }
+    if (!s.rows.empty()) rows.push_back({"Total", plan::formatArea(s.carpetArea, units), plan::formatArea(s.builtUpArea, units)});
+  } else {
+    std::vector<const doc::Entity*> bodies;
+    scene.forEach([&](const doc::Entity& e) {
+      if (e.type == "body") bodies.push_back(&e);
+    });
+    std::sort(bodies.begin(), bodies.end(), [](const auto* a, const auto* b) { return a->id < b->id; });
+    rows.push_back({"Item", "Name", "Quantity"});
+    // The same name again is one more of it.
+    std::vector<std::pair<std::string, int>> counts;
+    for (const doc::Entity* b : bodies) {
+      const auto it = std::find_if(counts.begin(), counts.end(), [&](const auto& c) { return !b->name.empty() && c.first == b->name; });
+      it == counts.end() ? void(counts.emplace_back(b->name, 1)) : void(++it->second);
+    }
+    for (const auto& [name, n] : counts) rows.push_back({std::to_string(rows.size()), name, std::to_string(n)});
+  }
+  doc::Entity out = table;
+  const size_t width = prop<doc::Numbers>(table, "columns").size();
+  const doc::Numbers& heights = prop<doc::Numbers>(table, "rows");
+  doc::Numbers all;
+  doc::Strings cells;
+  for (size_t r = 0; r < rows.size(); ++r) {
+    all.push_back(r == 0 ? heights.front() : heights.back());
+    for (size_t c = 0; c < width; ++c) cells.push_back(c < rows[r].size() ? rows[r][c] : "");
+  }
+  out.props["rows"] = std::move(all);
+  out.props["cells"] = std::move(cells);
+  return out;
+}
+
+}  // namespace
+
+uint32_t onPaper(uint32_t rgba) {
+  const double l = (0.2126 * ((rgba >> 24) & 0xFF) + 0.7152 * ((rgba >> 16) & 0xFF) + 0.0722 * ((rgba >> 8) & 0xFF)) / 255;
+  return l > 0.8 || rgba == doc::kLayerColour ? rgba & 0xFF : rgba;
+}
+
+std::string scaleText(double s) {
+  char buf[64];
+  const bool larger = s < 1;
+  const double n = larger ? 1 / s : s;
+  const char* form = std::abs(n - std::round(n)) < 1e-6 * n ? (larger ? "%.0f:1" : "1:%.0f") : (larger ? "%.4g:1" : "1:%.4g");
+  std::snprintf(buf, sizeof buf, form, n);
+  return buf;
+}
+
+std::vector<EntityId> sheetsOf(const Scene& scene) {
+  std::vector<std::pair<double, EntityId>> all;
+  scene.forEach([&](const doc::Entity& e) {
+    if (e.type == "sheet") all.emplace_back(prop<double>(e, "order"), e.id);
+  });
+  std::sort(all.begin(), all.end());
+  std::vector<EntityId> out;
+  for (const auto& s : all) out.push_back(s.second);
+  return out;
+}
+
+std::map<std::string, std::string> textsOf(const Scene& scene, EntityId id) {
+  std::map<std::string, std::string> out;
+  const doc::Entity* sheet = scene.find(id);
+  if (!sheet || sheet->type != "sheet") return out;
+  const auto all = sheetsOf(scene);
+  out["sheet"] = sheet->name;
+  out["number"] = std::to_string(std::find(all.begin(), all.end(), id) - all.begin() + 1);
+  out["count"] = std::to_string(all.size());
+  out["paper"] = prop<std::string>(*sheet, "paper");
+  out["projection"] = prop<std::string>(*sheet, "projection") == "first" ? "First angle" : "Third angle";
+  out["scale"] = "";
+  for (EntityId v : scene.members(id)) {  // its first view's
+    const doc::Entity* e = scene.find(v);
+    if (!e || e->type != "view") continue;
+    out["scale"] = scaleText(prop<double>(*e, "scale"));
+    break;
+  }
+  return out;
+}
+
+draw2d::DimStyle dimStyle(const Scene& scene, const doc::Entity& sheet) {
+  draw2d::DimStyle s = draw2d::DimStyle::of(scene.find(doc::kDocumentEntity));
+  const double h = prop<double>(sheet, "text_height"), k = h / s.textHeight;
+  s.textHeight = h;
+  s.arrow *= k, s.extOffset *= k, s.extBeyond *= k, s.textGap *= k;
+  return s;
+}
+
+std::optional<ShapeHit> shapeAt(const doc::Entity& view, const PartView& part, Vec2 at, double tolerance) {
+  const doc::ViewMap map = doc::mapOf(view);
+  if (const auto w = doc::viewWindow(view); w && !w->inflated(tolerance).contains(at)) return std::nullopt;
+  const Vec2 p = map.toView(at);
+  std::optional<ShapeHit> best;
+  double least = HUGE_VAL;
+  const auto offer = [&](double d, double penalty, const doc::ShapeRef& ref) {
+    d /= map.scale;
+    if (d > tolerance || d + penalty * tolerance >= least) return;
+    least = d + penalty * tolerance;
+    best = ShapeHit{ref, d};
+  };
+  for (const auto& s : part.spots) {
+    if (s.ref.kind == "vertex") offer(geom2d::dist(s.at, p), 0, s.ref);
+  }
+  const bool dashed = prop<std::string>(view, "hidden_lines") == "dashed", tangent = prop<bool>(view, "tangent_edges");
+  for (const auto& l : part.lines) {
+    if (l.source >= part.sources.size() || (l.hidden && !dashed) || (l.kind == PartLine::Smooth && (l.hidden || !tangent))) continue;
+    double d = HUGE_VAL;
+    if (l.points.empty()) {
+      d = geom2d::closest(l.curve, p).distance;
+    } else {
+      for (size_t i = 0; i + 1 < l.points.size(); ++i) {
+        d = std::min(d, geom2d::closest(geom2d::Line{l.points[i], l.points[i + 1]}, p).distance);
+      }
+    }
+    offer(d, l.hidden ? 1.5 : 1, part.sources[l.source]);
+  }
+  return best;
+}
+
+struct Drawer::Impl {
+  std::map<std::pair<double, double>, std::shared_ptr<const Model>> models;  // by scale and tolerance
+  struct Kept {
+    doc::Entity view, sheet;
+    PartViewPtr part;
+    double tolerance = 0;
+    std::shared_ptr<const Model> model;
+    std::vector<doc::Entity> cuts;  // for its parent
+    ShownPtr shown;
+  };
+  std::map<EntityId, Kept> views;
+
+  std::shared_ptr<const Model> model(const Scene& scene, double scale, double tolerance) {
+    auto& m = models[{scale, tolerance}];
+    if (!m) m = std::make_shared<Model>(modelOf(scene, scale, tolerance));
+    return m;
+  }
+
+  ShownPtr view(const Scene& scene, const doc::Entity& sheet, const doc::Entity& v, const Options& opt) {
+    const bool ofPart = prop<std::string>(v, "kind") == "part";
+    Kept now{v, sheet, nullptr, opt.tolerance, nullptr, {}, nullptr};
+    if (ofPart && opt.parts) {
+      if (const auto it = opt.parts->views.find(v.id); it != opt.parts->views.end()) now.part = it->second;
+    }
+    if (!ofPart) now.model = model(scene, prop<double>(v, "scale"), opt.tolerance);
+    const doc::Entity* parent = scene.find(refOf(v, "parent"));
+    if (doc::isSection(v) && parent) now.cuts.push_back(*parent);
+    Kept& kept = views[v.id];
+    if (kept.shown && kept.view == now.view && kept.sheet == now.sheet && kept.part == now.part &&
+        kept.tolerance == now.tolerance && kept.model == now.model && kept.cuts == now.cuts) {
+      return kept.shown;
+    }
+    auto out = std::make_shared<Shown>();
+    out->id = v.id;
+    if (now.model) drawModel(scene, v, *now.model, *out);
+    if (now.part) drawPart(scene, v, *now.part, opt.tolerance, *out);
+    const doc::ViewMap map = doc::mapOf(v);
+    out->area = doc::viewWindow(v).value_or(out->item.bounds);
+    const double h = prop<double>(sheet, "text_height");
+    if (out->area.empty()) {  // nothing there yet, but it can be picked
+      out->area.add(map.position);
+      out->area = out->area.inflated(10);
+    }
+    const bool caption = prop<bool>(v, "caption");
+    if (const std::string name = sectionName(v); caption || !name.empty()) {
+      std::string says = name;
+      if (caption) says = (name.empty() ? v.name : name) + (name.empty() && v.name.empty() ? "" : "  ") + scaleText(map.scale);
+      add(out->item, {kBlack, 0.25f, 0},
+          text(says, {out->area.centre().x, out->area.min.y - 1.5 * h}, 1.4 * h, "center", "top", opt.tolerance));
+    }
+    if (!now.cuts.empty()) drawCut(v, now.cuts[0], h, opt.tolerance, *out);
+    now.shown = std::move(out);
+    kept = std::move(now);
+    return kept.shown;
+  }
+
+  // Something on a view, or on the sheet itself, in mm of paper.
+  ShownPtr annotation(const Scene& scene, const doc::Entity& sheet, const doc::Entity& given, const Options& opt,
+                      const std::map<std::string, std::string>& texts) {
+    const doc::Entity* e = &given;
+    draw2d::DrawOptions d;
+    d.tolerance = opt.tolerance;
+    d.ltscale = kPatternScale;
+    d.dims = dimStyle(scene, sheet);
+    d.texts = &texts;
+    doc::Entity placed;
+    bool lost = false;
+    const doc::Entity* view = scene.find(refOf(given, "view"));
+    if (view && view->type == "view") {
+      placed = given;
+      doc::Points& p = std::get<doc::Points>(placed.props.at("points"));
+      lost = given.type == "dimension" && prop<bool>(given, "lost");
+      if (!prop<doc::Shapes>(given, "shapes").empty() && opt.parts) {
+        if (const auto it = opt.parts->targets.find(given.id); it != opt.parts->targets.end()) {
+          if (auto now = attachedPoints(given, it->second)) {
+            p = std::move(*now);
+          } else {
+            lost = true;
+          }
+        }
+      }
+      if (given.type == "dimension") {
+        // What it says is measured in true size.
+        std::string says = draw2d::dimensionText(placed, *d.dims);
+        if (lost) says += " (?)";
+        placed.props["text"] = std::move(says);
+      }
+      const doc::ViewMap map = doc::mapOf(*view);
+      for (auto& q : p) {
+        const Vec2 at = map.toSheet({q.x, q.y});
+        q.x = at.x, q.y = at.y;
+      }
+      e = &placed;
+    }
+    std::optional<doc::Entity> table;
+    if (given.type == "table") {
+      table = filledIn(scene, given);
+      if (table) e = &*table;
+    }
+    auto out = std::make_shared<Shown>();
+    out->id = given.id;
+    draw2d::Item item = draw2d::draw(scene, *e, d);
+    const bool thin = (given.type == "dimension" || given.type == "leader" || given.type == "centre_mark" || given.type == "table") &&
+                      !widthSaid(scene, given);
+    for (Part& p : item.parts) {
+      if (!layerShows(scene, p.layer) || p.style.lineType == draw2d::constructionLineType()) continue;
+      p.layer = 0;
+      p.style.rgba = lost ? plan::kProblemColour : onPaper(p.style.rgba);
+      if (thin) p.style.weight = kThin;
+      out->item.parts.push_back(std::move(p));
+    }
+    out->item.bounds = item.bounds;
+    Shown::Snap s{given.id, draw2d::snapGeometry(scene, *e), item.bounds};
+    out->snaps.push_back(std::move(s));
+    return out;
+  }
+};
+
+Drawer::Drawer() : impl_(std::make_unique<Impl>()) {}
+Drawer::~Drawer() = default;
+
+void Drawer::modelChanged() {
+  impl_->models.clear();
+  for (auto& [id, k] : impl_->views) k.shown = nullptr;  // layers and blocks may show in any of them
+}
+
+std::vector<ShownPtr> Drawer::draw(const Scene& scene, EntityId id, const Options& opt) {
+  std::vector<ShownPtr> out;
+  const doc::Entity* sheet = scene.find(id);
+  if (!sheet || sheet->type != "sheet") return out;
+  std::map<std::string, std::string> texts = textsOf(scene, id);
+  for (const auto& [k, v] : opt.texts) texts[k] = v;
+  if (prop<bool>(*sheet, "frame")) {
+    auto frame = std::make_shared<Shown>();
+    frame->id = id;
+    const Box2 b = doc::sheetFrame(*sheet);
+    add(frame->item, {kBlack, kFrame, 0}, {{b.min, {b.max.x, b.min.y}, b.max, {b.min.x, b.max.y}, b.min}});
+    draw2d::SnapGeometry g;
+    const std::vector<Stroke>& s = frame->item.parts[0].strokes;
+    for (size_t i = 0; i + 1 < s[0].size(); ++i) g.curves.push_back(geom2d::Line{s[0][i], s[0][i + 1]});
+    frame->snaps.push_back({id, std::move(g), b});
+    out.push_back(std::move(frame));
+  }
+  std::set<EntityId> views;
+  std::vector<const doc::Entity*> rest;
+  for (EntityId m : scene.members(id)) {
+    const doc::Entity* e = scene.find(m);
+    if (!e || !layerShows(scene, refOf(*e, "layer"))) continue;
+    if (e->type == "view") {
+      views.insert(m);
+      out.push_back(impl_->view(scene, *sheet, *e, opt));
+      continue;
+    }
+    const doc::TypeSpec* t = doc::findType(e->type);
+    if (t && t->drawable2d) rest.push_back(e);
+  }
+  for (const doc::Entity* e : rest) {
+    // What is on a view goes with it.
+    if (const EntityId on = refOf(*e, "view"); on != doc::kNoEntity && !views.count(on)) continue;
+    ShownPtr s = impl_->annotation(scene, *sheet, *e, opt, texts);
+    if (!s->item.parts.empty()) out.push_back(std::move(s));
+  }
+  // Views that are gone, or that nobody asks for any more.
+  std::erase_if(impl_->views, [&](const auto& k) { return !scene.find(k.first); });
+  if (impl_->models.size() > 16) impl_->models.clear();
+  return out;
+}
+
+}  // namespace aiocad::sheet

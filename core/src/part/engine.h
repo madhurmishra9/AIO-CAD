@@ -12,9 +12,11 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 #include "document/document.h"
 #include "part/build.h"
+#include "part/view.h"
 
 namespace aiocad::part {
 
@@ -35,6 +37,12 @@ class Engine {
   // Which sketch is being drawn on (0: none): PartState::behind then has the bodies as it finds
   // them, without what comes after it.
   void setSketch(EntityId sketch);
+
+  // The sheets whose views of parts are kept up to date, in PartState::views.
+  void setSheets(std::vector<EntityId> sheets);
+  // The same for other sheets, on this thread (exports): waits until the solids are up to date.
+  // Throws Error(Cancelled).
+  sheet::PartViewsPtr viewsOn(const std::vector<EntityId>& sheets, Progress* progress = nullptr);
 
   // The last finished build; never null.
   PartPtr state() const;
@@ -57,6 +65,8 @@ class Engine {
  private:
   void changed(const std::vector<EntityId>& ids);
   void run();
+  sheet::PartViewsPtr drawViews(const std::vector<doc::Entity>& entities, const PartState& state,
+                                const std::vector<EntityId>& sheets, Progress* progress);
   template <class F>
   BodyMeshPtr meshOf(EntityId id, std::shared_ptr<const void> source, Progress* progress, F make);
 
@@ -67,6 +77,7 @@ class Engine {
   mutable std::mutex mutex_;  // everything below up to work_
   mutable std::condition_variable wake_;
   EntityId sketch_ = 0;
+  std::vector<EntityId> sheets_;
   bool wanted_ = false, building_ = false, stop_ = false;
   std::shared_ptr<Progress> progress_;
   PartPtr state_ = std::make_shared<const PartState>();
@@ -74,6 +85,7 @@ class Engine {
 
   mutable std::mutex work_;
   Builder builder_;  // on the thread
+  Views views_;
   struct Meshed {
     std::shared_ptr<const void> source;  // what it was made from: never changed
     EntityId id;

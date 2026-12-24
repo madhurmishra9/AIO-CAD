@@ -14,6 +14,7 @@
 #include "part/features.h"
 #include "part/sketch.h"
 #include "part/solid.h"
+#include "sheet/part_view.h"
 #include "progress.h"
 
 namespace aiocad::part {
@@ -64,6 +65,9 @@ struct PartState {
   // The sketch that is being drawn on (Engine::setSketch), and the bodies as it finds them.
   EntityId sketch = 0;
   std::map<EntityId, BodyMeshPtr> behind;
+  // What the views of parts on open sheets show (Engine::setSheets); those of an earlier state
+  // until they are done. Null: there are none.
+  sheet::PartViewsPtr views;
   const StepState* step(EntityId id) const;
 };
 using PartPtr = std::shared_ptr<const PartState>;

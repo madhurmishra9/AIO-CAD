@@ -188,6 +188,7 @@ struct Viewport::Impl {
   std::optional<Plane> plane;
   bool grid = true;
   double cx = 0, cy = 0, mmPerPx = 1;
+  double widthsFor = 0;  // the mmPerPx that lines with a real width are set for
   std::optional<std::array<double, 3>> aside;  // cx, cy and mmPerPx before frameAside()
   // What frameAside() framed. A new size frames it again until the view is moved: a sketch's bar
   // and command line take their room only once it is shown.
@@ -302,6 +303,12 @@ struct Viewport::Impl {
       camera->lookAt(double3{cx, cy, away}, double3{cx, cy, 0}, double3{0, 1, 0});
       camera->setProjection(Camera::Projection::ORTHO, -hw, hw, -hh, hh, 0.5, 2 * away);
       updateGrid();
+      if (widthsFor != mmPerPx) {
+        widthsFor = mmPerPx;
+        for (auto& [k, l] : lines) {
+          if (l.mi && l.style.widthMm > 0) l.mi->setParameter("halfWidth", halfWidth(l.style));
+        }
+      }
       if (!owner) return;
       owner->publishView(*this);
       if (plane) owner->publishCamera(*this, away);
@@ -427,6 +434,12 @@ struct Viewport::Impl {
   }
 
   // ------------------------------------------------------------- 2D lines
+  float halfWidth(const LineStyle& st) const {
+    if (!(st.widthMm > 0)) return std::max(1.5f, st.widthPx * pixelRatio) * 0.5f;
+    // From afar thick lines still look thicker than thin ones.
+    const float least = std::max(1.f, pixelRatio * (0.6f + 1.6f * st.widthMm));
+    return std::max(least, float(double(st.widthMm) / mmPerPx)) * 0.5f;
+  }
   void applyLineStyle(Lines& l, const LineStyle& st) {
     l.style = st;
     if (!l.mi) return;
@@ -439,7 +452,7 @@ struct Viewport::Impl {
     }
     l.mi->setParameter("color", float4{srgbToLinear(r), srgbToLinear(g), srgbToLinear(b), std::clamp(st.rgba[3], 0.f, 1.f)});
     // At least 0.75 px: a 1 px line straddling two pixel rows still reads as solid when anti-aliased.
-    l.mi->setParameter("halfWidth", std::max(1.5f, st.widthPx * pixelRatio) * 0.5f);
+    l.mi->setParameter("halfWidth", halfWidth(st));
     const int n = std::clamp(st.patternCount, 0, 6);
     float total = 0;
     for (int k = 0; k < n; ++k) total += std::abs(st.pattern[k]);
@@ -643,7 +656,7 @@ struct Viewport::Impl {
     st[2].rgba[3] = 0.45f;
     draw2d::LineMesh* meshes[3] = {&minor, &major, &axes};
     for (int k = 0; k < 3; ++k) {
-      st[k].priority = 1;
+      st[k].priority = 0;  // under a sheet's paper
       buildLines(gridLines[k], std::move(*meshes[k]), st[k]);
     }
   }

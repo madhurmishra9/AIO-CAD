@@ -7,6 +7,8 @@
 #include <memory>
 #include <string>
 
+#include "document/box.h"
+#include "part/engine.h"
 #include "part_test_util.h"
 
 using namespace aiocad;
@@ -251,4 +253,66 @@ TEST(PartView, AnySize) {
     EXPECT_EQ(views.draw({{1, s}}, axes("front"), {})->lines.size(), 6u) << k;
     EXPECT_EQ(views.draw({{1, s}}, axes("top"), {})->lines.size(), 5u) << k;
   }
+}
+
+// The engine keeps the views of open sheets up to date, and only those.
+TEST(PartView, FollowTheDocument) {
+  const auto d = std::make_shared<doc::Document>();
+  const auto edit = [&](auto f) {
+    d->begin("edit");
+    f();
+    d->commit();
+  };
+  EntityId body = 0, layer = 0, sheet = 0, view = 0, dim = 0;
+  edit([&] {
+    body = doc::addBox(*d, doc::BoxShape{0, 0, 0, 60, 40, 20});
+    layer = d->create("layer");
+    d->set(body, "layer", doc::Ref{layer});
+    sheet = d->create("sheet");
+    view = d->create("view");
+    d->set(view, "owner", doc::Ref{sheet});
+  });
+  Engine engine(d);
+  const auto now = [&] {
+    EXPECT_TRUE(engine.waitIdle(std::chrono::seconds(20)));
+    return engine.state();
+  };
+  EXPECT_EQ(now()->views, nullptr);  // no sheet is open
+  // An export asks for itself.
+  EXPECT_EQ(engine.viewsOn({sheet})->views.at(view)->lines.size(), 4u);
+  EXPECT_EQ(now()->views, nullptr);
+  engine.setSheets({sheet});
+  const auto first = now()->views;
+  ASSERT_TRUE(first);
+  EXPECT_NEAR(first->views.at(view)->bounds.max.y, 20, 1e-6);
+  // A dimension on its top edge.
+  doc::ShapeRef edge;
+  for (const auto& l : first->views.at(view)->lines) {
+    const auto& s = std::get<geom2d::Line>(l.curve);
+    if (s.a.y > 19 && s.b.y > 19) edge = first->views.at(view)->sources[l.source];
+  }
+  edit([&] {
+    dim = d->create("dimension");
+    d->set(dim, "owner", doc::Ref{sheet});
+    d->set(dim, "view", doc::Ref{view});
+    d->set(dim, "shapes", doc::Shapes{edge});
+  });
+  const auto on = now()->views->targets.at(dim).at(0);
+  ASSERT_TRUE(on);
+  EXPECT_NEAR(geom2d::dist(on->a, on->b), 60, 1e-6);
+  EXPECT_EQ(now()->views->views, first->views);  // nothing was drawn again
+  // A line on the sheet is none of its business.
+  const auto before = now();
+  edit([&] { d->set(d->create("line"), "owner", doc::Ref{sheet}); });
+  EXPECT_EQ(now(), before);
+  // Left out by the view, or on a hidden layer.
+  edit([&] { d->set(view, "hidden", doc::Refs{body}); });
+  EXPECT_TRUE(now()->views->views.at(view)->lines.empty());
+  EXPECT_FALSE(now()->views->targets.at(dim).at(0));
+  d->undo();
+  EXPECT_EQ(now()->views->views, first->views);
+  edit([&] { d->set(layer, "visible", false); });
+  EXPECT_TRUE(now()->views->views.at(view)->lines.empty());
+  engine.setSheets({});
+  EXPECT_EQ(now()->views, nullptr);
 }

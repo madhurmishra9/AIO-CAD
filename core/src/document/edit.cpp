@@ -10,6 +10,7 @@
 #include "document/anchors.h"
 #include "document/attachments.h"
 #include "document/hatching.h"
+#include "document/sheets.h"
 #include "document/geometry.h"
 #include "error.h"
 #include "geom2d/edit.h"
@@ -177,7 +178,35 @@ void transformEntity(Document& d, const Entity& e, const Affine& m) {
     put(d, e.id, e, "position", apply(m, pt("position")));
     return;
   }
-  if (e.type == "text") {
+  if (e.type == "view") {
+    put(d, e.id, e, "position", apply(m, pt("position")));  // its scale is its own
+    return;
+  }
+  if (e.type == "leader" || e.type == "centre_mark") {
+    // An attached one stays where it is attached: only the rest of it moves.
+    Points p = std::get<Points>(e.props.at("points"));
+    const bool attached = !std::get<Shapes>(e.props.at("shapes")).empty();
+    for (size_t i = attached ? 1 : 0; i < p.size(); ++i) {
+      if (attached && e.type == "centre_mark") break;
+      const Vec2 v = m.apply({p[i].x, p[i].y});
+      p[i].x = v.x, p[i].y = v.y;
+    }
+    put(d, e.id, e, "points", p);
+    if (e.type == "leader") put(d, e.id, e, "height", num("height") * s);
+    return;
+  }
+  if (e.type == "table") {
+    // It stays upright and readable.
+    Numbers columns = std::get<Numbers>(e.props.at("columns")), rows = std::get<Numbers>(e.props.at("rows"));
+    for (double& x : columns) x *= s;
+    for (double& x : rows) x *= s;
+    put(d, e.id, e, "position", apply(m, pt("position")));
+    put(d, e.id, e, "columns", columns);
+    put(d, e.id, e, "rows", rows);
+    put(d, e.id, e, "height", num("height") * s);
+    return;
+  }
+  if (e.type == "text" || e.type == "field") {
     // Mirrored text stays readable (AutoCAD's MIRRTEXT = 0): only its position and direction move.
     const double th = num("rotation") * kDegToRad;
     double r = geom2d::angleOf(m.applyVector({std::cos(th), std::sin(th)}));
@@ -190,12 +219,15 @@ void transformEntity(Document& d, const Entity& e, const Affine& m) {
   }
   if (e.type == "dimension") {
     Points p = std::get<Points>(e.props.at("points"));
-    for (auto& q : p) {
-      const Vec2 v = m.apply({q.x, q.y});
-      q.x = v.x;
-      q.y = v.y;
+    // What an attached one on a view of a part measures stays: its dimension line and text move.
+    const size_t fixed = std::get<Shapes>(e.props.at("shapes")).empty() ? 0 : p.size() - 1;
+    for (size_t i = fixed; i < p.size(); ++i) {
+      const Vec2 v = m.apply({p[i].x, p[i].y});
+      p[i].x = v.x;
+      p[i].y = v.y;
     }
     put(d, e.id, e, "points", p);
+    if (fixed) return;
     const double th = num("rotation") * kDegToRad;
     const double r = geom2d::angleOf(m.applyVector({std::cos(th), std::sin(th)}));
     double deg = std::fmod(geom2d::normAngle(r) * kRadToDeg, 180.0);  // a direction
@@ -356,18 +388,20 @@ std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, c
     // A wall takes its openings with it. An opening without its wall stays on its wall: it is
     // moved along it by its offset.
     std::vector<EntityId> order;
+    size_t views = 0;
     std::vector<EntityId> hosted;
     std::set<EntityId> chosen(ids.begin(), ids.end());
     for (EntityId id : ids) {
       const Entity e = current(d, id);
-      if (!isDrawing(e) && !isPlanObject(e)) bad(e.type + " can't be transformed");
+      if (!isDrawing(e) && !isPlanObject(e) && e.type != "view") bad(e.type + " can't be transformed");
       if (e.type == "opening") {
         if (!chosen.count(std::get<Ref>(e.props.at("wall")).id)) {
           bad("an opening moves with its wall: select the wall too, or change the opening's offset");
         }
         continue;  // with its wall, below
       }
-      order.push_back(id);
+      // Views first: what is on them is copied to the copies.
+      e.type == "view" ? void(order.insert(order.begin() + ptrdiff_t(views++), id)) : order.push_back(id);
       if (e.type == "wall") {
         for (EntityId o : openingsOf(d, id)) hosted.push_back(o);
       }
@@ -378,7 +412,18 @@ std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, c
     for (EntityId id : order) {
       const Entity e = current(d, id);
       const EntityId target = copy ? copyEntity(d, e) : id;
-      transformEntity(d, current(d, target), m);
+      const auto view = e.type == "view" ? e.props.end() : e.props.find("view");
+      const EntityId on = view == e.props.end() ? kNoEntity : std::get<Ref>(view->second).id;
+      if (on != kNoEntity && chosen.count(on)) {  // it goes with its view
+        if (copy) d.set(target, "view", Ref{copies.at(on)});
+      } else if (on != kNoEntity) {
+        const ViewMap map = mapOf(current(d, on));
+        const Affine out = Affine::translate(-map.target).then(Affine::scale(1 / map.scale, 1 / map.scale)).then(Affine::translate(map.position));
+        const Affine back = Affine::translate(-map.position).then(Affine::scale(map.scale, map.scale)).then(Affine::translate(map.target));
+        transformEntity(d, current(d, target), out.then(m).then(back));
+      } else {
+        transformEntity(d, current(d, target), m);
+      }
       d.keepExact(target);
       copies[id] = target;
       out.push_back(target);

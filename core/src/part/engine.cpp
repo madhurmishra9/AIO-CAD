@@ -7,11 +7,19 @@
 #include <BRep_Builder.hxx>
 #include <TopoDS_Compound.hxx>
 
+#include "document/sheets.h"
+#include "error.h"
 #include "geom/mesh.h"
 
 namespace aiocad::part {
 
 namespace {
+
+EntityId refOf(const doc::Entity& e, const char* prop) {
+  const auto it = e.props.find(std::string_view(prop));
+  const doc::Ref* r = it == e.props.end() ? nullptr : std::get_if<doc::Ref>(&it->second);
+  return r ? r->id : doc::kNoEntity;
+}
 
 BodyMesh ofSolid(const Solid& solid, EntityId body) {
   BodyMesh m;
@@ -79,9 +87,22 @@ Engine::~Engine() {
 }
 
 void Engine::changed(const std::vector<EntityId>& ids) {
+  bool sheets = false;
+  {
+    std::lock_guard lock(mutex_);
+    sheets = !sheets_.empty();
+  }
   const bool parts = std::any_of(ids.begin(), ids.end(), [&](EntityId id) {
     const auto e = document_->get(id);
-    return !e || concernsParts(*e);  // what is gone may have
+    if (!e) return true;  // what is gone may have
+    if (e->type == "sheet") return false;
+    if (e->type == "layer") return sheets;  // views leave hidden ones out
+    const EntityId on = refOf(*e, "owner");
+    if (const auto o = on ? document_->get(on) : std::nullopt; o && o->type == "sheet") {
+      const auto shapes = e->props.find("shapes");
+      return sheets && (e->type == "view" || (shapes != e->props.end() && !std::get<doc::Shapes>(shapes->second).empty()));
+    }
+    return concernsParts(*e);
   });
   if (!parts) return;
   std::lock_guard lock(mutex_);
@@ -110,6 +131,75 @@ void Engine::setSketch(EntityId sketch) {
   wake_.notify_all();
 }
 
+void Engine::setSheets(std::vector<EntityId> sheets) {
+  std::lock_guard lock(mutex_);
+  if (sheets_ == sheets) return;
+  sheets_ = std::move(sheets);
+  if (!thread_.joinable()) return;  // no parts to show
+  wanted_ = true;
+  if (progress_) progress_->cancel();
+  wake_.notify_all();
+}
+
+sheet::PartViewsPtr Engine::viewsOn(const std::vector<EntityId>& sheets, Progress* progress) {
+  while (!waitIdle(std::chrono::milliseconds(20))) checkCancel(progress);
+  const PartPtr p = state();
+  std::lock_guard work(work_);
+  return drawViews(document_->snapshot(), *p, sheets, progress);
+}
+
+sheet::PartViewsPtr Engine::drawViews(const std::vector<doc::Entity>& entities, const PartState& state,
+                                      const std::vector<EntityId>& sheets, Progress* progress) {
+  auto out = std::make_shared<sheet::PartViews>();
+  std::map<EntityId, const doc::Entity*> byId;
+  for (const auto& e : entities) byId[e.id] = &e;
+  const auto shows = [&](EntityId layer) {
+    const auto l = byId.find(layer);
+    return l == byId.end() || std::get<bool>(l->second->props.at("visible"));
+  };
+  const auto here = [&](const doc::Entity& e) { return std::find(sheets.begin(), sheets.end(), refOf(e, "owner")) != sheets.end(); };
+  struct View {
+    std::vector<ViewBody> bodies;
+    doc::Axes axes;
+    std::optional<double> cut;
+  };
+  std::map<EntityId, View> views;
+  for (const auto& e : entities) {
+    if (e.type != "view" || !here(e) || std::get<std::string>(e.props.at("kind")) != "part") continue;
+    View& v = views[e.id];
+    const doc::Refs& off = std::get<doc::Refs>(e.props.at("hidden"));
+    const auto on = [&](EntityId id) { return std::find(off.begin(), off.end(), id) == off.end(); };
+    for (const auto& [id, solid] : state.bodies) {
+      const auto body = byId.find(id);
+      if (!solid || body == byId.end() || !on(id)) continue;
+      if (const EntityId layer = refOf(*body->second, "layer"); on(layer) && shows(layer)) v.bodies.push_back({id, solid});
+    }
+    v.axes = doc::axesOf(e);
+    if (doc::isSection(e)) v.cut = std::get<double>(e.props.at("cut_at"));
+    try {
+      out->views[e.id] = views_.draw(v.bodies, v.axes, v.cut, progress);
+    } catch (const Error& err) {
+      if (err.kind() == ErrorKind::Cancelled) throw;
+      auto nothing = std::make_shared<sheet::PartView>();
+      nothing->message = err.what();
+      out->views[e.id] = nothing;
+    }
+  }
+  for (const auto& e : entities) {
+    const auto shapes = e.props.find("shapes");
+    if (e.type == "view" || shapes == e.props.end() || !here(e)) continue;
+    const auto v = views.find(refOf(e, "view"));
+    if (v == views.end()) continue;
+    auto& to = out->targets[e.id];
+    for (const auto& ref : std::get<doc::Shapes>(shapes->second)) {
+      checkCancel(progress);
+      to.push_back(views_.find(v->second.bodies, v->second.axes, v->second.cut, ref));
+    }
+    if (to.empty()) out->targets.erase(e.id);
+  }
+  return out;
+}
+
 void Engine::run() {
   std::unique_lock lock(mutex_);
   for (;;) {
@@ -119,14 +209,16 @@ void Engine::run() {
     building_ = true;
     const auto progress = progress_ = std::make_shared<Progress>();
     const EntityId drawing = sketch_;
+    const std::vector<EntityId> sheets = sheets_;
     const PartPtr last = state_;
     lock.unlock();
 
     PartPtr built;
+    std::vector<doc::Entity> entities;
     try {
       // The revision first: what changes after it wakes this thread again.
       const uint64_t revision = document_->revision();
-      const auto entities = document_->snapshot();
+      entities = document_->snapshot();
       if (guard_) {
         const bool adds = std::any_of(entities.begin(), entities.end(), [&](const doc::Entity& e) {
           const auto* t = doc::findType(e.type);
@@ -138,6 +230,7 @@ void Engine::run() {
       const PartPtr p = builder_.build(entities, progress.get());
       auto copy = std::make_shared<PartState>(*p);
       copy->revision = revision;
+      if (!sheets.empty()) copy->views = last->views;
       for (const auto& [body, solid] : copy->bodies) {
         copy->meshes[body] = meshOf(body, solid, progress.get(), [&, body = body, solid = solid] { return ofSolid(*solid, body); });
       }
@@ -168,6 +261,31 @@ void Engine::run() {
     // were made with it.
     const bool later = built && !built->followed.empty() &&
                        document_->amend(built->followed, built->revision) == doc::Document::Amended::Later;
+    // The solids are there; now what the sheets show of them.
+    if (built && !sheets.empty() && !progress->cancelled()) {
+      sheet::PartViewsPtr views;
+      if (guard_) guard_(Moment::Before);
+      try {
+        std::lock_guard work(work_);
+        views = drawViews(entities, *built, sheets, progress.get());
+      } catch (const Error&) {  // cancelled
+      } catch (const std::exception&) {  // out of memory: the old views stay
+      }
+      if (guard_) guard_(Moment::After);
+      const auto same = [&] {
+        return built->views && built->views->views == views->views && built->views->targets == views->targets;
+      };
+      if (views && !same()) {
+        auto copy = std::make_shared<PartState>(*built);
+        copy->views = std::move(views);
+        built = std::move(copy);
+        lock.lock();
+        state_ = built;
+        lock.unlock();
+        std::lock_guard listeners(listenerMutex_);
+        for (const auto& [_, f] : listeners_) f(built);
+      }
+    }
 
     lock.lock();
     building_ = false;

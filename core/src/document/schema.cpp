@@ -362,7 +362,7 @@ std::vector<TypeSpec> makeTypes() {
                {
                    boolean("visible", true),
                    boolean("locked", false),
-                   colour("colour", 0x5B7FB5FF),
+                   colour("colour", kLayerColour),
                    string("linetype", "continuous", {}, 64),  // schema 2
                    integer("lineweight", -3),                // schema 2; -3: the default weight
                }});

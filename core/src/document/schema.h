@@ -46,6 +46,7 @@ struct TypeSpec {
 // The fixed ids of the entities every document starts with.
 constexpr EntityId kDocumentEntity = 1;  // type "document": settings
 constexpr EntityId kDefaultLayer = 2;    // type "layer", name "0" (DXF convention)
+constexpr uint32_t kLayerColour = 0x5B7FB5FF;  // what layers start with
 
 // Largest magnitude accepted for any length (1000 km): keeps the kernel away from overflow.
 constexpr double kMaxLength = 1e9;

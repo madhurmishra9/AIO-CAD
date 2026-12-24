@@ -8,10 +8,13 @@
 #include <compare>
 #include <cstdint>
 #include <map>
+#include <optional>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "document/value.h"
+#include "draw2d/dimension.h"
 #include "draw2d/fill.h"
 #include "draw2d/font.h"
 #include "geom2d/geom2d.h"
@@ -71,6 +74,8 @@ struct DrawOptions {
   double tolerance = 0.01;  // chordal error, mm (the viewport passes ~1/4 pixel)
   double pointSize = 1.0;   // half the size of a point's cross, mm
   double ltscale = 1.0;     // the document's line type scale (the viewport applies it)
+  std::optional<DimStyle> dims;  // instead of the document's
+  const std::map<std::string, std::string>* texts = nullptr;  // for fields: what "{scale}" stands for
 };
 
 // The drawing of one entity: lines, curves, polylines, points, text, dimensions, hatches and

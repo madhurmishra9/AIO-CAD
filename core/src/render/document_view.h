@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -42,6 +43,10 @@ class DocumentView {
   // bodies as the sketch finds them behind it. 0: the drawing. Other sketches' shapes don't show.
   void setSketch(doc::EntityId sketch);
 
+  // Shows a sheet in the 2D view instead: x and y are mm of its paper from the lower left corner.
+  // 0: the drawing. One of a sketch and a sheet can be shown.
+  void setSheet(doc::EntityId sheet);
+
   // --- 3D, and what is behind a sketch (pixels from the top left of the frame).
   struct Hit {
     doc::ShapeRef ref;  // a face or edge of a body, or an area or curve of a sketch
@@ -68,7 +73,19 @@ class DocumentView {
   void visit(const geom2d::Box2& box, const std::function<void(doc::EntityId, const draw2d::Item&)>& f) const;
   size_t drawnCount() const;
   // The object snap at the cursor (draw2d::snap over the entities drawn near it).
+  // On a sheet, what is shown in a view of the drawing is snapped to there, with its own id.
   draw2d::SnapResult snap(const draw2d::SnapQuery& q) const;
+
+  // --- on a sheet (mm of paper)
+  // The view at a point, the smallest if they overlap; 0: none.
+  doc::EntityId viewAt(double x, double y) const;
+  // The edge, corner or round face of a part that is drawn nearest to a point, and its view.
+  struct SheetHit {
+    doc::EntityId view = 0;
+    doc::ShapeRef ref;
+    double distance = 0;
+  };
+  std::optional<SheetHit> shapeAt(double x, double y, double tolerance) const;
 
   // --- Walking through the plan's 3D preview (eye in mm, yaw from +X anticlockwise, degrees).
   struct Walk {

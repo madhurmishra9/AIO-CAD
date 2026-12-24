@@ -522,7 +522,7 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
     if (rg.space >= 0 && rg.problem.empty()) text += "\n" + formatArea(plan.spaces[size_t(rg.space)].carpetArea, units);
     Style st = weighted(draw2d::styleOf(scene, *e), kLight);
     if (!rg.problem.empty()) st.rgba = kProblemColour;
-    b.text(layerOf(*e), st, text, room.label, opt.textHeight, tol);
+    b.text(layerOf(*e), st, text, room.label, 2.5 * opt.scale, tol);
     b.snap.points.push_back({room.label, draw2d::kSnapInsertion});
     finish(room.id, std::move(b));
   }
@@ -575,7 +575,7 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
   // ---- automatic dimensions, under the document's id (they aren't entities; not picked)
   const bool* autoDims = document ? prop<bool>(*document, "auto_dimensions") : nullptr;
   if (!autoDims || *autoDims) {
-    const draw2d::DimStyle ds = planDimStyle(document);
+    const draw2d::DimStyle ds = planDimStyle(document, opt.scale);
     Builder b = start(doc::kDocumentEntity, "A-ANNO-DIMS");
     for (const AutoDimension& ad : autoDimensions(in, plan, ds)) {
       const doc::Entity& dim = ad.entity;

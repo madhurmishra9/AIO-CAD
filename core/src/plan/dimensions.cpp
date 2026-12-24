@@ -442,14 +442,14 @@ EntityId commonWall(const AutoDimension& dim) {
 
 }  // namespace
 
-draw2d::DimStyle planDimStyle(const doc::Entity* document) {
+draw2d::DimStyle planDimStyle(const doc::Entity* document, double scale) {
   draw2d::DimStyle s = draw2d::DimStyle::of(document);
   if (s.textHeight < 50) {
-    s.textHeight *= 100;
-    s.arrow *= 100;
-    s.extOffset *= 100;
-    s.extBeyond *= 100;
-    s.textGap *= 100;
+    s.textHeight *= scale;
+    s.arrow *= scale;
+    s.extOffset *= scale;
+    s.extBeyond *= scale;
+    s.textGap *= scale;
   }
   return s;
 }

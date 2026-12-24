@@ -6,7 +6,7 @@
 
 #include "document/document.h"
 #include "document/geometry.h"
-#include "draw2d/dimension.h"
+#include "draw2d/annotate.h"
 #include "draw2d/linetypes.h"
 #include "draw2d/patterns.h"
 #include "error.h"
@@ -72,7 +72,7 @@ void transformStrokes(std::vector<Stroke>& strokes, const Affine& m) {
 }
 
 void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, const Affine& m, double scale,
-              const Style* byBlock, EntityId insertLayer, int depth, Item& out);
+              const Style* byBlock, EntityId insertLayer, int depth, Item& out, const doc::Strings* fields = nullptr);
 void addPart(Item& out, EntityId layer, const Style& style, std::vector<Stroke> strokes, std::vector<Polygon> fills,
              bool wide = false);
 
@@ -283,8 +283,8 @@ std::vector<Stroke> textStrokes(const doc::Entity& e, double tol) {
 namespace {
 
 void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, const Affine& m, double scale,
-              const Style* byBlock, EntityId insertLayer, int depth, Item& out) {
-  const Style style = styleOf(scene, e, byBlock);
+              const Style* byBlock, EntityId insertLayer, int depth, Item& out, const doc::Strings* fields) {
+  Style style = styleOf(scene, e, byBlock);
   const doc::Ref* lref = prop<doc::Ref>(e, "layer");
   EntityId layer = lref ? lref->id : doc::kDefaultLayer;
   if (byBlock && layer == doc::kDefaultLayer) layer = insertLayer;
@@ -315,12 +315,31 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
     const double s = scale * std::max(std::abs(sx), std::abs(sy));
     for (EntityId id : scene.members(block->id)) {
       if (const doc::Entity* member = scene.find(id)) {
-        drawInto(scene, *member, opt, total, s, &style, layer, depth + 1, out);
+        drawInto(scene, *member, opt, total, s, &style, layer, depth + 1, out, prop<doc::Strings>(e, "fields"));
       }
     }
     return;
   } else if (e.type == "dimension") {
-    strokes = dimensionStrokes(e, DimStyle::of(scene.find(doc::kDocumentEntity)), tol);
+    strokes = dimensionStrokes(e, opt.dims ? *opt.dims : DimStyle::of(scene.find(doc::kDocumentEntity)), tol);
+  } else if (e.type == "field") {
+    strokes = fieldStrokes(e, fields, opt.texts, tol);
+  } else if (e.type == "table") {
+    strokes = tableStrokes(e, tol);
+  } else if (e.type == "centre_mark") {
+    const DimStyle dims = opt.dims ? *opt.dims : DimStyle::of(scene.find(doc::kDocumentEntity));
+    strokes = centreStrokes(e, dims.textHeight);
+    const std::string* lt = prop<std::string>(e, "linetype");
+    if (*prop<std::string>(e, "kind") == "line" && (!lt || lt->empty())) {
+      style.lineType = lineTypeIndex("center");
+    }
+  } else if (e.type == "leader") {
+    Marks marks = leaderMarks(e, tol);
+    strokes = std::move(marks.strokes);
+    for (auto& f : marks.fills) {
+      transformStrokes(f, m);
+      for (Vec2 q : f[0]) out.bounds.add(q);
+    }
+    if (!marks.fills.empty()) addPart(out, layer, style, {}, std::move(marks.fills));
   } else if (e.type == "hatch") {
     std::vector<Stroke> loops = hatchLoops(e, tol);
     transformStrokes(loops, m);

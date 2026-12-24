@@ -36,6 +36,7 @@ struct Target {
   enum Kind : uint8_t { Point, Line, Circle } kind = Point;
   geom2d::Vec2 a, b;  // a: the point, or a circle's centre; a to b: the line
   double radius = 0;  // of a circle; of a line that is the axis of a round face, that face's
+  bool operator==(const Target&) const = default;
 };
 
 struct PartView {
@@ -59,7 +60,6 @@ using PartViewPtr = std::shared_ptr<const PartView>;
 
 // Everything on the sheets that were asked for.
 struct PartViews {
-  uint64_t revision = 0;  // of the document
   std::map<doc::EntityId, PartViewPtr> views;
   // What dimensions, leaders and centre marks refer to, in the order of their shapes; nothing where
   // it is gone or can't be told.
