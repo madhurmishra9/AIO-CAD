@@ -31,6 +31,7 @@ struct Shown {
     geom2d::Box2 bounds;
   };
   std::vector<Snap> snaps;
+  std::vector<geom2d::Vec2> points;  // of a dimension, leader or centre mark: where they are now
 };
 
 struct Options {
@@ -53,11 +54,12 @@ geom2d::Box2 modelBounds(const draw2d::Scene& scene, double scale);
 // the colour layers start with, which nobody chose.
 uint32_t onPaper(uint32_t rgba);
 
-// The corner, edge or round face that is drawn nearest to a point on paper; corners first, and what
-// can be seen before what is hidden.
+// The corner, edge or round face that is drawn nearest to a point on paper; corners first, then a
+// circle by its centre, and what can be seen before what is hidden.
 struct ShapeHit {
   doc::ShapeRef ref;
-  double distance = 0;  // mm of paper
+  double distance = 0;             // mm of paper
+  std::optional<Target> target;    // what can be measured of it, in the view's coordinates
 };
 std::optional<ShapeHit> shapeAt(const doc::Entity& view, const PartView& part, geom2d::Vec2 p, double tolerance);
 

@@ -4071,7 +4071,9 @@ class AiocadCoreBindings {
   /// The last finished build, as JSON: {"revision": of the document, "steps": [{"id", "type", "body",
   /// "status": "built" | "failed" | "suppressed" | "waiting" (after the rollback bar), "message",
   /// "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid],
-  /// "triangles": how many they are shown with}.
+  /// "triangles": how many they are shown with, "lost": [the dimensions, leaders and centre marks of the
+  /// shown sheet whose edge is gone, or can't be measured any more], "views": [{"id",
+  /// "message"} for its views that don't show everything]}.
   int ac_part_state(
     ffi.Pointer<ac_document> doc,
     ffi.Pointer<ffi.Char> buf,
@@ -4406,6 +4408,32 @@ class AiocadCoreBindings {
           double,
           ffi.Pointer<ffi.Uint64>,
         )
+      >();
+
+  /// Put the usual dimensions on a view of the part: its overall size, and its holes with diameters,
+  /// places and centre marks; what is there already is left alone. The view must be committed.
+  /// *out_count (may be NULL): how many dimensions and marks were made.
+  int ac_sheet_auto_dimensions(
+    ffi.Pointer<ac_document> doc,
+    int view,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_sheet_auto_dimensions(doc, view, out_count);
+  }
+
+  late final _ac_sheet_auto_dimensionsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_sheet_auto_dimensions');
+  late final _ac_sheet_auto_dimensions = _ac_sheet_auto_dimensionsPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Size>)
       >();
 
   int ac_sheet_copy(
@@ -4762,6 +4790,42 @@ class AiocadCoreBindings {
       );
   late final _ac_viewport_destroy = _ac_viewport_destroyPtr
       .asFunction<void Function(ffi.Pointer<ac_viewport>)>();
+
+  /// Where the points of a dimension, leader or centre mark of the shown sheet are drawn now, on paper:
+  /// what is attached to a part follows it. x and y of up to `capacity` points; *out_count = how many
+  /// there are (0: it isn't drawn).
+  int ac_viewport_drawn_points(
+    ffi.Pointer<ac_viewport> vp,
+    int entity,
+    ffi.Pointer<ffi.Double> xy,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_viewport_drawn_points(vp, entity, xy, capacity, out_count);
+  }
+
+  late final _ac_viewport_drawn_pointsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Double>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_viewport_drawn_points');
+  late final _ac_viewport_drawn_points = _ac_viewport_drawn_pointsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_viewport>,
+          int,
+          ffi.Pointer<ffi.Double>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
 
   /// Frame all visible items ("zoom to fit").
   int ac_viewport_fit_all(ffi.Pointer<ac_viewport> vp) {
@@ -5397,7 +5461,9 @@ class AiocadCoreBindings {
 
   /// The corner, edge or round face of a part that is drawn nearest to a point of the sheet, within
   /// `tolerance` mm of paper, as JSON: {"view": id, "ref": as an item of ac_document_set_shapes,
-  /// "distance": mm of paper}; "null" if there is none.
+  /// "distance": mm of paper, "target": what can be measured of it, or null: {"kind": "point" | "line" |
+  /// "circle", "a": the point, start or centre, "b": the end, "radius": of a circle, or of the round face
+  /// the line is the axis of}, in the view's coordinates}; "null" if there is none.
   int ac_viewport_shape_at(
     ffi.Pointer<ac_viewport> vp,
     double x,

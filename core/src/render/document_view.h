@@ -84,8 +84,11 @@ class DocumentView {
     doc::EntityId view = 0;
     doc::ShapeRef ref;
     double distance = 0;
+    std::optional<sheet::Target> target;
   };
   std::optional<SheetHit> shapeAt(double x, double y, double tolerance) const;
+  // The points of a dimension, leader or centre mark on the sheet, where it is drawn now.
+  std::vector<geom2d::Vec2> drawnPoints(doc::EntityId id) const;
 
   // --- Walking through the plan's 3D preview (eye in mm, yaw from +X anticlockwise, degrees).
   struct Walk {

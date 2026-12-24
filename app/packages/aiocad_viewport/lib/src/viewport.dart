@@ -2,7 +2,7 @@
 import 'dart:async';
 import 'dart:convert' show jsonDecode, jsonEncode;
 import 'dart:ffi' as ffi show Size;
-import 'dart:ffi' show AbiSpecificIntegerPointer, AllocatorAlloc, Pointer, StructPointer, Uint32, Uint32Pointer, Uint64, Uint64Pointer, nullptr;
+import 'dart:ffi' show AbiSpecificIntegerPointer, AllocatorAlloc, Double, DoublePointer, Pointer, StructPointer, Uint32, Uint32Pointer, Uint64, Uint64Pointer, nullptr;
 
 import 'package:ffi/ffi.dart' show StringUtf8Pointer, calloc, using;
 import 'dart:math' as math;
@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'core.dart';
 import 'document.dart';
 import 'part.dart';
+import 'sheet.dart';
 import 'snap.dart';
 import 'view2d.dart';
 import 'aiocad_core_bindings.g.dart';
@@ -185,13 +186,27 @@ class AiocadViewportController extends ChangeNotifier {
 
   /// The corner, edge or round face of a part drawn nearest to a point of the sheet, within
   /// [tolerance] mm of paper, and the view it is in.
-  ({int view, ShapeRef ref})? sheetShapeAt(Point2 paper, double tolerance) {
+  SheetShape? sheetShapeAt(Point2 paper, double tolerance) {
     if (_vp == nullptr || _document == null) return null;
     final core = AiocadCore.instance!;
     final j = jsonDecode(core.readString((buf, cap, len) =>
         core.raw.ac_viewport_shape_at(_vp, paper.x, paper.y, tolerance, buf, cap, len))) as Map<String, Object?>?;
     if (j == null) return null;
-    return (view: j['view']! as int, ref: ShapeRef.fromJson(j['ref']! as Map<String, Object?>));
+    return SheetShape.fromJson(j);
+  }
+
+  /// Where the points of a dimension, leader or centre mark of the shown sheet are drawn now, on
+  /// paper; empty if it isn't.
+  List<Point2> drawnPoints(int entity) {
+    if (_vp == nullptr || _document == null) return const [];
+    final core = AiocadCore.instance!;
+    return using((arena) {
+      const most = 256;
+      final xy = arena<Double>(2 * most);
+      final n = arena<ffi.Size>();
+      core.check(core.raw.ac_viewport_drawn_points(_vp, entity, xy, most, n));
+      return [for (var i = 0; i < n.value && i < most; ++i) Point2(xy[2 * i], xy[2 * i + 1])];
+    });
   }
 
   void _applySketch() {

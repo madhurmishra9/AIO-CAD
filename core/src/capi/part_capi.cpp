@@ -20,12 +20,14 @@
 #include "part/engine.h"
 #include "part/export.h"
 #include "part/project.h"
+#include "sheet/attach.h"
 
 using aiocad::capi::copyOut;
 using aiocad::capi::fail;
 using aiocad::capi::guarded;
 namespace doc = aiocad::doc;
 namespace part = aiocad::part;
+namespace sheet = aiocad::sheet;
 
 namespace {
 
@@ -44,6 +46,26 @@ void guardBuild(const std::string& path, const doc::Document& d, part::Engine::M
   } catch (const std::exception&) {
     std::filesystem::remove(file, ignored);
   }
+}
+
+// What on the shown sheet no longer has what it was on.
+std::vector<uint64_t> lostOn(const doc::Document& d, const part::PartState& p) {
+  std::vector<uint64_t> out;
+  if (!p.views) return out;
+  for (const auto& [id, on] : p.views->targets) {
+    const auto e = d.get(id);
+    if (e && !std::get<doc::Shapes>(e->props.at("shapes")).empty() && !sheet::attachedPoints(*e, on)) out.push_back(id);
+  }
+  return out;
+}
+
+nlohmann::json problemsOn(const part::PartState& p) {
+  auto out = nlohmann::json::array();
+  if (!p.views) return out;
+  for (const auto& [id, v] : p.views->views) {
+    if (v && !v->message.empty()) out.push_back({{"id", id}, {"message", v->message}});
+  }
+  return out;
 }
 
 }  // namespace
@@ -160,7 +182,7 @@ int32_t ac_part_state(const ac_document* d, char* buf, size_t capacity, size_t* 
     size_t triangles = 0;
     for (const auto& [_, m] : p->meshes) triangles += m ? m->mesh.triangleCount() : 0;
     const json j = {{"revision", p->revision}, {"steps", std::move(steps)}, {"bodies", std::move(bodies)},
-                    {"triangles", triangles}};
+                    {"triangles", triangles}, {"lost", lostOn(*d->impl, *p)}, {"views", problemsOn(*p)}};
     copyOut(j.dump(-1, ' ', false, json::error_handler_t::replace), buf, capacity, out_len);
   });
 }

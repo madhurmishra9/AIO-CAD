@@ -337,6 +337,10 @@ AC_API int32_t ac_sheet_project_view(ac_document* doc, uint64_t view, double x, 
 /** The part cut along a line over `view`, placed at (x, y): that side also decides which way it looks. */
 AC_API int32_t ac_sheet_section_view(ac_document* doc, uint64_t view, double ax, double ay, double bx, double by, double x,
                                      double y, uint64_t* out_view);
+/** Put the usual dimensions on a view of the part: its overall size, and its holes with diameters,
+ * places and centre marks; what is there already is left alone. The view must be committed.
+ * *out_count (may be NULL): how many dimensions and marks were made. */
+AC_API int32_t ac_sheet_auto_dimensions(ac_document* doc, uint64_t view, size_t* out_count);
 /** What a view takes up of its sheet: min x, min y, max x, max y in mm of paper. */
 AC_API int32_t ac_sheet_view_area(const ac_document* doc, uint64_t view, double* out4);
 /** Replace the title block (as in ac_sheet_add); fields of the same name keep their text. */
@@ -360,7 +364,9 @@ AC_API int32_t ac_sheet_fields(const ac_document* doc, uint64_t insert, char* bu
  * The last finished build, as JSON: {"revision": of the document, "steps": [{"id", "type", "body",
  * "status": "built" | "failed" | "suppressed" | "waiting" (after the rollback bar), "message",
  * "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid],
- * "triangles": how many they are shown with}.
+ * "triangles": how many they are shown with, "lost": [the dimensions, leaders and centre marks of the
+ * shown sheet whose edge is gone, or can't be measured any more], "views": [{"id",
+ * "message"} for its views that don't show everything]}.
  */
 AC_API int32_t ac_part_state(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
 /**
@@ -839,9 +845,15 @@ AC_API int32_t ac_viewport_set_sheet(ac_viewport* vp, uint64_t sheet);
 AC_API int32_t ac_viewport_view_at(ac_viewport* vp, double x, double y, uint64_t* out);
 /** The corner, edge or round face of a part that is drawn nearest to a point of the sheet, within
  * `tolerance` mm of paper, as JSON: {"view": id, "ref": as an item of ac_document_set_shapes,
- * "distance": mm of paper}; "null" if there is none. */
+ * "distance": mm of paper, "target": what can be measured of it, or null: {"kind": "point" | "line" |
+ * "circle", "a": the point, start or centre, "b": the end, "radius": of a circle, or of the round face
+ * the line is the axis of}, in the view's coordinates}; "null" if there is none. */
 AC_API int32_t ac_viewport_shape_at(ac_viewport* vp, double x, double y, double tolerance, char* buf, size_t capacity,
                                     size_t* out_len);
+/** Where the points of a dimension, leader or centre mark of the shown sheet are drawn now, on paper:
+ * what is attached to a part follows it. x and y of up to `capacity` points; *out_count = how many
+ * there are (0: it isn't drawn). */
+AC_API int32_t ac_viewport_drawn_points(ac_viewport* vp, uint64_t entity, double* xy, size_t capacity, size_t* out_count);
 
 /** The 3D camera: a point p shows at width/2 + (p-eye).right / (p-eye).forward * pixels_per_unit,
  * height/2 - (p-eye).up / (p-eye).forward * pixels_per_unit. Device pixels from the top left.

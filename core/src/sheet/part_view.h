@@ -42,10 +42,12 @@ struct Target {
 struct PartView {
   std::vector<PartLine> lines;
   std::vector<doc::ShapeRef> sources;
+  std::vector<std::optional<Target>> meanings;  // of the sources
   // Corners and centres that can be seen, to snap to.
   struct Spot {
     geom2d::Vec2 at;
     doc::ShapeRef ref;  // a vertex, or a round edge for its centre
+    std::optional<uint32_t> source;  // of the round edge
   };
   std::vector<Spot> spots;
   struct CutArea {

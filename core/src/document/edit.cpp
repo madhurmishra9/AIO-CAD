@@ -421,6 +421,15 @@ std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, c
         const Affine out = Affine::translate(-map.target).then(Affine::scale(1 / map.scale, 1 / map.scale)).then(Affine::translate(map.position));
         const Affine back = Affine::translate(-map.position).then(Affine::scale(map.scale, map.scale)).then(Affine::translate(map.target));
         transformEntity(d, current(d, target), out.then(m).then(back));
+        const auto shapes = e.props.find("shapes");
+        if (shapes != e.props.end() && !std::get<Shapes>(shapes->second).empty()) {
+          // What it is on stays: only the text and its line move.
+          Points p = std::get<Points>(current(d, target).props.at("points"));
+          const Points& old = std::get<Points>(e.props.at("points"));
+          const size_t keep = e.type == "leader" ? 1 : e.type == "dimension" ? old.size() - 1 : old.size();
+          if (p.size() == old.size()) std::copy_n(old.begin(), std::min(keep, old.size()), p.begin());
+          d.set(target, "points", std::move(p));
+        }
       } else {
         transformEntity(d, current(d, target), m);
       }

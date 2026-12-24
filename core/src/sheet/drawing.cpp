@@ -498,14 +498,18 @@ std::optional<ShapeHit> shapeAt(const doc::Entity& view, const PartView& part, V
   const Vec2 p = map.toView(at);
   std::optional<ShapeHit> best;
   double least = HUGE_VAL;
-  const auto offer = [&](double d, double penalty, const doc::ShapeRef& ref) {
+  const auto offer = [&](double d, double penalty, const doc::ShapeRef& ref, const std::optional<Target>& target) {
     d /= map.scale;
     if (d > tolerance || d + penalty * tolerance >= least) return;
     least = d + penalty * tolerance;
-    best = ShapeHit{ref, d};
+    best = ShapeHit{ref, d, target};
   };
   for (const auto& s : part.spots) {
-    if (s.ref.kind == "vertex") offer(geom2d::dist(s.at, p), 0, s.ref);
+    if (!s.source) {
+      offer(geom2d::dist(s.at, p), 0, s.ref, Target{Target::Point, s.at, {}, 0});
+    } else if (*s.source < part.meanings.size()) {
+      offer(geom2d::dist(s.at, p), 0.5, s.ref, part.meanings[*s.source]);
+    }
   }
   const bool dashed = prop<std::string>(view, "hidden_lines") == "dashed", tangent = prop<bool>(view, "tangent_edges");
   for (const auto& l : part.lines) {
@@ -518,7 +522,7 @@ std::optional<ShapeHit> shapeAt(const doc::Entity& view, const PartView& part, V
         d = std::min(d, geom2d::closest(geom2d::Line{l.points[i], l.points[i + 1]}, p).distance);
       }
     }
-    offer(d, l.hidden ? 1.5 : 1, part.sources[l.source]);
+    offer(d, l.hidden ? 1.5 : 1, part.sources[l.source], l.source < part.meanings.size() ? part.meanings[l.source] : std::nullopt);
   }
   return best;
 }
@@ -624,6 +628,9 @@ struct Drawer::Impl {
     }
     auto out = std::make_shared<Shown>();
     out->id = given.id;
+    if (const auto p = e->props.find("points"); p != e->props.end()) {
+      for (const auto& q : std::get<doc::Points>(p->second)) out->points.push_back({q.x, q.y});
+    }
     draw2d::Item item = draw2d::draw(scene, *e, d);
     const bool thin = (given.type == "dimension" || given.type == "leader" || given.type == "centre_mark" || given.type == "table") &&
                       !widthSaid(scene, given);

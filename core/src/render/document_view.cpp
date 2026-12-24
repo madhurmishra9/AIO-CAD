@@ -1053,10 +1053,16 @@ std::optional<DocumentView::SheetHit> DocumentView::shapeAt(double x, double y, 
     const auto part = parts->views.find(id);
     if (!view || view->type != "view" || part == parts->views.end()) continue;
     if (auto hit = sheet::shapeAt(*view, *part->second, {x, y}, tolerance); hit && (!best || hit->distance < best->distance)) {
-      best = SheetHit{id, std::move(hit->ref), hit->distance};
+      best = SheetHit{id, std::move(hit->ref), hit->distance, hit->target};
     }
   }
   return best;
+}
+
+std::vector<geom2d::Vec2> DocumentView::drawnPoints(doc::EntityId id) const {
+  std::lock_guard lock(state_->mutex);
+  const auto it = state_->drawn.find(id);
+  return it != state_->drawn.end() && it->second.onSheet ? it->second.onSheet->points : std::vector<geom2d::Vec2>();
 }
 
 size_t DocumentView::drawnCount() const {

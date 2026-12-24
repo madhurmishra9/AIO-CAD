@@ -3,9 +3,13 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <cmath>
 #include <functional>
+#include <set>
 #include <string>
+#include <tuple>
+#include <vector>
 
 #include "aiocad_core.h"
 
@@ -111,10 +115,10 @@ TEST(SheetCApi, KnownScales) {
   t.sheet({{"paper", "A4"}});
   EXPECT_EQ(t.info()["sheets"][0]["name"], "Sheet 1");
   EXPECT_EQ(t.info()["sheets"][1]["name"], "Sheet 2");
-  Doc small;
-  small.box(12, 8, 4);
-  small.sheet({{"content", "part"}});
-  EXPECT_EQ(small.number(small.list("view")[0], "scale"), 0.1);
+  Doc little;
+  little.box(12, 8, 4);
+  little.sheet({{"content", "part"}});
+  EXPECT_EQ(little.number(little.list("view")[0], "scale"), 0.1);
   Doc large;
   large.box(1200, 800, 400);
   large.sheet({{"content", "part"}, {"scale", 50}});
@@ -251,4 +255,57 @@ TEST(SheetCApi, CopyAndOrder) {
   // One undo each.
   for (int k = 0; k < 3; ++k) ASSERT_EQ(ac_document_undo(t.d), AC_OK);
   EXPECT_EQ(order(), (std::vector<uint64_t>{a, b}));
+}
+
+TEST(SheetCApi, AutomaticDimensions) {
+  Doc t;
+  t.box(120, 80, 40);
+  uint64_t body = t.list("body").at(0);
+  t.edit([&] {
+    uint64_t sketch = 0, cut = 0;
+    ASSERT_EQ(ac_document_create_entity(t.d, "sketch", nullptr, &sketch), AC_OK);
+    for (const auto& [x, y, r] : {std::tuple{20, 20, 5}, {100, 20, 5}, {60, 40, 15}}) {
+      uint64_t c = 0;
+      ASSERT_EQ(ac_document_create_entity(t.d, "circle", nullptr, &c), AC_OK);
+      ASSERT_EQ(ac_document_set_ref(t.d, c, "owner", sketch), AC_OK);
+      ASSERT_EQ(ac_document_set_point(t.d, c, "centre", x, y), AC_OK);
+      ASSERT_EQ(ac_document_set_number(t.d, c, "radius", r), AC_OK);
+    }
+    ASSERT_EQ(ac_document_create_entity(t.d, "extrude", nullptr, &cut), AC_OK);
+    ASSERT_EQ(ac_document_set_ref(t.d, cut, "sketch", sketch), AC_OK);
+    ASSERT_EQ(ac_document_set_ref(t.d, cut, "body", body), AC_OK);
+    ASSERT_EQ(ac_document_set_string(t.d, cut, "result", "cut"), AC_OK);
+    ASSERT_EQ(ac_document_set_number(t.d, cut, "length", 40), AC_OK);
+  });
+  t.sheet({{"content", "part"}});
+  const auto views = t.list("view");  // front, side, top, iso
+  size_t n = 0;
+  ASSERT_EQ(ac_sheet_auto_dimensions(t.d, views[2], &n), AC_OK) << ac_last_error();
+  const auto said = [&](uint64_t view) {
+    std::multiset<std::string> out;
+    for (uint64_t id : t.list("dimension")) {
+      uint64_t on = 0;
+      EXPECT_EQ(ac_document_get_ref(t.d, id, "view", &on), AC_OK);
+      if (on != view) continue;
+      char buf[64];
+      size_t len = 0;
+      EXPECT_EQ(ac_dimension_text(t.d, id, buf, sizeof buf, &len, nullptr), AC_OK);
+      out.insert(buf);
+    }
+    return out;
+  };
+  // Across: 20, 60, 100 and all of it; up: 20, 40, all; two sizes of holes, and three marks.
+  EXPECT_EQ(said(views[2]), (std::multiset<std::string>{"20", "60", "100", "120", "20", "40", "80", "2× Ø10", "Ø30"}));
+  EXPECT_EQ(t.list("centre_mark").size(), 3u);
+  EXPECT_EQ(n, 12u);
+  // Again: nothing more. One undo takes it all away.
+  ASSERT_EQ(ac_sheet_auto_dimensions(t.d, views[2], &n), AC_OK);
+  EXPECT_EQ(n, 0u);
+  ASSERT_EQ(ac_sheet_auto_dimensions(t.d, views[0], &n), AC_OK);
+  EXPECT_EQ(said(views[0]), (std::multiset<std::string>{"120", "40"}));
+  EXPECT_EQ(ac_sheet_auto_dimensions(t.d, views[3], &n), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_sheet_auto_dimensions(t.d, body, &n), AC_ERR_NOT_FOUND);
+  ASSERT_EQ(ac_document_undo(t.d), AC_OK);
+  ASSERT_EQ(ac_document_undo(t.d), AC_OK);
+  EXPECT_EQ(t.list("dimension").size(), 2u);  // the box's own
 }

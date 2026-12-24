@@ -54,7 +54,14 @@ final class PartStep {
 
 /// The solids of a document as last built.
 final class PartState {
-  const PartState({this.revision = 0, this.steps = const [], this.bodies = const {}, this.triangles = 0});
+  const PartState({
+    this.revision = 0,
+    this.steps = const [],
+    this.bodies = const {},
+    this.triangles = 0,
+    this.lost = const {},
+    this.viewProblems = const {},
+  });
 
   factory PartState.fromJson(String text) {
     final j = jsonDecode(text) as Map<String, dynamic>;
@@ -74,6 +81,10 @@ final class PartState {
       ],
       bodies: (j['bodies'] as List).cast<int>().toSet(),
       triangles: j['triangles'] as int,
+      lost: (j['lost'] as List).cast<int>().toSet(),
+      viewProblems: {
+        for (final v in (j['views'] as List).cast<Map<String, dynamic>>()) v['id'] as int: v['message'] as String,
+      },
     );
   }
 
@@ -88,6 +99,12 @@ final class PartState {
 
   /// How many triangles they are shown with.
   final int triangles;
+
+  /// The dimensions, leaders and centre marks of the shown sheet whose edge is gone.
+  final Set<int> lost;
+
+  /// Why a view of the shown sheet doesn't show everything.
+  final Map<int, String> viewProblems;
 
   PartStep? step(int id) {
     for (final s in steps) {

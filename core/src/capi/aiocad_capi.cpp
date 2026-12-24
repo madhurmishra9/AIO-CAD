@@ -257,6 +257,16 @@ int32_t ac_viewport_view_at(ac_viewport* vp, double x, double y, uint64_t* out) 
   return guarded([&] { *out = vp->view->viewAt(x, y); });
 }
 
+int32_t ac_viewport_drawn_points(ac_viewport* vp, uint64_t entity, double* xy, size_t capacity, size_t* out_count) {
+  if (!vp || !out_count) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] {
+    const auto points = vp->view->drawnPoints(entity);
+    *out_count = points.size();
+    for (size_t i = 0; xy && i < std::min(capacity, points.size()); ++i) xy[2 * i] = points[i].x, xy[2 * i + 1] = points[i].y;
+  });
+}
+
 int32_t ac_viewport_shape_at(ac_viewport* vp, double x, double y, double tolerance, char* buf, size_t capacity,
                              size_t* out_len) {
   if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
@@ -265,9 +275,16 @@ int32_t ac_viewport_shape_at(ac_viewport* vp, double x, double y, double toleran
     std::string text = "null";
     if (const auto h = vp->view->shapeAt(x, y, tolerance)) {
       const std::string ref = aiocad::doc::shapesText({h->ref});  // "[{...}]"
-      char end[64];
-      std::snprintf(end, sizeof end, ",\"distance\":%.9g}", h->distance);
-      text = "{\"view\":" + std::to_string(h->view) + ",\"ref\":" + ref.substr(1, ref.size() - 2) + end;
+      std::string target = "null";
+      char num[256];
+      if (const auto& t = h->target) {
+        constexpr const char* kKinds[] = {"point", "line", "circle"};
+        std::snprintf(num, sizeof num, "{\"kind\":\"%s\",\"a\":[%.17g,%.17g],\"b\":[%.17g,%.17g],\"radius\":%.17g}", kKinds[t->kind],
+                      t->a.x, t->a.y, t->b.x, t->b.y, t->radius);
+        target = num;
+      }
+      std::snprintf(num, sizeof num, ",\"distance\":%.9g,\"target\":", h->distance);
+      text = "{\"view\":" + std::to_string(h->view) + ",\"ref\":" + ref.substr(1, ref.size() - 2) + num + target + "}";
     }
     aiocad::capi::copyOut(text, buf, capacity, out_len);
   });
@@ -475,6 +492,9 @@ int32_t ac_viewport_set_shapes(ac_viewport*, const char*, const char*) { return 
 int32_t ac_viewport_set_sketch(ac_viewport*, uint64_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_set_sheet(ac_viewport*, uint64_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_view_at(ac_viewport*, double, double, uint64_t*) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_drawn_points(ac_viewport*, uint64_t, double*, size_t, size_t*) {
+  return fail(AC_ERR_RENDER, "built without rendering");
+}
 int32_t ac_viewport_shape_at(ac_viewport*, double, double, double, char*, size_t, size_t*) {
   return fail(AC_ERR_RENDER, "built without rendering");
 }

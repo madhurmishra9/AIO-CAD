@@ -14,6 +14,8 @@
 #include "draw2d/dimension.h"
 #include "expr/expr.h"
 #include "io/aiocad_file.h"
+#include "part/engine.h"
+#include "sheet/attach.h"
 
 using aiocad::Error;
 using aiocad::ErrorKind;
@@ -242,8 +244,15 @@ int32_t ac_document_entity_name(const ac_document* d, uint64_t id, char* buf, si
 int32_t ac_dimension_text(const ac_document* d, uint64_t id, char* buf, size_t capacity, size_t* out_len,
                           double* out_value) {
   return withDoc(d, [&] {
-    const doc::Entity e = entity(d, id);
+    doc::Entity e = entity(d, id);
     if (e.type != "dimension") throw Error(ErrorKind::InvalidArgument, "not a dimension");
+    if (!std::get<doc::Shapes>(e.props.at("shapes")).empty()) {  // on a part: as that is now
+      const auto part = d->parts()->state();
+      const auto on = part->views ? part->views->targets.find(id) : decltype(part->views->targets.end()){};
+      if (part->views && on != part->views->targets.end()) {
+        if (auto p = aiocad::sheet::attachedPoints(e, on->second)) e.props["points"] = std::move(*p);
+      }
+    }
     const std::optional<doc::Entity> settings = d->impl->get(doc::kDocumentEntity);
     const aiocad::draw2d::DimStyle style = aiocad::draw2d::DimStyle::of(settings ? &*settings : nullptr);
     copyOut(aiocad::draw2d::dimensionText(e, style), buf, capacity, out_len);

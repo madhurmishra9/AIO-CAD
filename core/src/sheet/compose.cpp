@@ -8,6 +8,7 @@
 
 #include "document/geometry.h"
 #include "document/sheets.h"
+#include "document/transact.h"
 #include "error.h"
 #include "sheet/drawing.h"
 
@@ -15,6 +16,7 @@ namespace aiocad::sheet {
 
 using doc::Document;
 using doc::Entity;
+using doc::inTransaction;
 using doc::Point;
 using doc::Ref;
 using geom2d::Box2;
@@ -25,20 +27,6 @@ namespace {
 constexpr double kGap = 12;  // least room around and between views, mm of paper
 
 [[noreturn]] void bad(const std::string& what) { throw Error(ErrorKind::InvalidArgument, what); }
-
-template <class F>
-auto inTransaction(Document& d, const std::string& label, F&& f) {
-  if (d.inTransaction()) return f();
-  d.begin(label);
-  try {
-    auto r = f();
-    d.commit();
-    return r;
-  } catch (...) {
-    d.abort();
-    throw;
-  }
-}
 
 template <class T>
 const T& prop(const Entity& e, const char* name) {

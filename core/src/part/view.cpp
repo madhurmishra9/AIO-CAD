@@ -6,6 +6,7 @@
 #include <cmath>
 #include <map>
 #include <numeric>
+#include <string>
 #include <tuple>
 
 #include <BRepAdaptor_Curve.hxx>
@@ -676,6 +677,60 @@ std::vector<std::vector<Vec2>> loopsOf(const TopoDS_Face& face, const Seen& seen
 
 }  // namespace
 
+namespace {
+
+// What can be measured of a corner, edge or face in a view.
+std::optional<sheet::Target> meaningOf(const TopoDS_Shape& s, const Seen& seen) {
+  if (s.ShapeType() == TopAbs_VERTEX) {
+    return sheet::Target{sheet::Target::Point, flat(seen(BRep_Tool::Pnt(TopoDS::Vertex(s)).XYZ())), {}, 0};
+  }
+  if (s.ShapeType() == TopAbs_EDGE) {
+    const BRepAdaptor_Curve c(TopoDS::Edge(s));
+    const Vec2 p = flat(seen(c.Value(c.FirstParameter()).XYZ())), q = flat(seen(c.Value(c.LastParameter()).XYZ()));
+    if (c.GetType() == GeomAbs_Circle) {
+      const gp_Circ k = c.Circle();
+      const Vec2 m = flat(seen(k.Location().XYZ()));
+      if (std::abs(k.Axis().Direction().XYZ().Dot(seen.z)) > 1 - 1e-9) return sheet::Target{sheet::Target::Circle, m, {}, k.Radius()};
+      // From the side: across it, if that is a line.
+      const gp_XYZ across = k.Axis().Direction().XYZ() ^ seen.z;
+      if (std::abs(k.Axis().Direction().XYZ().Dot(seen.z)) < 1e-9) {
+        const P3 u = seen(across.Normalized() * k.Radius());
+        return sheet::Target{sheet::Target::Line, m - flat(u), m + flat(u), 0};
+      }
+      return sheet::Target{sheet::Target::Point, m, {}, 0};
+    }
+    if (c.GetType() == GeomAbs_Line) {
+      if (geom2d::dist(p, q) < 1e-7) return sheet::Target{sheet::Target::Point, p, {}, 0};
+      return sheet::Target{sheet::Target::Line, p, q, 0};
+    }
+    return std::nullopt;
+  }
+  const BRepAdaptor_Surface f(TopoDS::Face(s));
+  const auto axis = [&](const gp_Ax1& a, double r) -> std::optional<sheet::Target> {
+    // Along the face from end to end.
+    const gp_XYZ o = a.Location().XYZ(), d = a.Direction().XYZ();
+    double lo = HUGE_VAL, hi = -HUGE_VAL;
+    for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
+      if (BRep_Tool::Degenerated(TopoDS::Edge(e.Current()))) continue;
+      const BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
+      for (int i = 0; i <= 8; ++i) {
+        const double t = (c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * i / 8).XYZ() - o).Dot(d);
+        lo = std::min(lo, t), hi = std::max(hi, t);
+      }
+    }
+    if (lo > hi) return std::nullopt;
+    const Vec2 p = flat(seen(o + d * lo)), q = flat(seen(o + d * hi));
+    if (geom2d::dist(p, q) < 1e-7) return sheet::Target{sheet::Target::Circle, p, {}, r};
+    return sheet::Target{sheet::Target::Line, p, q, r};
+  };
+  if (f.GetType() == GeomAbs_Cylinder) return axis(f.Cylinder().Axis(), f.Cylinder().Radius());
+  if (f.GetType() == GeomAbs_Cone) return axis(f.Cone().Axis(), 0);
+  if (f.GetType() == GeomAbs_Sphere) return sheet::Target{sheet::Target::Circle, flat(seen(f.Sphere().Location().XYZ())), {}, f.Sphere().Radius()};
+  return std::nullopt;
+}
+
+}  // namespace
+
 sheet::PartViewPtr Views::draw(const std::vector<ViewBody>& bodies, const doc::Axes& axes, std::optional<double> cut,
                                Progress* progress) {
   const doc::Numbers key = doc::axesValue(axes);
@@ -720,6 +775,7 @@ sheet::PartViewPtr Views::draw(const std::vector<ViewBody>& bodies, const doc::A
       p.source = uint32_t(out->sources.size());
       if (lengthOf(p.p, 0, double(p.p.size() - 1)) < 1e-7) continue;  // seen end on
       out->sources.push_back(m.solid->refer(m.solid->edges()(e.index), of[b]));
+      out->meanings.push_back(meaningOf(e.edge, seen));
       paths.push_back(std::move(p));
     }
     for (const auto& [face, index] : m.round) {
@@ -732,6 +788,7 @@ sheet::PartViewPtr Views::draw(const std::vector<ViewBody>& bodies, const doc::A
       if (lines.empty()) continue;
       const auto source = uint32_t(out->sources.size());
       out->sources.push_back(m.solid->refer(m.solid->faces()(index), of[b]));
+      out->meanings.push_back(meaningOf(face, seen));
       for (Path& p : lines) {
         p.kind = PartLine::Outline;
         p.source = source;
@@ -921,14 +978,14 @@ sheet::PartViewPtr Views::draw(const std::vector<ViewBody>& bodies, const doc::A
     for (const uint32_t i : put.at(c.at.x, c.at.y)) behind = behind || geom2d::dist(out->spots[i].at, flat(c.at)) < close;
     if (behind) continue;
     put.cells(c.at.x - close, c.at.y - close, c.at.x + close, c.at.y + close, [&](std::vector<uint32_t>& cell) { cell.push_back(uint32_t(out->spots.size())); });
-    out->spots.push_back({flat(c.at), models[c.body]->solid->refer(c.vertex, of[c.body])});
+    out->spots.push_back({flat(c.at), models[c.body]->solid->refer(c.vertex, of[c.body]), {}});
   }
   for (const PartLine& l : out->lines) {
     if (l.hidden || l.kind == PartLine::Outline || l.kind == PartLine::Smooth) continue;
     const Vec2* c = nullptr;
     if (const auto* k = std::get_if<geom2d::Circle>(&l.curve)) c = &k->c;
     if (const auto* k = std::get_if<geom2d::Arc>(&l.curve)) c = &k->c;
-    if (c && l.points.empty()) out->spots.push_back({*c, out->sources[l.source]});
+    if (c && l.points.empty()) out->spots.push_back({*c, out->sources[l.source], l.source});
   }
   ++drawn_;
   views_.push_front({bodies, key, cut, out});
@@ -944,53 +1001,7 @@ std::optional<sheet::Target> Views::find(const std::vector<ViewBody>& bodies, co
       if (b.id != ref.of) continue;
       const Solid::Found found = b.solid->find(ref);
       if (found.shapes.empty() || found.unsure) return std::nullopt;
-      const TopoDS_Shape& s = found.shapes[0];
-      if (s.ShapeType() == TopAbs_VERTEX) {
-        return sheet::Target{sheet::Target::Point, flat(seen(BRep_Tool::Pnt(TopoDS::Vertex(s)).XYZ())), {}, 0};
-      }
-      if (s.ShapeType() == TopAbs_EDGE) {
-        const BRepAdaptor_Curve c(TopoDS::Edge(s));
-        const Vec2 p = flat(seen(c.Value(c.FirstParameter()).XYZ())), q = flat(seen(c.Value(c.LastParameter()).XYZ()));
-        if (c.GetType() == GeomAbs_Circle) {
-          const gp_Circ k = c.Circle();
-          const Vec2 m = flat(seen(k.Location().XYZ()));
-          if (std::abs(k.Axis().Direction().XYZ().Dot(seen.z)) > 1 - 1e-9) return sheet::Target{sheet::Target::Circle, m, {}, k.Radius()};
-          // From the side: across it, if that is a line.
-          const gp_XYZ across = k.Axis().Direction().XYZ() ^ seen.z;
-          if (std::abs(k.Axis().Direction().XYZ().Dot(seen.z)) < 1e-9) {
-            const P3 u = seen(across.Normalized() * k.Radius());
-            return sheet::Target{sheet::Target::Line, m - flat(u), m + flat(u), 0};
-          }
-          return sheet::Target{sheet::Target::Point, m, {}, 0};
-        }
-        if (c.GetType() == GeomAbs_Line) {
-          if (geom2d::dist(p, q) < 1e-7) return sheet::Target{sheet::Target::Point, p, {}, 0};
-          return sheet::Target{sheet::Target::Line, p, q, 0};
-        }
-        return std::nullopt;
-      }
-      const BRepAdaptor_Surface f(TopoDS::Face(s));
-      const auto axis = [&](const gp_Ax1& a, double r) -> std::optional<sheet::Target> {
-        // Along the face from end to end.
-        const gp_XYZ o = a.Location().XYZ(), d = a.Direction().XYZ();
-        double lo = HUGE_VAL, hi = -HUGE_VAL;
-        for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
-          if (BRep_Tool::Degenerated(TopoDS::Edge(e.Current()))) continue;
-          const BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
-          for (int i = 0; i <= 8; ++i) {
-            const double t = (c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * i / 8).XYZ() - o).Dot(d);
-            lo = std::min(lo, t), hi = std::max(hi, t);
-          }
-        }
-        if (lo > hi) return std::nullopt;
-        const Vec2 p = flat(seen(o + d * lo)), q = flat(seen(o + d * hi));
-        if (geom2d::dist(p, q) < 1e-7) return sheet::Target{sheet::Target::Circle, p, {}, r};
-        return sheet::Target{sheet::Target::Line, p, q, r};
-      };
-      if (f.GetType() == GeomAbs_Cylinder) return axis(f.Cylinder().Axis(), f.Cylinder().Radius());
-      if (f.GetType() == GeomAbs_Cone) return axis(f.Cone().Axis(), 0);
-      if (f.GetType() == GeomAbs_Sphere) return sheet::Target{sheet::Target::Circle, flat(seen(f.Sphere().Location().XYZ())), {}, f.Sphere().Radius()};
-      return std::nullopt;
+      return meaningOf(found.shapes[0], seen);
     }
   } catch (const Standard_Failure&) {
   } catch (const Error&) {

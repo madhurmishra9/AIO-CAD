@@ -11,6 +11,45 @@ import 'document.dart';
 /// Entity types that are only on sheets.
 const sheetTypes = ['view', 'leader', 'centre_mark', 'table'];
 
+/// What a [SheetShape] can be measured as.
+enum SheetShapeKind { point, line, circle }
+
+/// A corner, edge or round face of a part, as a view on a sheet shows it.
+final class SheetShape {
+  const SheetShape({required this.view, required this.ref, this.kind, this.a = Point2.zero, this.b = Point2.zero, this.radius = 0});
+
+  factory SheetShape.fromJson(Map<String, Object?> j) {
+    final view = j['view']! as int, ref = ShapeRef.fromJson(j['ref']! as Map<String, Object?>);
+    final t = j['target'] as Map<String, Object?>?;
+    if (t == null) return SheetShape(view: view, ref: ref);
+    Point2 point(String name) {
+      final [x, y] = (t[name]! as List).cast<num>();
+      return Point2(x.toDouble(), y.toDouble());
+    }
+
+    return SheetShape(
+      view: view,
+      ref: ref,
+      kind: SheetShapeKind.values.byName(t['kind']! as String),
+      a: point('a'),
+      b: point('b'),
+      radius: (t['radius']! as num).toDouble(),
+    );
+  }
+
+  final int view;
+  final ShapeRef ref;
+
+  /// Null: there is nothing to measure it by (a free curve).
+  final SheetShapeKind? kind;
+
+  /// The point, a circle's centre, or a line's ends, in the view's coordinates.
+  final Point2 a, b;
+
+  /// Of a circle; of a line that is the axis of a round face, that face's.
+  final double radius;
+}
+
 final class SheetInfo {
   const SheetInfo({
     required this.id,
@@ -140,6 +179,14 @@ extension DocumentSheets on AiocadDocument {
   /// The part cut along the line from [a] to [b] over [view].
   int sectionView(int view, Point2 a, Point2 b, Point2 at) =>
       _made((out, _) => core.raw.ac_sheet_section_view(handle, view, a.x, a.y, b.x, b.y, at.x, at.y, out));
+
+  /// Puts the usual dimensions on a view of the part: its overall size, and its holes. How many
+  /// dimensions and marks were made; what is there already is left alone.
+  int autoDimensions(int view) => using((arena) {
+        final n = arena<Size>();
+        core.check(core.raw.ac_sheet_auto_dimensions(handle, view, n));
+        return n.value;
+      });
 
   /// What a view takes up of its sheet.
   ({Point2 min, Point2 max}) viewArea(int view) => using((arena) {

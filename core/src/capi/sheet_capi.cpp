@@ -14,6 +14,7 @@
 #include "document/sheets.h"
 #include "error.h"
 #include "part/engine.h"
+#include "sheet/auto_dims.h"
 #include "sheet/compose.h"
 #include "sheet/drawing.h"
 
@@ -121,6 +122,19 @@ int32_t ac_sheet_section_view(ac_document* d, uint64_t view, double ax, double a
   return made(d, out, [&] {
     finite({ax, ay, bx, by, x, y});
     return sheet::sectionView(*d->impl, view, {ax, ay}, {bx, by}, {x, y}, extentsOf(d));
+  });
+}
+
+int32_t ac_sheet_auto_dimensions(ac_document* d, uint64_t view, size_t* out_count) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  return guarded([&] {
+    const auto e = d->impl->get(view);
+    if (!e || e->type != "view") throw aiocad::Error(aiocad::ErrorKind::NotFound, "no view #" + std::to_string(view));
+    const auto shown = d->parts()->viewsOn({std::get<aiocad::doc::Ref>(e->props.at("owner")).id});
+    const auto it = shown->views.find(view);
+    if (it == shown->views.end()) throw aiocad::Error(aiocad::ErrorKind::InvalidArgument, "that isn't a view of a part");
+    const size_t n = sheet::autoDimensions(*d->impl, view, *it->second).size();
+    if (out_count) *out_count = n;
   });
 }
 
