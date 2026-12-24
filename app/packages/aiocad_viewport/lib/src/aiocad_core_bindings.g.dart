@@ -2755,11 +2755,12 @@ class AiocadCoreBindings {
   /// reason if that can't be done.
   int ac_edit_plan_dimension(
     ffi.Pointer<ac_document> doc,
+    int floor,
     int index,
     double value,
     int move_from,
   ) {
-    return _ac_edit_plan_dimension(doc, index, value, move_from);
+    return _ac_edit_plan_dimension(doc, floor, index, value, move_from);
   }
 
   late final _ac_edit_plan_dimensionPtr =
@@ -2767,6 +2768,7 @@ class AiocadCoreBindings {
         ffi.NativeFunction<
           ffi.Int32 Function(
             ffi.Pointer<ac_document>,
+            ffi.Uint64,
             ffi.Int32,
             ffi.Double,
             ffi.Int32,
@@ -2774,7 +2776,9 @@ class AiocadCoreBindings {
         >
       >('ac_edit_plan_dimension');
   late final _ac_edit_plan_dimension = _ac_edit_plan_dimensionPtr
-      .asFunction<int Function(ffi.Pointer<ac_document>, int, double, int)>();
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, int, double, int)
+      >();
 
   /// Join the neighbours of a vertex with a straight segment.
   int ac_edit_remove_vertex(
@@ -4270,6 +4274,7 @@ class AiocadCoreBindings {
   /// door or window moves, 3: its width, 4: a wall's thickness. Built from the committed state.
   int ac_plan_dimension_at(
     ffi.Pointer<ac_document> doc,
+    int floor,
     double x,
     double y,
     double tolerance,
@@ -4277,7 +4282,16 @@ class AiocadCoreBindings {
     int capacity,
     ffi.Pointer<ffi.Size> out_len,
   ) {
-    return _ac_plan_dimension_at(doc, x, y, tolerance, buf, capacity, out_len);
+    return _ac_plan_dimension_at(
+      doc,
+      floor,
+      x,
+      y,
+      tolerance,
+      buf,
+      capacity,
+      out_len,
+    );
   }
 
   late final _ac_plan_dimension_atPtr =
@@ -4285,6 +4299,7 @@ class AiocadCoreBindings {
         ffi.NativeFunction<
           ffi.Int32 Function(
             ffi.Pointer<ac_document>,
+            ffi.Uint64,
             ffi.Double,
             ffi.Double,
             ffi.Double,
@@ -4298,6 +4313,7 @@ class AiocadCoreBindings {
       .asFunction<
         int Function(
           ffi.Pointer<ac_document>,
+          int,
           double,
           double,
           double,
@@ -4307,7 +4323,8 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// The plan built from the committed state (not an open transaction), as JSON (areas in mm², lengths in mm):
+  /// One floor of the plan (a level, or 0 for the ground floor), built from the committed state (not
+  /// an open transaction), as JSON (areas in mm², lengths in mm):
   /// {"rows":[{"room":id,"name":s,"carpet":a,"built_up":a,"perimeter":l}], "carpet":a,
   /// "built_up":a, "floor_built_up":a, "rooms":[{"id":id,"space":i,"problem":s}],
   /// "spaces":[{"enclosed":b,"room":id,"carpet":a,"ring":[x0,y0,x1,y1,...]}]}
@@ -4317,11 +4334,12 @@ class AiocadCoreBindings {
   /// Per the string-out convention.
   int ac_plan_info(
     ffi.Pointer<ac_document> doc,
+    int floor,
     ffi.Pointer<ffi.Char> buf,
     int capacity,
     ffi.Pointer<ffi.Size> out_len,
   ) {
-    return _ac_plan_info(doc, buf, capacity, out_len);
+    return _ac_plan_info(doc, floor, buf, capacity, out_len);
   }
 
   late final _ac_plan_infoPtr =
@@ -4329,6 +4347,7 @@ class AiocadCoreBindings {
         ffi.NativeFunction<
           ffi.Int32 Function(
             ffi.Pointer<ac_document>,
+            ffi.Uint64,
             ffi.Pointer<ffi.Char>,
             ffi.Size,
             ffi.Pointer<ffi.Size>,
@@ -4339,6 +4358,7 @@ class AiocadCoreBindings {
       .asFunction<
         int Function(
           ffi.Pointer<ac_document>,
+          int,
           ffi.Pointer<ffi.Char>,
           int,
           ffi.Pointer<ffi.Size>,
@@ -4360,7 +4380,8 @@ class AiocadCoreBindings {
   /// A new sheet, behind the others. `options`, JSON: {"name", "paper": "A3", "landscape": true,
   /// "projection": "first" | "third", "title": one of ac_sheet_info's title_blocks, "#<id>" for any
   /// block, or "" for none, "content": "part" (front, side, top and 3D view) | "model" (all of the
-  /// drawing or plan) | "", "scale": 1:scale, 0: the largest standard one that fits}. NULL: {}.
+  /// drawing or plan) | "", "scale": 1:scale, 0: the largest standard one that fits, "floors":
+  /// [levels, 0 for the ground floor] shown side by side for "model"}. NULL: {}.
   int ac_sheet_add(
     ffi.Pointer<ac_document> doc,
     ffi.Pointer<ffi.Char> options,
@@ -4388,7 +4409,7 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// A view of the drawing or plan between these corners (mm in the drawing), or of all of it if they
+  /// A view of a floor of the drawing or plan (a level, or 0 for the ground floor) between these corners (mm in the drawing), or of all of it if they
   /// hold nothing. scale 0: one that fits.
   int ac_sheet_add_drawing_view(
     ffi.Pointer<ac_document> doc,
@@ -4400,6 +4421,7 @@ class AiocadCoreBindings {
     double x,
     double y,
     double scale,
+    int floor,
     ffi.Pointer<ffi.Uint64> out_view,
   ) {
     return _ac_sheet_add_drawing_view(
@@ -4412,6 +4434,7 @@ class AiocadCoreBindings {
       x,
       y,
       scale,
+      floor,
       out_view,
     );
   }
@@ -4429,6 +4452,7 @@ class AiocadCoreBindings {
             ffi.Double,
             ffi.Double,
             ffi.Double,
+            ffi.Uint64,
             ffi.Pointer<ffi.Uint64>,
           )
         >
@@ -4445,6 +4469,7 @@ class AiocadCoreBindings {
           double,
           double,
           double,
+          int,
           ffi.Pointer<ffi.Uint64>,
         )
       >();
@@ -5300,6 +5325,21 @@ class AiocadCoreBindings {
       .asFunction<
         int Function(ffi.Pointer<ac_viewport>, ffi.Pointer<ac_document>)
       >();
+
+  /// The floor (ADR-023) that the 2D view shows when it shows the drawing: a level, or 0 for the ground
+  /// floor. up_to != 0: the 3D view leaves out the floors above it. A walk starts on it.
+  int ac_viewport_set_floor(ffi.Pointer<ac_viewport> vp, int level, int up_to) {
+    return _ac_viewport_set_floor(vp, level, up_to);
+  }
+
+  late final _ac_viewport_set_floorPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Uint64, ffi.Int32)
+        >
+      >('ac_viewport_set_floor');
+  late final _ac_viewport_set_floor = _ac_viewport_set_floorPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>, int, int)>();
 
   int ac_viewport_set_grid(ffi.Pointer<ac_viewport> vp, int on) {
     return _ac_viewport_set_grid(vp, on);

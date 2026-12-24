@@ -294,6 +294,7 @@ class Parser {
   }
 
   void checkExponents(const Quantity& q, size_t pos) const {
+    if (collecting()) return;  // powers of units aren't worked out then
     if (std::abs(q.length) > 6 || std::abs(q.angle) > 6) throw ExprError(pos, "unit exponent out of range");
   }
 

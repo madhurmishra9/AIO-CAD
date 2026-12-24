@@ -121,6 +121,8 @@ TEST(Expr, Variables) {
   EXPECT_EQ(errorAt("2 * walls", c), 4u);
   EXPECT_EQ(variablesIn("2*wall_t + n - wall_t + sin(x) + 3 m"), (std::vector<std::string>{"wall_t", "n", "x"}));
   EXPECT_TRUE(variablesIn("4'6\" + 2 mm").empty());
+  // Powers of units aren't worked out while names are collected, so units can't seem to pile up.
+  EXPECT_EQ(variablesIn("a/1m^1/1m^1/1m^0/1m^1/2/1m^1/1m^1/1m^0/1m^1"), (std::vector<std::string>{"a"}));
   EXPECT_TRUE(validVariableName("wall_t"));
   EXPECT_TRUE(validVariableName("_x2"));
   EXPECT_FALSE(validVariableName("m"));
