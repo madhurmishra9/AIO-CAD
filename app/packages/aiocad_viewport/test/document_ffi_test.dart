@@ -190,7 +190,7 @@ void main() {
         throwsA(isA<AiocadCoreException>()
             .having((e) => e.status, 'status', anyOf(AC_ERR_CANCELLED, AC_ERR_FORMAT))),
       );
-      expect(core.fileSchemaVersion, 5);
+      expect(core.fileSchemaVersion, 6);
     });
 
     test('drawing values, variables and expressions', () {
@@ -435,6 +435,30 @@ void main() {
         throwsA(isA<AiocadCoreException>()),
       );
       expect(doc.getShapes(fillet, 'edges'), [edge]);
+    });
+
+    test('sheets, views and tables', () {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      late int view, table, body;
+      doc.edit('sheet', () {
+        final sheet = doc.createEntity('sheet');
+        body = doc.createEntity('body');
+        view = doc.createEntity('view');
+        table = doc.createEntity('table');
+        doc
+          ..setRef(view, 'owner', EntityRef(sheet))
+          ..setValue(view, 'hidden', [body])
+          ..setRef(table, 'owner', EntityRef(sheet))
+          ..setValue(table, 'cells', ['No.', 'Größe', '1', '"Lid"']);
+      });
+      expect(doc.kindOf(view, 'hidden'), ValueKind.refs);
+      expect(doc.getValue(view, 'hidden'), [body]);
+      expect(doc.kindOf(table, 'cells'), ValueKind.strings);
+      expect(doc.getValue(table, 'cells'), ['No.', 'Größe', '1', '"Lid"']);
+      doc.edit('delete', () => doc.removeEntity(body));
+      expect(doc.getRefs(view, 'hidden'), isEmpty);
+      expect(() => doc.edit('bad', () => doc.setStrings(table, 'cells', ['one'])), throwsA(isA<AiocadCoreException>()));
     });
 
     test('2D edits', () {

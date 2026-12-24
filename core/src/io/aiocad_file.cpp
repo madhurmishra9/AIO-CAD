@@ -141,7 +141,11 @@ void upgrade4to5(json& d) {
   d["next_id"] = next;
 }
 
-constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5};
+// 5 → 6 (M6, ADR-022): dimensions can be on a view, inserts can fill in fields; old ones aren't
+// and don't.
+void upgrade5to6(json& d) { addDefaults(d, {"dimension", "insert"}); }
+
+constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5, upgrade5to6};
 static_assert(std::size(kUpgrades) == kSchemaVersion - 1);
 
 json encodeValue(const doc::Value& v) {
@@ -176,6 +180,8 @@ json encodeValue(const doc::Value& v) {
       for (const auto& s : std::get<doc::Shapes>(v)) a.push_back({s.kind, s.of, s.name, s.around, s.hint});
       return {{"shapes", std::move(a)}};
     }
+    case doc::ValueKind::Strings: return {{"strings", std::get<doc::Strings>(v)}};
+    case doc::ValueKind::Refs: return {{"refs", std::get<doc::Refs>(v)}};
   }
   return nullptr;
 }
@@ -276,6 +282,28 @@ doc::Value decodeValue(const json& j, const std::string& where) {
       if (s[4].is_array() && s[4].size() > doc::kShapeHintSize) bad(where + ": a shape has too many numbers");
       out.push_back({s[0].get<std::string>(), s[1].get<uint64_t>(), s[2].get<std::string>(), s[3].get<std::string>(),
                      numbersOf(s[4], 0, "shapes")});
+    }
+    return out;
+  }
+  if (kind == "strings") {
+    if (!v.is_array()) bad(where + ": 'strings' must be an array");
+    if (v.size() > doc::kMaxListItems) bad(where + ": too many strings");
+    doc::Strings out;
+    out.reserve(v.size());
+    for (const json& x : v) {
+      if (!x.is_string()) bad(where + ": 'strings' must hold strings");
+      out.push_back(x.get<std::string>());
+    }
+    return out;
+  }
+  if (kind == "refs") {
+    if (!v.is_array()) bad(where + ": 'refs' must be an array");
+    if (v.size() > doc::kMaxListItems) bad(where + ": too many refs");
+    doc::Refs out;
+    out.reserve(v.size());
+    for (const json& x : v) {
+      if (!x.is_number_unsigned()) bad(where + ": 'refs' must hold entity ids");
+      out.push_back(x.get<uint64_t>());
     }
     return out;
   }

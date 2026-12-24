@@ -446,6 +446,25 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 
 ---
 
+## ADR-022 — Drawing sheets
+
+**Status:** Accepted (M6, 2026-12-24, owner approval of the M6 plan)
+
+**Decision.**
+- **A `sheet`** is paper (size, orientation, margins, frame, first or third angle). It owns ordinary drawing entities, as blocks and sketches do, in millimetres of paper from its lower left corner.
+- **A `view`** shows either the drawing (a window at a scale, with its own hidden layers) or the part from a direction, given by where the sheet's right and up point in space. The point `target` of what is shown lies at `position` on the sheet.
+- **A view beside another one** follows it on commit: in line with it (the part's origin lies as high, or as far across) and at its scale. **A section** gets its direction and depth from the line it is cut along on its parent.
+- **What is on a view** (`dimension`, `leader`, `centre_mark` with a `view`) has its points in the view's coordinates. Its `shapes` name edges, corners and faces of the part (ADR-012). If they can't be found the points stay, and the object is marked.
+- **The lines of a view are derived,** as solids are: never saved, never in the undo history.
+- **Hidden lines are found by our own code** (`core/src/part/view.*`): the part's edges and the outlines of its curved faces, cut where they cross, each piece tested against the part's triangles.
+- **Title blocks** are ordinary blocks with `field`s, which each `insert` fills in.
+
+**Measured** (`docs/plans/M6.md`): on 348 views, OCCT's exact method drew 12 wrong, its triangle method 9, ours none. OCCT's don't say which edge a line comes from, so dimensions couldn't follow.
+
+**Consequences.** Other programs get plain lines for views of a part. The direction of each view is stored as numbers, so any direction is possible; the app offers the usual ones.
+
+---
+
 ## Open decisions (recorded, not yet made)
 
 - **ADR-012** is decided, above.
@@ -474,5 +493,9 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
   - **Schema 5 (M5, approved by the owner 2026-12-23):**
     - It adds the value kind `shapes` (ADR-012) and the types `body`, `sketch`, `extrude`, `revolve`, `fillet`, `chamfer`, `shell`, `combine` and `projection` (ADR-021). A drawing entity's `owner` may be a sketch. The document gains `rollback`.
     - `upgrade(4 → 5)` adds the new document property.
+  - **Schema 6 (M6, approved by the owner 2026-12-24):**
+    - It adds the types `sheet`, `view`, `field`, `leader`, `centre_mark` and `table` (ADR-022), and the value kinds `strings` (a list of texts) and `refs` (a list of entity ids). A drawing entity's `owner` may be a sheet.
+    - Dimensions gain `view`, `shapes`, `lost` and the kind `ordinate`; inserts gain `fields`. A shape may be a `vertex`, named after the faces that meet there.
+    - `upgrade(5 → 6)` adds the new properties, empty.
   - **Saving:** crash-safe. Write `<file>.tmp`, flush it (`F_FULLFSYNC` on Apple), rename it over the file, then flush the directory. On Windows: `FlushFileBuffers` + `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`. Destinations that aren't paths (SAF, iOS document URIs) use `ac_document_serialize` and then confirm with a save token.
   - **Crash recovery:** a 30 s autosave snapshot to app-private storage (M1 step 7). The append-only command journal is deferred to M5 (G17).

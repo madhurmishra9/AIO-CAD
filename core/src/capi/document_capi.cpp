@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // C ABI: documents (bindings/aiocad_core.h, "document").
+#include <nlohmann/json.hpp>
+
 #include <string>
 
 #include "aiocad_core.h"
@@ -356,6 +358,43 @@ int32_t ac_document_get_shapes(const ac_document* d, uint64_t id, const char* pr
   return withDoc(d, [&] {
     const doc::Entity e = entity(d, id);
     copyOut(doc::shapesText(std::get<doc::Shapes>(value(e, prop, doc::ValueKind::Shapes))), buf, capacity, out_len);
+  });
+}
+
+int32_t ac_document_set_strings(ac_document* d, uint64_t id, const char* prop, const char* json) {
+  if (!prop || !json) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] {
+    const auto j = nlohmann::json::parse(json, nullptr, false);
+    if (!j.is_array()) throw Error(ErrorKind::InvalidArgument, "texts must be a JSON list");
+    doc::Strings out;
+    for (const auto& s : j) {
+      if (!s.is_string()) throw Error(ErrorKind::InvalidArgument, "texts must be a JSON list of strings");
+      out.push_back(s.get<std::string>());
+    }
+    d->impl->set(id, prop, std::move(out));
+  });
+}
+int32_t ac_document_get_strings(const ac_document* d, uint64_t id, const char* prop, char* buf, size_t capacity,
+                                size_t* out_len) {
+  return withDoc(d, [&] {
+    const doc::Entity e = entity(d, id);
+    const nlohmann::json j = std::get<doc::Strings>(value(e, prop, doc::ValueKind::Strings));
+    copyOut(j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), buf, capacity, out_len);
+  });
+}
+int32_t ac_document_set_refs(ac_document* d, uint64_t id, const char* prop, const uint64_t* ids, size_t count) {
+  if (!ids && count) return fail(AC_ERR_INVALID_ARGUMENT, "ids is null");
+  if (count > doc::kMaxListItems) return fail(AC_ERR_INVALID_ARGUMENT, "too many ids");
+  return setValue(d, id, prop, doc::Refs(ids, ids + count));
+}
+int32_t ac_document_get_refs(const ac_document* d, uint64_t id, const char* prop, uint64_t* ids, size_t capacity,
+                             size_t* out_count) {
+  if (!out_count) return fail(AC_ERR_INVALID_ARGUMENT, "out_count is null");
+  return withDoc(d, [&] {
+    const doc::Entity e = entity(d, id);
+    const auto& r = std::get<doc::Refs>(value(e, prop, doc::ValueKind::Refs));
+    *out_count = r.size();
+    for (size_t i = 0; ids && i < r.size() && i < capacity; ++i) ids[i] = r[i];
   });
 }
 

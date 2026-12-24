@@ -18,14 +18,14 @@ struct PropSpec {
   Value def;                           // default for new entities
   Unit unit = Unit::None;              // Number only
   std::optional<double> minExclusive;  // Number only
-  std::string refType;                 // Ref only: required type of the target; several: "block|sketch"
+  std::string refType;                 // Ref and Refs: required type of the target; several: "block|sketch"
   std::vector<std::string> choices;    // String: allowed values (empty = any); Shapes: allowed kinds
   std::optional<double> minInclusive;  // Number and Int
   std::optional<double> maxInclusive;  // Number and Int
   bool nullable = false;               // Ref only: kNoEntity allowed
-  size_t maxItems = 0;                 // String (bytes), Points, Numbers, Anchors, Shapes: 0 = the default limit
+  size_t maxItems = 0;                 // String (bytes) and lists: 0 = the default limit
 
-  bool accepts(std::string_view type) const;  // Ref only: may it point to an entity of this type?
+  bool accepts(std::string_view type) const;  // Ref and Refs: may it point to an entity of this type?
 };
 
 struct TypeSpec {
@@ -58,6 +58,10 @@ constexpr size_t kMaxConstraints = 100'000;
 constexpr size_t kMaxSteps = 10'000;
 constexpr size_t kMaxShapeRefs = 10'000;
 constexpr size_t kMaxShapeName = 1024;  // bytes
+// Sheets, and views on them, in one document (ADR-022); rows or columns of a table.
+constexpr size_t kMaxSheets = 1000;
+constexpr size_t kMaxViews = 10'000;
+constexpr size_t kMaxTableLines = 1000;
 
 // The built-in line types (ADR-007); "" on an entity means "by layer".
 const std::vector<std::string>& lineTypes();

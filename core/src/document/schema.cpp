@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "document/geometry.h"
+#include "document/sheets.h"
 #include "error.h"
 
 namespace aiocad::doc {
@@ -22,6 +23,8 @@ const char* kindName(ValueKind k) {
     case ValueKind::Numbers: return "numbers";
     case ValueKind::Anchors: return "anchors";
     case ValueKind::Shapes: return "shapes";
+    case ValueKind::Strings: return "strings";
+    case ValueKind::Refs: return "refs";
   }
   return "?";
 }
@@ -113,6 +116,19 @@ PropSpec shapes(std::string name, std::vector<std::string> kinds, size_t max = k
   return p;
 }
 
+PropSpec strings(std::string name, size_t max) {
+  PropSpec p{std::move(name), ValueKind::Strings, Strings{}};
+  p.maxItems = max;
+  return p;
+}
+
+PropSpec refs(std::string name, std::string type, size_t max) {
+  PropSpec p{std::move(name), ValueKind::Refs, Refs{}};
+  p.refType = std::move(type);
+  p.maxItems = max;
+  return p;
+}
+
 PropSpec ref(std::string name, std::string type, bool nullable, EntityId def = kNoEntity) {
   PropSpec p{std::move(name), ValueKind::Ref, Ref{def}};
   p.refType = std::move(type);
@@ -127,7 +143,7 @@ TypeSpec drawable(std::string name, std::string display, std::vector<PropSpec> o
   own.push_back(string("linetype", "", {}, 64));  // "": by layer
   own.push_back(integer("lineweight", -1));      // 1/100 mm (DXF values); -1: by layer
   own.push_back(boolean("construction", false));
-  own.push_back(ref("owner", "block|sketch", true));  // the block or sketch it is in; 0: model space
+  own.push_back(ref("owner", "block|sketch|sheet", true));  // the block, sketch or sheet it is in; 0: model space
   TypeSpec t{std::move(name), std::move(display), false, std::move(own)};
   t.check = check;
   t.drawable2d = true;
@@ -269,15 +285,43 @@ void checkDimension(const Entity& e) {
   if (p.size() != need) bad("a " + kind + " dimension needs " + std::to_string(need) + " points");
   if (kind == "angular") {
     if (samePlace(p[1], p[0]) || samePlace(p[2], p[0])) bad("an angle's legs need points apart from its vertex");
-  } else if (samePlace(p[0], p[1])) {
+  } else if (kind != "ordinate" && samePlace(p[0], p[1])) {
     bad("its two measured points are the same");
   }
 }
 
 void checkInsert(const Entity& e) {
+  if (std::get<Strings>(e.props.at("fields")).size() % 2) bad("its fields need a name and a text each");
   for (const char* k : {"scale_x", "scale_y"}) {
     if (std::get<double>(e.props.at(k)) == 0) bad(std::string(k) + " can't be 0");
   }
+}
+
+void checkField(const Entity& e) {
+  if (std::get<std::string>(e.props.at("tag")).empty()) bad("a field needs a name");
+}
+
+void checkLeader(const Entity& e) {
+  const Points& p = std::get<Points>(e.props.at("points"));
+  if (p.size() < 2 || p.size() > 1000) bad("a leader needs at least 2 points");
+  if (samePlace(p[0], p[1])) bad("its first two points are the same");
+}
+
+void checkCentreMark(const Entity& e) {
+  const Points& p = std::get<Points>(e.props.at("points"));
+  if (p.size() != 2) bad("a centre mark needs 2 points");
+  if (samePlace(p[0], p[1])) bad("its two points are the same");
+}
+
+void checkTable(const Entity& e) {
+  const Numbers &c = std::get<Numbers>(e.props.at("columns")), &r = std::get<Numbers>(e.props.at("rows"));
+  if (c.empty() || r.empty()) bad("a table needs a row and a column");
+  for (const Numbers* n : {&c, &r}) {
+    for (double x : *n) {
+      if (!(x > 0)) bad("a table's rows and columns need a size greater than 0");
+    }
+  }
+  if (std::get<Strings>(e.props.at("cells")).size() != c.size() * r.size()) bad("a table needs a text per cell");
 }
 
 PropSpec ratio() {
@@ -352,17 +396,23 @@ std::vector<TypeSpec> makeTypes() {
                         string("font", "standard", {}, 64), nonNegativeLength("width", 0)},
                        checkText));
   t.push_back(drawable("dimension", "Dimension",
-                       {string("kind", "aligned", {"linear", "aligned", "angular", "radial", "diameter"}),
+                       {string("kind", "aligned", {"linear", "aligned", "angular", "radial", "diameter", "ordinate"}),
                         points("points", {{0, 0, 0}, {100, 0, 0}, {50, 10, 0}}),
-                        angle("rotation", 0),           // linear: the direction of the dimension line
+                        angle("rotation", 0),           // linear: the direction of the dimension line;
+                                                         // ordinate: 0 measures across, 90 up
                         string("text", "", {}, 1024),  // "": the measured value; "<>" stands for it
                         // schema 4 (ADR-020): what it measures, and whether it drives that to
                         // `length` (mm; a diameter for "diameter") or `angle`
-                        anchors(2), boolean("driving", false), nonNegativeLength("length", 0), angle("angle", 0)},
+                        anchors(2), boolean("driving", false), nonNegativeLength("length", 0), angle("angle", 0),
+                        // schema 6 (ADR-022): the view it is on (its points are then in the
+                        // view's coordinates), what it measures there, and whether that was deleted
+                        ref("view", "view", true), shapes("shapes", {"edge", "vertex", "face"}, 2),
+                        boolean("lost", false)},
                        checkDimension));
   t.push_back(drawable("insert", "Insert",
                        {ref("block", "block", false), point("position", {0, 0}), number("scale_x", 1, -1e6, 1e6),
-                        number("scale_y", 1, -1e6, 1e6), angle("rotation", 0)},
+                        number("scale_y", 1, -1e6, 1e6), angle("rotation", 0),
+                        strings("fields", 2000)},  // schema 6: name, text, name, text...
                        checkInsert));
   // A block definition: its entities have owner = the block. The entity name is the block name.
   t.push_back({"block",
@@ -489,6 +539,70 @@ std::vector<TypeSpec> makeTypes() {
                    checkCombine));
   // A sketch curve that follows an edge of the solid.
   t.push_back({"projection", "Projection", false, {anchors(1), shapes("source", {"edge"}, 1)}, checkProjection});
+  // ---- schema 6: drawing sheets (ADR-022). Lengths on a sheet are millimetres of paper, from its
+  // lower left corner.
+  t.push_back({"sheet",
+               "Sheet",
+               false,
+               {
+                   string("paper", "A3", paperNames()), boolean("landscape", true),
+                   nonNegativeLength("margin", 10),   // from the edge to the frame...
+                   nonNegativeLength("binding", 20),  // ...and on the left, where it is filed
+                   boolean("frame", true), string("projection", "first", {"first", "third"}),
+                   length("text_height", 2.5, true),  // of its dimensions; arrows and gaps go with it
+                   number("order", 0, -1e9, 1e9),
+               },
+               checkSheet});
+  // A frame that shows the drawing, or the part from one side. `target`, in the coordinates of what
+  // is shown, lies at `position` on the sheet.
+  t.push_back({"view",
+               "View",
+               false,
+               {
+                   ref("owner", "sheet", false), ref("layer", "layer", false),
+                   string("kind", "part", {"model", "part"}), point("position", {0, 0}), point("target", {0, 0}),
+                   number("scale", 1, 1e-6, 1e6),  // 1:scale
+                   nonNegativeLength("width", 0), nonNegativeLength("height", 0),  // on paper; 0: all of a part
+                   refs("hidden", "layer|body", 10000),
+                   boolean("caption", false),  // its name and scale below it
+                   // of a part: where the sheet's right and up point in space
+                   numbers("axes", {1, 0, 0, 0, 0, 1}), string("hidden_lines", "dashed", {"dashed", "none"}),
+                   boolean("tangent_edges", true),
+                   // a view beside another keeps in line with it, at its scale
+                   ref("parent", "view", true), string("align", "none", {"none", "horizontal", "vertical"}),
+                   // a section: the line it is cut along on its parent, its letter, and where the
+                   // cut lies along the view's direction
+                   points("cut", {}), boolean("flip", false), string("letter", "", {}, 16), length("cut_at", 0),
+               },
+               checkView});
+  // A text of a block that each insert fills in; its own `text` stands where an insert has none.
+  t.push_back(drawable("field", "Field",
+                       {point("position", {0, 0}), length("height", 2.5, true), angle("rotation", 0),
+                        string("tag", "FIELD", {}, 255), string("prompt", "", {}, 1024), string("text", "", {}, 65536),
+                        string("halign", "left", {"left", "center", "right"}),
+                        string("valign", "baseline", {"baseline", "bottom", "middle", "top"}),
+                        string("font", "standard", {}, 64), nonNegativeLength("width", 0)},  // squeezed into it; 0: any
+                       checkField));
+  t.push_back(drawable("leader", "Leader",
+                       {points("points", {{0, 0, 0}, {10, 10, 0}}), string("text", "", {}, 65536),
+                        length("height", 2.5, true), string("tip", "arrow", {"arrow", "dot", "none"}),
+                        ref("view", "view", true), shapes("shapes", {"edge", "vertex", "face"}, 1)},
+                       checkLeader));
+  t.push_back(drawable("centre_mark", "Centre mark",
+                       {string("kind", "mark", {"mark", "line"}),
+                        points("points", {{0, 0, 0}, {5, 0, 0}}),  // mark: the centre, a point of the circle
+                        ref("view", "view", true), shapes("shapes", {"edge", "face"}, 2)},
+                       checkCentreMark));
+  PropSpec columns = numbers("columns", {30, 30}), rows = numbers("rows", {7, 7});
+  columns.maxItems = rows.maxItems = kMaxTableLines;
+  PropSpec cells = strings("cells", 100'000);
+  cells.def = Strings(4);
+  t.push_back(drawable("table", "Table",
+                       {point("position", {0, 0}),  // its upper left corner
+                        std::move(columns), std::move(rows), std::move(cells),  // row by row
+                        length("height", 2.5, true), boolean("header", true),
+                        string("source", "", {"", "rooms", "bodies"})},  // filled in from these, or by hand
+                       checkTable));
   // A named value for expressions (ADR-018). The entity name is the variable name.
   t.push_back({"variable",
                "Variable",

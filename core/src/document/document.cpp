@@ -13,6 +13,7 @@
 #include "document/geometry.h"
 #include "document/measure.h"
 #include "document/shapes.h"
+#include "document/sheets.h"
 #include "error.h"
 #include "expr/expr.h"
 
@@ -670,6 +671,84 @@ void Document::keepRules(Pending& p, const std::function<bool()>& cancelled) con
   }
 }
 
+void Document::followSheets(Pending& p) const {
+  std::set<EntityId> gone;
+  bool views = false;
+  for (const auto& [id, e] : p.touched) {
+    if (e) {
+      views = views || e->type == "view";
+    } else if (const auto c = entities_.find(id); c != entities_.end()) {
+      const std::string& t = c->second.type;
+      if (t == "sheet" || t == "view" || t == "layer" || t == "body") gone.insert(id);
+    }
+  }
+  if (gone.empty() && !views) return;
+  const auto find = [&](EntityId id) -> const Entity* {
+    auto it = p.touched.find(id);
+    if (it != p.touched.end()) return it->second ? &*it->second : nullptr;
+    auto c = entities_.find(id);
+    return c == entities_.end() ? nullptr : &c->second;
+  };
+  std::set<EntityId> all;
+  for (const auto& [id, e] : entities_) all.insert(id);
+  for (const auto& [id, e] : p.touched) all.insert(id);
+  if (!gone.empty()) {
+    // First what is on a sheet that is gone, then what is on a view that is.
+    for (const char* on : {"owner", "view"}) {
+      for (EntityId id : all) {
+        const Entity* e = find(id);
+        const auto r = e ? e->props.find(std::string_view(on)) : decltype(e->props.end()){};
+        if (!e || r == e->props.end() || !gone.count(std::get<Ref>(r->second).id)) continue;
+        if (e->type == "view") gone.insert(id);
+        p.touched[id].reset();
+      }
+    }
+    for (EntityId id : all) {
+      const Entity* e = find(id);
+      if (!e || e->type == "layer") continue;
+      const TypeSpec* t = findType(e->type);
+      const auto lost = [&](const ShapeRef& s) { return gone.count(s.of) > 0; };
+      if (e->type == "view") {
+        const Refs& hidden = std::get<Refs>(e->props.at("hidden"));
+        const bool orphan = gone.count(std::get<Ref>(e->props.at("parent")).id) > 0;
+        if (!orphan && std::none_of(hidden.begin(), hidden.end(), [&](EntityId h) { return gone.count(h) > 0; })) continue;
+        Entity changed = *e;
+        std::erase_if(std::get<Refs>(changed.props.at("hidden")), [&](EntityId h) { return gone.count(h) > 0; });
+        if (orphan) {  // it stays as it is
+          changed.props["parent"] = Ref{};
+          changed.props["align"] = std::string("none");
+        }
+        p.touched[id] = std::move(changed);
+      } else if (t && t->drawable2d && t->prop("shapes")) {
+        const Shapes& on = std::get<Shapes>(e->props.at("shapes"));
+        if (std::none_of(on.begin(), on.end(), lost)) continue;
+        if (e->type == "centre_mark") {
+          p.touched[id].reset();
+          continue;
+        }
+        Entity changed = *e;
+        changed.props["shapes"] = Shapes{};
+        if (e->type == "dimension") changed.props["lost"] = true;
+        p.touched[id] = std::move(changed);
+      }
+    }
+  }
+  // Parents before what follows them. validate() refuses loops, so they are only left alone here.
+  std::set<EntityId> done;
+  const std::function<void(EntityId, int)> follow = [&](EntityId id, int depth) {
+    const Entity* e = find(id);
+    if (!e || e->type != "view" || depth > 100 || !done.insert(id).second) return;
+    const EntityId up = std::get<Ref>(e->props.at("parent")).id;
+    const Entity* parent = find(up);
+    if (!parent || parent->type != "view" || up == id) return;
+    follow(up, depth + 1);
+    e = find(id), parent = find(up);
+    Entity now = followParent(*e, *parent);
+    if (now.props != e->props) p.touched[id] = std::move(now);
+  };
+  for (EntityId id : all) follow(id, 0);
+}
+
 void Document::followGeometry(Pending& p) const {
   const auto find = [&](EntityId id) -> const Entity* {
     auto it = p.touched.find(id);
@@ -810,6 +889,26 @@ void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)
         }
         break;
       }
+      case ValueKind::Strings: {
+        const Strings& s = std::get<Strings>(v);
+        if (s.size() > (ps.maxItems ? ps.maxItems : kMaxListItems)) invalid(describe(e) + ": '" + ps.name + "' has too many entries");
+        size_t bytes = 0;
+        for (const std::string& x : s) {
+          bytes += x.size();
+          if (bytes > kMaxStringBytes) invalid(describe(e) + ": '" + ps.name + "' is too long");
+          if (!validUtf8(x)) invalid(describe(e) + ": '" + ps.name + "' is not valid UTF-8");
+        }
+        break;
+      }
+      case ValueKind::Refs: {
+        const Refs& r = std::get<Refs>(v);
+        if (r.size() > (ps.maxItems ? ps.maxItems : kMaxListItems)) invalid(describe(e) + ": '" + ps.name + "' has too many entries");
+        for (EntityId id : r) {
+          const Entity* target = find(id);
+          if (!target || !ps.accepts(target->type)) invalid(describe(e) + ": '" + ps.name + "' points to something else or nothing");
+        }
+        break;
+      }
       case ValueKind::Anchors: {
         const size_t limit = ps.maxItems ? ps.maxItems : kMaxListItems;
         if (std::get<Anchors>(v).size() > limit) invalid(describe(e) + ": '" + ps.name + "' has too many entries");
@@ -841,6 +940,13 @@ void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)
   if (t->check) {
     try {
       t->check(e);
+    } catch (const Error& err) {
+      invalid(describe(e) + ": " + err.what());
+    }
+  }
+  if (t->prop("view") || t->name == "view") {
+    try {
+      checkOnSheet(e, find);
     } catch (const Error& err) {
       invalid(describe(e) + ": " + err.what());
     }
@@ -912,6 +1018,18 @@ void Document::validate(const Pending& p) const {
     if (steps > kMaxSteps) invalid("a document can hold at most " + std::to_string(kMaxSteps) + " sketches and features");
   }
 
+  for (const auto& [type, most] : {std::pair{"sheet", kMaxSheets}, std::pair{"view", kMaxViews}}) {
+    if (std::none_of(p.touched.begin(), p.touched.end(), [&, t = type](const auto& x) {
+          return x.second && x.second->type == t && !entities_.count(x.first);
+        })) {
+      continue;
+    }
+    size_t n = 0;
+    for (const auto& [id, e] : entities_) n += !p.touched.count(id) && e.type == type;
+    for (const auto& [id, e] : p.touched) n += e && e->type == type;
+    if (n > most) invalid("a document can hold at most " + std::to_string(most) + " " + type + "s");
+  }
+
   size_t rules = constraints_;
   for (const auto& [id, pe] : p.touched) {
     if (auto c = entities_.find(id); c != entities_.end() && isRule(c->second)) --rules;
@@ -948,6 +1066,7 @@ void Document::validate(const Pending& p) const {
         if (const Shapes* shapes = std::get_if<Shapes>(&v)) {
           for (const ShapeRef& s : *shapes) targets.push_back(s.of);
         }
+        if (const Refs* refs = std::get_if<Refs>(&v)) targets.insert(targets.end(), refs->begin(), refs->end());
       }
       for (const EntityId target : targets) {
         auto it = p.touched.find(target);
@@ -1029,6 +1148,7 @@ void Document::commit(const std::function<bool()>& cancelled) {
     Done done{*this};
     resolveExpressions(p);
     dropLostAnchors(p);
+    followSheets(p);
     const bool attached = !holders_.empty() || std::any_of(p.touched.begin(), p.touched.end(), [](const auto& t) {
       const Anchors* as = t.second ? anchorsOf(*t.second) : nullptr;
       return as && !as->empty();

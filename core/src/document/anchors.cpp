@@ -228,6 +228,8 @@ void checkAnchors(const Entity& e, const FindEntity& find) {
     if (kind == "linear" || kind == "aligned") {
       ok = is({Shape::Point, Shape::Point}) || is({Shape::Line});
       if (kind == "aligned") ok = ok || is({Shape::Point, Shape::Line});
+    } else if (kind == "ordinate") {
+      ok = is({Shape::Point, Shape::Point});
     } else if (kind == "angular") {
       ok = is({Shape::Line, Shape::Line});
     } else {
@@ -235,6 +237,7 @@ void checkAnchors(const Entity& e, const FindEntity& find) {
     }
     if (!ok) bad("a " + kind + " dimension can't measure what it is attached to");
     if (!driving) return;
+    if (kind == "ordinate") bad("an ordinate dimension can't drive the drawing");
     if (kind == "linear" && std::fmod(std::get<double>(e.props.at("rotation")), 90.0) != 0) {
       bad("only horizontal, vertical and aligned dimensions can drive the drawing");
     }

@@ -22,7 +22,7 @@ add_executable(aiocad_model_tests
   jobs_test.cpp
   dxf_test.cpp
   thumbnail_test.cpp
-  schema3_test.cpp schema4_test.cpp schema5_test.cpp steps_test.cpp constraints_test.cpp attachments_test.cpp rule_state_test.cpp drag_test.cpp infer_test.cpp hatching_test.cpp plan_dimensions_test.cpp
+  schema3_test.cpp schema4_test.cpp schema5_test.cpp schema6_test.cpp steps_test.cpp constraints_test.cpp attachments_test.cpp rule_state_test.cpp drag_test.cpp infer_test.cpp hatching_test.cpp plan_dimensions_test.cpp
   plan_test.cpp
   plan_mesh_test.cpp
   fill_test.cpp

@@ -10,6 +10,7 @@
 #include <map>
 #include <numbers>
 
+#include "document/sheets.h"
 #include "document/geometry.h"
 #include "document/schema.h"
 #include "draw2d/dimension.h"
@@ -705,24 +706,9 @@ nlohmann::json boxJson(const Box2& b) {
 
 }  // namespace
 
-bool paperSize(const std::string& name, double* w, double* h) {
-  static const std::map<std::string, std::pair<double, double>> sizes{
-      {"A0", {841, 1189}},        {"A1", {594, 841}},           {"A2", {420, 594}},
-      {"A3", {297, 420}},         {"A4", {210, 297}},           {"Letter", {215.9, 279.4}},
-      {"Legal", {215.9, 355.6}},  {"ANSI-B", {279.4, 431.8}},   {"ANSI-C", {431.8, 558.8}},
-      {"ANSI-D", {558.8, 863.6}}, {"ANSI-E", {863.6, 1117.6}},
-  };
-  auto it = sizes.find(name);
-  if (it == sizes.end()) return false;
-  *w = it->second.first;
-  *h = it->second.second;
-  return true;
-}
+bool paperSize(const std::string& name, double* w, double* h) { return doc::paperSize(name, w, h); }
 
-const std::vector<std::string>& paperNames() {
-  static const std::vector<std::string> n{"A4", "A3", "A2", "A1", "A0", "Letter", "Legal", "ANSI-B", "ANSI-C", "ANSI-D", "ANSI-E"};
-  return n;
-}
+const std::vector<std::string>& paperNames() { return doc::paperNames(); }
 
 PdfLayout pdfLayout(const doc::Document& d, const PdfOptions& o) {
   Drawing dr;

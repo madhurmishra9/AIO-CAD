@@ -99,7 +99,9 @@ enum {
   AC_VALUE_POINTS = 7, /* (x, y, w) triples: w is a polyline bulge or a spline weight */
   AC_VALUE_NUMBERS = 8, /* doubles, e.g. spline knots */
   AC_VALUE_ANCHORS = 9, /* references to parts of entities (ac_document_set_anchors) */
-  AC_VALUE_SHAPES = 10  /* references to faces, edges and sketch areas (ac_document_set_shapes) */
+  AC_VALUE_SHAPES = 10, /* references to faces, edges and sketch areas (ac_document_set_shapes) */
+  AC_VALUE_STRINGS = 11, /* texts, as a JSON list (ac_document_set_strings) */
+  AC_VALUE_REFS = 12     /* entity ids (ac_document_set_refs) */
 };
 
 /* Ids of the entities every document has. */
@@ -220,12 +222,20 @@ AC_API int32_t ac_document_get_anchors(const ac_document* doc, uint64_t id, cons
                                        size_t capacity, size_t* out_len);
 /**
  * References to faces, edges and sketch areas (ADR-012), as a JSON list of
- * {"kind": "face" | "edge" | "area", "of": <body or sketch id>, "name", "around", "hint": [numbers]}.
+ * {"kind": "face" | "edge" | "vertex" | "area", "of": <body or sketch id>, "name", "around", "hint": [numbers]}.
  * The texts and numbers come from the engine: store them as they are.
  */
 AC_API int32_t ac_document_set_shapes(ac_document* doc, uint64_t id, const char* prop, const char* json);
 AC_API int32_t ac_document_get_shapes(const ac_document* doc, uint64_t id, const char* prop, char* buf,
                                       size_t capacity, size_t* out_len);
+/** A list of texts, as JSON: ["a", "b"]. */
+AC_API int32_t ac_document_set_strings(ac_document* doc, uint64_t id, const char* prop, const char* json);
+AC_API int32_t ac_document_get_strings(const ac_document* doc, uint64_t id, const char* prop, char* buf,
+                                       size_t capacity, size_t* out_len);
+AC_API int32_t ac_document_set_refs(ac_document* doc, uint64_t id, const char* prop, const uint64_t* ids, size_t count);
+/** Writes min(count, capacity) ids (may be NULL); *out_count = how many there are. */
+AC_API int32_t ac_document_get_refs(const ac_document* doc, uint64_t id, const char* prop, uint64_t* ids,
+                                    size_t capacity, size_t* out_count);
 
 /**
  * Bind a number property to an expression (ADR-018), or unbind it with "". The value is computed on

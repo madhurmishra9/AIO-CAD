@@ -52,7 +52,7 @@ double measure(const Entity& e) {
   }
   if (p.size() < 2) return NAN;
   const Vec2 d = at(p, 1) - at(p, 0);
-  if (kind == "linear") return std::abs(geom2d::dot(d, geom2d::polar(rotationOf(e))));
+  if (kind == "linear" || kind == "ordinate") return std::abs(geom2d::dot(d, geom2d::polar(rotationOf(e))));
   return geom2d::norm(d);  // aligned, radial (centre to circle), diameter (end to end)
 }
 
@@ -129,6 +129,12 @@ std::optional<Points> followedPoints(const Entity& e, const FindEntity& find) {
     const double s1 = geom2d::sweep(a0, geom2d::angleOf(d[fromP1 ? 1 : 0]));
     const double f = r > 0 && part > 0 && part < 1 ? part : 0.5;
     return Points{pw(v), pw(legs[0]), pw(legs[1]), pw(v + geom2d::polar(a0 + s1 * f, r > 0 ? r : 10))};
+  }
+
+  if (kind == "ordinate") {
+    // The text keeps its place beside the point.
+    if (old.size() != 3 || as.size() != 2 || !pts[0] || !pts[1]) return std::nullopt;
+    return Points{pw(*pts[0]), pw(*pts[1]), pw(at(old, 2) + (*pts[1] - at(old, 1)))};
   }
 
   // Radial and diameter: the text keeps its direction from the centre, and its distance beyond the

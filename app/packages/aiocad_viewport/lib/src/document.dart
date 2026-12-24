@@ -146,7 +146,7 @@ final class ShapeRef {
 }
 
 /// Kinds of property values (`AC_VALUE_*`).
-enum ValueKind { number, integer, boolean, string, colour, ref, point, points, numbers, anchors, shapes }
+enum ValueKind { number, integer, boolean, string, colour, ref, point, points, numbers, anchors, shapes, strings, refs }
 
 /// The result of [AiocadDocument.serialize]: the file bytes and the token that marks the
 /// document saved once they are safely written ([AiocadDocument.markSaved]).
@@ -558,6 +558,21 @@ class AiocadDocument implements Finalizable {
         _core.check(_raw.ac_document_set_shapes(_p, id, p, t));
       });
 
+  void setStrings(int id, String prop, List<String> v) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final t = jsonEncode(v).toNativeUtf8(allocator: arena).cast<Char>();
+        _core.check(_raw.ac_document_set_strings(_p, id, p, t));
+      });
+
+  void setRefs(int id, String prop, List<int> v) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final buf = arena<Uint64>(v.isEmpty ? 1 : v.length);
+        for (var i = 0; i < v.length; i++) {
+          buf[i] = v[i];
+        }
+        _core.check(_raw.ac_document_set_refs(_p, id, p, buf, v.length));
+      });
+
   /// Binds a number property to an expression such as `wall_t / 2` (ADR-018), or unbinds it
   /// with `''`. The value is computed on commit. Throws [AiocadCoreException] on a syntax error.
   void setExpression(int id, String prop, String text) => using((arena) {
@@ -599,6 +614,10 @@ class AiocadDocument implements Finalizable {
         setShapes(id, prop, v);
       case List<double> v:
         setNumbers(id, prop, v);
+      case List<String> v:
+        setStrings(id, prop, v);
+      case List<int> v:
+        setRefs(id, prop, v);
       default:
         throw ArgumentError.value(value, 'value', 'unsupported property value type');
     }
@@ -718,8 +737,25 @@ class AiocadDocument implements Finalizable {
         return [for (final s in jsonDecode(t) as List) ShapeRef.fromJson(s as Map<String, Object?>)];
       });
 
+  List<String> getStrings(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final t = _core.readString((b, c, l) => _raw.ac_document_get_strings(_p, id, p, b, c, l));
+        return (jsonDecode(t) as List).cast<String>();
+      });
+
+  List<int> getRefs(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final count = arena<Size>();
+        _core.check(_raw.ac_document_get_refs(_p, id, p, nullptr, 0, count));
+        final n = count.value;
+        final buf = arena<Uint64>(n == 0 ? 1 : n);
+        _core.check(_raw.ac_document_get_refs(_p, id, p, buf, n, count));
+        return List<int>.generate(count.value < n ? count.value : n, (i) => buf[i]);
+      });
+
   /// The value of any property as double, int, bool, String, [RgbaColour], [EntityRef],
-  /// [Point2], `List<PointW>`, `List<double>`, `List<Anchor>` or `List<ShapeRef>`.
+  /// [Point2], `List<PointW>`, `List<double>`, `List<Anchor>`, `List<ShapeRef>`, `List<String>`
+  /// or `List<int>` (refs).
   Object getValue(int id, String prop) => switch (kindOf(id, prop)) {
         ValueKind.number => getNumber(id, prop),
         ValueKind.integer => getInt(id, prop),
@@ -732,6 +768,8 @@ class AiocadDocument implements Finalizable {
         ValueKind.numbers => getNumbers(id, prop),
         ValueKind.anchors => getAnchors(id, prop),
         ValueKind.shapes => getShapes(id, prop),
+        ValueKind.strings => getStrings(id, prop),
+        ValueKind.refs => getRefs(id, prop),
       };
 
   // ------------------------------------------------------------------ undo

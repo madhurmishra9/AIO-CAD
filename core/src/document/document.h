@@ -181,6 +181,8 @@ class Document {
   RuleView viewOf(const Pending& p) const;       // entities_ with p applied
   void keepRules(Pending& p, const std::function<bool()>& cancelled) const;  // constraints (ADR-020)
   void followGeometry(Pending& p) const;         // attached dimensions
+  // What was on a sheet or view that is gone goes too, and views follow the ones they belong to.
+  void followSheets(Pending& p) const;
   void index(const Entity& e, bool add);         // keeps holders_ and constraints_
   void applyLocked(const std::vector<Change>& changes, bool forward);
   void notify(uint64_t revision, const std::vector<EntityId>& changed);

@@ -133,6 +133,36 @@ int main(int argc, char** argv) {
   double order = 0;
   for (EntityId id : {sk, ex, fi, on}) part.set(id, "order", ++order);
   part.set(kDocumentEntity, "rollback", Ref{on});
+  // Schema 6: a sheet with a view of the part, one beside it, a section, and what goes on them.
+  const EntityId sheet = part.create("sheet"), front = part.create("view"), beside = part.create("view"),
+                 cut = part.create("view"), plan = part.create("view");
+  for (EntityId v : {front, beside, cut, plan}) {
+    part.set(v, "owner", Ref{sheet});
+  }
+  for (EntityId v : {beside, cut}) part.set(v, "parent", Ref{front});
+  part.set(beside, "align", std::string("horizontal"));
+  part.set(beside, "axes", Numbers{0, -1, 0, 0, 0, 1});
+  part.set(cut, "cut", Points{{20, 0, 0}, {20, 10, 0}});
+  part.set(cut, "letter", std::string("A"));
+  part.set(plan, "kind", std::string("model"));
+  part.set(plan, "width", 100.0);
+  part.set(plan, "height", 80.0);
+  part.set(plan, "hidden", Refs{kDefaultLayer, body});
+  const Shapes edge{{"edge", body, "6/4:s0&6/end", "", {}}};
+  for (const char* t : {"dimension", "leader", "centre_mark"}) {
+    const EntityId id = part.create(t);
+    part.set(id, "owner", Ref{sheet});
+    part.set(id, "view", Ref{front});
+    part.set(id, "shapes", edge);
+  }
+  const EntityId table = part.create("table"), title = part.create("block", "title"), field = part.create("field"),
+                 filled = part.create("insert");
+  part.set(table, "owner", Ref{sheet});
+  part.set(table, "cells", Strings{"No.", "Part", "1", "Lid"});
+  part.set(field, "owner", Ref{title});
+  part.set(filled, "owner", Ref{sheet});
+  part.set(filled, "block", Ref{title});
+  part.set(filled, "fields", Strings{"FIELD", "Lid"});
   part.commit();
   int n = 0;
   for (const Document* d : {&empty, &full, &drawing, &planDoc, &rules, &part}) {

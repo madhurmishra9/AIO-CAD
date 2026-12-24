@@ -82,6 +82,8 @@ TEST(Drawing, EveryTypeIsValidByDefault) {
       const bool insert = t.name == "insert";
       const EntityId host = d.create(insert ? "block" : "wall", insert ? "B" : "");
       d.set(d.create(t.name, ""), insert ? "block" : "wall", Ref{host});
+    } else if (t.name == "view") {
+      d.set(d.create("view"), "owner", Ref{d.create("sheet")});
     } else {
       const EntityId id = d.create(t.name, t.name == "variable" ? "x" : "");
       // A constraint needs something to constrain.

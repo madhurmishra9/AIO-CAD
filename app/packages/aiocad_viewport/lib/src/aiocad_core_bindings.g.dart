@@ -976,6 +976,43 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Writes min(count, capacity) ids (may be NULL); *out_count = how many there are.
+  int ac_document_get_refs(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Uint64> ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_get_refs(doc, id, prop, ids, capacity, out_count);
+  }
+
+  late final _ac_document_get_refsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_get_refs');
+  late final _ac_document_get_refs = _ac_document_get_refsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   int ac_document_get_shapes(
     ffi.Pointer<ac_document> doc,
     int id,
@@ -1037,6 +1074,42 @@ class AiocadCoreBindings {
         >
       >('ac_document_get_string');
   late final _ac_document_get_string = _ac_document_get_stringPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  int ac_document_get_strings(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_document_get_strings(doc, id, prop, buf, capacity, out_len);
+  }
+
+  late final _ac_document_get_stringsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_get_strings');
+  late final _ac_document_get_strings = _ac_document_get_stringsPtr
       .asFunction<
         int Function(
           ffi.Pointer<ac_document>,
@@ -1876,8 +1949,41 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Char>, int)
       >();
 
+  int ac_document_set_refs(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+  ) {
+    return _ac_document_set_refs(doc, id, prop, ids, count);
+  }
+
+  late final _ac_document_set_refsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+          )
+        >
+      >('ac_document_set_refs');
+  late final _ac_document_set_refs = _ac_document_set_refsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+        )
+      >();
+
   /// References to faces, edges and sketch areas (ADR-012), as a JSON list of
-  /// {"kind": "face" | "edge" | "area", "of": <body or sketch id>, "name", "around", "hint": [numbers]}.
+  /// {"kind": "face" | "edge" | "vertex" | "area", "of": <body or sketch id>, "name", "around", "hint": [numbers]}.
   /// The texts and numbers come from the engine: store them as they are.
   int ac_document_set_shapes(
     ffi.Pointer<ac_document> doc,
@@ -1930,6 +2036,37 @@ class AiocadCoreBindings {
         >
       >('ac_document_set_string');
   late final _ac_document_set_string = _ac_document_set_stringPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+        )
+      >();
+
+  /// A list of texts, as JSON: ["a", "b"].
+  int ac_document_set_strings(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Char> json,
+  ) {
+    return _ac_document_set_strings(doc, id, prop, json);
+  }
+
+  late final _ac_document_set_stringsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('ac_document_set_strings');
+  late final _ac_document_set_strings = _ac_document_set_stringsPtr
       .asFunction<
         int Function(
           ffi.Pointer<ac_document>,
@@ -5089,9 +5226,13 @@ const int AC_VALUE_POINTS = 7;
 
 const int AC_VALUE_REF = 5;
 
+const int AC_VALUE_REFS = 12;
+
 const int AC_VALUE_SHAPES = 10;
 
 const int AC_VALUE_STRING = 3;
+
+const int AC_VALUE_STRINGS = 11;
 
 /// An immutable byte buffer owned by the core.
 final class ac_bytes extends ffi.Opaque {}

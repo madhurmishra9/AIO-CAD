@@ -125,6 +125,25 @@ class Builder {
     for (auto& st : textStrokes(e, tol_)) out_.push_back(std::move(st));
   }
 
+  // Text that goes on from the end of a line, along it.
+  void beyond(const std::string& t, Vec2 end, Vec2 dir) {
+    if (t.empty() || !(s_.textHeight > 0)) return;
+    const double a = readable(geom2d::angleOf(dir));
+    const bool left = geom2d::dot(geom2d::polar(a), dir) > 0;
+    doc::Entity e;
+    e.type = "text";
+    e.props = {{"height", s_.textHeight}, {"rotation", a / doc::kDegToRad}, {"text", t}, {"multiline", false},
+               {"halign", std::string(left ? "left" : "right")}, {"valign", std::string("middle")},
+               {"font", std::string("standard")}, {"width", 0.0}};
+    const Vec2 on = end + geom2d::unit(dir) * s_.textGap;
+    e.props["position"] = doc::Point{on.x, on.y};
+    if (texts_) {
+      texts_->push_back(std::move(e));
+      return;
+    }
+    for (auto& st : textStrokes(e, tol_)) out_.push_back(std::move(st));
+  }
+
   double widthOf(const std::string& t) const {
     return StrokeFont::named("standard").lineWidth(utf32(t)) * s_.textHeight / StrokeFont::kCapHeight;
   }
@@ -243,6 +262,26 @@ std::vector<Stroke> dimensionStrokes(const doc::Entity& e, const DimStyle& s, do
     const Vec2 on = mid + out * dimTextOffset(row, out == up, s.textHeight);
     b.line(mid, on + out * (s.textGap / 2));
     b.text(text, on, angle, out);
+    return b.take();
+  }
+
+  if (kind == "ordinate") {
+    // A line from the point to its text, with a jog where the text stands beside it.
+    if (p.size() < 3) return {};
+    const Vec2 u = geom2d::polar(numOr(&e, "rotation", 0) * doc::kDegToRad), n = geom2d::perp(u);
+    const Vec2 from = at(p, 1), to = at(p, 2);
+    const double far = geom2d::dot(to - from, n), off = geom2d::dot(to - from, u), way = far < 0 ? -1 : 1;
+    const double lead = std::min(std::abs(far) / 3, 2 * s.arrow);
+    const Vec2 start = from + n * (way * std::min(s.extOffset, std::abs(far)));
+    if (std::abs(off) < 1e-9) {
+      b.line(start, to);
+    } else {
+      const Vec2 knee = from + n * (far - way * lead), bend = from + n * (far - way * 2 * lead);
+      b.line(start, bend);
+      b.line(bend, knee + u * off);
+      b.line(knee + u * off, to);
+    }
+    b.beyond(text, to, n * way);
     return b.take();
   }
 
