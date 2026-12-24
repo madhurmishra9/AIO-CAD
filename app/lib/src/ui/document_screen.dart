@@ -889,7 +889,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           PopupMenuItem(key: const Key('menu-close'), value: 'close', child: Text(l.closeDocument)),
                           PopupMenuItem(key: const Key('menu-guide'), value: 'guide', child: Text(l.guide)),
                           PopupMenuItem(key: const Key('menu-keys'), value: 'keys', child: Text(l.keysTitle)),
-                          PopupMenuItem(value: 'about', child: Text(l.about)),
+                          PopupMenuItem(key: const Key('menu-about'), value: 'about', child: Text(l.about)),
                         ],
                       ),
                     ],

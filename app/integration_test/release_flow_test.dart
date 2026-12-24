@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The M8 flow on every platform: a part, its sheet, and a drawing go to all the formats there are.
+// The M8 flow on every platform: a part, its sheet, and a drawing go to all the formats there are; then
+// what helps a person along: the menu of an object, the keys, the guide, About and the log.
 //
 //   xvfb-run -a flutter test integration_test/release_flow_test.dart -d linux
 //   xvfb-run -a flutter test integration_test/release_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
@@ -257,6 +258,34 @@ void main() {
     await f.shot('keys');
     Navigator.of(tester.element(find.byKey(const Key('keysList')))).pop();
     await settle();
+
+    // --- the guide: its pages come with the app
+    Future<void> back(Key inside) async {
+      Navigator.of(tester.element(find.byKey(inside))).pop();
+      await settle();
+    }
+
+    await tap('menu');
+    await tap('menu-guide');
+    await f.shot('guide');
+    await tap('guide-drawing');
+    const page = Key('guide-text-drawing');
+    await waitFor(() => find.byKey(page).evaluate().isNotEmpty, 'a page of the guide');
+    await f.shot('guide-page');
+    await back(page);
+    await back(const Key('guide-drawing'));
+
+    // --- About: what the engine says of itself, and the log of this session
+    await tap('menu');
+    await tap('menu-about');
+    final diagnostics = tester.widget<SelectableText>(find.byKey(const Key('diagnostics'))).data!;
+    expect(diagnostics, contains(AiocadCore.instance!.version));
+    await tap('showLog');
+    const log = Key('logText');
+    await waitFor(() => find.byKey(log).evaluate().isNotEmpty, 'the log');
+    await f.shot('log');
+    await back(log);
+    await back(const Key('diagnostics'));
     expect(tester.takeException(), isNull);
     debugPrint('release_flow: done');
   });
