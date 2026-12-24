@@ -86,3 +86,20 @@ I compared the brief with what exists, so that nothing is missed at the end. Bes
 | 5, 8 | Performance budgets on a real phone, store builds, user guide | M8; some of it needs the owner's devices and accounts |
 
 ## Execution log
+All twelve steps were built on 2026-12-24.
+
+- **1–4, 7. Floors, stairs, walking.** As planned. A floor's own slab has no layer; everything else on it has.
+- **5–6. Beams, slabs, roofs.** As planned. The gables are chosen by tapping the roof's edges.
+- **8. Furniture** is made of up to a dozen upright solids per piece, from the library's own sizes.
+- **9. Pictures.** Placed by two corners, made true to scale by two points and a length. A fuzzer reads damaged ones.
+- **10. Linked drawings.** Only the drawing and the ground floor of the other file are shown (G43).
+- **11. Sheets, PDF and DXF** by floor, as planned.
+- **12.** `building_flow_test` traces a scan, draws and copies a floor, adds a stair and a hip roof, walks up, prints both floors on a sheet, saves and reopens. It runs on Linux (desktop size, phone size and without a 3D view), Android, macOS, iOS and Windows.
+
+**Found on the way:**
+- **Something drawn while zooming could stay invisible.** Zooming redraws curves, and an edit that arrived in the same moment was dropped if it was a straight line or a picture. In a test, 23 to 49 of 60 lines were lost. This was so since M2. Fixed, with that test.
+- Listing variables failed if one had a unit raised to a power. Fixed.
+- Dashes too fine to see are now drawn coarser in the drawing view, as the PDF did already.
+- Hidden layers now hide in 3D too, which was promised for this milestone (G33).
+
+**Checks.** 540 core tests. Eleven fuzzers without a crash, the loader's with 172,000 files, each linked twice. Three floors with 50,000 objects: `docs/ARCHITECTURE.md`, *Buildings*.

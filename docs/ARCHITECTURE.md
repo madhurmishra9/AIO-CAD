@@ -10,7 +10,8 @@ Status: M5 (Part mode). This document describes what exists **now** and the inte
 │                     (DXF/DWG report, PDF export), About                        │
 │  lib/src/draft/     Draft tools, command line, snaps overlay, grips (M2)       │
 │  lib/src/plan/      Plan tools: walls, openings, rooms, site, furniture,       │
-│                     the 3D preview with Orbit/Walk (M3)                        │
+│                     the 3D preview with Orbit/Walk (M3); floors, stairs,       │
+│                     beams, slabs, roofs (M6b)                                  │
 │  lib/src/part/      Part mode: features, the tree, measuring, export (M5)      │
 │  lib/src/sheet/     sheets: tabs, new sheet, view and note tools (M6)          │
 │  lib/src/model/     Workspace (open documents) → DocumentSession (one each)    │
@@ -27,14 +28,16 @@ Status: M5 (Part mode). This document describes what exists **now** and the inte
 ├──────────────────────── C ABI: bindings/aiocad_core.h ────────────────────────┤
 │  ac_* functions, opaque handles, int32 status codes, no exceptions             │
 ├──────────────────────── aiocad_core (core/, C++20) ───────────────────────────┤
-│  document/ entities, schema 6 types, transactions, undo/redo, listeners        │
+│  document/ entities, schema 7 types, transactions, undo/redo, listeners        │
 │  expr/     expressions with units, variables, dependency order (M2)            │
 │  geom2d/   2D curves, intersections, edits (trim, extend, offset, fillet),     │
 │            regions (M2)                                                        │
 │  draw2d/   drawing entities → strokes and fills: line types, stroke fonts,     │
 │            dimensions, hatch patterns; spatial index, snaps (M2–M3)            │
 │  plan/     walls → outlines and joins, openings, rooms and areas, automatic    │
-│            dimensions, 3D meshes, walk collision, Plan to Draft (M3)           │
+│            dimensions, 3D meshes, walk collision, Plan to Draft (M3);          │
+│            floors, stairs, roofs, linked drawings (M6b)                        │
+│  media/    pictures: PNG and JPEG read for the view, kept as they came (M6b)   │
 │  io/       .aiocad files, crash-safe save, thumbnails; DXF and DWG (libdxfrw), │
 │            PDF                                                                 │
 │  jobs/     worker pool, progress, cooperative cancel                           │
@@ -88,11 +91,11 @@ Materials are compiled at build time (`tools/build_materials.sh` → `core/tools
 
 The Linux core is built with clang + libc++ (Filament's prebuilts require it). The Flutter runner and the GTK plugin use the system C++ runtime and talk to the core only through the C ABI. All of them share one process symbol scope, though, and libstdc++ and libc++abi define the same Itanium ABI names (`__cxa_throw`, the personality routine, `std::exception_ptr`). So the runner links libc++abi and libc++ as its first dependencies, and every C++ exception, the engine's and the runner's, goes through libc++abi.
 
-## Document model (M1, schema 6 since M6)
+## Document model (M1, schema 7 since M6b)
 
 - **Entities:** a `Document` holds entities by 64-bit id. Ids are monotonic, never reused, and saved in the file. Each entity has a type, a name and typed properties: number with a unit kind, int, bool, string, colour, and ref. Each type's schema validates them (`core/src/document/schema.cpp`). M1's `box` became a sketch and an extrude in schema 5.
 - **Transactions:** every change is a transaction of before/after entity snapshots, so one undo/redo mechanism serves every entity type. A label names it in the UI. A revision counter and the changed ids drive listeners: the viewport's `DocumentView`, and Dart's `AiocadDocument.changes`.
-- **Files (ADR-013):** `.aiocad` is a zip of `manifest.json` (`format`, `schema`) and `document.json`, plus an optional `thumb.png` drawn on the CPU at save (start-screen thumbnails). It holds no solids (ADR-021). The loader treats every file as untrusted, with size limits, schema checks and reference validation, and migrates older schemas through an upgrade chain. Saves are crash-safe (temp file, fsync, rename, fsync of the directory; `MoveFileEx` on Windows). Where the folder refuses new files but the file is writable (the macOS sandbox grants only the chosen file), the temp file goes to the user's temporary folder and is renamed over the target; if that is refused too, the file is overwritten in place. A libFuzzer job fuzzes the loader.
+- **Files (ADR-013):** `.aiocad` is a zip of `manifest.json` (`format`, `schema`) and `document.json`, the drawing's pictures as `media/<checksum>`, plus an optional `thumb.png` drawn on the CPU at save (start-screen thumbnails). It holds no solids (ADR-021). The loader treats every file as untrusted, with size limits, schema checks and reference validation, and migrates older schemas through an upgrade chain. Saves are crash-safe (temp file, fsync, rename, fsync of the directory; `MoveFileEx` on Windows). Where the folder refuses new files but the file is writable (the macOS sandbox grants only the chosen file), the temp file goes to the user's temporary folder and is renamed over the target; if that is refused too, the file is overwritten in place. A libFuzzer job fuzzes the loader.
 - **App side:**
   - `Workspace` holds the open documents. A `DocumentSession` adds a title, path, selection and recovery key to an `AiocadDocument`, and makes every edit one labelled transaction.
   - Autosave writes each changed document into the recovery store every 30 s and when the app is paused or hidden. Start-up offers copies that are newer than their files.
@@ -111,6 +114,18 @@ The Linux core is built with clang + libc++ (Filament's prebuilts require it). T
 - Plan objects are **semantic**: `wall`, `opening`, `room`, `column`, `plot`, `north_arrow` store what was chosen (a wall from here to there, `wall_ext` thick). `plan::build` derives the geometry after every change: wall outlines with their joins (Clipper2 unions), openings cut into them, enclosed spaces and their areas (carpet, built-up), the schedule. Derived geometry is never saved and never in the undo history.
 - The same derived plan feeds the 2D symbols (`plan/drawing`), the automatic dimensions, the 3D preview meshes (earcut for slabs, `plan/mesh`) and the walk camera's collision (`plan/walk`).
 - **Plan to Draft** (`plan/to_drawing`) converts plan objects into ordinary drawing entities on `A-…` layers. *Export as drawing*, DXF, DWG and PDF export of a plan, and the plan's thumbnail all go through it, so other programs see lines, hatches, text and dimensions.
+
+## Buildings (M6b, ADR-023)
+
+- **A floor** is a `level` that owns what is on it, as a sheet does; the ground floor is the drawing itself. `plan::Floors` builds one `Floor` per storey and keeps those that didn't change, so an edit works out its own floor and, for stairs, the one above.
+- **Stairs** (`plan/stairs`) are treads and landings along a path. That one list gives the symbol, the solid, the opening in the slab above and the steps one walks on.
+- **Roofs** (`plan/roof`) come from moving the outline's edges inwards, slopes at speed 1 and gables at 0. The faces must add up to the outline, or the roof is shown flat and says why.
+- **In 3D** each floor's model is built on its own and stacked at its height. What is on a hidden layer is left out, so hiding the roof's layer opens the house.
+- **Walking** (`plan/walk`) keeps the walker's feet on steps, slabs and the land around the house. Edges higher than 600 mm hold it back.
+- **Pictures** (`media/`) are stored once, under their SHA-256 checksum, byte for byte. The view decodes them at 4096 pixels at most, less when there are many; PDF embeds JPEGs as they are.
+- **Linked drawings** (`plan/link`) are blocks whose source is `link:<path>`, with the file's checksum. *Update* reads the file and replaces what is in the block; every insert follows.
+
+**Measured** on three floors with 900 walls and 50,000 lines (`RenderDraft.ThreeFloors`, software renderer): changing the floor takes 0.4 s, changing a wall 0.2 s in 2D and 0.3 s in 3D.
 
 ## Constraints (M4, ADR-008, ADR-020)
 
@@ -140,8 +155,9 @@ The Linux core is built with clang + libc++ (Filament's prebuilts require it). T
 - **Only the sheet on show is kept up to date** (`ac_viewport_set_sheet`); exports draw every sheet's views themselves.
 - **Fuzzing:** `core/fuzz/view_fuzz.cpp` draws random parts and compares what is visible with rays against the exact surfaces.
 
-## Interchange (M2–M6)
+## Interchange (M2–M6b)
 
+- **Floors and pictures in DXF:** the ground floor is drawn where it is, and each other floor is a block beside it. Pictures are IMAGE records that point to files written next to the DXF (G42).
 - **DXF and DWG** go through libdxfrw (ADR-016, ADR-005). One reader maps libdxfrw's entities onto ours; DXF records we don't model are kept as `dxf_raw` (with their handles remapped on export) and written back to DXF (G26, G27). The writer is one template over libdxfrw's DXF and DWG writers. DWG export is experimental and keeps nothing raw (G6, G29).
 - **PDF** (`io/pdf`) writes vector pages at a chosen paper size and scale from the same strokes and fills as the screen, with an optional room schedule, or each sheet as a page at its true size (G35).
 - Every importer treats its input as untrusted: size limits, and libFuzzer targets (`core/fuzz`) run with ASan/UBSan in CI. Imports run in the app's process, after an autosave of every open document (G30).
