@@ -215,6 +215,18 @@ TEST(PartView, ASectionThroughTheHole) {
   EXPECT_TRUE(none->lines.empty() && none->cuts.empty() && none->message.empty());
 }
 
+// A hole is one round face or two halves; where they meet is no edge, from any side.
+TEST(PartView, NoLinesWhereOneSurfaceIsDivided) {
+  Views views;
+  const std::vector<ViewBody> bodies{{3, holed()}};
+  for (const auto& [side, cut] : {std::pair{"left", -20.0}, std::pair{"right", 20.0}, std::pair{"front", -20.0}, std::pair{"back", 20.0}}) {
+    const auto v = views.draw(bodies, axes(side), cut);
+    ASSERT_EQ(v->cuts.size(), 2u) << side;
+    EXPECT_EQ(v->lines.size() - count(*v, PartLine::Edge, false), 8u) << side;  // the rims may be in two pieces
+    EXPECT_TRUE(std::none_of(v->lines.begin(), v->lines.end(), [](const PartLine& l) { return l.kind == PartLine::Smooth; })) << side;
+  }
+}
+
 TEST(PartView, KeepsWhatItDrew) {
   Views views;
   const auto a = holed(), b = holed();

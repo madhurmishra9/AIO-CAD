@@ -2734,6 +2734,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get titleBlockUsSmall => 'US, small';
 
   @override
+  String get sheetTextHeight => 'Text height';
+
+  @override
   String get sheetFrame => 'Frame';
 
   @override

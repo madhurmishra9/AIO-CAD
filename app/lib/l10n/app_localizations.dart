@@ -4938,6 +4938,12 @@ abstract class AppLocalizations {
   /// **'US, small'**
   String get titleBlockUsSmall;
 
+  /// No description provided for @sheetTextHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Text height'**
+  String get sheetTextHeight;
+
   /// No description provided for @sheetFrame.
   ///
   /// In en, this message translates to:

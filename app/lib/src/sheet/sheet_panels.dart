@@ -53,15 +53,23 @@ Widget _toggle(BuildContext context, DocumentSession s, int id, String prop, Str
   );
 }
 
+/// A text with automatic parts as it reads on the sheet; null if it has none.
+String? _filled(String text, Map<String, String> texts) {
+  final out = text.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) => texts[m[1]] ?? m[0]!);
+  return out == text ? null : out;
+}
+
 /// What to fill in on an insert of a block with fields.
 List<Widget> blockFieldEditors(BuildContext context, DocumentSession s, int insert) {
   final l = AppLocalizations.of(context);
+  final texts = s.sheet == 0 ? const <String, String>{} : s.document.sheetsInfo[s.sheet]?.texts ?? const {};
   return [
     for (final f in s.document.blockFields(insert))
       ValueField(
         key: Key('field-${f.tag}-$insert'),
         label: f.prompt.isEmpty ? f.tag : f.prompt,
         value: f.text,
+        helper: _filled(f.text, texts),
         onCommit: (t) => s.edit(l.opChange(f.prompt), () => s.document.setBlockField(insert, f.tag, t)),
       ),
   ];
@@ -119,7 +127,7 @@ class SheetProperties extends StatelessWidget {
           ('first', l.projectionFirst),
           ('third', l.projectionThird),
         ], (v) => set(l.sheetProjection, () => doc.setString(id, 'projection', v))),
-        NumberPropField(session: s, id: id, prop: 'text_height', label: l.propTextHeight),
+        NumberPropField(session: s, id: id, prop: 'text_height', label: l.sheetTextHeight),
         _toggle(context, s, id, 'frame', l.sheetFrame),
         const SizedBox(height: 8),
         _choice(

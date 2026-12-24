@@ -102,6 +102,7 @@ struct Views::Model {
     std::vector<gp_XYZ> normals;  // of its faces along it, if smooth
     int index = 0;                // in Solid::edges()
     bool cut = false;             // of a cut face
+    bool seam = false;            // only divides one surface into faces
   };
   struct Tri {
     gp_XYZ a, b, c;  // anticlockwise seen from outside
@@ -138,6 +139,33 @@ bool smoothAt(const TopoDS_Edge& e, const TopoDS_Face& f, const TopoDS_Face& g, 
     normals->push_back(n);
   }
   return true;
+}
+
+// Are both faces pieces of one surface, as a hole that was cut along its length?
+bool oneSurface(const TopoDS_Face& f, const TopoDS_Face& g, double tolerance) {
+  TopLoc_Location lf, lg;
+  if (BRep_Tool::Surface(f, lf) == BRep_Tool::Surface(g, lg) && lf == lg) return true;
+  const BRepAdaptor_Surface a(f, false), b(g, false);
+  if (a.GetType() != b.GetType()) return false;
+  const double turn = 1e-6;
+  const auto coaxial = [&](const gp_Ax1& p, const gp_Ax1& q) { return p.IsCoaxial(q, turn, tolerance) || p.IsCoaxial(q.Reversed(), turn, tolerance); };
+  switch (a.GetType()) {
+    case GeomAbs_Plane:
+      return a.Plane().Axis().IsParallel(b.Plane().Axis(), turn) && a.Plane().Distance(b.Plane().Location()) < tolerance;
+    case GeomAbs_Cylinder:
+      return coaxial(a.Cylinder().Axis(), b.Cylinder().Axis()) && std::abs(a.Cylinder().Radius() - b.Cylinder().Radius()) < tolerance;
+    case GeomAbs_Cone:
+      return coaxial(a.Cone().Axis(), b.Cone().Axis()) && a.Cone().Apex().Distance(b.Cone().Apex()) < tolerance &&
+             std::abs(std::abs(a.Cone().SemiAngle()) - std::abs(b.Cone().SemiAngle())) < turn;
+    case GeomAbs_Sphere:
+      return a.Sphere().Location().Distance(b.Sphere().Location()) < tolerance && std::abs(a.Sphere().Radius() - b.Sphere().Radius()) < tolerance;
+    case GeomAbs_Torus:
+      return coaxial(a.Torus().Axis(), b.Torus().Axis()) && a.Torus().Location().Distance(b.Torus().Location()) < tolerance &&
+             std::abs(a.Torus().MajorRadius() - b.Torus().MajorRadius()) < tolerance &&
+             std::abs(a.Torus().MinorRadius() - b.Torus().MinorRadius()) < tolerance;
+    default:
+      return false;
+  }
 }
 
 }  // namespace
@@ -209,6 +237,7 @@ Views::ModelPtr Views::modelOf(const SolidPtr& solid, Progress* progress) {
     const TopoDS_Face a = TopoDS::Face(f.First()), b = TopoDS::Face(f.Last());
     try {
       e.smooth = f.Extent() == 2 && smoothAt(e.edge, a, b, &e.normals);
+      e.seam = e.smooth && oneSurface(a, b, m->size * 1e-6);
       const BRepAdaptor_Curve c(e.edge);
       GCPnts_TangentialDeflection d(c, 0.05, m->size * 2.5e-5);
       for (int k = 1; k <= d.NbPoints(); ++k) e.points.push_back(d.Value(k).XYZ());
@@ -685,6 +714,7 @@ sheet::PartViewPtr Views::draw(const std::vector<ViewBody>& bodies, const doc::A
       if (e.smooth && !e.cut && std::all_of(e.normals.begin(), e.normals.end(), [&](const gp_XYZ& n) { return std::abs(n.Dot(seen.z)) < 1e-4; })) {
         p.kind = PartLine::Outline;
       }
+      if (e.seam && p.kind == PartLine::Smooth) continue;
       for (const gp_XYZ& q : e.points) p.p.push_back(seen(q));
       p.edge = &e.edge;
       p.source = uint32_t(out->sources.size());

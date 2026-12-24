@@ -1154,6 +1154,7 @@
   "titleBlockIsoSmall": "ISO, small",
   "titleBlockUsLarge": "US, large",
   "titleBlockUsSmall": "US, small",
+  "sheetTextHeight": "Text height",
   "sheetFrame": "Frame",
   "sheetCreate": "Create",
   "sheetEmptyHint": "Pick a view tool to show the part or the drawing on this sheet.",

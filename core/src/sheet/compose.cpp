@@ -218,6 +218,7 @@ void addUsualViews(Document& d, const Entity& sheet, const Extents& part, double
     const double s = std::max(scale, standardScale(std::max(i.x / cell.x, i.y / cell.y)));
     const EntityId v = partView(d, sheet.id, iso, p.cell.centre(), s, part);
     d.rename(v, "3D view");
+    d.set(v, "hidden_lines", std::string("none"));
     if (s != scale) d.set(v, "caption", true);
   }
 }
@@ -239,10 +240,11 @@ void addWholeModel(Document& d, const Entity& sheet, double wanted) {
   d.rename(v, "Drawing");
 }
 
-std::string freeName(const Document& d, const char* type, const std::string& stem) {
+// `but`: the one it is for.
+std::string freeName(const Document& d, const char* type, const std::string& stem, EntityId but) {
   std::set<std::string> used;
   for (EntityId id : d.listPending(type)) {
-    if (const auto e = d.getPending(id)) used.insert(e->name);
+    if (const auto e = d.getPending(id); e && id != but) used.insert(e->name);
   }
   for (int k = 1;; ++k) {
     if (std::string n = stem + " " + std::to_string(k); !used.count(n)) return n;
@@ -379,7 +381,7 @@ EntityId addSheet(Document& d, const NewSheet& spec, const std::optional<Extents
   return inTransaction(d, "Add sheet", [&] {
     const EntityId id = make(d, "sheet", {{"paper", spec.paper}, {"landscape", spec.landscape}, {"projection", spec.projection},
                                           {"order", lastOrder(d) + 1}});
-    d.rename(id, spec.name.empty() ? freeName(d, "sheet", "Sheet") : spec.name);
+    d.rename(id, spec.name.empty() ? freeName(d, "sheet", "Sheet", id) : spec.name);
     if (!spec.title.empty()) setTitleBlock(d, id, spec.title);
     const Entity sheet = need(d, id, "sheet");
     doc::checkSheet(sheet);
@@ -410,6 +412,7 @@ EntityId addPartView(Document& d, EntityId sheet, const std::string& direction, 
     std::string name = direction == "iso" ? "3D view" : direction;
     name[0] = char(std::toupper(name[0]));
     d.rename(v, name);
+    if (direction == "iso") d.set(v, "hidden_lines", std::string("none"));
     return v;
   });
 }
@@ -428,7 +431,7 @@ EntityId addModelView(Document& d, EntityId sheet, const Box2& shown, Vec2 at, d
                       (shown.empty() ? Vec2{4, 4} : Vec2{});
     const EntityId v = make(d, "view", {{"owner", Ref{sheet}}, {"kind", std::string("model")}, {"scale", scale}, {"position", Point{at.x, at.y}},
                                         {"target", Point{c.x, c.y}}, {"width", size.x}, {"height", size.y}});
-    d.rename(v, freeName(d, "view", "Drawing"));
+    d.rename(v, freeName(d, "view", "Drawing", v));
     return v;
   });
 }
@@ -537,7 +540,7 @@ EntityId copySheet(Document& d, EntityId id) {
       for (const auto& [k, x] : e.exprs) d.setExpression(copy, k, x);
       if (e.type == "view") d.rename(copy, e.name);
     }
-    d.rename(to.at(id), freeName(d, "sheet", sheet.name.empty() ? "Sheet" : sheet.name));
+    d.rename(to.at(id), freeName(d, "sheet", sheet.name.empty() ? "Sheet" : sheet.name, to.at(id)));
     moveSheet(d, to.at(id), [&] {
       const auto sheets = sheetsOf(sceneOf(d));
       const auto it = std::find(sheets.begin(), sheets.end(), id);

@@ -108,6 +108,9 @@ TEST(SheetCApi, KnownScales) {
   // A3: 200 x 120 in two columns and rows go on 390 x 277 at 1:1.
   t.sheet({{"content", "part"}});
   EXPECT_EQ(t.number(t.list("view")[0], "scale"), 1);
+  t.sheet({{"paper", "A4"}});
+  EXPECT_EQ(t.info()["sheets"][0]["name"], "Sheet 1");
+  EXPECT_EQ(t.info()["sheets"][1]["name"], "Sheet 2");
   Doc small;
   small.box(12, 8, 4);
   small.sheet({{"content", "part"}});
