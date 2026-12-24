@@ -3,8 +3,14 @@
 // The lines of the part are made by hand here; tests/part/view_test.cpp checks the real ones.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <functional>
 #include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
 
 #include "document/document.h"
 #include "document/edit.h"

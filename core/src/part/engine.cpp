@@ -2,6 +2,8 @@
 #include "part/engine.h"
 
 #include <algorithm>
+#include <optional>
+#include <string>
 #include <tuple>
 
 #include <BRep_Builder.hxx>
