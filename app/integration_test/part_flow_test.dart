@@ -99,6 +99,10 @@ class Flow {
   Future<void> built() => waitFor(() => !doc.partBusy, 'the solids');
 
   Future<void> tap(String key) async {
+    if (key.startsWith('menu-')) {
+      await tester.ensureVisible(find.byKey(Key(key))); // the menu scrolls on small screens
+      await tester.pump();
+    }
     await tester.tap(find.byKey(Key(key)));
     await settle();
   }

@@ -224,6 +224,8 @@ void main() {
     // --- export as DXF (R2013)
     await tester.tap(find.byKey(const Key('menu')));
     await settle();
+    await tester.ensureVisible(find.byKey(const Key('menu-export-dxf'))); // it scrolls on small screens
+    await tester.pump();
     await tester.tap(find.byKey(const Key('menu-export-dxf')));
     await settle();
     await tester.tap(find.byKey(const Key('dxf-version-AC1027')));
@@ -233,6 +235,8 @@ void main() {
     // --- close; the start screen shows the file with its thumbnail; reopen
     await tester.tap(find.byKey(const Key('menu')));
     await settle(4);
+    await tester.ensureVisible(find.byKey(const Key('menu-close'))); // it scrolls on small screens
+    await tester.pump();
     await tester.tap(find.byKey(const Key('menu-close')));
     await settle();
     expect(app.workspace.sessions, isEmpty);

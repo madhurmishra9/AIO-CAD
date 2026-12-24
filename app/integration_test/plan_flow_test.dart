@@ -86,6 +86,8 @@ void main() {
     // Feet and inches: plain numbers are inches, the wall presets 9 in and 4.5 in, areas in ft².
     await tester.tap(find.byKey(const Key('menu')));
     await settle();
+    await tester.ensureVisible(find.byKey(const Key('menu-units'))); // it scrolls on small screens
+    await tester.pump();
     await tester.tap(find.byKey(const Key('menu-units')));
     await settle();
     await tester.tap(find.byKey(const Key('unit-ft-in')));
@@ -333,6 +335,8 @@ void main() {
     // --- a 1:100 PDF on A3, with the room schedule
     await tester.tap(find.byKey(const Key('menu')));
     await settle();
+    await tester.ensureVisible(find.byKey(const Key('menu-export-pdf'))); // it scrolls on small screens
+    await tester.pump();
     await tester.tap(find.byKey(const Key('menu-export-pdf')));
     await waitFor(() => find.byKey(const Key('pdf-preview')).evaluate().isNotEmpty, 'the PDF preview');
     final pdf = tester.state<PdfExportDialogState>(find.byType(PdfExportDialog));
@@ -350,6 +354,8 @@ void main() {
     // --- an R2013 DXF: the plan as lines, hatches, text and dimensions on A- layers
     await tester.tap(find.byKey(const Key('menu')));
     await settle();
+    await tester.ensureVisible(find.byKey(const Key('menu-export-dxf'))); // it scrolls on small screens
+    await tester.pump();
     await tester.tap(find.byKey(const Key('menu-export-dxf')));
     await settle();
     await tester.tap(find.byKey(const Key('dxf-version-AC1027')));
@@ -374,6 +380,8 @@ void main() {
     // --- close; reopen from the start screen; the plan is the same
     await tester.tap(find.byKey(const Key('menu')));
     await settle(4);
+    await tester.ensureVisible(find.byKey(const Key('menu-close'))); // it scrolls on small screens
+    await tester.pump();
     await tester.tap(find.byKey(const Key('menu-close')));
     await settle();
     expect(app.workspace.sessions, isEmpty);

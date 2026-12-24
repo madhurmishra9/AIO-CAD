@@ -392,6 +392,8 @@ void main() {
     await waitFor(() => !s.isDirty, 'the save');
     await tester.tap(find.byKey(const Key('menu')));
     await settle(4);
+    await tester.ensureVisible(find.byKey(const Key('menu-close'))); // it scrolls on small screens
+    await tester.pump();
     await tester.tap(find.byKey(const Key('menu-close')));
     await settle();
     expect(app.workspace.sessions, isEmpty);
