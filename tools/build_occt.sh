@@ -164,12 +164,19 @@ if [[ $CLEAN -eq 0 && -f "$STAMP" && "$(cat "$STAMP")" == "$WANT_STAMP" ]]; then
 fi
 
 # --- source ---------------------------------------------------------------
-if [[ ! -d "$SRC/.git" ]]; then
+BUNDLED="$ROOT/third_party/source/occt"  # in a release's source archive (tools/make_source_archive.sh)
+if [[ -d "$BUNDLED" && ! -d "$SRC/.git" ]]; then
+  mkdir -p "$SRC"
+  cp -a "$BUNDLED/." "$SRC/"
+  git -C "$SRC" init -q
+  git -C "$SRC" add -Af
+  git -C "$SRC" -c user.name=build -c user.email=build@localhost commit -qm "OCCT $OCCT_TAG"
+elif [[ ! -d "$SRC/.git" ]]; then
   mkdir -p "$DEPS/src"
   GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --branch "$OCCT_TAG" "$OCCT_REPO" "$SRC"
 fi
 HAVE="$(git -C "$SRC" rev-parse HEAD)"
-if [[ "$HAVE" != "$OCCT_COMMIT" ]]; then
+if [[ ! -d "$BUNDLED" && "$HAVE" != "$OCCT_COMMIT" ]]; then
   echo "OCCT checkout at $HAVE, expected $OCCT_COMMIT ($OCCT_TAG)" >&2
   exit 1
 fi

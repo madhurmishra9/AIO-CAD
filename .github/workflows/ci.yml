@@ -7,6 +7,7 @@ on:
   # cache under GitHub's 10 GB limit: a pull request run keeps its own copy of every cache.
   # The Flutter SDK isn't cached (it downloads in about a minute) to leave room for OCCT.
   push:
+    branches: ["**"]  # a tag is release.yml's
   pull_request:
   workflow_dispatch:
 

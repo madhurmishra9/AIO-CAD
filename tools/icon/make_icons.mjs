@@ -79,6 +79,8 @@ for (const size of [16, 20, 24, 32, 40, 48, 64, 128, 256]) ico.push(await png(jo
 execFileSync('convert', [...ico, join(root, 'app/windows/runner/resources/app_icon.ico')]);
 for (const size of [16, 24, 32, 48, 64, 128, 256, 512]) await png(`packaging/linux/icons/${size}.png`, of(rounded, size), size);
 writeFileSync(join(root, 'packaging/linux/icons/scalable.svg'), rounded(0).replace(/\n\s*/g, '') + '\n');
+for (const [name, size] of [['StoreLogo', 50], ['Square150x150Logo', 150], ['Square44x44Logo', 44], ['Square44x44Logo.targetsize-256_altform-unplated', 256]])
+  await png(`packaging/windows/assets/${name}.png`, of(rounded, size), size);
 await png('app/assets/icon.png', rounded(0), 256);
 await png('packaging/store/icon-512.png', full(0), 512);
 await browser.close();
