@@ -812,6 +812,23 @@ TEST_F(RenderDraft, PlanIn3D) {
   ASSERT_EQ(ac_viewport_get_walk(vp, &w), AC_OK);
   EXPECT_EQ(w.active, 0);
 
+  // Begun right after going to another floor, before that is loaded: the walk is on the floor
+  // that was asked for. Once walking, it stays where it is.
+  uint64_t upstairs = 0;
+  ASSERT_EQ(ac_plan_copy_floor(doc, 0, "First floor", 0, &upstairs), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
+  ASSERT_EQ(ac_viewport_set_floor(vp, upstairs, 0), AC_OK);
+  ASSERT_EQ(ac_viewport_walk_begin(vp), AC_OK);
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
+  ASSERT_EQ(ac_viewport_get_walk(vp, &w), AC_OK);
+  EXPECT_GT(w.z, 1600 + 2000);
+  ASSERT_EQ(ac_viewport_walk(vp, 100, 0, 0, 0), AC_OK);
+  ASSERT_EQ(ac_viewport_set_floor(vp, 0, 0), AC_OK);
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
+  ASSERT_EQ(ac_viewport_get_walk(vp, &w), AC_OK);
+  EXPECT_GT(w.z, 1600 + 2000);
+  ASSERT_EQ(ac_viewport_walk_end(vp), AC_OK);
+
   // In 2D the solids leave: only the drawing (lines on paper) is there.
   ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
   ASSERT_EQ(ac_viewport_fit_all(vp), AC_OK);

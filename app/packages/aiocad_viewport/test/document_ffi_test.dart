@@ -215,7 +215,7 @@ void main() {
         throwsA(isA<AiocadCoreException>()
             .having((e) => e.status, 'status', anyOf(AC_ERR_CANCELLED, AC_ERR_FORMAT))),
       );
-      expect(core.fileSchemaVersion, 7);
+      expect(core.fileSchemaVersion, 8);
     });
 
     test('drawing values, variables and expressions', () {

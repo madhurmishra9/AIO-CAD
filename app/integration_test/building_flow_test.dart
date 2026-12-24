@@ -272,7 +272,7 @@ void main() {
       preview.setWalking(true);
       await settle();
       expect(preview.walking, isTrue);
-      expect(view.walkState!.eyeHeight, closeTo(1600, 1));
+      await waitFor(() => (view.walkState!.eyeHeight - 1600).abs() < 1, 'the ground floor');
       Future<void> walkTo(Point2 to, String what) async {
         for (var i = 0; i < 400; i++) {
           final w = view.walkState!, d = to - w.position;

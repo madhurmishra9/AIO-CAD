@@ -219,6 +219,7 @@ struct DocumentView::State {
   plan::Walkway way;
   plan::Walker walkStart;
   DocumentView::Walk walk;
+  bool walkFresh = false;  // hasn't moved yet
 
   bool busy() const { return syncQueued; }
 
@@ -796,6 +797,8 @@ struct DocumentView::State {
       if (update.way) {
         s->way = std::move(*update.way);
         s->walkStart = update.walkStart;
+        // Begun before the floor it belongs to was here.
+        if (s->walk.active && s->walkFresh) placeWalker(*s);
       }
       apply2d(*s, std::move(update));  // also layer visibility, which needs no redraw
       if (model) show3d(*s, std::move(*model));
@@ -855,6 +858,13 @@ struct DocumentView::State {
       maybeSettle(*s);
       return;
     }
+  }
+
+  // Under the lock: the walker, where a walk starts.
+  static void placeWalker(State& s) {
+    s.walk = {true, s.walkStart.at.x, s.walkStart.at.y, s.walkStart.feet + plan::kEyeHeight, 90, 0};
+    s.walkFresh = true;
+    if (s.viewport) s.viewport->setWalkCamera(s.walk.x, s.walk.y, s.walk.z, s.walk.yaw, s.walk.pitch);
   }
 
   // Under the lock: the plan's 3D preview, one item per surface.
@@ -1053,9 +1063,7 @@ void DocumentView::setFloor(doc::EntityId level, bool upTo) {
 
 void DocumentView::walkBegin() {
   std::lock_guard lock(state_->mutex);
-  State& s = *state_;
-  s.walk = {true, s.walkStart.at.x, s.walkStart.at.y, s.walkStart.feet + plan::kEyeHeight, 90, 0};
-  if (s.viewport) s.viewport->setWalkCamera(s.walk.x, s.walk.y, s.walk.z, s.walk.yaw, s.walk.pitch);
+  State::placeWalker(*state_);
 }
 
 void DocumentView::walk(double forward, double right, double turnDeg, double lookDeg) {
@@ -1065,6 +1073,7 @@ void DocumentView::walk(double forward, double right, double turnDeg, double loo
   std::lock_guard lock(state_->mutex);
   State& s = *state_;
   if (!s.walk.active) throw Error(ErrorKind::State, "not walking");
+  s.walkFresh = false;
   const double y = s.walk.yaw * doc::kDegToRad;
   const geom2d::Vec2 ahead{std::cos(y), std::sin(y)}, rightward{std::sin(y), -std::cos(y)};
   const plan::Walker p = plan::walkStep(s.way, {{s.walk.x, s.walk.y}, s.walk.z - plan::kEyeHeight}, ahead * forward + rightward * right);
