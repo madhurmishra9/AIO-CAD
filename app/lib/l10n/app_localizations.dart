@@ -480,6 +480,12 @@ abstract class AppLocalizations {
   /// **'Colour'**
   String get colourTitle;
 
+  /// No description provided for @notANumber.
+  ///
+  /// In en, this message translates to:
+  /// **'“{input}” is not a number'**
+  String notANumber(String input);
+
   /// No description provided for @notALength.
   ///
   /// In en, this message translates to:
@@ -5261,6 +5267,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Radius {value}'**
   String solidRadius(String value);
+
+  /// No description provided for @solidMass.
+  ///
+  /// In en, this message translates to:
+  /// **'Mass {value}'**
+  String solidMass(String value);
+
+  /// No description provided for @solidTotalMass.
+  ///
+  /// In en, this message translates to:
+  /// **'Total mass {value}'**
+  String solidTotalMass(String value);
+
+  /// No description provided for @solidCentre.
+  ///
+  /// In en, this message translates to:
+  /// **'Centre {value}'**
+  String solidCentre(String value);
+
+  /// No description provided for @solidMassCentre.
+  ///
+  /// In en, this message translates to:
+  /// **'Centre of mass {value}'**
+  String solidMassCentre(String value);
+
+  /// No description provided for @propMaterial.
+  ///
+  /// In en, this message translates to:
+  /// **'Material'**
+  String get propMaterial;
+
+  /// No description provided for @propDensity.
+  ///
+  /// In en, this message translates to:
+  /// **'Density'**
+  String get propDensity;
+
+  /// No description provided for @pickMaterial.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a material'**
+  String get pickMaterial;
+
+  /// No description provided for @materialNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Not known'**
+  String get materialNone;
+
+  /// No description provided for @opMaterial.
+  ///
+  /// In en, this message translates to:
+  /// **'Set the material'**
+  String get opMaterial;
 
   /// No description provided for @solidSize.
   ///

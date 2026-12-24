@@ -66,6 +66,8 @@ struct PartViews {
   // What dimensions, leaders and centre marks refer to, in the order of their shapes; nothing where
   // it is gone or can't be told.
   std::map<doc::EntityId, std::vector<std::optional<Target>>> targets;
+  // Of the bodies, in mm³, if a parts list on one of the sheets says what they weigh.
+  std::map<doc::EntityId, double> volumes;
 };
 using PartViewsPtr = std::shared_ptr<const PartViews>;
 

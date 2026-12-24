@@ -184,6 +184,12 @@ TEST(Measure, FacesEdgesAndBodies) {
   EXPECT_NEAR((*all.size)[1], 80, 1e-6);
   EXPECT_NEAR((*all.size)[2], 40, 1e-6);
   EXPECT_NE(toJson(all).find("\"size\":["), std::string::npos);
+  EXPECT_FALSE(all.mass);
+  EXPECT_NEAR((*all.centre)[0], 60, 1e-6);  // the same on both sides
+  EXPECT_NEAR((*all.centre)[1], 40, 1e-6);
+  const Measurement heavy = measure(*p, {{"body", e.body, "", "", {}}}, {{e.body, 2700}});
+  EXPECT_NEAR(*heavy.mass, Enclosure::expected(2) * 2.7e-6, 1e-8);
+  EXPECT_NEAR((*heavy.centre)[2], (*all.centre)[2], 1e-9);
 
   EXPECT_THROW(measure(*p, {}), Error);
   EXPECT_THROW(measure(*p, {{"face", e.body, "999/end", "", {}}}), Error);

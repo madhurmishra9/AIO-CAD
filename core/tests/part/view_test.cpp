@@ -345,6 +345,17 @@ TEST(PartView, FollowTheDocument) {
   EXPECT_EQ(now()->views->views, first->views);
   edit([&] { d->set(layer, "visible", false); });
   EXPECT_TRUE(now()->views->views.at(view)->lines.empty());
+  // A parts list that says what things weigh needs their volumes.
+  EXPECT_TRUE(engine.viewsOn({sheet})->volumes.empty());
+  d->begin("list");
+  const auto list = d->create("table");
+  d->set(list, "owner", doc::Ref{sheet});
+  d->set(list, "source", std::string("bodies"));
+  d->set(list, "columns", doc::Numbers{10, 40, 20, 30, 20});
+  d->set(list, "cells", doc::Strings(10));
+  d->commit();
+  ASSERT_EQ(engine.viewsOn({sheet})->volumes.size(), 1u);
+  EXPECT_GT(engine.viewsOn({sheet})->volumes.begin()->second, 1);
   engine.setSheets({});
   EXPECT_EQ(now()->views, nullptr);
 }

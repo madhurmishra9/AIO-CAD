@@ -20,6 +20,7 @@
 #include "draw2d/linetypes.h"
 #include "sheet/attach.h"
 #include "sheet/drawing.h"
+#include "sheet/pieces.h"
 
 using namespace aiocad;
 using namespace aiocad::doc;
@@ -373,6 +374,32 @@ TEST(SheetDrawing, Tables) {
   expectBox(p.shown(t)->item.bounds, {{50, 180}, {120, 200}});
   p.make("body", {}, "Nut");
   expectBox(p.shown(t)->item.bounds, {{50, 174}, {120, 200}});
+}
+
+TEST(SheetDrawing, PartsListWithMass) {
+  Paper p;
+  const auto body = [&](const char* name, const char* material, double density) {
+    return p.make("body", {{"material", std::string(material)}, {"density", density}}, name);
+  };
+  const EntityId bolt = body("Bolt", "Steel", 7850), plate = body("Plate", "Aluminium", 2700), other = body("Bolt", "Steel", 7850);
+  const auto cells = [&](size_t columns, const sheet::PartViews* parts, const char* source = "bodies", EntityId of = 0) {
+    doc::Entity t{0, "table", "", {}};
+    t.props = {{"source", std::string(source)}, {"columns", Numbers(columns, 10)}, {"rows", Numbers{8, 6}}, {"of", Ref{of}}};
+    return std::get<Strings>(sheet::filledIn(p.scene(), t, parts)->props.at("cells"));
+  };
+  EXPECT_EQ(cells(3, nullptr), (Strings{"Item", "Name", "Quantity", "1", "Bolt", "2", "2", "Plate", "1"}));
+  sheet::PartViews parts;
+  parts.volumes = {{bolt, 1000}, {plate, 1e6}, {other, 1000}};
+  EXPECT_EQ(cells(5, &parts), (Strings{"Item", "Name", "Quantity", "Material", "Mass", "1", "Bolt", "2", "Steel", "15.7 g", "2",
+                                       "Plate", "1", "Aluminium", "2.7 kg", "", "Total", "3", "", "2.716 kg"}));
+  parts.volumes.erase(plate);  // it has no solid
+  EXPECT_EQ(cells(5, &parts), (Strings{"Item", "Name", "Quantity", "Material", "Mass", "1", "Bolt", "2", "Steel", "15.7 g", "2",
+                                       "Plate", "1", "Aluminium", ""}));
+  // Of an assembly: what is in it, as often as it is.
+  const EntityId assembly = p.make("assembly", {}), empty = p.make("assembly", {});
+  for (int i = 0; i < 3; ++i) p.make("instance", {{"owner", Ref{assembly}}, {"body", Ref{plate}}});
+  p.make("instance", {{"owner", Ref{empty}}, {"body", Ref{bolt}}});
+  EXPECT_EQ(cells(3, nullptr, "assembly", assembly), (Strings{"Item", "Name", "Quantity", "1", "Plate", "3"}));
 }
 
 TEST(SheetDrawing, LeadersAndCentreMarks) {

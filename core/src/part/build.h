@@ -62,6 +62,7 @@ struct FileMesh {
   BodyMeshPtr shown;    // null: it can't be read
   std::string message;  // and why
   double area = 0, volume = 0;  // volume: if it is closed
+  std::array<double, 3> centre{};
   bool closed = false;
 };
 using FileMeshPtr = std::shared_ptr<const FileMesh>;

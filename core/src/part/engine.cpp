@@ -13,6 +13,7 @@
 #include "document/sheets.h"
 #include "error.h"
 #include "geom/mesh.h"
+#include "part/measure.h"
 
 namespace aiocad::part {
 
@@ -111,7 +112,7 @@ void Engine::changed(const std::vector<EntityId>& ids) {
     const EntityId on = refOf(*e, "owner");
     if (const auto o = on ? document_->get(on) : std::nullopt; o && o->type == "sheet") {
       const auto shapes = e->props.find("shapes");
-      return sheets && (e->type == "view" || (shapes != e->props.end() && !std::get<doc::Shapes>(shapes->second).empty()));
+      return sheets && (e->type == "view" || doc::listsMass(*e) || (shapes != e->props.end() && !std::get<doc::Shapes>(shapes->second).empty()));
     }
     return concernsParts(*e);
   });
@@ -267,6 +268,18 @@ sheet::PartViewsPtr Engine::drawViews(const std::vector<doc::Entity>& entities, 
       out->views[e.id] = nothing;
     }
   }
+  const bool weighs = std::any_of(entities.begin(), entities.end(), [&](const doc::Entity& e) { return doc::listsMass(e) && here(e); });
+  if (weighs) {
+    std::map<EntityId, std::pair<SolidPtr, double>> now;
+    for (const auto& [id, solid] : state.bodies) {
+      if (!solid) continue;
+      checkCancel(progress);
+      const auto had = volumes_.find(id);
+      now[id] = {solid, had != volumes_.end() && had->second.first == solid ? had->second.second : volumeOf(*solid)};
+      out->volumes[id] = now[id].second;
+    }
+    volumes_ = std::move(now);
+  }
   for (const auto& e : entities) {
     const auto shapes = e.props.find("shapes");
     if (e.type == "view" || shapes == e.props.end() || !here(e)) continue;
@@ -387,7 +400,8 @@ void Engine::run() {
       }
       if (guard_) guard_(Moment::After);
       const auto same = [&] {
-        return built->views && built->views->views == views->views && built->views->targets == views->targets;
+        return built->views && built->views->views == views->views && built->views->targets == views->targets &&
+               built->views->volumes == views->volumes;
       };
       if (views && !same()) {
         auto copy = std::make_shared<PartState>(*built);
@@ -452,7 +466,7 @@ std::map<EntityId, FileMeshPtr> Engine::filesOf(const std::vector<doc::Entity>& 
         for (int c = 0; c < 4; ++c) m[size_t(4 * r + c)] = by.Value(r + 1, c + 1);
       }
       geom::ShownMesh shown = geom::toShow(*raw->second.triangles, m, progress);
-      f->area = shown.area, f->volume = shown.volume, f->closed = shown.closed;
+      f->area = shown.area, f->volume = shown.volume, f->centre = shown.centre, f->closed = shown.closed;
       auto body = std::make_shared<BodyMesh>();
       body->mesh = std::move(shown.mesh);
       body->faces = {{"body", e.id, "", "", {}}};

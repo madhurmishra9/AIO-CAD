@@ -20,9 +20,14 @@ List<String> measurementLines(AppLocalizations l, PartMeasurement m, String unit
     if (m.length case final v?) several ? l.solidTotalLength(length(v)) : l.solidLength(length(v)),
     if (m.volume case final v?)
       several ? l.solidTotalVolume(formatVolume(v, unit)) : l.solidVolume(formatVolume(v, unit)),
+    if (m.mass case final v?) several ? l.solidTotalMass(formatMass(v, unit)) : l.solidMass(formatMass(v, unit)),
     if (m.area case final v?) several ? l.solidTotalArea(formatArea(v, unit)) : l.solidArea(formatArea(v, unit)),
     if (m.size case final v?)
       l.solidSize('${[v.x, v.y, v.z].map((x) => formatLength(x, unit)).join(' × ')} ${unitSuffix(unit)}'.trim()),
+    if (m.centre case final v?)
+      (m.mass == null ? l.solidCentre : l.solidMassCentre)(
+        [v.x, v.y, v.z].map((x) => formatLength(x, unit)).join(', '),
+      ),
   ];
 }
 

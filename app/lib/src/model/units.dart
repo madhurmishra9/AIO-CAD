@@ -93,6 +93,13 @@ String formatVolume(double mm3, String unit) {
   return '${_trim(mm3 / (per * per * per), unit == 'mm' ? 1 : 4)} $name³';
 }
 
+/// What something weighs: grams below a kilogram; pounds in inch and ft-in documents. Tables on
+/// sheets have it from the core (sheet/drawing.cpp), the same.
+String formatMass(double kg, String unit) {
+  if (unit == 'in' || unit == 'ft-in') return '${_trim(kg / 0.45359237, 3)} lb';
+  return kg < 1 ? '${_trim(kg * 1000, 1)} g' : '${_trim(kg, 3)} kg';
+}
+
 /// Degrees, up to 4 decimals: `45°`, `33.6901°`.
 String formatDegrees(double deg) => '${_trim(deg, 4)}°';
 

@@ -114,6 +114,7 @@ class Engine {
     std::string message;
   };
   std::map<EntityId, Opened> opened_;  // on the thread
+  std::map<EntityId, std::pair<SolidPtr, double>> volumes_;  // under work_
   std::map<EntityId, FileMeshPtr> filesOf(const std::vector<doc::Entity>& entities, Progress* progress);
 
   std::mutex listenerMutex_;

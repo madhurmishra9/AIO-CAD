@@ -246,6 +246,8 @@ final class PartMeasurement {
     this.to,
     this.angle,
     this.axes,
+    this.mass,
+    this.centre,
   });
 
   static PartMeasurement _parse(String text) {
@@ -263,6 +265,8 @@ final class PartMeasurement {
       to: p('to'),
       angle: n('angle'),
       axes: n('axes'),
+      mass: n('mass'),
+      centre: p('centre'),
     );
   }
 
@@ -281,6 +285,12 @@ final class PartMeasurement {
 
   /// Between two flat faces (inside the solid), or lines (at most 90).
   final double? angle;
+
+  /// Of bodies, in kg, if it is known what all of them are made of.
+  final double? mass;
+
+  /// Of bodies: the centre of their mass, or of their volume if none is known.
+  final Point3? centre;
 
   /// Between the axes or centres of two round ones.
   final double? axes;

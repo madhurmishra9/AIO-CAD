@@ -510,7 +510,7 @@ TEST(FloorDrawings, ARoomTableListsAllFloors) {
   b.d.commit();
   draw2d::Scene scene;
   for (const Entity& e : b.d.snapshot()) scene.put(e);
-  const auto filled = sheet::filledIn(scene, *b.d.get(t));
+  const auto filled = sheet::filledIn(scene, *b.d.get(t), nullptr);
   ASSERT_TRUE(filled);
   const auto& cells = std::get<doc::Strings>(filled->props.at("cells"));
   ASSERT_EQ(cells.size(), 18u);  // heading, two floors with a room each, total

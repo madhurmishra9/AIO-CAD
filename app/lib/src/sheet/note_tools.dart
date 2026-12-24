@@ -192,7 +192,15 @@ class TableTool extends DraftTool {
   void point(Point2 p) {
     final id = create('table', (id) {
       final height = doc.getNumber(host.session.sheet, 'text_height');
-      final columns = [if (source == 'bodies') 6 * height, 16 * height, 12 * height, if (source != 'bodies') 12 * height];
+      // With what they are made of and weigh, if it is known of one.
+      final weighs = source == 'bodies' && doc.list('body').any((b) => doc.getNumber(b, 'density') > 0);
+      final columns = [
+        if (source == 'bodies') 6 * height,
+        16 * height,
+        12 * height,
+        if (source != 'bodies' || weighs) 12 * height,
+        if (weighs) 12 * height,
+      ];
       const rows = 4;
       doc
         ..setPoint(id, 'position', p)

@@ -242,6 +242,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get colourTitle => 'Colour';
 
   @override
+  String notANumber(String input) {
+    return '“$input” is not a number';
+  }
+
+  @override
   String notALength(String input) {
     return '“$input” is not a length';
   }
@@ -2924,6 +2929,41 @@ class AppLocalizationsEn extends AppLocalizations {
   String solidRadius(String value) {
     return 'Radius $value';
   }
+
+  @override
+  String solidMass(String value) {
+    return 'Mass $value';
+  }
+
+  @override
+  String solidTotalMass(String value) {
+    return 'Total mass $value';
+  }
+
+  @override
+  String solidCentre(String value) {
+    return 'Centre $value';
+  }
+
+  @override
+  String solidMassCentre(String value) {
+    return 'Centre of mass $value';
+  }
+
+  @override
+  String get propMaterial => 'Material';
+
+  @override
+  String get propDensity => 'Density';
+
+  @override
+  String get pickMaterial => 'Choose a material';
+
+  @override
+  String get materialNone => 'Not known';
+
+  @override
+  String get opMaterial => 'Set the material';
 
   @override
   String solidSize(String value) {

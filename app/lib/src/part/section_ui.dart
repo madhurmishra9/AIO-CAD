@@ -25,9 +25,7 @@ class SectionButton extends StatelessWidget {
         key: const Key('sectionView'),
         tooltip: AppLocalizations.of(context).sectionView,
         isSelected: s.active,
-        style: IconButton.styleFrom(
-          backgroundColor: s.active ? Theme.of(context).colorScheme.secondaryContainer : null,
-        ),
+        style: IconButton.styleFrom(backgroundColor: s.active ? Theme.of(context).colorScheme.secondaryContainer : null),
         icon: const Icon(Icons.vertical_split_outlined),
         onPressed: s.active
             ? s.close

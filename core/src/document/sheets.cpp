@@ -228,4 +228,10 @@ Entity followParent(const Entity& view, const Entity& parent) {
   return e;
 }
 
+bool listsMass(const Entity& table) {
+  if (table.type != "table") return false;
+  const auto& source = std::get<std::string>(table.props.at("source"));
+  return (source == "bodies" || source == "assembly") && std::get<Numbers>(table.props.at("columns")).size() >= 5;
+}
+
 }  // namespace aiocad::doc

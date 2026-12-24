@@ -74,4 +74,7 @@ void checkOnSheet(const Entity& e, const std::function<const Entity*(EntityId)>&
 // from its cut. The parent must be up to date.
 Entity followParent(const Entity& view, const Entity& parent);
 
+// Does this table say what bodies weigh (in its fifth column)?
+bool listsMass(const Entity& table);
+
 }  // namespace aiocad::doc

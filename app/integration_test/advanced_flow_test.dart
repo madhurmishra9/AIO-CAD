@@ -180,7 +180,10 @@ void main() {
     expect(s.bodies, hasLength(2));
     await built();
     f.allBuilt();
-    expect((await f.measure(s.bodies.firstWhere((b) => b != housing))).volume, closeTo((120 * 80 - 4 * math.pi * 2.75 * 2.75) * 6, 0.01));
+    expect(
+      (await f.measure(s.bodies.firstWhere((b) => b != housing))).volume,
+      closeTo((120 * 80 - 4 * math.pi * 2.75 * 2.75) * 6, 0.01),
+    );
 
     // --- cut open
     part.clear();

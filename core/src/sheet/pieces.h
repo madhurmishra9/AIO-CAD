@@ -50,7 +50,7 @@ struct Placed {
 };
 Placed placedOnSheet(const draw2d::Scene& scene, const doc::Entity& sheet, const doc::Entity& given, const PartViews* parts);
 // A table that fills itself from the document, with its cells; nothing for one that doesn't.
-std::optional<doc::Entity> filledIn(const draw2d::Scene& scene, const doc::Entity& table);
+std::optional<doc::Entity> filledIn(const draw2d::Scene& scene, const doc::Entity& table, const PartViews* parts);
 bool drawnThin(const draw2d::Scene& scene, const doc::Entity& e);
 
 }  // namespace aiocad::sheet

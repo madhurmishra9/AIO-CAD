@@ -210,6 +210,8 @@ TEST_F(Import, AMeshIsShownMeasuredAndExported) {
   EXPECT_EQ(ref.kind, "body");
   const Measurement all = measure(*p, {ref});
   EXPECT_NEAR(*all.volume, 4 * std::pow(25.4, 3), 0.01);
+  EXPECT_NEAR((*all.centre)[0], 0, 1e-4);
+  EXPECT_NEAR((*all.centre)[2], 76.2 / 4, 1e-4);  // of a pyramid
   EXPECT_NEAR(boundsOf(p, ids[0]).boundsMin[0], -25.4, 1e-4);
   EXPECT_NEAR((*all.size)[2], 76.2, 1e-4);
   // Turned on its side, and then one that doesn't change isn't worked out again.

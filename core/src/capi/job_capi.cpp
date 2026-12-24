@@ -506,12 +506,17 @@ int32_t ac_job_measure(ac_document* d, const char* shapes, ac_job_callback cb, v
   doc::Shapes refs;
   if (int32_t st = guarded([&] { refs = doc::parseShapes(shapes); }); st != AC_OK) return st;
   return startJob(
-      [parts = d->partsIfAny(), refs = std::move(refs)](ac_job_state& s, Progress& progress) {
+      [parts = d->partsIfAny(), document = d->impl, refs = std::move(refs)](ac_job_state& s, Progress& progress) {
         s.hasReport = true;
         if (!parts) throw aiocad::Error(aiocad::ErrorKind::NotFound, "there is no solid");
+        std::map<doc::EntityId, double> densities;
+        for (const auto& r : refs) {
+          const auto e = document->get(r.of);
+          if (e && e->type == "body") densities[r.of] = std::get<double>(e->props.at("density"));
+        }
         parts->exclusively([&] {
           progress.check();
-          s.report = aiocad::part::toJson(aiocad::part::measure(*parts->state(), refs));
+          s.report = aiocad::part::toJson(aiocad::part::measure(*parts->state(), refs, densities));
         });
       },
       cb, user, out);

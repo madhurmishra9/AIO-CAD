@@ -14,6 +14,7 @@
 #include <Standard_Failure.hxx>
 #include <TopoDS_Compound.hxx>
 #include <gp_Lin.hxx>
+#include <gp_XYZ.hxx>
 #include <nlohmann/json.hpp>
 
 #include "error.h"
@@ -84,7 +85,17 @@ std::optional<double> axesOf(const Item& a, const Item& b) {
 
 }  // namespace
 
-Measurement measure(const PartState& state, const std::vector<ShapeRef>& shapes) {
+double volumeOf(const Solid& solid) {
+  GProp_GProps p;
+  try {
+    BRepGProp::VolumeProperties(solid.shape(), p, kExact);
+  } catch (const Standard_Failure& e) {
+    throw Error(ErrorKind::Geometry, std::string("OCCT: ") + e.GetMessageString());
+  }
+  return p.Mass();
+}
+
+Measurement measure(const PartState& state, const std::vector<ShapeRef>& shapes, const std::map<EntityId, double>& densities) {
   if (shapes.empty()) throw Error(ErrorKind::InvalidArgument, "nothing to measure");
   Measurement m;
   try {
@@ -109,8 +120,32 @@ Measurement measure(const PartState& state, const std::vector<ShapeRef>& shapes)
     } else if (all("face")) {
       m.area = sum(areaOf);
     } else if (all("body")) {
-      m.volume = sum([](const TopoDS_Shape& s, GProp_GProps& p) { BRepGProp::VolumeProperties(s, p, kExact); });
+      m.volume = 0;
       m.area = sum(areaOf);
+      gp_XYZ middle, heavy;
+      double mass = 0;
+      size_t known = 0;
+      for (size_t i = 0; i < items.size(); ++i) {
+        double volume = 0;
+        gp_XYZ at;
+        if (items[i].mesh) {
+          const auto& c = items[i].mesh->centre;
+          volume = items[i].mesh->volume, at = {c[0], c[1], c[2]};
+        } else {
+          GProp_GProps p;
+          BRepGProp::VolumeProperties(items[i].shape, p, kExact);
+          volume = p.Mass(), at = p.CentreOfMass().XYZ();
+        }
+        *m.volume += volume, middle += at * volume;
+        if (const auto d = densities.find(shapes[i].of); d != densities.end() && d->second > 0) {
+          const double kg = volume * d->second * 1e-9;
+          ++known, mass += kg, heavy += at * kg;
+        }
+      }
+      if (known == items.size()) m.mass = mass;
+      const double all = known ? mass : *m.volume;
+      const gp_XYZ& of = known ? heavy : middle;
+      if ((known == 0 || known == items.size()) && all > 0) m.centre = {of.X() / all, of.Y() / all, of.Z() / all};
       Bnd_Box box;
       for (const Item& i : items) {
         if (!i.mesh) {
@@ -120,8 +155,7 @@ Measurement measure(const PartState& state, const std::vector<ShapeRef>& shapes)
         const geom::Mesh& shown = i.mesh->shown->mesh;
         box.Update(shown.boundsMin[0], shown.boundsMin[1], shown.boundsMin[2], shown.boundsMax[0], shown.boundsMax[1], shown.boundsMax[2]);
         *m.area += i.mesh->area;
-        if (!i.mesh->closed) m.volume.reset();
-        else if (m.volume) *m.volume += i.mesh->volume;
+        if (!i.mesh->closed) m.volume.reset(), m.mass.reset(), m.centre.reset();
       }
       if (!box.IsVoid()) {
         double x0, y0, z0, x1, y1, z1;
@@ -155,6 +189,8 @@ std::string toJson(const Measurement& m) {
   };
   put("length", m.length), put("area", m.area), put("volume", m.volume), put("radius", m.radius);
   if (m.size) j["size"] = *m.size;
+  put("mass", m.mass);
+  if (m.centre) j["centre"] = *m.centre;
   put("distance", m.distance);
   if (m.distance) j["from"] = m.from, j["to"] = m.to;
   put("angle", m.angle), put("axes", m.axes);

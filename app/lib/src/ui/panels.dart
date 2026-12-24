@@ -6,6 +6,7 @@ import '../../l10n/app_localizations.dart';
 import '../draft/tools.dart' show DraftToolKind;
 import '../model/session.dart';
 import '../model/workspace.dart';
+import '../part/materials.dart';
 import '../part/part_controller.dart';
 import '../part/part_tree.dart';
 import '../part/step_fields.dart';
@@ -160,7 +161,7 @@ class PropertiesPanel extends StatelessWidget {
             if (c != null && c != own && context.mounted) _guard(context, () => s.setColour(l.opColour, id, c));
           },
         ),
-        if (type == 'mesh') fields(id),
+        if (type == 'mesh') fields(id) else ...[const SizedBox(height: 8), MaterialFields(session: s, body: id)],
         for (final step in stepsOf(doc, id)) fields(step),
       ],
     );

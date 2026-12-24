@@ -122,14 +122,7 @@ class SectionView extends ChangeNotifier {
 
   // ------------------------------------------------------------------ the handle
 
-  PartHandle get handle => PartHandle(
-    angle: false,
-    property: '',
-    point: _origin,
-    direction: _normal,
-    axis: _origin,
-    scale: 1,
-  );
+  PartHandle get handle => PartHandle(angle: false, property: '', point: _origin, direction: _normal, axis: _origin, scale: 1);
 
   ({Camera3D camera, double from, double grab, double nice})? _drag;
 

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -16,6 +17,8 @@ struct Measurement {
   std::optional<double> length, area, volume;
   std::optional<double> radius;                 // of one round face or edge
   std::optional<std::array<double, 3>> size;    // of one or more bodies, along X, Y and Z
+  std::optional<double> mass;                   // kg, if it is known what all of them are made of
+  std::optional<std::array<double, 3>> centre;  // of their mass, or of their volume if none is known
   // Between two:
   std::optional<double> distance;               // the shortest
   std::array<double, 3> from{}, to{};           // where that is
@@ -24,7 +27,9 @@ struct Measurement {
 };
 
 // `shapes`: "face", "edge" and "body" references. Throws Error(NotFound) for one that isn't there.
-Measurement measure(const PartState& state, const std::vector<ShapeRef>& shapes);
+// `densities`: of bodies, in kg/m³, where they are known.
+Measurement measure(const PartState& state, const std::vector<ShapeRef>& shapes, const std::map<EntityId, double>& densities = {});
+double volumeOf(const Solid& solid);  // mm³
 // {"length": 120, "from": [x, y, z], ...}: only what there is.
 std::string toJson(const Measurement& m);
 

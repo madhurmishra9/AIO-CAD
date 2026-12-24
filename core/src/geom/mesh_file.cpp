@@ -262,7 +262,9 @@ ShownMesh toShow(const Triangles& t, const Matrix34& m, Progress* progress) {
     normal[i] = cross(sub(at[c[1]], at[c[0]]), sub(at[c[2]], at[c[0]]));
     length[i] = std::sqrt(dot(normal[i], normal[i]));
     out.area += length[i] / 2;
-    out.volume += dot(sub(at[c[0]], origin), normal[i]) / 6;
+    const double part = dot(sub(at[c[0]], origin), normal[i]) / 6;
+    out.volume += part;
+    for (size_t k = 0; k < 3; ++k) out.centre[k] += part * (at[c[0]][k] + at[c[1]][k] + at[c[2]][k] - 3 * origin[k]) / 4;
   }
   checkCancel(progress);
 
@@ -301,6 +303,7 @@ ShownMesh toShow(const Triangles& t, const Matrix34& m, Progress* progress) {
   }
   sides = {};
   if (!out.closed) out.volume = 0;
+  for (size_t k = 0; k < 3; ++k) out.centre[k] = out.volume != 0 ? origin[k] + out.centre[k] / out.volume : 0;
   out.volume = std::abs(out.volume);  // some files have it inside out
   checkCancel(progress);
 

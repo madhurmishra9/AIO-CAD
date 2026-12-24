@@ -30,6 +30,7 @@ struct ShownMesh {
   Mesh mesh;        // smooth where faces meet at less than 35 degrees, with the edges where they don't
   double area = 0;
   double volume = 0;    // if it is closed
+  std::array<double, 3> centre{};  // of the volume, if it is closed
   bool closed = false;  // every edge has two sides that agree which way is out
 };
 ShownMesh toShow(const Triangles& t, const Matrix34& by, Progress* progress = nullptr);

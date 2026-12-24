@@ -311,6 +311,7 @@ void main() {
     await settle(tester);
 
     // Changing it later, and cancelling that, brings the first size back.
+    await tester.ensureVisible(find.byKey(Key('editFeature-$again')));
     await tap(tester, 'editFeature-$again');
     await tester.enterText(find.byKey(Key('prop-length-$again')), '12');
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -775,6 +776,22 @@ void main() {
     await settleUntil(tester, () => find.byKey(const Key('measurement')).evaluate().isNotEmpty, 'the sizes');
     expect(find.textContaining('Volume 384000 mm³'), findsOneWidget);
     expect(find.textContaining('Size 120 × 80 × 40 mm'), findsOneWidget);
+
+    // What it is made of, and so what it weighs.
+    expect(find.textContaining('Centre 60, 40, 20'), findsOneWidget);
+    await tap(tester, 'pick-material-$box');
+    await tester.tap(find.byKey(const Key('material-Aluminium')));
+    await settleUntil(tester, () => find.textContaining('Mass 1.037 kg').evaluate().isNotEmpty, 'the mass');
+    expect(find.textContaining('Centre of mass 60, 40, 20'), findsOneWidget);
+    expect(doc.getNumber(box, 'density'), 2700);
+    final material = find.descendant(of: find.byKey(Key('prop-material-$box')), matching: find.byType(TextField));
+    await tester.enterText(material, 'steel');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settleUntil(tester, () => find.textContaining('Mass 3.014 kg').evaluate().isNotEmpty, 'the new mass');
+    expect(doc.getString(box, 'material'), 'Steel');
+    s.undo();
+    s.undo();
+    await settleUntil(tester, () => find.textContaining('Mass').evaluate().isEmpty, 'no mass');
 
     // Two faces: how far apart, and all their area. It follows the document's units.
     final part = tester.widget<MeasureReadout>(find.byType(MeasureReadout)).part;

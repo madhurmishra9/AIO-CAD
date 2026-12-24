@@ -350,7 +350,18 @@ void drawPart(const Scene& scene, const doc::Entity& view, const PartView& part,
 
 // ---- tables filled in from the document
 
-std::optional<doc::Entity> filledIn(const Scene& scene, const doc::Entity& table) {
+// As the app's formatMass has it.
+static std::string massText(double kg, bool pounds) {
+  char text[48];
+  const double value = pounds ? kg / 0.45359237 : kg < 1 ? kg * 1000 : kg;
+  std::snprintf(text, sizeof text, "%.*f", pounds || kg >= 1 ? 3 : 1, value);
+  std::string t = text;
+  t.erase(t.find_last_not_of('0') + 1);
+  if (t.back() == '.') t.pop_back();
+  return t + (pounds ? " lb" : kg < 1 ? " g" : " kg");
+}
+
+std::optional<doc::Entity> filledIn(const Scene& scene, const doc::Entity& table, const PartViews* parts) {
   const std::string& source = prop<std::string>(table, "source");
   if (source.empty()) return std::nullopt;
   std::vector<doc::Strings> rows;
@@ -380,18 +391,45 @@ std::optional<doc::Entity> filledIn(const Scene& scene, const doc::Entity& table
     if (rows.size() > 1) rows.push_back({"Total", plan::formatArea(carpet, units), plan::formatArea(builtUp, units)});
   } else {
     std::vector<const doc::Entity*> bodies;
+    bool pounds = false;
+    const EntityId assembly = refOf(table, "of");
     scene.forEach([&](const doc::Entity& e) {
-      if (e.type == "body") bodies.push_back(&e);
+      if (source == "bodies" && e.type == "body") bodies.push_back(&e);
+      if (source == "assembly" && e.type == "instance" && refOf(e, "owner") == assembly) bodies.push_back(scene.find(refOf(e, "body")));
+      if (e.type == "document") {
+        const std::string& units = prop<std::string>(e, "units");
+        pounds = units == "in" || units == "ft-in";
+      }
     });
-    std::sort(bodies.begin(), bodies.end(), [](const auto* a, const auto* b) { return a->id < b->id; });
-    rows.push_back({"Item", "Name", "Quantity"});
-    // The same name again is one more of it.
-    std::vector<std::pair<std::string, int>> counts;
+    std::erase(bodies, nullptr);
+    std::stable_sort(bodies.begin(), bodies.end(), [](const auto* a, const auto* b) { return a->id < b->id; });
+    rows.push_back({"Item", "Name", "Quantity", "Material", "Mass"});
+    // The same body again, or one of the same name and material, is one more of it.
+    struct Line {
+      const doc::Entity* of;
+      int count = 0;
+      std::optional<double> mass = 0;  // kg, of all of them
+    };
+    std::vector<Line> lines;
+    std::optional<double> total = 0;
     for (const doc::Entity* b : bodies) {
-      const auto it = std::find_if(counts.begin(), counts.end(), [&](const auto& c) { return !b->name.empty() && c.first == b->name; });
-      it == counts.end() ? void(counts.emplace_back(b->name, 1)) : void(++it->second);
+      auto it = std::find_if(lines.begin(), lines.end(), [&](const Line& c) {
+        return c.of == b || (!b->name.empty() && c.of->name == b->name && c.of->props.at("material") == b->props.at("material"));
+      });
+      if (it == lines.end()) it = lines.insert(it, Line{b});
+      ++it->count;
+      const double density = prop<double>(*b, "density");
+      const auto volume = parts ? parts->volumes.find(b->id) : decltype(parts->volumes.end()){};
+      for (std::optional<double>* sum : {&it->mass, &total}) {
+        if (!parts || volume == parts->volumes.end() || density <= 0) sum->reset();
+        else if (*sum) **sum += volume->second * density * 1e-9;
+      }
     }
-    for (const auto& [name, n] : counts) rows.push_back({std::to_string(rows.size()), name, std::to_string(n)});
+    const auto said = [&](const std::optional<double>& kg) { return kg ? massText(*kg, pounds) : std::string(); };
+    for (const Line& c : lines) {
+      rows.push_back({std::to_string(rows.size()), c.of->name, std::to_string(c.count), prop<std::string>(*c.of, "material"), said(c.mass)});
+    }
+    if (doc::listsMass(table) && total && lines.size() > 1) rows.push_back({"", "Total", std::to_string(bodies.size()), "", said(total)});
   }
   doc::Entity out = table;
   const size_t width = prop<doc::Numbers>(table, "columns").size();
@@ -669,7 +707,7 @@ struct Drawer::Impl {
     const doc::Entity* e = &placed.entity;
     std::optional<doc::Entity> table;
     if (given.type == "table") {
-      table = filledIn(scene, given);
+      table = filledIn(scene, given, opt.parts.get());
       if (table) e = &*table;
     }
     auto out = std::make_shared<Shown>();
