@@ -142,6 +142,9 @@ jobs:
           xvfb-run -a flutter test integration_test/draft_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
           VK_ICD_FILENAMES=/nonexistent/icd.json VK_DRIVER_FILES=/nonexistent/icd.json \
             xvfb-run -a flutter test integration_test/draft_flow_test.dart -d linux --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+          # Where people write 12,5: GTK sets the whole program's locale, and the engine's files keep the point.
+          sudo locale-gen de_DE.UTF-8
+          LC_ALL=de_DE.UTF-8 xvfb-run -a flutter test integration_test/draft_flow_test.dart -d linux
       - name: Linux plan flow, acceptance test 1 (desktop, phone, and no Vulkan driver)
         working-directory: app
         env: { CC: clang, CXX: clang++ }
