@@ -622,12 +622,13 @@ std::string imageData(const std::vector<uint8_t>& px, int w, int h, int n) {
   std::string best, next(row, '\0');
   for (int y = 0; y < h; ++y) {
     const uint8_t* here = px.data() + size_t(y) * row;
+    const uint8_t* above = y ? here - row : nullptr;
     uint64_t least = ~uint64_t(0);
     char filter = 0;
     for (const char f : {0, 1, 2}) {
       uint64_t sum = 0;
       for (size_t i = 0; i < row; ++i) {
-        const uint8_t before = f == 1 ? (i >= size_t(n) ? here[i - size_t(n)] : 0) : f == 2 && y ? here[i - row] : 0;
+        const uint8_t before = f == 1 ? (i >= size_t(n) ? here[i - size_t(n)] : 0) : f == 2 && above ? above[i] : 0;
         const auto v = uint8_t(here[i] - before);
         next[i] = char(v);
         sum += v < 128 ? v : 256 - v;
