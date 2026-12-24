@@ -216,6 +216,58 @@ class DocumentSession extends ChangeNotifier {
     _changed();
   }
 
+  /// Picking an object that is in a group picks the whole group.
+  bool get wholeGroups => _wholeGroups;
+  bool _wholeGroups = true;
+  set wholeGroups(bool v) {
+    if (v == _wholeGroups) return;
+    _wholeGroups = v;
+    _changed();
+  }
+
+  /// The groups that have any of `ids`.
+  List<int> groupsOf(List<int> ids) {
+    final groups = document.list('group');
+    if (groups.isEmpty || ids.isEmpty) return const [];
+    final set = ids.toSet();
+    return [
+      for (final g in groups)
+        if (document.getRefs(g, 'members').any(set.contains)) g,
+    ];
+  }
+
+  /// `ids` with the rest of their groups.
+  List<int> withGroups(List<int> ids) =>
+      wholeGroups ? {...ids, for (final g in groupsOf(ids)) ...document.getRefs(g, 'members')}.toList() : ids;
+
+  /// Constraints and projections come with what they are on.
+  bool get canGroup {
+    final sel = selection;
+    if (sel.length < 2 || sel.any((id) => const {'constraint', 'projection'}.contains(document.entityType(id)))) return false;
+    final groups = groupsOf(sel);
+    return groups.length != 1 || document.getRefs(groups.single, 'members').length != sel.length;
+  }
+
+  /// One group of the selection. What was in another group leaves it.
+  void group(String label) => _edit(label, () {
+    document.setRefs(document.createEntity('group'), 'members', selection);
+  });
+
+  /// The groups of what is selected go; their objects stay.
+  void ungroup(String label) {
+    final groups = groupsOf(selection);
+    _edit(label, () => groups.forEach(document.removeEntity));
+  }
+
+  /// The style new dimensions get: 0 is the document's own.
+  int get dimStyle => _dimStyle != 0 && document.exists(_dimStyle) ? _dimStyle : 0;
+  int _dimStyle = 0;
+  set dimStyle(int id) {
+    if (id == _dimStyle) return;
+    _dimStyle = id;
+    _changed();
+  }
+
   /// The one selected entity, or null for none or several.
   int? get selected {
     final sel = selection;

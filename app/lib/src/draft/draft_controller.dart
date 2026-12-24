@@ -605,7 +605,8 @@ class DraftController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _select(List<int> ids, {bool remove = false}) {
+  void _select(List<int> picked, {bool remove = false}) {
+    final ids = host.session.withGroups(picked);
     final sel = host.session.selection;
     host.session.selection = remove
         ? [

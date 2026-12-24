@@ -734,17 +734,26 @@ void Document::keepRules(Pending& p, const std::function<bool()>& cancelled) con
 // their style goes.
 void Document::followGroups(Pending& p) const {
   std::set<EntityId> gone;
+  std::map<EntityId, EntityId> taken;  // by a new group: an object is in one group
   for (const auto& [id, e] : p.touched) {
-    if (!e && entities_.count(id)) gone.insert(id);
+    if (entities_.count(id)) {
+      if (!e) gone.insert(id);
+    } else if (e && e->type == "group") {
+      for (EntityId m : std::get<Refs>(e->props.at("members"))) taken[m] = id;
+    }
   }
-  if (gone.empty()) return;
+  if (gone.empty() && taken.empty()) return;
   std::vector<Entity> changed;
   const auto look = [&](const Entity& e) {
     if (e.type == "group") {
+      const auto leaves = [&](EntityId id) {
+        const auto t = taken.find(id);
+        return gone.count(id) > 0 || (t != taken.end() && t->second != e.id);
+      };
       const Refs& m = std::get<Refs>(e.props.at("members"));
-      if (std::none_of(m.begin(), m.end(), [&](EntityId id) { return gone.count(id) > 0; })) return;
+      if (std::none_of(m.begin(), m.end(), leaves)) return;
       changed.push_back(e);
-      std::erase_if(std::get<Refs>(changed.back().props.at("members")), [&](EntityId id) { return gone.count(id) > 0; });
+      std::erase_if(std::get<Refs>(changed.back().props.at("members")), leaves);
     } else if (e.type == "dimension" && gone.count(std::get<Ref>(e.props.at("style")).id)) {
       changed.push_back(e);
       changed.back().props["style"] = Ref{};

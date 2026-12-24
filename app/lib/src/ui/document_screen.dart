@@ -33,6 +33,7 @@ import '../services/pictures.dart';
 import '../sheet/sheet_tabs.dart';
 import 'about_screen.dart';
 import 'dialogs.dart';
+import 'dim_style_ui.dart';
 import 'dialogs.dart' as dialogs show askText;
 import 'dxf_ui.dart';
 import 'draft_panels.dart';
@@ -503,6 +504,12 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       key(LogicalKeyboardKey.keyO): _Command(() => unawaited(openDocument(context, ws))),
       key(LogicalKeyboardKey.keyN): _Command(_newDocument),
       key(LogicalKeyboardKey.keyW): _Command(() => unawaited(_close())),
+      if (_drafting) ...{
+        key(LogicalKeyboardKey.keyG): _Command(() => s.canGroup ? s.group(AppLocalizations.of(context).opGroup) : null),
+        key(LogicalKeyboardKey.keyG, shift: true): _Command(
+          () => s.groupsOf(s.selection).isEmpty ? null : s.ungroup(AppLocalizations.of(context).opUngroup),
+        ),
+      },
       const SingleActivator(LogicalKeyboardKey.delete): _Command(_deleteSelected, yieldsToText: true),
       const SingleActivator(LogicalKeyboardKey.backspace): _Command(_deleteSelected, yieldsToText: true),
       if (!_drafting) const SingleActivator(LogicalKeyboardKey.escape): _Command(_escapePart, yieldsToText: true),

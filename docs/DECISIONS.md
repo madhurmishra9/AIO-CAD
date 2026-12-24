@@ -504,6 +504,20 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 
 ---
 
+## ADR-025 — Groups, dimension styles and fonts in a document
+
+**Status:** Accepted (M8, 2026-12-24), under the owner's approval of the work up to the release.
+
+**Decision.**
+- **A `group` lists its objects.** Objects don't know their group, so nothing else in a document changes when they are grouped. An object is in one group: a new group takes it out of the last one. Groups don't nest, and one left with a single object is removed.
+- **A `dim_style` holds the whole look of a dimension:** its sizes, what stands at the ends, rounding, a factor, a suffix and a font. The document keeps its own look, which dimensions without a style have. So old files look as they did.
+- **A `font` is a font file kept in the document** under its checksum, as pictures are (ADR-019), so that a drawing looks the same on every device.
+- **DXF and DWG:** a style becomes a DIMSTYLE and back. A DXF GROUP becomes a `group` when all its members were converted, and is kept as it was otherwise. DWG groups are read but not written, because libdxfrw doesn't write the list that names them; the export says so.
+
+**Alternatives.** A `group` property on every object, as layers are, would have added a property to 25 types and a rule for what an empty group is. Fonts of the system would make one drawing look different on each device.
+
+---
+
 ## Open decisions (recorded, not yet made)
 
 - **ADR-012** is decided, above.
@@ -545,5 +559,9 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
     - Bodies gain `material` and `density`, views the kind `assembly`, leaders `note`, tables the source `assembly`.
     - Imported files are members `media/<checksum>`, compressed.
     - `upgrade(7 → 8)` adds the new properties, empty.
+  - **Schema 9 (M8, 2026-12-24, under the same approval):**
+    - It adds the types `group`, `dim_style` and `font` (ADR-025). Dimensions gain `style`, the document `dim_tip`, `dim_rounding`, `dim_factor`, `dim_suffix` and `dim_font`, and leaders and tables `font`.
+    - Font files are members `media/<checksum>`, as pictures and 3D files are.
+    - `upgrade(8 → 9)` adds the new properties with their defaults.
   - **Saving:** crash-safe. Write `<file>.tmp`, flush it (`F_FULLFSYNC` on Apple), rename it over the file, then flush the directory. On Windows: `FlushFileBuffers` + `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`. Destinations that aren't paths (SAF, iOS document URIs) use `ac_document_serialize` and then confirm with a save token.
   - **Crash recovery:** a 30 s autosave snapshot to app-private storage (M1 step 7). The append-only command journal is deferred to M5 (G17).

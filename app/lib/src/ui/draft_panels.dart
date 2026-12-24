@@ -22,6 +22,7 @@ import '../sheet/sheet_panels.dart';
 import '../sheet/table_editor.dart';
 import '../model/units.dart';
 import 'dialogs.dart';
+import 'dim_style_ui.dart';
 import 'panels.dart';
 
 /// Line types the renderer draws (core/src/draw2d/linetypes.cpp).
@@ -248,9 +249,57 @@ class DraftPropertiesPanel extends StatelessWidget {
     } else {
       children.add(Text(l.objectsSelected(sel.length), style: theme.textTheme.labelMedium));
       children.add(const SizedBox(height: 8));
+      if (sel.every((id) => doc.entityType(id) == 'dimension')) children.add(DimStyleField(session: s, ids: sel));
     }
+    children.addAll(_group(context, l));
     children.addAll(sel.any((id) => doc.entityType(id) == 'view') ? _layerOf(context, l, sel) : _style(context, l, sel));
     return ListView(key: const Key('propertiesPanel'), padding: const EdgeInsets.all(16), children: children);
+  }
+
+  /// What puts the selection in a group or takes it out of one.
+  List<Widget> _group(BuildContext context, AppLocalizations l) {
+    final s = session;
+    final groups = s.groupsOf(s.selection);
+    if (groups.isEmpty && s.selection.length < 2) return const [];
+    final one = groups.length == 1 ? groups.single : null;
+    return [
+      if (one != null)
+        ValueField(
+          key: Key('groupName-$one'),
+          label: l.groupName,
+          value: s.document.entityName(one),
+          onCommit: (t) => s.rename(l.opChange(l.groupName), one, t.trim()),
+        ),
+      Wrap(
+        spacing: 8,
+        children: [
+          if (s.canGroup)
+            OutlinedButton.icon(
+              key: const Key('group'),
+              icon: const Icon(Icons.group_work_outlined),
+              onPressed: () => _guard(context, () => s.group(l.opGroup)),
+              label: Text(l.group),
+            ),
+          if (groups.isNotEmpty)
+            OutlinedButton.icon(
+              key: const Key('ungroup'),
+              icon: const Icon(Icons.workspaces_outlined),
+              onPressed: () => _guard(context, () => s.ungroup(l.opUngroup)),
+              label: Text(l.ungroup),
+            ),
+        ],
+      ),
+      if (groups.isNotEmpty)
+        SwitchListTile(
+          key: const Key('wholeGroups'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l.wholeGroups),
+          subtitle: Text(l.wholeGroupsHint),
+          value: s.wholeGroups,
+          onChanged: (v) => s.wholeGroups = v,
+        ),
+      const SizedBox(height: 8),
+    ];
   }
 
   /// Null on a hidden layer: it isn't worked out then.
@@ -445,6 +494,7 @@ class DraftPropertiesPanel extends StatelessWidget {
               onChanged: (v) =>
                   _guard(context, () => s.edit(l.opDimSize, strict: true, () => setDriving(doc, id, v))),
             ),
+          DimStyleField(session: s, ids: [id]),
           if (driving)
             doc.getString(id, 'kind') == 'angular'
                 ? num('angle', l.propAngle, ExprExpect.angle)
@@ -1350,70 +1400,3 @@ class LayersAndVariables extends StatelessWidget {
     );
   }
 }
-
-/// The document's one dimension style (M2): sizes as expression fields, precision, and a
-/// multiplier for all sizes at once (as AutoCAD's DIMSCALE, but applied to the values).
-Future<void> dimensionStyleDialog(BuildContext context, DocumentSession s) => showDialog<void>(
-  context: context,
-  builder: (context) {
-    final l = AppLocalizations.of(context);
-    const id = AC_ENTITY_DOCUMENT;
-    const sizes = ['dim_text_height', 'dim_arrow_size', 'dim_text_gap', 'dim_ext_offset', 'dim_ext_beyond'];
-    String label(String p) => switch (p) {
-      'dim_text_height' => l.dimTextHeight,
-      'dim_arrow_size' => l.dimArrowSize,
-      'dim_text_gap' => l.dimTextGap,
-      'dim_ext_offset' => l.dimExtOffset,
-      _ => l.dimExtBeyond,
-    };
-    return AlertDialog(
-      title: Text(l.dimStyle),
-      content: SizedBox(
-        width: 360,
-        child: ListenableBuilder(
-          listenable: s,
-          builder: (context, _) => SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final p in sizes) NumberPropField(session: s, id: id, prop: p, label: label(p)),
-                DropdownButtonFormField<int>(
-                  key: const Key('dim_precision'),
-                  initialValue: s.document.getInt(id, 'dim_precision'),
-                  decoration: InputDecoration(labelText: l.dimPrecision, isDense: true),
-                  items: [for (var i = 0; i <= 8; ++i) DropdownMenuItem(value: i, child: Text('$i'))],
-                  onChanged: (v) {
-                    if (v == null) return;
-                    _guard(context, () => s.edit(l.opDimStyle, () => s.document.setInt(id, 'dim_precision', v)));
-                  },
-                ),
-                const SizedBox(height: 8),
-                ValueField(
-                  key: const Key('dimScaleAll'),
-                  label: l.dimScaleAll,
-                  value: '',
-                  helper: l.dimScaleHint,
-                  numeric: true,
-                  clearOnCommit: true,
-                  onCommit: (text) {
-                    if (text.trim().isEmpty) return;
-                    final f = AiocadCore.instance!
-                        .evaluate(text, document: s.document, expect: ExprExpect.number)
-                        .value;
-                    if (!(f > 0)) throw FormatException(l.draftScalePositive);
-                    s.edit(l.opDimStyle, () {
-                      for (final p in sizes) {
-                        s.document.setNumber(id, p, s.document.getNumber(id, p) * f);
-                      }
-                    });
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l.close))],
-    );
-  },
-);

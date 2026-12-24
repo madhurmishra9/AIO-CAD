@@ -187,6 +187,15 @@ int main(int argc, char** argv) {
   part.set(shown, "kind", std::string("assembly")), part.set(shown, "assembly", Ref{all});
   part.set(list, "source", std::string("assembly")), part.set(list, "of", Ref{all});
   part.commit();
+  // Schema 9: a group, a dimension style and a font.
+  rules.begin("schema 9");
+  const EntityId style = rules.create("dim_style", "Architect"), font = rules.create("font", "Mine");
+  rules.set(style, "dim_tip", std::string("tick"));
+  rules.set(style, "dim_font", std::string("Mine"));
+  rules.set(font, "media", rules.addFile(aiocad::media::keepFile(std::string("\0\1\0\0", 4))));
+  rules.set(dia, "style", Ref{style});
+  rules.set(rules.create("group", "Pair"), "members", Refs{line, ring, dia});
+  rules.commit();
   int n = 0;
   for (const Document* d : {&empty, &full, &drawing, &planDoc, &rules, &part}) {
     const auto snap = d->snapshotForSave();

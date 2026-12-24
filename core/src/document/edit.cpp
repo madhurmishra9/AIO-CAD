@@ -374,6 +374,31 @@ bool layerVisible(const Document& d, const Entity& e) {
 void settle(Document& d, const Entity& old, const std::vector<EntityId>& pieces) {
   for (EntityId id : pieces) d.keepExact(id);
   reattach(d, old, pieces);
+  // They stay in its group.
+  if (std::all_of(pieces.begin(), pieces.end(), [&](EntityId id) { return id == old.id; })) return;
+  for (EntityId g : d.list("group")) {
+    const auto e = d.getPending(g);
+    if (!e || e->type != "group") continue;
+    Refs m = std::get<Refs>(e->props.at("members"));
+    if (std::find(m.begin(), m.end(), old.id) == m.end()) continue;
+    for (EntityId id : pieces) {
+      if (id != old.id) m.push_back(id);
+    }
+    d.set(g, "members", std::move(m));
+  }
+}
+
+// A copy of a whole group is a group too.
+void copyGroups(Document& d, const std::map<EntityId, EntityId>& copies) {
+  if (copies.size() < 2) return;
+  for (EntityId g : d.list("group")) {
+    const auto e = d.getPending(g);
+    if (!e || e->type != "group") continue;
+    Refs m = std::get<Refs>(e->props.at("members"));
+    if (!std::all_of(m.begin(), m.end(), [&](EntityId id) { return copies.count(id) > 0; })) continue;
+    for (EntityId& id : m) id = copies.at(id);
+    d.set(d.create("group", e->name), "members", std::move(m));
+  }
 }
 
 // The ends of a and b that are in the same place.
@@ -490,11 +515,15 @@ std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, c
       if (copy) {
         target = copyEntity(d, e);
         d.set(target, "wall", Ref{copies.at(std::get<Ref>(e.props.at("wall")).id)});
+        copies[id] = target;
       }
       transformEntity(d, current(d, target), m);
       if (chosen.count(id) || copy) out.push_back(target);
     }
-    if (copy) copyAttachments(d, copies, m);
+    if (copy) {
+      copyAttachments(d, copies, m);
+      copyGroups(d, copies);
+    }
     return out;
   });
 }

@@ -193,6 +193,7 @@ class ValueField extends StatefulWidget {
     this.multiline = false,
     this.helper,
     this.clearOnCommit = false,
+    this.spaces = false,
   });
 
   final String label;
@@ -206,6 +207,9 @@ class ValueField extends StatefulWidget {
 
   /// An action rather than a value (a multiplier): the text goes back to [value] once applied.
   final bool clearOnCommit;
+
+  /// Spaces around the text count.
+  final bool spaces;
 
   /// Throws to reject the text; the message is shown under the field.
   final void Function(String text) onCommit;
@@ -246,7 +250,7 @@ class ValueFieldState extends State<ValueField> {
 
   void _commit() {
     if (!mounted) return;
-    final text = _text.text.trim();
+    final text = widget.spaces ? _text.text : _text.text.trim();
     if (text == widget.value) {
       if (_error != null) setState(() => _error = null);
       return;

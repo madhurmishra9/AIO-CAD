@@ -470,6 +470,7 @@ abstract class DraftTool {
   int newEntity(String type) {
     final id = doc.createEntity(type);
     if (host.session.space case final space when space != 0) doc.setRef(id, 'owner', EntityRef(space));
+    if (type == 'dimension' && host.session.dimStyle != 0) doc.setRef(id, 'style', EntityRef(host.session.dimStyle));
     return id;
   }
 

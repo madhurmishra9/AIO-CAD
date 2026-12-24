@@ -1167,6 +1167,74 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opDimStyle => 'Change dimension style';
 
   @override
+  String get dimStyleOwn => 'This document\'s';
+
+  @override
+  String get dimStyleShown => 'Style';
+
+  @override
+  String get dimStyleNew => 'New dimensions use this one.';
+
+  @override
+  String get dimStyleAdd => 'Add dimension style';
+
+  @override
+  String get dimStyleDelete => 'Delete dimension style';
+
+  @override
+  String get dimStyleName => 'Style name';
+
+  @override
+  String dimStyleNumbered(int n) {
+    return 'Style $n';
+  }
+
+  @override
+  String get dimTip => 'Ends of the dimension line';
+
+  @override
+  String get dimTipArrow => 'Arrows';
+
+  @override
+  String get dimTipTick => 'Slanted ticks';
+
+  @override
+  String get dimTipDot => 'Dots';
+
+  @override
+  String get dimTipNone => 'Nothing';
+
+  @override
+  String get dimRounding => 'Round lengths to';
+
+  @override
+  String get dimFactor => 'Multiply lengths by';
+
+  @override
+  String get dimSuffix => 'After each length';
+
+  @override
+  String get group => 'Group';
+
+  @override
+  String get ungroup => 'Ungroup';
+
+  @override
+  String get opGroup => 'Group';
+
+  @override
+  String get opUngroup => 'Ungroup';
+
+  @override
+  String get groupName => 'Group name';
+
+  @override
+  String get wholeGroups => 'Select whole groups';
+
+  @override
+  String get wholeGroupsHint => 'Off: a tap selects one object of a group';
+
+  @override
   String get details => 'Details';
 
   @override

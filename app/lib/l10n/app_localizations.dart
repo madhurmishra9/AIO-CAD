@@ -2202,6 +2202,138 @@ abstract class AppLocalizations {
   /// **'Change dimension style'**
   String get opDimStyle;
 
+  /// No description provided for @dimStyleOwn.
+  ///
+  /// In en, this message translates to:
+  /// **'This document\'s'**
+  String get dimStyleOwn;
+
+  /// No description provided for @dimStyleShown.
+  ///
+  /// In en, this message translates to:
+  /// **'Style'**
+  String get dimStyleShown;
+
+  /// No description provided for @dimStyleNew.
+  ///
+  /// In en, this message translates to:
+  /// **'New dimensions use this one.'**
+  String get dimStyleNew;
+
+  /// No description provided for @dimStyleAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add dimension style'**
+  String get dimStyleAdd;
+
+  /// No description provided for @dimStyleDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete dimension style'**
+  String get dimStyleDelete;
+
+  /// No description provided for @dimStyleName.
+  ///
+  /// In en, this message translates to:
+  /// **'Style name'**
+  String get dimStyleName;
+
+  /// No description provided for @dimStyleNumbered.
+  ///
+  /// In en, this message translates to:
+  /// **'Style {n}'**
+  String dimStyleNumbered(int n);
+
+  /// No description provided for @dimTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Ends of the dimension line'**
+  String get dimTip;
+
+  /// No description provided for @dimTipArrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrows'**
+  String get dimTipArrow;
+
+  /// No description provided for @dimTipTick.
+  ///
+  /// In en, this message translates to:
+  /// **'Slanted ticks'**
+  String get dimTipTick;
+
+  /// No description provided for @dimTipDot.
+  ///
+  /// In en, this message translates to:
+  /// **'Dots'**
+  String get dimTipDot;
+
+  /// No description provided for @dimTipNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing'**
+  String get dimTipNone;
+
+  /// No description provided for @dimRounding.
+  ///
+  /// In en, this message translates to:
+  /// **'Round lengths to'**
+  String get dimRounding;
+
+  /// No description provided for @dimFactor.
+  ///
+  /// In en, this message translates to:
+  /// **'Multiply lengths by'**
+  String get dimFactor;
+
+  /// No description provided for @dimSuffix.
+  ///
+  /// In en, this message translates to:
+  /// **'After each length'**
+  String get dimSuffix;
+
+  /// No description provided for @group.
+  ///
+  /// In en, this message translates to:
+  /// **'Group'**
+  String get group;
+
+  /// No description provided for @ungroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Ungroup'**
+  String get ungroup;
+
+  /// No description provided for @opGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Group'**
+  String get opGroup;
+
+  /// No description provided for @opUngroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Ungroup'**
+  String get opUngroup;
+
+  /// No description provided for @groupName.
+  ///
+  /// In en, this message translates to:
+  /// **'Group name'**
+  String get groupName;
+
+  /// No description provided for @wholeGroups.
+  ///
+  /// In en, this message translates to:
+  /// **'Select whole groups'**
+  String get wholeGroups;
+
+  /// No description provided for @wholeGroupsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Off: a tap selects one object of a group'**
+  String get wholeGroupsHint;
+
   /// No description provided for @details.
   ///
   /// In en, this message translates to:

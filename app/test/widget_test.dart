@@ -1496,6 +1496,109 @@ void main() {
     expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height'), 250);
   }, skip: engineSkip);
 
+  testWidgets('Named dimension styles, for new dimensions and for those that are there', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-dimstyle')));
+    await tabs(tester);
+    await tester.tap(find.byKey(const Key('addDimStyle')));
+    await settle(tester);
+    final style = s.dimStyle;
+    expect(s.document.entityName(style), 'Style 1');
+    Future<void> type(Key key, String text) async {
+      final field = find.descendant(of: find.byKey(key), matching: find.byType(EditableText));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+
+    await type(Key('dimStyleName-$style'), 'Architect');
+    await type(Key('prop-dim_text_height-$style'), '5');
+    await type(Key('dim_suffix-$style'), ' ca.');
+    final tip = find.byKey(Key('dim_tip-$style'));
+    await tester.ensureVisible(tip);
+    await tester.tap(tip);
+    await settle(tester);
+    await tester.tap(find.text('Slanted ticks').last);
+    await settle(tester);
+    expect(s.document.getString(style, 'dim_tip'), 'tick');
+    expect(s.document.getNumber(style, 'dim_text_height'), 5);
+    expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height'), 2.5);
+    await tester.tap(find.text('Close'));
+    await settle(tester);
+
+    final dim = s.edit('dim', () {
+      final id = s.document.createEntity('dimension');
+      s.document.setPoints(id, 'points', const [PointW(0, 0), PointW(100, 0), PointW(0, 20)]);
+      return id;
+    });
+    s.selection = [dim];
+    await settle(tester);
+    expect(s.document.dimensionText(dim).text, '100');
+    await tester.tap(find.byKey(Key('prop-style-$dim-0')));
+    await settle(tester);
+    await tester.tap(find.text('Architect').last);
+    await settle(tester);
+    expect(s.document.getRef(dim, 'style').id, style);
+    expect(s.document.dimensionText(dim).text, '100 ca.');
+
+    // Without its style it looks as the document says.
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-dimstyle')));
+    await tabs(tester);
+    await tester.tap(find.byKey(const Key('deleteDimStyle')));
+    await settle(tester);
+    expect(s.dimStyle, 0);
+    expect(s.document.dimensionText(dim).text, '100');
+  }, skip: engineSkip);
+
+  testWidgets('Group and ungroup', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    final ids = s.edit('circles', () => [for (var i = 0; i < 3; ++i) s.document.createEntity('circle')]);
+    s.selection = ids.sublist(0, 2);
+    await settle(tester);
+    expect(find.byKey(const Key('ungroup')), findsNothing);
+    await tester.tap(find.byKey(const Key('group')));
+    await settle(tester);
+    final group = s.document.list('group').single;
+    expect(s.document.getRefs(group, 'members'), ids.sublist(0, 2));
+    expect(find.byKey(const Key('group')), findsNothing); // it is one already
+    expect(s.withGroups([ids[0], ids[2]]), [ids[0], ids[2], ids[1]]);
+    final name = find.descendant(of: find.byKey(Key('groupName-$group')), matching: find.byType(EditableText));
+    await tester.enterText(name, 'Pair');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.entityName(group), 'Pair');
+    await tester.tap(find.byKey(const Key('wholeGroups')));
+    await settle(tester);
+    expect(s.withGroups([ids[0]]), [ids[0]]);
+    await tester.tap(find.byKey(const Key('ungroup')));
+    await settle(tester);
+    expect(s.document.list('group'), isEmpty);
+    expect(s.document.list('circle'), ids);
+    // By keys.
+    s.selection = ids;
+    await settle(tester);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+    expect(s.document.getRefs(s.document.list('group').single, 'members'), ids);
+  }, skip: engineSkip);
+
   testWidgets('Plan mode: Export as drawing opens the plan as lines, hatches and text', (tester) async {
     final app = await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));
