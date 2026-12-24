@@ -496,6 +496,21 @@ AC_API int32_t ac_plan_add_floor(ac_document* doc, const char* name, uint64_t be
 /** A new level right above `floor` with its walls, their openings, columns, beams and slabs, and what
  * `with` (AC_FLOOR_* bits) adds. Constraints go with what they join. */
 AC_API int32_t ac_plan_copy_floor(ac_document* doc, uint64_t floor, const char* name, uint32_t with, uint64_t* out_level);
+/**
+ * A stair on `floor` worked out, as JSON: {"rises", "rise": mm, "height": mm, "warning": why it isn't
+ * comfortable, or "", "steps": [{"ring": [x0, y0, ...], "top": mm, "landing"}], "path": [x0, y0, ...]}.
+ * options: {"id": a stair there} (its committed state), or a stair that isn't there yet by its
+ * properties: {"kind", "position": [x, y], "rotation", "width", "going", "steps", "first", "turn",
+ * "gap", "height"}, of which any can be left out. Per the string-out convention.
+ */
+AC_API int32_t ac_plan_stair(ac_document* doc, uint64_t floor, const char* options, char* buf, size_t capacity, size_t* out_len);
+/**
+ * A roof worked out from the committed state, as JSON: {"problem": why it is shown flat, or "",
+ * "base": mm above its floor, "top": mm, "walls": [ring...], "eaves": [ring...], "folds": [[x0, y0,
+ * x1, y1]...]}. walls: the outlines it stands on, whose edges `gables` counts if it has an outline of
+ * its own. Per the string-out convention.
+ */
+AC_API int32_t ac_plan_roof(ac_document* doc, uint64_t roof, char* buf, size_t capacity, size_t* out_len);
 /** Move a level `steps` up, or down if negative, among the floors. The ground floor can be passed. */
 AC_API int32_t ac_plan_move_floor(ac_document* doc, uint64_t level, int32_t steps);
 

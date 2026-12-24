@@ -3089,6 +3089,199 @@ class AppLocalizationsEn extends AppLocalizations {
   String get viewLayers => 'Layers it shows';
 
   @override
+  String get toolStair => 'Stairs';
+
+  @override
+  String get toolStairTip =>
+      'Stairs (ST): click where they start, then the way up. The steps come from the floor\'s height, and the floor above opens over them';
+
+  @override
+  String get toolBeam => 'Beam';
+
+  @override
+  String get toolBeamTip => 'Beam (BEAM): from end to end, under the slab above';
+
+  @override
+  String get toolSlab => 'Slab';
+
+  @override
+  String get toolSlabTip => 'Slab (SLAB): a balcony or terrace, or with [Opening] a hole in the floor';
+
+  @override
+  String get toolRoof => 'Roof';
+
+  @override
+  String get toolRoofTip => 'Roof (ROOF): Enter covers all the walls; or draw an outline';
+
+  @override
+  String get toolGable => 'Gables';
+
+  @override
+  String get promptStair => 'Click the middle of the first step’s edge, or type the width:';
+
+  @override
+  String get promptStairWay => 'Click the way up, or type its angle:';
+
+  @override
+  String stairInfo(int n, String rise, String going) {
+    return '$n steps, $rise high and $going deep';
+  }
+
+  @override
+  String get stairStraight => 'Straight';
+
+  @override
+  String get stairL => 'L, with a corner landing';
+
+  @override
+  String get stairU => 'U, there and back';
+
+  @override
+  String get stairLeft => 'turning left';
+
+  @override
+  String get stairRight => 'turning right';
+
+  @override
+  String get optionTurn => 'Turn';
+
+  @override
+  String get optionWalls => 'Cover all walls';
+
+  @override
+  String get promptBeam => 'Click where the beam starts:';
+
+  @override
+  String get promptBeamEnd => 'Click where the beam ends:';
+
+  @override
+  String get promptBeamWidth => 'Type the beam’s width:';
+
+  @override
+  String get promptBeamDepth => 'Type the beam’s depth:';
+
+  @override
+  String beamInfo(String width, String depth) {
+    return 'Beam, $width wide and $depth deep';
+  }
+
+  @override
+  String get promptSlab => 'Click a corner of the slab:';
+
+  @override
+  String get promptSlabOpening => 'Click a corner of the opening:';
+
+  @override
+  String get slabOpening => 'Opening in the floor';
+
+  @override
+  String get promptRoof =>
+      'Enter covers all the walls. Or click a corner of the roof’s outline, or type its pitch in degrees:';
+
+  @override
+  String roofInfo(String kind, String pitch) {
+    return '$kind, $pitch°';
+  }
+
+  @override
+  String get roofFlat => 'Flat roof';
+
+  @override
+  String get roofShed => 'Shed roof, one slope';
+
+  @override
+  String get roofGable => 'Gable roof';
+
+  @override
+  String get roofHip => 'Hip roof';
+
+  @override
+  String get roofNeedsWalls => 'There are no walls on this floor: draw the roof’s outline';
+
+  @override
+  String get roofPitchRange => 'The pitch must be more than 0° and at most 80°';
+
+  @override
+  String get roofOutlineOwn => 'It keeps its own outline';
+
+  @override
+  String get roofOutlineWalls => 'It follows the walls below it';
+
+  @override
+  String get roofFollowWalls => 'Follow the walls again';
+
+  @override
+  String roofTop(String height) {
+    return 'Highest point: $height above this floor';
+  }
+
+  @override
+  String get gableChoose => 'Choose the gables…';
+
+  @override
+  String get gableNeedsRoof => 'Select a roof first';
+
+  @override
+  String get gableNeedsOutline => 'This roof covers several buildings: draw an outline for each first';
+
+  @override
+  String get promptGable => 'Click an edge to make it a gable, or a slope again. Enter ends:';
+
+  @override
+  String get typeStair => 'Stairs';
+
+  @override
+  String get typeBeam => 'Beam';
+
+  @override
+  String get typeSlab => 'Slab';
+
+  @override
+  String get typeRoof => 'Roof';
+
+  @override
+  String get typeImage => 'Picture';
+
+  @override
+  String get notWhole => 'Type a whole number';
+
+  @override
+  String get propGoing => 'Step depth';
+
+  @override
+  String get propSteps => 'Steps (0: from the height)';
+
+  @override
+  String get propFirst => 'Steps before the turn (0: half)';
+
+  @override
+  String get propTurn => 'Turns';
+
+  @override
+  String get propGap => 'Gap between the flights';
+
+  @override
+  String get propStairHeight => 'Height (0: to the floor above)';
+
+  @override
+  String get propDrop => 'Below the slab';
+
+  @override
+  String get propSlabTop => 'Top above the floor';
+
+  @override
+  String get propPitch => 'Pitch';
+
+  @override
+  String get propFall => 'Water runs towards';
+
+  @override
+  String get propOverhang => 'Overhang';
+
+  @override
+  String get propRoofBase => 'Height it stands at (0: on the walls)';
+
+  @override
   String get floors => 'Floors';
 
   @override

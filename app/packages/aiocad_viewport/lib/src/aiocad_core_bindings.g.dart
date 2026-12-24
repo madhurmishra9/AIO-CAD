@@ -4482,6 +4482,84 @@ class AiocadCoreBindings {
   late final _ac_plan_move_floor = _ac_plan_move_floorPtr
       .asFunction<int Function(ffi.Pointer<ac_document>, int, int)>();
 
+  /// A roof worked out from the committed state, as JSON: {"problem": why it is shown flat, or "",
+  /// "base": mm above its floor, "top": mm, "walls": [ring...], "eaves": [ring...], "folds": [[x0, y0,
+  /// x1, y1]...]}. walls: the outlines it stands on, whose edges `gables` counts if it has an outline of
+  /// its own. Per the string-out convention.
+  int ac_plan_roof(
+    ffi.Pointer<ac_document> doc,
+    int roof,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_plan_roof(doc, roof, buf, capacity, out_len);
+  }
+
+  late final _ac_plan_roofPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_plan_roof');
+  late final _ac_plan_roof = _ac_plan_roofPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// A stair on `floor` worked out, as JSON: {"rises", "rise": mm, "height": mm, "warning": why it isn't
+  /// comfortable, or "", "steps": [{"ring": [x0, y0, ...], "top": mm, "landing"}], "path": [x0, y0, ...]}.
+  /// options: {"id": a stair there} (its committed state), or a stair that isn't there yet by its
+  /// properties: {"kind", "position": [x, y], "rotation", "width", "going", "steps", "first", "turn",
+  /// "gap", "height"}, of which any can be left out. Per the string-out convention.
+  int ac_plan_stair(
+    ffi.Pointer<ac_document> doc,
+    int floor,
+    ffi.Pointer<ffi.Char> options,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_plan_stair(doc, floor, options, buf, capacity, out_len);
+  }
+
+  late final _ac_plan_stairPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_plan_stair');
+  late final _ac_plan_stair = _ac_plan_stairPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// Filament version string, e.g. "1.82.0" (or "none" if built without rendering). [any thread]
   ffi.Pointer<ffi.Char> ac_renderer_version() {
     return _ac_renderer_version();

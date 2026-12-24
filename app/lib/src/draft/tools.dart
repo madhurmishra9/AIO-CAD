@@ -9,6 +9,7 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
 import '../part/project_tool.dart';
+import '../plan/building_tools.dart';
 import '../plan/furnish_tools.dart';
 import '../plan/plan_tools.dart';
 import '../plan/site.dart';
@@ -27,8 +28,10 @@ export 'hatch_tool.dart';
 export 'modify_tools.dart';
 export 'rule_tools.dart';
 export '../part/project_tool.dart';
+export '../plan/building_tools.dart';
 export '../plan/furnish_tools.dart';
 export '../plan/library.dart';
+export '../plan/outline_tool.dart';
 export '../plan/plan_tools.dart';
 export '../plan/site.dart';
 export '../sheet/sheet_tools.dart';
@@ -185,6 +188,11 @@ enum DraftToolKind {
   opening,
   column,
   room,
+  stair,
+  beam,
+  slab,
+  roof,
+  gable,
   library,
   symbols,
   place,
@@ -219,6 +227,11 @@ const _notInSketches = {
   DraftToolKind.window,
   DraftToolKind.opening,
   DraftToolKind.column,
+  DraftToolKind.stair,
+  DraftToolKind.beam,
+  DraftToolKind.slab,
+  DraftToolKind.roof,
+  DraftToolKind.gable,
   DraftToolKind.room,
   DraftToolKind.library,
   DraftToolKind.symbols,
@@ -262,6 +275,11 @@ bool _notOnSheets(DraftToolKind kind) =>
       DraftToolKind.window,
       DraftToolKind.opening,
       DraftToolKind.column,
+  DraftToolKind.stair,
+  DraftToolKind.beam,
+  DraftToolKind.slab,
+  DraftToolKind.roof,
+  DraftToolKind.gable,
       DraftToolKind.room,
       DraftToolKind.library,
       DraftToolKind.symbols,
@@ -498,6 +516,11 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.wall => WallTool(host),
   DraftToolKind.door || DraftToolKind.window || DraftToolKind.opening => OpeningTool(host, kind),
   DraftToolKind.column => ColumnTool(host),
+  DraftToolKind.stair => StairTool(host),
+  DraftToolKind.beam => BeamTool(host),
+  DraftToolKind.slab => SlabTool(host),
+  DraftToolKind.roof => RoofTool(host),
+  DraftToolKind.gable => GableTool(host),
   DraftToolKind.room => RoomTool(host),
   DraftToolKind.library => PickItemTool(host, symbols: false),
   DraftToolKind.symbols => PickItemTool(host, symbols: true),

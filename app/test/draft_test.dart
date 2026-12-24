@@ -1402,6 +1402,120 @@ void main() {
       expect(() => SetbacksTool(host), throwsA(isA<StateError>()));
     });
 
+    test('stairs: shape, turn, width, place and way; grips move and turn them', () {
+      final doc = s.document;
+      d.submit('st');
+      d.submit('s'); // L
+      d.submit('t'); // turning right
+      d.submit('1100');
+      d.submit('1000,2000');
+      d.submit('90');
+      final stair = all('stair').single;
+      expect(doc.getString(stair, 'kind'), 'l');
+      expect(doc.getString(stair, 'turn'), 'right');
+      expect(doc.getNumber(stair, 'width'), 1100);
+      expect(pt(stair, 'position'), const Point2(1000, 2000));
+      expect(doc.getNumber(stair, 'rotation'), 90);
+      final info = doc.stairInfo(id: stair);
+      expect(info.rises * info.rise, closeTo(info.height, 1e-6));
+      // The next one keeps the shape; back to straight, with two clicks.
+      d.submit('s');
+      d.submit('s');
+      expect(d.tool!.options.map((o) => o.keyword), ['Shape']);
+      d.submit('5000,0');
+      d.submit('5000,-10');
+      final second = all('stair').last;
+      expect(doc.getString(second, 'kind'), 'straight');
+      expect(doc.getNumber(second, 'rotation'), 270);
+      d.escape();
+      final grips = gripsOf(doc, second);
+      s.edit('grip', () => grips[0].apply(doc, const Point2(6000, 0)));
+      expect(pt(second, 'position'), const Point2(6000, 0));
+      s.edit('grip', () => gripsOf(doc, second)[1].apply(doc, const Point2(9000, 0)));
+      expect(doc.getNumber(second, 'rotation'), 0);
+    });
+
+    test('beams and slabs, an opening, a roof over the walls', () {
+      final doc = s.document;
+      d.submit('beam');
+      d.submit('d');
+      d.submit('600');
+      d.submit('0,0');
+      d.submit('4000,0');
+      d.escape();
+      final beam = all('beam').single;
+      expect(doc.getNumber(beam, 'depth'), 600);
+      expect(doc.getNumber(beam, 'width'), 230);
+
+      d.submit('slab');
+      d.submit('0,0');
+      d.submit('2000,-1000');
+      d.submit('o');
+      d.submit('500,500');
+      d.submit('900,900');
+      d.escape();
+      expect([for (final id in all('slab')) doc.getBool(id, 'opening')], [false, true]);
+
+      // No walls yet: Enter has nothing to cover.
+      d.submit('roof');
+      d.submit('');
+      expect(d.message, contains('no walls'));
+      d.submit('100'); // no such pitch
+      expect(all('roof'), isEmpty);
+      d.escape();
+      s.edit('walls', () {
+        const v = [Point2(0, 0), Point2(8000, 0), Point2(8000, 6000), Point2(0, 6000)];
+        for (var i = 0; i < 4; i++) {
+          final w = doc.createEntity('wall');
+          doc.setPoint(w, 'start', v[i]);
+          doc.setPoint(w, 'end', v[(i + 1) % 4]);
+        }
+      });
+      d.submit('roof');
+      d.submit('35');
+      d.submit('');
+      final roof = all('roof').single;
+      expect(doc.getNumber(roof, 'pitch'), 35);
+      expect(doc.getPoints(roof, 'vertices'), isEmpty);
+      expect(s.selected, roof);
+      final hip = doc.roofInfo(roof);
+      expect(hip.problem, isEmpty);
+      expect(hip.walls, hasLength(1));
+      expect(hip.top, greaterThan(hip.base + 1500));
+    });
+
+    test('gables are chosen by their edges', () {
+      final doc = s.document;
+      expect(() => GableTool(host), throwsA(isA<StateError>()));
+      d.submit('roof');
+      d.submit('0,0');
+      d.submit('8000,6000');
+      final roof = all('roof').single;
+      d.submit('gable');
+      d.submit('8100,3000');
+      d.submit('-100,3000');
+      expect(doc.getString(roof, 'kind'), 'gable');
+      expect(doc.getNumbers(roof, 'gables'), [1, 3]);
+      expect(doc.roofInfo(roof).problem, isEmpty);
+      d.submit('8100,3000');
+      d.submit('-100,3000');
+      expect(doc.getString(roof, 'kind'), 'hip');
+      expect(doc.getNumbers(roof, 'gables'), isEmpty);
+    });
+
+    test('building tools draw on the floor that shows', () {
+      final doc = s.document;
+      late int first;
+      s.edit('floor', () => first = doc.addFloor('First floor'));
+      s.floor = first;
+      d.submit('beam');
+      d.submit('0,0');
+      d.submit('3000,0');
+      d.escape();
+      expect(doc.listIn('beam', first), hasLength(1));
+      expect(doc.listIn('beam', 0), isEmpty);
+    });
+
     test('auto dimensions switch on and off, one undo step', () {
       final doc = s.document;
       expect(doc.getBool(AC_ENTITY_DOCUMENT, 'auto_dimensions'), isTrue);

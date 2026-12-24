@@ -695,6 +695,132 @@ void main() {
     expect(doc.getNumber(bottom, 'thickness'), 300);
   }, skip: engineSkip);
 
+  testWidgets('Plan mode: floors are added, copied, named, moved and deleted', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    Future<void> tap(String key) async {
+      await tester.ensureVisible(find.byKey(Key(key)));
+      await tester.tap(find.byKey(Key(key)));
+      await settle(tester);
+    }
+
+    s.edit('house', () {
+      const v = [Point2(0, 0), Point2(8000, 0), Point2(8000, 6000), Point2(0, 6000)];
+      for (var i = 0; i < 4; i++) {
+        final w = doc.createEntity('wall');
+        doc.setPoint(w, 'start', v[i]);
+        doc.setPoint(w, 'end', v[(i + 1) % 4]);
+      }
+      doc.createEntity('stair');
+      doc.createEntity('roof');
+    });
+    await settle(tester);
+    expect(find.text('Ground floor'), findsOneWidget);
+    expect(find.byKey(const Key('floorUp')), findsNothing, reason: 'there is only one');
+
+    await tap('floorSwitcher');
+    await tap('floorCopy');
+    await tester.enterText(find.byKey(const Key('floorCopyName')), 'Upstairs');
+    await tap('floorCopyOk');
+    expect([for (final f in doc.floors) f.name], ['Ground floor', 'Upstairs']);
+    final up = doc.floors.last.id;
+    expect(s.floor, up);
+    expect(doc.listIn('wall', up), hasLength(4));
+    expect(doc.listIn('roof', up), hasLength(1), reason: 'the roof moves up');
+    expect(doc.listIn('roof', 0), isEmpty);
+
+    await tap('floorAddAbove');
+    await tap('askTextOk');
+    expect(doc.floors, hasLength(3));
+    final top = s.floor;
+    expect(top, doc.floors.last.id);
+    await tap('floorMoveDown');
+    expect([for (final f in doc.floors) f.id], [0, top, up]);
+    await tap('floorDelete');
+    expect([for (final f in doc.floors) f.id], [0, up]);
+    await tap('floorsClose');
+    expect(find.byKey(const Key('floorsPanel')), findsNothing);
+    s.undo();
+    await settle(tester);
+    expect(doc.floors, hasLength(3));
+    s.redo();
+    await settle(tester);
+
+    s.floor = up;
+    await settle(tester);
+    expect(find.text('Upstairs'), findsOneWidget);
+    await tap('floorDown');
+    expect(s.floor, 0);
+    expect(find.text('Ground floor'), findsOneWidget);
+  });
+
+  testWidgets('Plan mode: properties of stairs, beams, slabs and roofs', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    late int stair, beam, slab, roof;
+    s.edit('building', () {
+      stair = doc.createEntity('stair');
+      beam = doc.createEntity('beam');
+      doc.setPoint(beam, 'end', const Point2(4000, 0));
+      const v = [PointW(0, 0, 0), PointW(8000, 0, 0), PointW(8000, 6000, 0), PointW(0, 6000, 0)];
+      slab = doc.createEntity('slab');
+      doc.setPoints(slab, 'vertices', v);
+      roof = doc.createEntity('roof');
+      doc.setPoints(roof, 'vertices', v);
+    });
+    Future<void> commit(String key, String text) async {
+      final field = find.descendant(of: find.byKey(Key(key)), matching: find.byType(EditableText));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+
+    s.selection = [stair];
+    await settle(tester);
+    expect(find.textContaining('18 steps'), findsOneWidget);
+    expect(find.textContaining('steep'), findsNothing);
+    await commit('prop-steps-$stair', '10');
+    expect(doc.getInt(stair, 'steps'), 10);
+    expect(find.textContaining('steep'), findsOneWidget);
+    await commit('prop-steps-$stair', '3.5');
+    expect(doc.getInt(stair, 'steps'), 10, reason: 'only whole numbers');
+
+    s.selection = [beam];
+    await settle(tester);
+    await commit('prop-depth-$beam', '500');
+    expect(doc.getNumber(beam, 'depth'), 500);
+
+    s.selection = [slab];
+    await settle(tester);
+    expect(find.byKey(Key('prop-thickness-$slab')), findsOneWidget);
+    await tester.tap(find.byKey(Key('prop-opening-$slab')));
+    await settle(tester);
+    expect(doc.getBool(slab, 'opening'), isTrue);
+    expect(find.byKey(Key('prop-thickness-$slab')), findsNothing);
+
+    s.selection = [roof];
+    await settle(tester);
+    expect(find.textContaining('Highest point'), findsOneWidget);
+    await commit('prop-pitch-$roof', '20');
+    expect(doc.getNumber(roof, 'pitch'), 20);
+    await tester.ensureVisible(find.byKey(Key('roofWalls-$roof')));
+    await tester.tap(find.byKey(Key('roofWalls-$roof')));
+    await settle(tester);
+    expect(doc.getPoints(roof, 'vertices'), isEmpty);
+    expect(find.byKey(Key('roofProblem-$roof')), findsOneWidget, reason: 'there are no walls');
+  });
+
   testWidgets('Draft mode: tools from the rail and the command line, keys, mode memory', (tester) async {
     final app = await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));

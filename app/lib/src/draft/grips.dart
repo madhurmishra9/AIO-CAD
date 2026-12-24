@@ -212,7 +212,33 @@ List<Grip> gripsOf(AiocadDocument doc, int id, {List<Point2> Function(int id)? d
       return [_mover(id, doc.getPoint(id, 'label'), (_) => const [])];
     case 'north_arrow':
       return [_mover(id, doc.getPoint(id, 'position'), (_) => const [])];
-    case 'plot':
+    case 'stair':
+      final at = doc.getPoint(id, 'position');
+      final info = doc.stairInfo(floor: doc.getRef(id, 'owner').id, id: id);
+      final turn = _rad(doc.getNumber(id, 'rotation'));
+      double way(Point2 to) => (_deg(math.atan2(to.y - at.y, to.x - at.x)) + 360) % 360;
+      // Its start moves it, and a handle beyond its first step turns it.
+      final far = _polar(at, math.max(doc.getNumber(id, 'going') * 2, doc.getNumber(id, 'width')), turn);
+      List<Point2> moved(List<Point2> ring, Point2 Function(Point2) f) => [for (final p in ring) f(p)];
+      return [
+        _mover(id, at, (v) => [for (final r in info.steps) PreviewPolyline(moved(r, (p) => p + v), closed: true)]),
+        Grip(id, far, (to) {
+          final by = _rad(way(to)) - turn, c = math.cos(by), s = math.sin(by);
+          Point2 spun(Point2 p) {
+            final d = p - at;
+            return Point2(at.x + d.x * c - d.y * s, at.y + d.x * s + d.y * c);
+          }
+          return [for (final r in info.steps) PreviewPolyline(moved(r, spun), closed: true)];
+        }, (d, to) => d.setNumber(id, 'rotation', way(to))),
+      ];
+    case 'beam':
+      final a = doc.getPoint(id, 'start'), b = doc.getPoint(id, 'end');
+      return [
+        Grip(id, a, (to) => [PreviewLine(to, b)], (d, to) => d.setPoint(id, 'start', to)),
+        Grip(id, b, (to) => [PreviewLine(a, to)], (d, to) => d.setPoint(id, 'end', to)),
+        _mover(id, (a + b) * 0.5, (v) => [PreviewLine(a + v, b + v)]),
+      ];
+    case 'plot' || 'slab' || 'roof':
       final v = doc.getPoints(id, 'vertices');
       return [
         for (var i = 0; i < v.length; ++i)

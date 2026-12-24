@@ -15,6 +15,7 @@ import '../part/part_controller.dart';
 import '../part/step_fields.dart';
 import '../plan/plan_panels.dart';
 import '../plan/site.dart';
+import '../plan/building_tools.dart';
 import '../plan/plan_tools.dart' show openingKindLabel;
 import '../sheet/sheet_dims.dart' show measuresPart;
 import '../sheet/sheet_panels.dart';
@@ -70,6 +71,11 @@ String typeLabel(AppLocalizations l, String type) => switch (type) {
   'wall' => l.typeWall,
   'opening' => l.typeOpening,
   'column' => l.typeColumn,
+  'stair' => l.typeStair,
+  'beam' => l.typeBeam,
+  'slab' => l.typeSlab,
+  'roof' => l.typeRoof,
+  'image' => l.typeImage,
   'room' => l.typeRoom,
   'plot' => l.typePlot,
   'north_arrow' => l.typeNorthArrow,
@@ -247,12 +253,32 @@ class DraftPropertiesPanel extends StatelessWidget {
     return ListView(key: const Key('propertiesPanel'), padding: const EdgeInsets.all(16), children: children);
   }
 
+  /// Null on a hidden layer: it isn't worked out then.
+  static RoofInfo? _roof(AiocadDocument doc, int id) {
+    try {
+      return doc.roofInfo(id);
+    } on AiocadCoreException {
+      return null;
+    }
+  }
+
   List<Widget> _geometry(BuildContext context, AppLocalizations l, int id, String type) {
     final s = session;
     final doc = s.document;
     NumberPropField num(String prop, String label, [ExprExpect e = ExprExpect.length]) =>
         NumberPropField(session: s, id: id, prop: prop, label: label, expect: e);
     PointPropField pt(String prop, String label) => PointPropField(session: s, id: id, prop: prop, label: label);
+    // A whole number, such as how many steps.
+    Widget whole(String prop, String label) => ValueField(
+      key: Key('prop-$prop-$id'),
+      label: label,
+      value: '${doc.getInt(id, prop)}',
+      numeric: true,
+      onCommit: (t) => s.edit(
+        l.opChange(label),
+        () => doc.setInt(id, prop, int.tryParse(t) ?? (throw FormatException(l.notWhole))),
+      ),
+    );
     Widget info(String text) => Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(text, style: Theme.of(context).textTheme.bodySmall),
@@ -513,6 +539,92 @@ class DraftPropertiesPanel extends StatelessWidget {
           num('depth', l.propDepth),
           num('rotation', l.propRotation, ExprExpect.angle),
           num('height', l.propHeightToSlab),
+        ];
+      case 'stair':
+        final kind = doc.getString(id, 'kind');
+        final worked = doc.stairInfo(floor: doc.getRef(id, 'owner').id, id: id);
+        return [
+          Text(
+            stairText(l, worked, doc.getNumber(id, 'going'), s.units),
+            key: Key('stairInfo-$id'),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: worked.warning.isEmpty ? null : Theme.of(context).colorScheme.error,
+            ),
+          ),
+          const SizedBox(height: 8),
+          choice('kind', l.propKind, stairKinds, {for (final k in stairKinds) k: stairKindLabel(l, k)}),
+          if (kind != 'straight')
+            choice('turn', l.propTurn, const ['left', 'right'], {'left': l.stairLeft, 'right': l.stairRight}),
+          pt('position', l.propPosition),
+          num('rotation', l.propRotation, ExprExpect.angle),
+          num('width', l.propWidth),
+          num('going', l.propGoing),
+          whole('steps', l.propSteps),
+          if (kind != 'straight') whole('first', l.propFirst),
+          if (kind == 'u') num('gap', l.propGap),
+          num('height', l.propStairHeight),
+        ];
+      case 'beam':
+        return [
+          pt('start', l.propStart),
+          pt('end', l.propEnd),
+          num('width', l.propWidth),
+          num('depth', l.propDepth),
+          num('drop', l.propDrop),
+        ];
+      case 'slab':
+        return [
+          info(l.propVertices(doc.getPoints(id, 'vertices').length)),
+          toggle('opening', l.slabOpening),
+          if (!doc.getBool(id, 'opening')) ...[num('thickness', l.propThickness), num('top', l.propSlabTop)],
+        ];
+      case 'roof':
+        final kind = doc.getString(id, 'kind');
+        final own = doc.getPoints(id, 'vertices').isNotEmpty;
+        final RoofInfo? worked = _roof(doc, id);
+        return [
+          if (worked != null && worked.problem.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                worked.problem,
+                key: Key('roofProblem-$id'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            )
+          else if (worked != null)
+            info(l.roofTop('${formatLength(worked.top, s.units)} ${unitSuffix(s.units)}'.trim())),
+          choice('kind', l.propKind, roofKinds, {for (final k in roofKinds) k: roofKindLabel(l, k)}),
+          if (kind != 'flat') num('pitch', l.propPitch, ExprExpect.angle),
+          if (kind == 'shed') num('fall', l.propFall, ExprExpect.angle),
+          if (onTool case final start? when kind == 'gable' || kind == 'hip')
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                key: Key('gables-$id'),
+                onPressed: () => start(DraftToolKind.gable),
+                child: Text(l.gableChoose),
+              ),
+            ),
+          num('overhang', l.propOverhang),
+          num('thickness', l.propThickness),
+          num('base', l.propRoofBase),
+          info(own ? l.roofOutlineOwn : l.roofOutlineWalls),
+          if (own)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                key: Key('roofWalls-$id'),
+                onPressed: () => _guard(
+                  context,
+                  () => s.edit(l.roofFollowWalls, () {
+                    doc.setPoints(id, 'vertices', const []);
+                    doc.setNumbers(id, 'gables', const []);
+                  }),
+                ),
+                child: Text(l.roofFollowWalls),
+              ),
+            ),
         ];
       case 'room':
         return [

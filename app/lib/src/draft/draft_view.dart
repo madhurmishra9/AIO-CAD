@@ -730,6 +730,10 @@ List<ToolEntry> buildTools(AppLocalizations l) => [
   (kind: DraftToolKind.opening, icon: Icons.crop_portrait, label: l.toolOpening, tip: l.toolOpeningTip),
   (kind: DraftToolKind.column, icon: Icons.crop_square, label: l.toolColumn, tip: l.toolColumnTip),
   (kind: DraftToolKind.room, icon: Icons.meeting_room_outlined, label: l.toolRoom, tip: l.toolRoomTip),
+  (kind: DraftToolKind.stair, icon: Icons.stairs_outlined, label: l.toolStair, tip: l.toolStairTip),
+  (kind: DraftToolKind.slab, icon: Icons.rectangle_outlined, label: l.toolSlab, tip: l.toolSlabTip),
+  (kind: DraftToolKind.beam, icon: Icons.horizontal_rule, label: l.toolBeam, tip: l.toolBeamTip),
+  (kind: DraftToolKind.roof, icon: Icons.roofing, label: l.toolRoof, tip: l.toolRoofTip),
 ];
 
 /// Plan mode's groups: Build, then Draft's Modify, Annotate (dimensions and text) and Measure.

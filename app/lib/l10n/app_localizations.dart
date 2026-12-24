@@ -5610,6 +5610,372 @@ abstract class AppLocalizations {
   /// **'Layers it shows'**
   String get viewLayers;
 
+  /// No description provided for @toolStair.
+  ///
+  /// In en, this message translates to:
+  /// **'Stairs'**
+  String get toolStair;
+
+  /// No description provided for @toolStairTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Stairs (ST): click where they start, then the way up. The steps come from the floor\'s height, and the floor above opens over them'**
+  String get toolStairTip;
+
+  /// No description provided for @toolBeam.
+  ///
+  /// In en, this message translates to:
+  /// **'Beam'**
+  String get toolBeam;
+
+  /// No description provided for @toolBeamTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Beam (BEAM): from end to end, under the slab above'**
+  String get toolBeamTip;
+
+  /// No description provided for @toolSlab.
+  ///
+  /// In en, this message translates to:
+  /// **'Slab'**
+  String get toolSlab;
+
+  /// No description provided for @toolSlabTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Slab (SLAB): a balcony or terrace, or with [Opening] a hole in the floor'**
+  String get toolSlabTip;
+
+  /// No description provided for @toolRoof.
+  ///
+  /// In en, this message translates to:
+  /// **'Roof'**
+  String get toolRoof;
+
+  /// No description provided for @toolRoofTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Roof (ROOF): Enter covers all the walls; or draw an outline'**
+  String get toolRoofTip;
+
+  /// No description provided for @toolGable.
+  ///
+  /// In en, this message translates to:
+  /// **'Gables'**
+  String get toolGable;
+
+  /// No description provided for @promptStair.
+  ///
+  /// In en, this message translates to:
+  /// **'Click the middle of the first step’s edge, or type the width:'**
+  String get promptStair;
+
+  /// No description provided for @promptStairWay.
+  ///
+  /// In en, this message translates to:
+  /// **'Click the way up, or type its angle:'**
+  String get promptStairWay;
+
+  /// No description provided for @stairInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} steps, {rise} high and {going} deep'**
+  String stairInfo(int n, String rise, String going);
+
+  /// No description provided for @stairStraight.
+  ///
+  /// In en, this message translates to:
+  /// **'Straight'**
+  String get stairStraight;
+
+  /// No description provided for @stairL.
+  ///
+  /// In en, this message translates to:
+  /// **'L, with a corner landing'**
+  String get stairL;
+
+  /// No description provided for @stairU.
+  ///
+  /// In en, this message translates to:
+  /// **'U, there and back'**
+  String get stairU;
+
+  /// No description provided for @stairLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'turning left'**
+  String get stairLeft;
+
+  /// No description provided for @stairRight.
+  ///
+  /// In en, this message translates to:
+  /// **'turning right'**
+  String get stairRight;
+
+  /// No description provided for @optionTurn.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn'**
+  String get optionTurn;
+
+  /// No description provided for @optionWalls.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover all walls'**
+  String get optionWalls;
+
+  /// No description provided for @promptBeam.
+  ///
+  /// In en, this message translates to:
+  /// **'Click where the beam starts:'**
+  String get promptBeam;
+
+  /// No description provided for @promptBeamEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Click where the beam ends:'**
+  String get promptBeamEnd;
+
+  /// No description provided for @promptBeamWidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Type the beam’s width:'**
+  String get promptBeamWidth;
+
+  /// No description provided for @promptBeamDepth.
+  ///
+  /// In en, this message translates to:
+  /// **'Type the beam’s depth:'**
+  String get promptBeamDepth;
+
+  /// No description provided for @beamInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'Beam, {width} wide and {depth} deep'**
+  String beamInfo(String width, String depth);
+
+  /// No description provided for @promptSlab.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a corner of the slab:'**
+  String get promptSlab;
+
+  /// No description provided for @promptSlabOpening.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a corner of the opening:'**
+  String get promptSlabOpening;
+
+  /// No description provided for @slabOpening.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening in the floor'**
+  String get slabOpening;
+
+  /// No description provided for @promptRoof.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter covers all the walls. Or click a corner of the roof’s outline, or type its pitch in degrees:'**
+  String get promptRoof;
+
+  /// No description provided for @roofInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind}, {pitch}°'**
+  String roofInfo(String kind, String pitch);
+
+  /// No description provided for @roofFlat.
+  ///
+  /// In en, this message translates to:
+  /// **'Flat roof'**
+  String get roofFlat;
+
+  /// No description provided for @roofShed.
+  ///
+  /// In en, this message translates to:
+  /// **'Shed roof, one slope'**
+  String get roofShed;
+
+  /// No description provided for @roofGable.
+  ///
+  /// In en, this message translates to:
+  /// **'Gable roof'**
+  String get roofGable;
+
+  /// No description provided for @roofHip.
+  ///
+  /// In en, this message translates to:
+  /// **'Hip roof'**
+  String get roofHip;
+
+  /// No description provided for @roofNeedsWalls.
+  ///
+  /// In en, this message translates to:
+  /// **'There are no walls on this floor: draw the roof’s outline'**
+  String get roofNeedsWalls;
+
+  /// No description provided for @roofPitchRange.
+  ///
+  /// In en, this message translates to:
+  /// **'The pitch must be more than 0° and at most 80°'**
+  String get roofPitchRange;
+
+  /// No description provided for @roofOutlineOwn.
+  ///
+  /// In en, this message translates to:
+  /// **'It keeps its own outline'**
+  String get roofOutlineOwn;
+
+  /// No description provided for @roofOutlineWalls.
+  ///
+  /// In en, this message translates to:
+  /// **'It follows the walls below it'**
+  String get roofOutlineWalls;
+
+  /// No description provided for @roofFollowWalls.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow the walls again'**
+  String get roofFollowWalls;
+
+  /// No description provided for @roofTop.
+  ///
+  /// In en, this message translates to:
+  /// **'Highest point: {height} above this floor'**
+  String roofTop(String height);
+
+  /// No description provided for @gableChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the gables…'**
+  String get gableChoose;
+
+  /// No description provided for @gableNeedsRoof.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a roof first'**
+  String get gableNeedsRoof;
+
+  /// No description provided for @gableNeedsOutline.
+  ///
+  /// In en, this message translates to:
+  /// **'This roof covers several buildings: draw an outline for each first'**
+  String get gableNeedsOutline;
+
+  /// No description provided for @promptGable.
+  ///
+  /// In en, this message translates to:
+  /// **'Click an edge to make it a gable, or a slope again. Enter ends:'**
+  String get promptGable;
+
+  /// No description provided for @typeStair.
+  ///
+  /// In en, this message translates to:
+  /// **'Stairs'**
+  String get typeStair;
+
+  /// No description provided for @typeBeam.
+  ///
+  /// In en, this message translates to:
+  /// **'Beam'**
+  String get typeBeam;
+
+  /// No description provided for @typeSlab.
+  ///
+  /// In en, this message translates to:
+  /// **'Slab'**
+  String get typeSlab;
+
+  /// No description provided for @typeRoof.
+  ///
+  /// In en, this message translates to:
+  /// **'Roof'**
+  String get typeRoof;
+
+  /// No description provided for @typeImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Picture'**
+  String get typeImage;
+
+  /// No description provided for @notWhole.
+  ///
+  /// In en, this message translates to:
+  /// **'Type a whole number'**
+  String get notWhole;
+
+  /// No description provided for @propGoing.
+  ///
+  /// In en, this message translates to:
+  /// **'Step depth'**
+  String get propGoing;
+
+  /// No description provided for @propSteps.
+  ///
+  /// In en, this message translates to:
+  /// **'Steps (0: from the height)'**
+  String get propSteps;
+
+  /// No description provided for @propFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Steps before the turn (0: half)'**
+  String get propFirst;
+
+  /// No description provided for @propTurn.
+  ///
+  /// In en, this message translates to:
+  /// **'Turns'**
+  String get propTurn;
+
+  /// No description provided for @propGap.
+  ///
+  /// In en, this message translates to:
+  /// **'Gap between the flights'**
+  String get propGap;
+
+  /// No description provided for @propStairHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Height (0: to the floor above)'**
+  String get propStairHeight;
+
+  /// No description provided for @propDrop.
+  ///
+  /// In en, this message translates to:
+  /// **'Below the slab'**
+  String get propDrop;
+
+  /// No description provided for @propSlabTop.
+  ///
+  /// In en, this message translates to:
+  /// **'Top above the floor'**
+  String get propSlabTop;
+
+  /// No description provided for @propPitch.
+  ///
+  /// In en, this message translates to:
+  /// **'Pitch'**
+  String get propPitch;
+
+  /// No description provided for @propFall.
+  ///
+  /// In en, this message translates to:
+  /// **'Water runs towards'**
+  String get propFall;
+
+  /// No description provided for @propOverhang.
+  ///
+  /// In en, this message translates to:
+  /// **'Overhang'**
+  String get propOverhang;
+
+  /// No description provided for @propRoofBase.
+  ///
+  /// In en, this message translates to:
+  /// **'Height it stands at (0: on the walls)'**
+  String get propRoofBase;
+
   /// No description provided for @floors.
   ///
   /// In en, this message translates to:

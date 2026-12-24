@@ -149,6 +149,51 @@ final class PlanDimension {
   final PlanDimensionEdit from, to;
 }
 
+List<Point2> _ring(Object? v) {
+  final a = v as List;
+  return [for (var i = 0; i + 1 < a.length; i += 2) Point2((a[i] as num).toDouble(), (a[i + 1] as num).toDouble())];
+}
+
+/// A stair worked out: how many rises it has, how high each is, and where its steps are.
+final class StairInfo {
+  StairInfo.fromJson(Map<String, dynamic> j)
+    : rises = j['rises'] as int,
+      rise = (j['rise'] as num).toDouble(),
+      height = (j['height'] as num).toDouble(),
+      warning = j['warning'] as String,
+      steps = [for (final s in j['steps'] as List) _ring((s as Map)['ring'])],
+      path = _ring(j['path']);
+
+  final int rises;
+  final double rise, height;
+
+  /// Why it isn't comfortable to walk, or ''.
+  final String warning;
+  final List<List<Point2>> steps;
+
+  /// The middle of the way up.
+  final List<Point2> path;
+}
+
+/// A roof worked out.
+final class RoofInfo {
+  RoofInfo.fromJson(Map<String, dynamic> j)
+    : problem = j['problem'] as String,
+      base = (j['base'] as num).toDouble(),
+      top = (j['top'] as num).toDouble(),
+      walls = [for (final r in j['walls'] as List) _ring(r)],
+      eaves = [for (final r in j['eaves'] as List) _ring(r)];
+
+  /// Why it is shown flat, or ''.
+  final String problem;
+
+  /// Where it stands and its highest point, above its floor (mm).
+  final double base, top;
+
+  /// The outlines it stands on, and those with the overhang.
+  final List<List<Point2>> walls, eaves;
+}
+
 /// A floor of the building (ADR-023). The ground floor is the drawing itself; every other one is a
 /// level, which owns what is on it.
 final class FloorInfo {
@@ -236,6 +281,18 @@ extension PlanQueries on AiocadDocument {
               (drawing ? AC_FLOOR_DRAWING : 0) |
               (roofsUp ? AC_FLOOR_ROOFS_UP : 0),
           out));
+
+  /// The stair [id] of a floor worked out, or one that isn't there yet by its [properties].
+  StairInfo stairInfo({int floor = 0, int id = 0, Map<String, Object> properties = const {}}) => using((arena) {
+    final options = jsonEncode(id != 0 ? {'id': id} : properties).toNativeUtf8(allocator: arena).cast<Char>();
+    return StairInfo.fromJson(
+      jsonDecode(core.readString((b, c, l) => core.raw.ac_plan_stair(handle, floor, options, b, c, l))) as Map<String, dynamic>,
+    );
+  });
+
+  RoofInfo roofInfo(int id) => RoofInfo.fromJson(
+    jsonDecode(core.readString((b, c, l) => core.raw.ac_plan_roof(handle, id, b, c, l))) as Map<String, dynamic>,
+  );
 
   /// Moves a level up among the floors, or down with [steps] < 0. It can pass the ground floor.
   void moveFloor(int level, int steps) => core.check(core.raw.ac_plan_move_floor(handle, level, steps));
