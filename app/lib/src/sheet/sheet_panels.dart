@@ -211,12 +211,21 @@ void setViewScale(AiocadDocument doc, int view, double scale) {
 List<Widget> viewProperties(BuildContext context, DocumentSession s, int id) {
   final l = AppLocalizations.of(context);
   final doc = s.document;
-  final part = doc.getString(id, 'kind') == 'part';
+  final kind = doc.getString(id, 'kind'), part = kind != 'model';
   final section = part && doc.getPoints(id, 'cut').isNotEmpty;
   final aligned = doc.getString(id, 'align') != 'none';
   void set(String label, void Function() change) => _try(context, () => s.edit(l.opChange(label), change));
   final hidden = doc.getRefs(id, 'hidden');
-  final hideable = part ? s.bodies : s.layers;
+  final hideable = switch (kind) {
+    'part' => s.bodies,
+    'assembly' => doc.listIn('instance', doc.getRef(id, 'assembly').id),
+    _ => s.layers,
+  };
+  final shows = switch (kind) {
+    'part' => l.viewBodies,
+    'assembly' => l.viewParts,
+    _ => l.viewLayers,
+  };
   return [
     ValueField(
       key: Key('prop-name-$id'),
@@ -273,7 +282,7 @@ List<Widget> viewProperties(BuildContext context, DocumentSession s, int id) {
       ExpansionTile(
         key: Key('shown-$id'),
         tilePadding: EdgeInsets.zero,
-        title: Text(part ? l.viewBodies : l.viewLayers),
+        title: Text(shows),
         children: [
           for (final h in hideable)
             CheckboxListTile(
@@ -282,7 +291,7 @@ List<Widget> viewProperties(BuildContext context, DocumentSession s, int id) {
               title: Text(s.nameOf(h)),
               value: !hidden.contains(h),
               onChanged: (v) => set(
-                part ? l.viewBodies : l.viewLayers,
+                shows,
                 () => doc.setRefs(id, 'hidden', [
                   for (final x in hidden)
                     if (x != h) x,

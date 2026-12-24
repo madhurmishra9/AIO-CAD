@@ -67,6 +67,24 @@ struct Two {
 
 }  // namespace
 
+TEST(Assembly, NewPartsGoBesideTheOthers) {
+  Two t;
+  const PartPtr p = when(t.engine);
+  t.d->begin("another");
+  const EntityId all = t.d->create("assembly");
+  const EntityId a = addPart(*t.d, *p, all, t.lid), b = addPart(*t.d, *p, all, t.box), c = addPart(*t.d, *p, all, t.box);
+  EXPECT_THROW(addPart(*t.d, *p, t.box, t.box), Error);
+  EXPECT_THROW(addPart(*t.d, *p, all, all), Error);
+  t.d->commit();
+  EXPECT_TRUE(std::get<bool>(t.d->get(a)->props.at("fixed")));
+  EXPECT_FALSE(std::get<bool>(t.d->get(b)->props.at("fixed")));
+  EXPECT_EQ(placeIn(*t.d->get(a)), solver::Place{});
+  EXPECT_NEAR(placeIn(*t.d->get(b)).at[0], 610, 1e-6);  // the lid ends at 600
+  EXPECT_NEAR(placeIn(*t.d->get(c)).at[0], 731, 1e-6);  // a tenth of the 210 there are now
+  EXPECT_EQ(t.d->get(b)->name, "Box");
+  EXPECT_EQ(t.d->get(c)->name, "Box 2");
+}
+
 TEST(Assembly, MatesPutTheLidOn) {
   Two t;
   const uint64_t undone = t.d->lastEdit();

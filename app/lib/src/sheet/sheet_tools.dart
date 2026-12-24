@@ -41,13 +41,23 @@ abstract class _PlaceTool extends DraftTool {
   }
 }
 
-/// A view of the part, from a direction given as an option.
+/// A view of the part or an assembly, from a direction given as an option.
 class PartViewTool extends _PlaceTool {
   PartViewTool(super.host) {
     if (host.session.bodies.isEmpty) throw StateError(l.sheetNoPart);
   }
 
   String _direction = 'front';
+
+  /// Which assembly, or 0 for the bodies: that of the sheet's last view, if it is of one.
+  late int _of = [
+    for (final v in doc.listIn('view', host.session.sheet))
+      if (doc.getString(v, 'kind') != 'model') doc.getRef(v, 'assembly').id,
+  ].lastOrNull ?? 0;
+  late final _all = [0, ...host.session.assemblies];
+
+  @override
+  String? get info => _all.length < 2 ? null : (_of == 0 ? l.sheetModel : host.session.nameOf(_of));
 
   @override
   DraftToolKind get kind => DraftToolKind.partView;
@@ -59,13 +69,18 @@ class PartViewTool extends _PlaceTool {
   List<ToolOption> get options => [
     for (final (id, label) in viewDirections(l))
       if (id != _direction) ToolOption(id, label, short: id == 'back' || id == 'bottom' ? id.substring(0, 2) : null),
+    if (_all.length > 1) ToolOption('Of', l.optionViewOf),
   ];
 
   @override
   bool option(String text) {
     for (final o in options) {
       if (!o.matches(text)) continue;
-      _direction = o.keyword;
+      if (o.keyword == 'Of') {
+        _of = _all[(_all.indexOf(_of) + 1) % _all.length];
+      } else {
+        _direction = o.keyword;
+      }
       return true;
     }
     return false;
@@ -73,7 +88,7 @@ class PartViewTool extends _PlaceTool {
 
   @override
   void point(Point2 p) {
-    place(() => doc.addPartView(host.session.sheet, _direction, p));
+    place(() => doc.addPartView(host.session.sheet, _direction, p, assembly: _of));
     finish();
   }
 
@@ -129,7 +144,7 @@ mixin _FromView on DraftTool {
     if (id != null && _isPartView(id)) from = id;
   }
 
-  bool _isPartView(int id) => doc.entityType(id) == 'view' && doc.getString(id, 'kind') == 'part';
+  bool _isPartView(int id) => doc.entityType(id) == 'view' && doc.getString(id, 'kind') != 'model';
 
   @override
   bool get picksEntity => from == 0;

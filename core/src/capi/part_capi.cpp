@@ -254,6 +254,11 @@ int32_t ac_part_set_section(ac_document* d, const double* plane) {
   });
 }
 
+int32_t ac_part_add_instance(ac_document* d, uint64_t assembly, uint64_t body, uint64_t* out) {
+  if (!out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] { *out = part::addPart(*d->impl, *d->parts()->state(), assembly, body); });
+}
+
 int32_t ac_part_drag(ac_document* d, uint64_t instance, const double* from, const double* to) {
   if (!from || !to) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
   return withDoc(d, [&] {

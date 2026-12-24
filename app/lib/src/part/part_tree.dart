@@ -299,7 +299,7 @@ class PartNotices extends StatelessWidget {
       listenable: Listenable.merge([part, part.editor, part.session]),
       builder: (context, _) {
         final s = part.session, doc = s.document;
-        if (part.editor.active || doc.isDisposed) return const SizedBox();
+        if (part.editor.active || doc.isDisposed || s.assembly != 0 && doc.steps.isEmpty) return const SizedBox();
         final failed = [
           for (final id in doc.steps)
             if (part.state.step(id) case final step? when step.status == StepStatus.failed) (id, step.message),

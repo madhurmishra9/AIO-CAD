@@ -337,8 +337,8 @@ AC_API int32_t ac_document_project(ac_document* doc, uint64_t sketch, const char
  * instead of the bodies}. NULL: {}.
  */
 AC_API int32_t ac_sheet_add(ac_document* doc, const char* options, uint64_t* out_sheet);
-/** A view of the bodies, or of an assembly's parts (0: none): "front", "back", "left", "right", "top", "bottom" or "iso", with its middle at
- * (x, y). scale 0: that of the sheet's other views, or one that fits. */
+/** A view of the bodies, or of an assembly's parts (0: none): "front", "back", "left", "right", "top",
+ * "bottom" or "iso", with its middle at (x, y). scale 0: that of the sheet's other views, or one that fits. */
 AC_API int32_t ac_sheet_add_view(ac_document* doc, uint64_t sheet, uint64_t assembly, const char* direction, double x,
                                  double y, double scale, uint64_t* out_view);
 /** A view of a floor of the drawing or plan (a level, or 0 for the ground floor) between these corners (mm in the drawing), or of all of it if they
@@ -414,6 +414,11 @@ AC_API int32_t ac_part_set_guard(ac_document* doc, const char* path);
  * can be picked and measured; their names contain "0/cut", which no step can use.
  */
 AC_API int32_t ac_part_set_section(ac_document* doc, const double* plane);
+/**
+ * Adds a body to an assembly as an `instance`, in the open transaction: the first where the body is, and
+ * fixed, others beside the parts that are there (as last built). It is named after the body.
+ */
+AC_API int32_t ac_part_add_instance(ac_document* doc, uint64_t assembly, uint64_t body, uint64_t* out);
 /**
  * Drags a part of an assembly: `from`, a point on it (x, y, z) where the document has it, goes to
  * `to` as far as the part's mates let it, and what it is joined to comes along. Only the state and

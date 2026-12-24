@@ -93,12 +93,12 @@ class DocumentSession extends ChangeNotifier {
       ? WorkMode.draft
       : WorkMode.part;
   set mode(WorkMode m) {
-    final elsewhere = _sketch != 0 || _sheet != 0;
+    final elsewhere = _sketch != 0 || _sheet != 0 || _assembly != 0;
     if (m == _mode && !elsewhere) return;
     // Solids and their steps are on no drawing, and a drawing's objects on no solid.
     if (elsewhere || m.is2d != mode.is2d) _selection = const [];
     _mode = m;
-    _sketch = _sheet = 0;
+    _sketch = _sheet = _assembly = 0;
     _changed();
   }
 
@@ -110,7 +110,7 @@ class DocumentSession extends ChangeNotifier {
   set sketch(int id) {
     if (id == _sketch) return;
     _sketch = id;
-    _sheet = 0;
+    _sheet = _assembly = 0;
     _selection = const [];
     _changed();
   }
@@ -122,7 +122,20 @@ class DocumentSession extends ChangeNotifier {
   set sheet(int id) {
     if (id == _sheet) return;
     _sheet = id;
-    _sketch = 0;
+    _sketch = _assembly = 0;
+    _selection = const [];
+    _changed();
+  }
+
+  int _assembly = 0;
+
+  /// The assembly that shows (ADR-024) instead of the bodies, or 0. It is part of Part mode.
+  int get assembly => _assembly;
+  set assembly(int id) {
+    if (id == _assembly) return;
+    _assembly = id;
+    _sketch = _sheet = 0;
+    if (id != 0) _mode = WorkMode.part;
     _selection = const [];
     _changed();
   }
@@ -179,6 +192,7 @@ class DocumentSession extends ChangeNotifier {
     if (_disposed) return;
     if (_sketch != 0 && !document.exists(_sketch)) _sketch = 0;
     if (_sheet != 0 && !document.exists(_sheet)) _sheet = 0;
+    if (_assembly != 0 && !document.exists(_assembly)) _assembly = 0;
     if (_floor != 0 && !document.exists(_floor)) _floor = 0;
     notifyListeners();
   }
@@ -212,6 +226,8 @@ class DocumentSession extends ChangeNotifier {
 
   List<int> get bodies => document.list('body');
 
+  List<int> get assemblies => document.list('assembly');
+
   /// Meshes from files.
   List<int> get meshes => document.list('mesh');
 
@@ -223,10 +239,12 @@ class DocumentSession extends ChangeNotifier {
 
   String nameOf(int id) => document.entityName(id);
 
-  /// The colour a body is drawn in: its own, or its layer's when it is "by layer".
+  /// The colour a body is drawn in: its own, or its layer's when it is "by layer"; and a part of an
+  /// assembly, if not in its own, as its body.
   RgbaColour displayColour(int body) {
     final own = document.getColour(body, 'colour');
     if (!own.isByLayer) return own;
+    if (document.entityType(body) == 'instance') return displayColour(document.getRef(body, 'body').id);
     final layer = document.getRef(body, 'layer').id;
     return document.exists(layer) ? document.getColour(layer, 'colour') : const RgbaColour(0x808080FF);
   }
@@ -257,7 +275,21 @@ class DocumentSession extends ChangeNotifier {
   void addModel(String label, ModelFile file, ModelChoice choice, String unnamed) {
     final ids = file.addTo(document,
         which: choice.parts, scale: choice.scale, centre: choice.centre, unnamed: unnamed, label: label);
-    if (!document.isDisposed) mode = WorkMode.part;
+    if (!document.isDisposed && _assembly == 0) mode = WorkMode.part;
+    selection = ids;
+  }
+
+  /// Adds an empty assembly and shows it.
+  int addAssembly(String label, String name) {
+    final id = _edit(label, () => document.createEntity('assembly', name: name));
+    assembly = id;
+    return id;
+  }
+
+  /// Adds parts of the assembly that shows, one of each of these bodies, and selects them.
+  /// [continues]: see [AiocadDocument.edit].
+  void addParts(String label, List<int> bodies, {int continues = 0}) {
+    final ids = _edit(label, () => [for (final b in bodies) document.addInstance(_assembly, b)], continues: continues);
     selection = ids;
   }
 
@@ -302,7 +334,7 @@ class DocumentSession extends ChangeNotifier {
       switch (document.entityType(id)) {
         case 'body':
           document.removeBody(id);
-        case 'mesh':
+        case 'mesh' || 'instance' || 'mate':
           document.removeEntity(id);
         default:
           document.removeStep(id);

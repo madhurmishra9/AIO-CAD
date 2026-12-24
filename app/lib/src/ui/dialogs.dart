@@ -166,7 +166,7 @@ Color colourOf(RgbaColour c) {
 }
 
 /// Picks a colour; [allowByLayer] adds "By layer" (RgbaColour.byLayer). Null if cancelled.
-Future<RgbaColour?> pickColour(BuildContext context, {required RgbaColour current, bool allowByLayer = false}) {
+Future<RgbaColour?> pickColour(BuildContext context, {required RgbaColour current, bool allowByLayer = false, String? byLayerLabel}) {
   final l = AppLocalizations.of(context);
   return showDialog<RgbaColour>(
     context: context,
@@ -178,7 +178,7 @@ Future<RgbaColour?> pickColour(BuildContext context, {required RgbaColour curren
         children: [
           if (allowByLayer)
             ChoiceChip(
-              label: Text(l.byLayer),
+              label: Text(byLayerLabel ?? l.byLayer),
               selected: current.isByLayer,
               onSelected: (_) => Navigator.of(context).pop(RgbaColour.byLayer),
             ),

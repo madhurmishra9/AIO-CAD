@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The sheets of a document: tabs below the drawing (on phones a list), and making, renaming,
-// copying, ordering and deleting them.
+// The assemblies and sheets of a document: tabs below the drawing (on phones a list), and making,
+// renaming, copying, ordering and deleting them.
 import 'dart:async';
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
 import '../model/units.dart';
+import '../part/assembly_ui.dart' show newAssembly;
 import '../plan/floors.dart';
 import '../ui/dialogs.dart';
 
@@ -32,7 +33,7 @@ List<(String, String)> titleBlockChoices(AppLocalizations l, AiocadDocument doc,
   ];
 }
 
-/// "Model" and the sheets.
+/// "Model", the assemblies and the sheets.
 class SheetTabs extends StatelessWidget {
   const SheetTabs({super.key, required this.session, required this.phone});
 
@@ -44,6 +45,8 @@ class SheetTabs extends StatelessWidget {
     final l = AppLocalizations.of(context);
     final s = session;
     final sheets = s.document.sheetsInfo.sheets;
+    final assemblies = s.assemblies;
+    final shown = s.sheet != 0 ? s.sheet : s.assembly;
     final scheme = Theme.of(context).colorScheme;
     // The floors belong to the drawing: in Plan always, in Draft once there are any.
     final floors =
@@ -51,7 +54,7 @@ class SheetTabs extends StatelessWidget {
         ? FloorSwitcher(session: s, phone: phone)
         : null;
     if (phone) {
-      if (sheets.isEmpty && floors == null) return const SizedBox();
+      if (sheets.isEmpty && assemblies.isEmpty && floors == null) return const SizedBox();
       return Material(
         color: scheme.surfaceContainer,
         child: SizedBox(
@@ -59,28 +62,29 @@ class SheetTabs extends StatelessWidget {
           child: Row(
             children: [
               ?floors,
-              if (sheets.isNotEmpty) Expanded(
+              if (sheets.isNotEmpty || assemblies.isNotEmpty) Expanded(
                 child: TextButton.icon(
                   key: const Key('sheetList'),
                   icon: const Icon(Icons.expand_less),
-                  label: Text(s.sheet == 0 ? l.sheetModel : s.nameOf(s.sheet), overflow: TextOverflow.ellipsis),
+                  label: Text(shown == 0 ? l.sheetModel : s.nameOf(shown), overflow: TextOverflow.ellipsis),
                   onPressed: () => unawaited(_list(context, sheets)),
                 ),
               ),
               if (s.sheet != 0) _SheetMenu(session: s, sheet: s.sheet, sheets: sheets),
+              if (s.assembly != 0) _AssemblyMenu(session: s),
             ],
           ),
         ),
       );
     }
-    Widget tab(int id, String name) {
-      final on = s.sheet == id;
+    Widget tab(int id, String name, {bool assembly = false}) {
+      final on = shown == id;
       return Semantics(
         selected: on,
         button: true,
         child: InkWell(
           key: Key('sheetTab-$id'),
-          onTap: () => s.sheet = id,
+          onTap: () => _show(id),
           child: Container(
             padding: EdgeInsets.only(left: 12, right: on && id != 0 ? 0 : 12),
             decoration: BoxDecoration(
@@ -89,8 +93,9 @@ class SheetTabs extends StatelessWidget {
             ),
             child: Row(
               children: [
+                if (assembly) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.extension_outlined, size: 16)),
                 Text(name),
-                if (on && id != 0) _SheetMenu(session: s, sheet: id, sheets: sheets),
+                if (on && id != 0) assembly ? _AssemblyMenu(session: s) : _SheetMenu(session: s, sheet: id, sheets: sheets),
               ],
             ),
           ),
@@ -108,7 +113,17 @@ class SheetTabs extends StatelessWidget {
           children: [
             if (floors != null) ...[floors, const VerticalDivider(width: 9, indent: 6, endIndent: 6)],
             tab(0, l.sheetModel),
+            for (final id in assemblies) tab(id, s.nameOf(id), assembly: true),
             for (final sheet in sheets) tab(sheet.id, sheet.name),
+            if (s.mode == WorkMode.part && s.bodies.isNotEmpty)
+              IconButton(
+                key: const Key('newAssembly'),
+                visualDensity: VisualDensity.compact,
+                iconSize: 18,
+                tooltip: l.newAssembly,
+                icon: const Icon(Icons.extension_outlined),
+                onPressed: () => unawaited(newAssembly(context, s)),
+              ),
             IconButton(
               key: const Key('newSheet'),
               visualDensity: VisualDensity.compact,
@@ -123,18 +138,36 @@ class SheetTabs extends StatelessWidget {
     );
   }
 
+  /// The model (0), an assembly or a sheet.
+  void _show(int id) {
+    if (id != 0 && session.document.entityType(id) == 'assembly') {
+      session.assembly = id;
+    } else if (id != 0) {
+      session.sheet = id;
+    } else {
+      session
+        ..assembly = 0
+        ..sheet = 0;
+    }
+  }
+
   Future<void> _list(BuildContext context, List<SheetInfo> sheets) async {
     final l = AppLocalizations.of(context);
+    final shown = session.sheet != 0 ? session.sheet : session.assembly;
     final picked = await showModalBottomSheet<int>(
       context: context,
       builder: (context) => SafeArea(
         child: ListView(
           shrinkWrap: true,
           children: [
-            for (final (id, name) in [(0, l.sheetModel), for (final s in sheets) (s.id, s.name)])
+            for (final (id, name, icon) in [
+              (0, l.sheetModel, Icons.view_in_ar_outlined),
+              for (final a in session.assemblies) (a, session.nameOf(a), Icons.extension_outlined),
+              for (final s in sheets) (s.id, s.name, Icons.description_outlined),
+            ])
               ListTile(
                 key: Key('sheetTab-$id'),
-                leading: Icon(id == session.sheet ? Icons.radio_button_checked : Icons.description_outlined),
+                leading: Icon(id == shown ? Icons.radio_button_checked : icon),
                 title: Text(name),
                 onTap: () => Navigator.of(context).pop(id),
               ),
@@ -150,10 +183,49 @@ class SheetTabs extends StatelessWidget {
     );
     if (picked == null) return;
     if (picked >= 0) {
-      session.sheet = picked;
+      _show(picked);
     } else if (context.mounted) {
       await newSheet(context, session);
     }
+  }
+}
+
+class _AssemblyMenu extends StatelessWidget {
+  const _AssemblyMenu({required this.session});
+
+  final DocumentSession session;
+
+  Future<void> _run(BuildContext context, String what) async {
+    final l = AppLocalizations.of(context);
+    final s = session, doc = s.document, id = s.assembly;
+    try {
+      switch (what) {
+        case 'rename':
+          final name = await askText(context, title: l.renameAssembly, initial: s.nameOf(id), action: l.rename);
+          if (name != null && doc.exists(id)) s.rename(l.renameAssembly, id, name);
+        case 'delete':
+          s.edit(l.deleteAssembly, () => doc.removeEntity(id));
+      }
+    } on Object catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return PopupMenuButton<String>(
+      key: const Key('assemblyMenu'),
+      tooltip: l.assemblyMenu,
+      iconSize: 18,
+      padding: EdgeInsets.zero,
+      icon: const Icon(Icons.arrow_drop_up),
+      onSelected: (v) => unawaited(_run(context, v)),
+      itemBuilder: (context) => [
+        PopupMenuItem(key: const Key('assembly-rename'), value: 'rename', child: Text(l.renameAssembly)),
+        PopupMenuItem(key: const Key('assembly-delete'), value: 'delete', child: Text(l.deleteAssembly)),
+      ],
+    );
   }
 }
 
@@ -265,7 +337,9 @@ class _NewSheetDialogState extends State<_NewSheetDialog> {
       _projection = us ? 'third' : 'first';
       _title = us ? 'us-large' : 'iso-large';
     }
-    _content = s.mode == WorkMode.part && s.bodies.isNotEmpty
+    _content = s.assembly != 0
+        ? 'assembly:${s.assembly}'
+        : s.mode == WorkMode.part && s.bodies.isNotEmpty
         ? 'part'
         : _hasDrawing
         ? 'model'
@@ -294,8 +368,9 @@ class _NewSheetDialogState extends State<_NewSheetDialog> {
       _error = null;
     });
     try {
+      final assembly = _content.startsWith('assembly:') ? int.parse(_content.substring(9)) : 0;
       // The views are placed by the size of the solids.
-      while (_content == 'part' && doc.partBusy) {
+      while ((_content == 'part' || assembly != 0) && doc.partBusy) {
         await Future<void>.delayed(const Duration(milliseconds: 50));
         if (!mounted) return;
         if (doc.isDisposed) return Navigator.of(context).pop();
@@ -308,7 +383,8 @@ class _NewSheetDialogState extends State<_NewSheetDialog> {
           landscape: _landscape,
           projection: _projection,
           title: _title,
-          content: _content,
+          content: assembly != 0 ? 'part' : _content,
+          assembly: assembly,
           scale: _content.isEmpty ? 0 : _scale,
           floors: [
             for (final f in _floors)
@@ -360,6 +436,7 @@ class _NewSheetDialogState extends State<_NewSheetDialog> {
             const SizedBox(height: 12),
             choice('content', l.sheetContent, _content, [
               if (s.bodies.isNotEmpty) ('part', l.sheetContentPart),
+              for (final a in s.assemblies) ('assembly:$a', l.sheetContentAssembly(s.nameOf(a))),
               if (_hasDrawing) ('model', l.sheetContentModel),
               ('', l.sheetContentNone),
             ], (v) => _content = v),

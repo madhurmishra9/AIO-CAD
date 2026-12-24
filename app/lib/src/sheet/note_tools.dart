@@ -148,12 +148,16 @@ class CentreLineTool extends DraftTool {
   List<Preview> preview(Point2 cursor) => [...?_first?.preview, ...heldAt(this, cursor, null).preview];
 }
 
-/// A table: empty, or filled in from the plan's rooms or the part's bodies.
+/// A table: empty, or filled in from the plan's rooms, the part's bodies or the parts of an assembly.
 class TableTool extends DraftTool {
   TableTool(super.host);
 
-  /// "", "rooms" or "bodies", as the table's own property says it.
+  /// "", "rooms", "bodies" or "assembly", as the table's own property says it.
   String source = '';
+
+  /// Which assembly.
+  int _of = 0;
+  late final _assemblies = host.session.assemblies;
 
   @override
   DraftToolKind get kind => DraftToolKind.table;
@@ -163,6 +167,7 @@ class TableTool extends DraftTool {
   String get prompt => switch (source) {
     'rooms' => l.promptTableRooms,
     'bodies' => l.promptTableBodies,
+    'assembly' => l.promptTableAssembly(host.session.nameOf(_of)),
     _ => l.promptTable,
   };
   @override
@@ -170,14 +175,18 @@ class TableTool extends DraftTool {
     if (source != '') ToolOption('Empty', l.optionTableEmpty),
     if (source != 'rooms') ToolOption('Rooms', l.optionTableRooms),
     if (source != 'bodies') ToolOption('Bodies', l.optionTableBodies),
+    if (_assemblies.isNotEmpty && (source != 'assembly' || _assemblies.length > 1))
+      ToolOption('Assembly', l.optionTableAssembly),
   ];
   @override
   bool option(String text) {
     for (final o in options) {
       if (!o.matches(text)) continue;
+      if (o.keyword == 'Assembly') _of = _assemblies[(_assemblies.indexOf(_of) + 1) % _assemblies.length];
       source = switch (o.keyword) {
         'Rooms' => 'rooms',
         'Bodies' => 'bodies',
+        'Assembly' => 'assembly',
         _ => '',
       };
       return true;
@@ -193,12 +202,18 @@ class TableTool extends DraftTool {
     final id = create('table', (id) {
       final height = doc.getNumber(host.session.sheet, 'text_height');
       // With what they are made of and weigh, if it is known of one.
-      final weighs = source == 'bodies' && doc.list('body').any((b) => doc.getNumber(b, 'density') > 0);
+      final parts = switch (source) {
+        'bodies' => doc.list('body'),
+        'assembly' => [for (final i in doc.listIn('instance', _of)) doc.getRef(i, 'body').id],
+        _ => const <int>[],
+      };
+      final ofParts = source == 'bodies' || source == 'assembly';
+      final weighs = parts.any((b) => doc.getNumber(b, 'density') > 0);
       final columns = [
-        if (source == 'bodies') 6 * height,
+        if (ofParts) 6 * height,
         16 * height,
         12 * height,
-        if (source != 'bodies' || weighs) 12 * height,
+        if (!ofParts || weighs) 12 * height,
         if (weighs) 12 * height,
       ];
       const rows = 4;
@@ -206,6 +221,7 @@ class TableTool extends DraftTool {
         ..setPoint(id, 'position', p)
         ..setNumber(id, 'height', height)
         ..setString(id, 'source', source)
+        ..setRef(id, 'of', EntityRef(source == 'assembly' ? _of : 0))
         ..setNumbers(id, 'columns', columns)
         ..setNumbers(id, 'rows', List.filled(rows, 2.8 * height))
         ..setStrings(id, 'cells', List.filled(columns.length * rows, ''));

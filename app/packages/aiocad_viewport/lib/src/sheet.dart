@@ -150,6 +150,7 @@ extension DocumentSheets on AiocadDocument {
     String content = '',
     double scale = 0,
     List<int> floors = const [],
+    int assembly = 0,
   }) =>
       _made((out, arena) {
         final options = jsonEncode({
@@ -161,14 +162,15 @@ extension DocumentSheets on AiocadDocument {
           'content': content,
           'scale': scale,
           'floors': floors,
+          if (assembly != 0) 'assembly': assembly,
         });
         return core.raw.ac_sheet_add(handle, options.toNativeUtf8(allocator: arena).cast(), out);
       });
 
   /// A view of the part with its middle at [at]: `front`, `back`, `left`, `right`, `top`, `bottom` or
-  /// `iso`. [scale] 0: that of the sheet's other views, or one that fits.
-  int addPartView(int sheet, String direction, Point2 at, {double scale = 0}) => _made((out, arena) =>
-      core.raw.ac_sheet_add_view(handle, sheet, direction.toNativeUtf8(allocator: arena).cast(), at.x, at.y, scale, out));
+  /// `iso`; or of an [assembly]. [scale] 0: that of the sheet's other views, or one that fits.
+  int addPartView(int sheet, String direction, Point2 at, {double scale = 0, int assembly = 0}) => _made((out, arena) =>
+      core.raw.ac_sheet_add_view(handle, sheet, assembly, direction.toNativeUtf8(allocator: arena).cast(), at.x, at.y, scale, out));
 
   /// A view of the drawing or plan, of all of it unless a window is given. [floor]: a level, or 0 for
   /// the ground floor.

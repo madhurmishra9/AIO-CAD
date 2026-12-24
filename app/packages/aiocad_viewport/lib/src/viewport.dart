@@ -155,6 +155,21 @@ class AiocadViewportController extends ChangeNotifier {
   }
 
   int _sheet = 0;
+  int _assembly = 0;
+
+  /// Shows an assembly's parts in 3D instead of the bodies (0). What is hit is then of its instances.
+  int get assembly => _assembly;
+  set assembly(int id) {
+    if (id == _assembly) return;
+    _assembly = id;
+    _applyAssembly();
+  }
+
+  void _applyAssembly() {
+    if (_vp == nullptr || _document == null) return;
+    AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_assembly(_vp, _assembly));
+  }
+
 
   /// 2D: the sheet to show instead of the drawing (0: the drawing). World coordinates are then mm of
   /// its paper. A sketch ends it, and it ends a sketch.
@@ -579,6 +594,7 @@ class AiocadViewportController extends ChangeNotifier {
     if (_floor != 0 || _upToFloor) _applyFloor();
     if (_sketch != 0) _applySketch();
     if (_sheet != 0) _applySheet();
+    if (_assembly != 0) _applyAssembly();
     if (_tints.isNotEmpty) setTints(_tints);
     if (_selectedShapes.isNotEmpty || _hoveredShapes.isNotEmpty) _applyShapes();
     if (_mode2d) _followView(); // framed once drawn
@@ -626,7 +642,7 @@ class WalkState {
 /// the wheel zooms about the pointer. One finger or the left button orbits in 3D, and pans in 2D
 /// (Draft mode).
 class AiocadViewport extends StatefulWidget {
-  const AiocadViewport({super.key, this.controller, this.oneFingerPans = true});
+  const AiocadViewport({super.key, this.controller, this.oneFingerPans = true, this.onGrab, this.onDrag, this.onDrop});
 
   /// Optional external controller (tests, toolbars). Created internally if null.
   final AiocadViewportController? controller;
@@ -634,6 +650,13 @@ class AiocadViewport extends StatefulWidget {
   /// 2D: whether a one-finger (or left-button) drag pans. Off while a Draft tool uses the
   /// drag to place points; two fingers still pan and zoom.
   final bool oneFingerPans;
+
+  /// 3D: whether a one-finger (or left-button) drag that starts at a point is to move what is there
+  /// instead of orbiting. [onDrag] is then called with where it is, and [onDrop] once it is over:
+  /// [kept] is false if a second finger turned it into something else.
+  final bool Function(Offset at)? onGrab;
+  final void Function(Offset at)? onDrag;
+  final void Function({required bool kept})? onDrop;
 
   @override
   State<AiocadViewport> createState() => _AiocadViewportState();
@@ -643,6 +666,8 @@ class _AiocadViewportState extends State<AiocadViewport> {
   late AiocadViewportController _controller;
   bool _ownsController = false;
   double _lastScale = 1;
+  Offset _down = Offset.zero;
+  bool _grabbed = false;
   Timer? _resizeDebounce;
 
   @override
@@ -711,6 +736,7 @@ class _AiocadViewportState extends State<AiocadViewport> {
               }
             }
           },
+          onPointerDown: (event) => _down = event.localPosition,
           onPointerMove: (event) {
             // Middle- or right-button drags pan (desktop habit).
             if ((event.buttons & (kMiddleMouseButton | kSecondaryMouseButton)) != 0) {
@@ -718,8 +744,18 @@ class _AiocadViewportState extends State<AiocadViewport> {
             }
           },
           child: GestureDetector(
-            onScaleStart: (_) => _lastScale = 1,
+            onScaleStart: (d) {
+              _lastScale = 1;
+              // Where it was put down: by now it has moved a little.
+              _grabbed = !flat && !_controller.walking && d.pointerCount == 1 && (widget.onGrab?.call(_down) ?? false);
+            },
+            onScaleEnd: (d) {
+              if (!_grabbed) return;
+              _grabbed = false;
+              widget.onDrop?.call(kept: d.pointerCount == 0);
+            },
             onScaleUpdate: (d) {
+              if (_grabbed) return widget.onDrag?.call(d.localFocalPoint);
               if (flat) {
                 if (d.pointerCount >= 2 && d.scale > 0) {
                   _controller.zoomAt(_lastScale / d.scale, d.localFocalPoint);

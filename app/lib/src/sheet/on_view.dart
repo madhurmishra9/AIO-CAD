@@ -25,7 +25,7 @@ final class ViewFrame {
   factory ViewFrame.of(AiocadDocument doc, int id) {
     final a = doc.getNumbers(id, 'axes');
     final z = [a[1] * a[5] - a[2] * a[4], a[2] * a[3] - a[0] * a[5], a[0] * a[4] - a[1] * a[3]];
-    final ofPart = doc.getString(id, 'kind') == 'part';
+    final ofPart = doc.getString(id, 'kind') != 'model';
     return ViewFrame._(
       id,
       doc.getPoint(id, 'position'),

@@ -313,7 +313,7 @@ class AiocadCoreBindings {
   /// Adds parts of a model as one edit: a body with an `imported` step for each solid, or a `mesh`. The
   /// file goes into the document. `options` is JSON, all optional: {"parts": [which, from 0; default: all
   /// that can be used], "scale": 1, "centre": over the origin, standing on the ground, "unnamed": "Part",
-  /// to name parts without a name}. min(count, capacity) ids of the bodies or the mesh.
+  /// to name parts without a name}. Parts of another document come with all their steps, as they are. min(count, capacity) ids of the bodies or the mesh.
   int ac_document_add_model(
     ffi.Pointer<ac_document> doc,
     ffi.Pointer<ac_model> model,
@@ -3382,7 +3382,7 @@ class AiocadCoreBindings {
 
   /// Writes the solids to `path` (replaced atomically), once they are up to date. `options` is JSON:
   /// "format": "stl" (binary, mm) or "step" (AP214, with names and colours); "bodies": ids, or left
-  /// out for all that show; "title": of a STEP file; for STL "deviation": the furthest a triangle is
+  /// out for all that show; "assembly": the one to write instead (STEP keeps its structure); "title": of a STEP file; for STL "deviation": the furthest a triangle is
   /// from the surface in mm (0.05), and "angle": the largest turn between neighbours in degrees (15).
   /// The report (ac_job_report): {"bodies": n, "bytes": n, "failed": [ids of steps that failed],
   /// and for STL "triangles": n, "closed": whether it has no gaps}.
@@ -3890,7 +3890,8 @@ class AiocadCoreBindings {
   late final _ac_job_progress = _ac_job_progressPtr
       .asFunction<double Function(ffi.Pointer<ac_job>)>();
 
-  /// Reads a STEP, IGES, STL or OBJ file; `format` is "step", "iges", "stl" or "obj". Give its `path`,
+  /// Reads a STEP, IGES, STL or OBJ file, or the parts of another document; `format` is "step", "iges",
+  /// "stl", "obj" or "aiocad". Give its `path`,
   /// or a NULL path and its bytes (copied). `name` is the file's name, kept to show. Take the result
   /// with ac_job_take_model; the report is ac_model_info's. AC_ERR_FORMAT, with a message to show, for a
   /// file that is damaged, too large or has nothing in it.
@@ -4284,6 +4285,38 @@ class AiocadCoreBindings {
   late final _ac_occt_version = _ac_occt_versionPtr
       .asFunction<ffi.Pointer<ffi.Char> Function()>();
 
+  /// Adds a body to an assembly as an `instance`, in the open transaction: the first where the body is, and
+  /// fixed, others beside the parts that are there (as last built). It is named after the body.
+  int ac_part_add_instance(
+    ffi.Pointer<ac_document> doc,
+    int assembly,
+    int body,
+    ffi.Pointer<ffi.Uint64> out,
+  ) {
+    return _ac_part_add_instance(doc, assembly, body, out);
+  }
+
+  late final _ac_part_add_instancePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_part_add_instance');
+  late final _ac_part_add_instance = _ac_part_add_instancePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          int,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
   /// Called after every finished build, on the engine's thread, with the document's revision then.
   int ac_part_add_listener(
     ffi.Pointer<ac_document> doc,
@@ -4369,6 +4402,67 @@ class AiocadCoreBindings {
           ffi.Pointer<ffi.Char>,
           int,
           ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// Drags a part of an assembly: `from`, a point on it (x, y, z) where the document has it, goes to
+  /// `to` as far as the part's mates let it, and what it is joined to comes along. Only the state and
+  /// the 3D view show it. ac_part_drop ends that: with a label the places are stored as one edit, with
+  /// NULL all goes back. *out_moved (may be NULL): whether anything was stored.
+  int ac_part_drag(
+    ffi.Pointer<ac_document> doc,
+    int instance,
+    ffi.Pointer<ffi.Double> from,
+    ffi.Pointer<ffi.Double> to,
+  ) {
+    return _ac_part_drag(doc, instance, from, to);
+  }
+
+  late final _ac_part_dragPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Double>,
+            ffi.Pointer<ffi.Double>,
+          )
+        >
+      >('ac_part_drag');
+  late final _ac_part_drag = _ac_part_dragPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Double>,
+          ffi.Pointer<ffi.Double>,
+        )
+      >();
+
+  int ac_part_drop(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> label,
+    ffi.Pointer<ffi.Int32> out_moved,
+  ) {
+    return _ac_part_drop(doc, label, out_moved);
+  }
+
+  late final _ac_part_dropPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Int32>,
+          )
+        >
+      >('ac_part_drop');
+  late final _ac_part_drop = _ac_part_dropPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Int32>,
         )
       >();
 
@@ -4471,6 +4565,8 @@ class AiocadCoreBindings {
   /// "status": "built" | "failed" | "suppressed" | "waiting" (after the rollback bar), "message",
   /// "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid],
   /// "meshes": [{"id", "message": why it can't be shown, or ""}], "box": [the least x, y, z and the greatest, of all that shows; or empty],
+  /// "assemblies": [{"id", "parts": [{"id", "place": as the property, "freedom": in how many ways it can still move, or -1}],
+  /// "mates": [{"id", "message": why it doesn't hold, or ""}]}],
   /// "section": why something isn't cut open although it should be, or "", "triangles": how many they are shown with, "lost": [the dimensions, leaders and centre marks of the
   /// shown sheet whose edge is gone, or can't be measured any more], "views": [{"id",
   /// "message"} for its views that don't show everything]}.
@@ -4962,7 +5058,8 @@ class AiocadCoreBindings {
   /// "projection": "first" | "third", "title": one of ac_sheet_info's title_blocks, "#<id>" for any
   /// block, or "" for none, "content": "part" (front, side, top and 3D view) | "model" (all of the
   /// drawing or plan) | "", "scale": 1:scale, 0: the largest standard one that fits, "floors":
-  /// [levels, 0 for the ground floor] shown side by side for "model"}. NULL: {}.
+  /// [levels, 0 for the ground floor] shown side by side for "model", "assembly": the one "part" shows
+  /// instead of the bodies}. NULL: {}.
   int ac_sheet_add(
     ffi.Pointer<ac_document> doc,
     ffi.Pointer<ffi.Char> options,
@@ -5055,18 +5152,28 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// A view of the part: "front", "back", "left", "right", "top", "bottom" or "iso", with its middle at
-  /// (x, y). scale 0: that of the sheet's other views, or one that fits.
+  /// A view of the bodies, or of an assembly's parts (0: none): "front", "back", "left", "right", "top",
+  /// "bottom" or "iso", with its middle at (x, y). scale 0: that of the sheet's other views, or one that fits.
   int ac_sheet_add_view(
     ffi.Pointer<ac_document> doc,
     int sheet,
+    int assembly,
     ffi.Pointer<ffi.Char> direction,
     double x,
     double y,
     double scale,
     ffi.Pointer<ffi.Uint64> out_view,
   ) {
-    return _ac_sheet_add_view(doc, sheet, direction, x, y, scale, out_view);
+    return _ac_sheet_add_view(
+      doc,
+      sheet,
+      assembly,
+      direction,
+      x,
+      y,
+      scale,
+      out_view,
+    );
   }
 
   late final _ac_sheet_add_viewPtr =
@@ -5074,6 +5181,7 @@ class AiocadCoreBindings {
         ffi.NativeFunction<
           ffi.Int32 Function(
             ffi.Pointer<ac_document>,
+            ffi.Uint64,
             ffi.Uint64,
             ffi.Pointer<ffi.Char>,
             ffi.Double,
@@ -5087,6 +5195,7 @@ class AiocadCoreBindings {
       .asFunction<
         int Function(
           ffi.Pointer<ac_document>,
+          int,
           int,
           ffi.Pointer<ffi.Char>,
           double,
@@ -5844,6 +5953,21 @@ class AiocadCoreBindings {
       >('ac_viewport_resize');
   late final _ac_viewport_resize = _ac_viewport_resizePtr
       .asFunction<int Function(ffi.Pointer<ac_viewport>, int, int)>();
+
+  /// Show an assembly's parts in 3D instead of the bodies (0: the bodies). Faces that are picked are
+  /// then of its instances.
+  int ac_viewport_set_assembly(ffi.Pointer<ac_viewport> vp, int assembly) {
+    return _ac_viewport_set_assembly(vp, assembly);
+  }
+
+  late final _ac_viewport_set_assemblyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Uint64)
+        >
+      >('ac_viewport_set_assembly');
+  late final _ac_viewport_set_assembly = _ac_viewport_set_assemblyPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>, int)>();
 
   /// Replace the scene with one box of the given size in mm (test scene; detaches any document).
   int ac_viewport_set_box(

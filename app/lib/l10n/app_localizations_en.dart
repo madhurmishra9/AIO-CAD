@@ -3862,4 +3862,191 @@ class AppLocalizationsEn extends AppLocalizations {
   String linkShows(String path) {
     return 'Linked: $path';
   }
+
+  @override
+  String get add => 'Add';
+
+  @override
+  String get create => 'Create';
+
+  @override
+  String get newAssembly => 'New assembly';
+
+  @override
+  String get newAssemblyMenu => 'New assembly…';
+
+  @override
+  String assemblyName(int n) {
+    return 'Assembly $n';
+  }
+
+  @override
+  String get renameAssembly => 'Rename assembly';
+
+  @override
+  String get deleteAssembly => 'Delete assembly';
+
+  @override
+  String get assemblyMenu => 'Actions for this assembly';
+
+  @override
+  String get assemblyParts => 'Parts';
+
+  @override
+  String get assemblyEmpty => 'Add parts, then put them together with mates.';
+
+  @override
+  String get addPart => 'Add part';
+
+  @override
+  String get addPartTip => 'Put bodies, or parts of another file, into this assembly';
+
+  @override
+  String get partFromFile => 'From a file…';
+
+  @override
+  String get partFromFileNote => 'Parts of another AIO-CAD document come with all their steps; STEP and IGES as solids';
+
+  @override
+  String get meshNoPart =>
+      'The file holds a mesh, not a solid. It is in the document, but can\'t be a part of an assembly.';
+
+  @override
+  String fewerOf(String name) {
+    return 'One $name less';
+  }
+
+  @override
+  String moreOf(String name) {
+    return 'One $name more';
+  }
+
+  @override
+  String get mate => 'Mate';
+
+  @override
+  String get mates => 'Mates';
+
+  @override
+  String get mateTip => 'Join two parts: tap a face or round edge of each';
+
+  @override
+  String get mateAgainst => 'Face to face';
+
+  @override
+  String get mateLevel => 'Level';
+
+  @override
+  String get mateAxis => 'In line';
+
+  @override
+  String get mateFlip => 'Turn round';
+
+  @override
+  String get mateOffset => 'Distance';
+
+  @override
+  String get opAddMate => 'Mate';
+
+  @override
+  String get opEditMate => 'Edit mate';
+
+  @override
+  String get editMate => 'Edit mate';
+
+  @override
+  String get matePickFirst => 'Tap a flat face, a round face or an edge of the first part';
+
+  @override
+  String get matePickSecond => 'Now tap where it goes on the other part';
+
+  @override
+  String get mateSamePart => 'Those are of the same part: choose one of another';
+
+  @override
+  String get mateNoAxis => 'That has neither a flat face nor an axis';
+
+  @override
+  String get mateNotAlike => 'Choose two flat faces, or two round faces or edges';
+
+  @override
+  String get fixPart => 'Fix in place';
+
+  @override
+  String get unfixPart => 'Let it move';
+
+  @override
+  String get fixPartNote => 'The other parts move to it';
+
+  @override
+  String get partFixed => 'Fixed';
+
+  @override
+  String get partHeld => 'Held in place by its mates';
+
+  @override
+  String partFree(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'Can move in $n ways',
+      one: 'Can move in 1 way',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String partNoSolid(String name) {
+    return '$name has no solid';
+  }
+
+  @override
+  String partOf(String name) {
+    return 'A $name';
+  }
+
+  @override
+  String get dragPartHint => 'Drag the part to move it';
+
+  @override
+  String get opMovePart => 'Move part';
+
+  @override
+  String get duplicatePart => 'Another one';
+
+  @override
+  String get openBody => 'Go to its steps';
+
+  @override
+  String get colourOfBody => 'As its body';
+
+  @override
+  String get placeNote => 'Its mates still count: it goes as near as they allow.';
+
+  @override
+  String sheetContentAssembly(String name) {
+    return '$name: three views and a 3D view';
+  }
+
+  @override
+  String get optionViewOf => 'Show another';
+
+  @override
+  String get viewParts => 'Parts it shows';
+
+  @override
+  String promptTableAssembly(String name) {
+    return 'Click the upper left corner of the parts list of $name';
+  }
+
+  @override
+  String get optionTableAssembly => 'Parts of an assembly';
+
+  @override
+  String tableOfAssembly(String name) {
+    return 'Parts of $name';
+  }
+
+  @override
+  String get importDocumentNote => 'The parts come with all their steps, sketches and sizes.';
 }

@@ -334,5 +334,5 @@ class SheetDimTool extends DraftTool {
 /// Whether a dimension on a sheet measures something of a part, or did.
 bool measuresPart(AiocadDocument doc, int id) {
   final view = doc.getRef(id, 'view').id;
-  return view != 0 && doc.getString(view, 'kind') == 'part';
+  return view != 0 && doc.getString(view, 'kind') != 'model';
 }

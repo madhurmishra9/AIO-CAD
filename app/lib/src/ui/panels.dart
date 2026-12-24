@@ -6,6 +6,7 @@ import '../../l10n/app_localizations.dart';
 import '../draft/tools.dart' show DraftToolKind;
 import '../model/session.dart';
 import '../model/workspace.dart';
+import '../part/assembly_ui.dart';
 import '../part/materials.dart';
 import '../part/part_controller.dart';
 import '../part/part_tree.dart';
@@ -40,7 +41,7 @@ class SidePanels extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return DefaultTabController(
-      key: ValueKey((drafting, planning, session.space)),
+      key: ValueKey((drafting, planning, session.space, session.assembly)),
       length: planning ? 5 : 4,
       child: Column(
         children: [
@@ -50,7 +51,7 @@ class SidePanels extends StatelessWidget {
             tabs: [
               for (final (key, label) in [
                 ('propertiesTab', l.properties),
-                ('objectsTab', drafting ? l.objects : l.partTree),
+                ('objectsTab', drafting ? l.objects : session.assembly != 0 ? l.assemblyParts : l.partTree),
                 ('layersTab', l.layers),
                 ('variablesTab', l.variables),
                 if (planning) ('roomsTab', l.rooms),
@@ -64,8 +65,12 @@ class SidePanels extends StatelessWidget {
           Expanded(
             child: TabBarView(
               children: [
-                if (drafting) DraftPropertiesPanel(session: session, part: part, onTool: onTool) else PropertiesPanel(session: session, part: part),
-                if (drafting) DraftObjectsPanel(session: session) else PartTree(session: session, part: part),
+                if (drafting) DraftPropertiesPanel(session: session, part: part, onTool: onTool)
+                else if (session.assembly != 0) AssemblyProperties(session: session, part: part)
+                else PropertiesPanel(session: session, part: part),
+                if (drafting) DraftObjectsPanel(session: session)
+                else if (session.assembly != 0) AssemblyTree(session: session, part: part, workspace: workspace)
+                else PartTree(session: session, part: part),
                 LayersPanel(session: session),
                 VariablesPanel(session: session),
                 if (planning) RoomSchedulePanel(session: session),

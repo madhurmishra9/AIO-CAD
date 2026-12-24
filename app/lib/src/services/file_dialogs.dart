@@ -85,7 +85,7 @@ class PlatformFileDialogs implements FileDialogs {
   Future<PickedDocument?> pickDocument() => _pick(const [aiocadExtension, dxfExtension, dwgExtension, ...modelExtensions]);
 
   @override
-  Future<PickedDocument?> pickModel() => _pick(modelExtensions);
+  Future<PickedDocument?> pickModel() => _pick(const [...modelExtensions, aiocadExtension]);
 
   Future<PickedDocument?> _pick(List<String> extensions) async {
     // Android and iOS don't know the .aiocad type and others, so filter after picking there.

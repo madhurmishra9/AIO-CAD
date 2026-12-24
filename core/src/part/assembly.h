@@ -56,6 +56,10 @@ struct Box {
 };
 std::optional<Box> boxOf(const PartState& state, EntityId assembly, const std::function<bool(EntityId)>& shows);
 
+// Adds a body to an assembly, in the open transaction: the first as the body lies, and fixed, others
+// beside those that are there. Named after the body.
+EntityId addPart(doc::Document& d, const PartState& state, EntityId assembly, EntityId body);
+
 // One thread at a time. Keeps the last result of each assembly.
 class Assembler {
  public:

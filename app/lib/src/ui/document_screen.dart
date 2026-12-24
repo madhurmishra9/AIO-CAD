@@ -18,6 +18,7 @@ import '../draft/tools.dart';
 import '../model/session.dart';
 import '../model/units.dart';
 import '../model/workspace.dart';
+import '../part/assembly_ui.dart';
 import '../part/feature_ui.dart';
 import '../part/measure_ui.dart';
 import '../part/part_controller.dart';
@@ -144,6 +145,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     _viewport.document = s.document;
     _viewport.sketch = s.sketch;
     _viewport.sheet = s.sheet;
+    _viewport.assembly = s.assembly;
     _showFloor();
     _shownSpace = s.space;
     _viewport.mode2d = _drafting;
@@ -161,10 +163,12 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       s.addListener(_rebuild);
       _viewport.sketch = 0; // the other document's
       _viewport.sheet = 0;
+      _viewport.assembly = 0;
       _viewport.setFloor(0, upTo: false);
       _viewport.document = s.document;
       _viewport.sketch = s.sketch;
       _viewport.sheet = s.sheet;
+      _viewport.assembly = s.assembly;
       _showFloor();
       _shownSpace = s.space;
       _viewport.mode2d = _drafting;
@@ -193,6 +197,11 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   void _rebuild() {
     if (!mounted) return;
     _showFloor();
+    if (_viewport.assembly != s.assembly) {
+      _part.editor.done();
+      _part.section.close();
+      _viewport.assembly = s.assembly;
+    }
     if (s.space != _shownSpace) {
       // Another sheet or floor, or a sketch started, finished or undone: what a tool had begun belongs to
       // where it was.
@@ -333,6 +342,10 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
 
   // ------------------------------------------------------------------ commands
 
+  Widget _properties([VoidCallback? onEdit]) => s.assembly != 0
+      ? AssemblyProperties(session: s, part: _part, onEdit: onEdit)
+      : PropertiesPanel(session: s, part: _part);
+
   void _addBox() {
     final l = AppLocalizations.of(context);
     _part.editor.done();
@@ -359,10 +372,19 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   /// The step that failed, with what is wrong and its sizes.
   void _showProblem(int step) {
     s.selected = step;
-    if (_phone) _showSheet((_) => PropertiesPanel(session: s, part: _part));
+    if (_phone) _showSheet((_) => _properties());
   }
 
-  void _escapePart() => _part.editor.active ? _part.editor.cancel() : _part.clear();
+  void _escapePart() => _part.editor.active
+      ? _part.editor.cancel()
+      : _part.assembly.active
+      ? _part.assembly.cancel()
+      : _part.clear();
+
+  void _addPart() {
+    _part.assembly.done();
+    unawaited(addParts(context, ws, s));
+  }
 
   void _deleteSelected() {
     if (_drafting) {
@@ -546,7 +568,13 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                   if (!phone)
                     _drafting
                         ? _DraftRail(draft: _draft, groups: _groups(l), onTool: _startTool)
-                        : _ToolRail(onSketch: _startSketch, onBox: _addBox),
+                        : _ToolRail(
+                            assembly: s.assembly != 0,
+                            onSketch: _startSketch,
+                            onBox: _addBox,
+                            onAddPart: _addPart,
+                            onMate: () => startMate(context, _part),
+                          ),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -562,6 +590,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                                       ),
                                       // A keyboard may leave little: some of it stays for the part.
                                       FeatureBar(part: _part, maxHeight: space.maxHeight * 0.65),
+                                      MateBar(part: _part),
                                     ],
                                   ),
                                 )
@@ -686,7 +715,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               }
                             case 'importModel':
                               _part.editor.done();
-                              unawaited(_importModel());
+                              unawaited(s.assembly == 0 ? _importModel() : addPartsFromFile(context, ws, s));
                             case 'exportStl':
                               _part.editor.done();
                               unawaited(exportStl(context, ws, s));
@@ -695,6 +724,9 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               unawaited(exportStep(context, ws, s));
                             case 'exportDrawing':
                               ws.exportAsDrawing(s, l.drawingTitle(s.title));
+                            case 'newAssembly':
+                              _part.editor.done();
+                              unawaited(newAssembly(context, s));
                             case 'newSheet':
                               unawaited(newSheet(context, s));
                             case 'documents':
@@ -762,6 +794,8 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             ),
                           if (phone && ws.sessions.length > 1)
                             PopupMenuItem(value: 'documents', child: Text(l.switchDocument)),
+                          if (s.mode == WorkMode.part)
+                            PopupMenuItem(key: const Key('menu-new-assembly'), value: 'newAssembly', child: Text(l.newAssemblyMenu)),
                           PopupMenuItem(key: const Key('menu-new-sheet'), value: 'newSheet', child: Text(l.newSheetMenu)),
                           PopupMenuItem(
                             key: const Key('menu-units'),
@@ -788,11 +822,16 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           onDraw: () => unawaited(_drawSheet()),
                           offsetCursor: _offsetCursor,
                           onOffsetCursor: () => setState(() => _offsetCursor = !_offsetCursor),
+                          assembly: s.assembly != 0,
                           onSketch: _startSketch,
                           onBox: _addBox,
+                          onAddPart: _addPart,
+                          onMate: () => startMate(context, _part),
                           onObjects: () =>
                               _showSheet((context) => _drafting
                                   ? DraftObjectsPanel(session: s, onPicked: () => Navigator.of(context).pop())
+                                  : s.assembly != 0
+                                  ? AssemblyTree(session: s, part: _part, workspace: ws, onEdit: () => Navigator.of(context).pop())
                                   : PartTree(session: s, part: _part, onEdit: () => Navigator.of(context).pop())),
                           onProperties: () => _showSheet(
                             (context) => _drafting
@@ -804,7 +843,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                                       _startTool(kind);
                                     },
                                   )
-                                : PropertiesPanel(session: s, part: _part),
+                                : _properties(() => Navigator.of(context).pop()),
                           ),
                           onLayers: () => _showSheet(
                             (_) => LayersAndVariables(session: s, planning: s.plans),
@@ -938,7 +977,17 @@ class _DocumentTabs extends StatelessWidget {
 }
 
 class _ToolRail extends StatelessWidget {
-  const _ToolRail({required this.onSketch, required this.onBox});
+  const _ToolRail({
+    required this.assembly,
+    required this.onSketch,
+    required this.onBox,
+    required this.onAddPart,
+    required this.onMate,
+  });
+
+  /// An assembly shows, which is made of parts and mates.
+  final bool assembly;
+  final VoidCallback onAddPart, onMate;
 
   final VoidCallback onSketch;
   final VoidCallback onBox;
@@ -953,26 +1002,47 @@ class _ToolRail extends StatelessWidget {
         child: Column(
           children: [
             const SizedBox(height: 8),
-            _ToolButton(
-              key: const Key('newSketch'),
-              icon: const Icon(Icons.draw_outlined),
-              label: l.toolSketch,
-              tooltip: l.toolSketchTip,
-              onPressed: onSketch,
-            ),
-            _ToolButton(
-              key: const Key('addBox'),
-              icon: const Icon(Icons.check_box_outline_blank),
-              label: l.toolBox,
-              tooltip: l.toolBoxTip,
-              onPressed: onBox,
-            ),
+            if (assembly)
+              ..._assemblyTools(l, onAddPart, onMate)
+            else ...[
+              _ToolButton(
+                key: const Key('newSketch'),
+                icon: const Icon(Icons.draw_outlined),
+                label: l.toolSketch,
+                tooltip: l.toolSketchTip,
+                onPressed: onSketch,
+              ),
+              _ToolButton(
+                key: const Key('addBox'),
+                icon: const Icon(Icons.check_box_outline_blank),
+                label: l.toolBox,
+                tooltip: l.toolBoxTip,
+                onPressed: onBox,
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 }
+
+List<Widget> _assemblyTools(AppLocalizations l, VoidCallback onAddPart, VoidCallback onMate) => [
+  _ToolButton(
+    key: const Key('addPart'),
+    icon: const Icon(Icons.add_box_outlined),
+    label: l.addPart,
+    tooltip: l.addPartTip,
+    onPressed: onAddPart,
+  ),
+  _ToolButton(
+    key: const Key('addMate'),
+    icon: const Icon(Icons.link),
+    label: l.mate,
+    tooltip: l.mateTip,
+    onPressed: onMate,
+  ),
+];
 
 class _ToolButton extends StatelessWidget {
   const _ToolButton({
@@ -1016,8 +1086,11 @@ class _PhoneBar extends StatelessWidget {
     required this.onDraw,
     required this.offsetCursor,
     required this.onOffsetCursor,
+    required this.assembly,
     required this.onSketch,
     required this.onBox,
+    required this.onAddPart,
+    required this.onMate,
     required this.onObjects,
     required this.onProperties,
     required this.onLayers,
@@ -1027,6 +1100,8 @@ class _PhoneBar extends StatelessWidget {
   final VoidCallback onDraw;
   final bool offsetCursor;
   final VoidCallback onOffsetCursor;
+  final bool assembly;
+  final VoidCallback onAddPart, onMate;
   final VoidCallback onSketch;
   final VoidCallback onBox;
   final VoidCallback onObjects;
@@ -1058,7 +1133,9 @@ class _PhoneBar extends StatelessWidget {
                 tooltip: l.offsetCursor,
                 onPressed: onOffsetCursor,
               ),
-            ] else ...[
+            ] else if (assembly)
+              ..._assemblyTools(l, onAddPart, onMate)
+            else ...[
               _ToolButton(
                 key: const Key('newSketch'),
                 icon: const Icon(Icons.draw_outlined),
@@ -1157,18 +1234,24 @@ class _PartPane extends StatelessWidget {
               },
               onLongPressStart: (d) => unawaited(selectFromList(context, part, d.localPosition, d.globalPosition, 14)),
               onSecondaryTapUp: (d) => unawaited(selectFromList(context, part, d.localPosition, d.globalPosition, 6)),
-              child: AiocadViewport(key: const Key('viewport'), controller: controller),
+              child: AiocadViewport(
+                key: const Key('viewport'),
+                controller: controller,
+                onGrab: part.assembly.beginDrag,
+                onDrag: part.assembly.dragTo,
+                onDrop: ({required kept}) => kept ? part.assembly.drop(l.opMovePart) : part.assembly.dropped(),
+              ),
             ),
           ),
         ),
         MeasureLine(part: part),
-        if (!session.hasPart)
+        if (session.assembly != 0 ? session.document.listIn('instance', session.assembly).isEmpty : !session.hasPart)
           IgnorePointer(
             child: Center(
               child: Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Text(l.emptyHint, textAlign: TextAlign.center),
+                  child: Text(session.assembly != 0 ? l.assemblyEmpty : l.emptyHint, textAlign: TextAlign.center),
                 ),
               ),
             ),
@@ -1199,7 +1282,7 @@ class _PartPane extends StatelessWidget {
             children: [
               SectionBar(part: part),
               MeasureReadout(part: part),
-              FeatureOffers(part: part, onHolePoints: onHolePoints),
+              if (session.assembly != 0) AssemblyOffers(part: part) else FeatureOffers(part: part, onHolePoints: onHolePoints),
             ],
           ),
         ),

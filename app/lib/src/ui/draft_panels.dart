@@ -475,11 +475,33 @@ class DraftPropertiesPanel extends StatelessWidget {
       case 'table':
         final source = doc.getString(id, 'source');
         return [
-          choice('source', l.tableSource, const ['', 'rooms', 'bodies'], {
-            '': l.optionTableEmpty,
-            'rooms': l.optionTableRooms,
-            'bodies': l.optionTableBodies,
-          }),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: DropdownButtonFormField<String>(
+              key: Key('prop-source-$id'),
+              initialValue: source == 'assembly' ? '${doc.getRef(id, 'of').id}' : source,
+              isExpanded: true,
+              decoration: InputDecoration(labelText: l.tableSource, isDense: true),
+              items: [
+                for (final (v, name) in [
+                  ('', l.optionTableEmpty),
+                  ('rooms', l.optionTableRooms),
+                  ('bodies', l.optionTableBodies),
+                  for (final a in s.assemblies) ('$a', l.tableOfAssembly(s.nameOf(a))),
+                ])
+                  DropdownMenuItem(value: v, child: Text(name, overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (v) {
+                if (v == null) return;
+                final of = int.tryParse(v) ?? 0;
+                _guard(context, () => s.edit(l.opChange(l.tableSource), () {
+                  doc
+                    ..setString(id, 'source', of != 0 ? 'assembly' : v)
+                    ..setRef(id, 'of', EntityRef(of));
+                }));
+              },
+            ),
+          ),
           pt('position', l.propPosition),
           num('height', l.propTextHeight),
           toggle('header', l.tableHeader),

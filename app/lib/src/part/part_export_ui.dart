@@ -12,7 +12,7 @@ typedef _StlChoice = ({StlFineness fineness, bool selected});
 
 /// Asks how fine it should be, and exports.
 Future<void> exportStl(BuildContext context, Workspace ws, DocumentSession s) async {
-  final bodies = _selectedBodies(s);
+  final bodies = s.assembly != 0 ? const <int>[] : _selectedBodies(s);
   final choice = await showDialog<_StlChoice>(
     context: context,
     builder: (context) => _StlDialog(selection: bodies.isNotEmpty),
@@ -21,7 +21,7 @@ Future<void> exportStl(BuildContext context, Workspace ws, DocumentSession s) as
   await _export(context, ws, s, choice.fineness, choice.selected ? bodies : const []);
 }
 
-/// STEP has nothing to choose: all bodies that show, exactly.
+/// STEP has nothing to choose: all bodies that show, or the assembly's parts, exactly.
 Future<void> exportStep(BuildContext context, Workspace ws, DocumentSession s) => _export(context, ws, s, null, const []);
 
 List<int> _selectedBodies(DocumentSession s) => [

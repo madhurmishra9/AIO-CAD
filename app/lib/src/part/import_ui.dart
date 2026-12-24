@@ -79,7 +79,7 @@ class _ImportDialogState extends State<_ImportDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (file.isMesh) ..._mesh(l, theme) else ..._list(l),
-              CheckboxListTile(
+              if (file.isDocument) Text(l.importDocumentNote) else CheckboxListTile(
                 key: const Key('importCentre'),
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,

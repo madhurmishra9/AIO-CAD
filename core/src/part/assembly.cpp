@@ -2,6 +2,7 @@
 #include "part/assembly.h"
 
 #include <algorithm>
+#include <set>
 
 #include <Standard_Failure.hxx>
 #include <gp_Quaternion.hxx>
@@ -89,25 +90,59 @@ BodyMeshPtr placed(const BodyMesh& mesh, const solver::Place& at, EntityId insta
   return out;
 }
 
+namespace {
+
+void include(std::optional<Box>& box, const PartState& state, EntityId body, const solver::Place& place) {
+  const auto mesh = state.meshes.find(body);
+  if (mesh == state.meshes.end() || !mesh->second) return;
+  const gp_Trsf t = transformOf(place);
+  const std::vector<float>& p = mesh->second->mesh.positions;
+  for (size_t k = 0; k + 2 < p.size(); k += 3) {
+    const gp_Pnt at = gp_Pnt(p[k], p[k + 1], p[k + 2]).Transformed(t);
+    if (!box) box = Box{{at.X(), at.Y(), at.Z()}, {at.X(), at.Y(), at.Z()}};
+    for (int c = 0; c < 3; ++c) {
+      box->min[size_t(c)] = std::min(box->min[size_t(c)], at.Coord(c + 1));
+      box->max[size_t(c)] = std::max(box->max[size_t(c)], at.Coord(c + 1));
+    }
+  }
+}
+
+}  // namespace
+
 std::optional<Box> boxOf(const PartState& state, EntityId assembly, const std::function<bool(EntityId)>& shows) {
   std::optional<Box> out;
   const auto a = state.assemblies.find(assembly);
   if (a == state.assemblies.end()) return out;
   for (const auto& [id, i] : a->second->instances) {
-    const auto mesh = state.meshes.find(i.body);
-    if (mesh == state.meshes.end() || !mesh->second || !shows(id)) continue;
-    const gp_Trsf t = transformOf(i.place);
-    const std::vector<float>& p = mesh->second->mesh.positions;
-    for (size_t k = 0; k + 2 < p.size(); k += 3) {
-      const gp_Pnt at = gp_Pnt(p[k], p[k + 1], p[k + 2]).Transformed(t);
-      if (!out) out = Box{{at.X(), at.Y(), at.Z()}, {at.X(), at.Y(), at.Z()}};
-      for (int c = 0; c < 3; ++c) {
-        out->min[size_t(c)] = std::min(out->min[size_t(c)], at.Coord(c + 1));
-        out->max[size_t(c)] = std::max(out->max[size_t(c)], at.Coord(c + 1));
-      }
-    }
+    if (shows(id)) include(out, state, i.body, i.place);
   }
   return out;
+}
+
+EntityId addPart(doc::Document& d, const PartState& state, EntityId assembly, EntityId body) {
+  const auto to = d.getPending(assembly), of = d.getPending(body);
+  if (!to || to->type != "assembly") throw Error(ErrorKind::NotFound, "that isn't an assembly");
+  if (!of || of->type != "body") throw Error(ErrorKind::NotFound, "that isn't a body");
+  std::optional<Box> there, own;
+  std::set<std::string> names;
+  for (const EntityId id : d.listPending("instance")) {
+    const auto e = d.getPending(id);
+    if (!e || get<doc::Ref>(*e, "owner").id != assembly) continue;
+    names.insert(e->name);
+    include(there, state, get<doc::Ref>(*e, "body").id, placeIn(*e));
+  }
+  include(own, state, body, {});
+  std::string name = of->name;
+  for (int n = 2; names.contains(name); ++n) name = of->name + " " + std::to_string(n);
+  const EntityId id = d.create("instance", name);
+  d.set(id, "owner", doc::Ref{assembly});
+  d.set(id, "body", doc::Ref{body});
+  if (names.empty()) d.set(id, "fixed", true);
+  if (there && own) {
+    const double gap = 0.1 * std::max(there->max[0] - there->min[0], own->max[0] - own->min[0]);
+    d.set(id, "place", doc::Numbers{there->max[0] + gap - own->min[0], 0, 0, 0, 0, 0, 1});
+  }
+  return id;
 }
 
 std::map<EntityId, AssemblyPtr> Assembler::solve(const std::vector<doc::Entity>& entities, const std::map<EntityId, SolidPtr>& bodies,

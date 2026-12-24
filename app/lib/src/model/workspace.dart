@@ -174,11 +174,12 @@ class Workspace extends ChangeNotifier {
     );
   }
 
-  /// Reads a 3D file and adds what the user chooses of it to [s]: its solids as bodies, or its mesh.
+  /// Reads a 3D file and adds what the user chooses of it to [s]: its solids as bodies, or its mesh; of
+  /// another document, its parts with all their steps.
   /// What was added is selected. False if the user cancelled. Autosaved first, as when importing a
   /// drawing.
   Future<bool> importModel(DocumentSession s, String name, AppLocalizations l, {String? path, Uint8List? bytes}) async {
-    final format = ModelFile.formatOf(name);
+    final format = p.extension(name).toLowerCase() == '.$aiocadExtension' ? 'aiocad' : ModelFile.formatOf(name);
     if (format == null) throw StateError(l.importUnknown(name));
     await autosaveAll();
     final file = await presentJob(ModelFile.read(core, path: path, bytes: bytes, format: format, name: name), l.importReading);
@@ -307,7 +308,8 @@ class Workspace extends ChangeNotifier {
     }
   }
 
-  /// The solids as STL, or as STEP without a [fineness]. Null if the user cancelled the dialog.
+  /// The solids, or the parts of the assembly that shows, as STL, or as STEP without a [fineness]. Null
+  /// if the user cancelled the dialog.
   Future<PartExport?> exportPart(
     DocumentSession s,
     StlFineness? fineness,
@@ -315,16 +317,17 @@ class Workspace extends ChangeNotifier {
     List<int> bodies = const [],
   }) async {
     final extension = fineness == null ? 'step' : 'stl';
+    final title = s.assembly == 0 ? s.title : s.nameOf(s.assembly);
     final dir = await Directory.systemTemp.createTemp('aiocad_part');
     try {
       final tmp = p.join(dir.path, 'export.$extension');
       final report = await presentJob(
         fineness == null
-            ? s.document.exportStep(tmp, title: s.title, bodies: bodies)
-            : s.document.exportStl(tmp, fineness: fineness, bodies: bodies),
+            ? s.document.exportStep(tmp, title: title, bodies: bodies, assembly: s.assembly)
+            : s.document.exportStl(tmp, fineness: fineness, bodies: bodies, assembly: s.assembly),
         savingLabel,
       );
-      final saved = await services.dialogs.exportFile(withExtension(s.title, extension), await File(tmp).readAsBytes());
+      final saved = await services.dialogs.exportFile(withExtension(title, extension), await File(tmp).readAsBytes());
       return saved ? report : null;
     } finally {
       await dir.delete(recursive: true);

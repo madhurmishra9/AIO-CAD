@@ -7001,6 +7001,330 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Linked: {path}'**
   String linkShows(String path);
+
+  /// No description provided for @add.
+  ///
+  /// In en, this message translates to:
+  /// **'Add'**
+  String get add;
+
+  /// No description provided for @create.
+  ///
+  /// In en, this message translates to:
+  /// **'Create'**
+  String get create;
+
+  /// No description provided for @newAssembly.
+  ///
+  /// In en, this message translates to:
+  /// **'New assembly'**
+  String get newAssembly;
+
+  /// No description provided for @newAssemblyMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'New assembly…'**
+  String get newAssemblyMenu;
+
+  /// No description provided for @assemblyName.
+  ///
+  /// In en, this message translates to:
+  /// **'Assembly {n}'**
+  String assemblyName(int n);
+
+  /// No description provided for @renameAssembly.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename assembly'**
+  String get renameAssembly;
+
+  /// No description provided for @deleteAssembly.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete assembly'**
+  String get deleteAssembly;
+
+  /// No description provided for @assemblyMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Actions for this assembly'**
+  String get assemblyMenu;
+
+  /// No description provided for @assemblyParts.
+  ///
+  /// In en, this message translates to:
+  /// **'Parts'**
+  String get assemblyParts;
+
+  /// No description provided for @assemblyEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Add parts, then put them together with mates.'**
+  String get assemblyEmpty;
+
+  /// No description provided for @addPart.
+  ///
+  /// In en, this message translates to:
+  /// **'Add part'**
+  String get addPart;
+
+  /// No description provided for @addPartTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Put bodies, or parts of another file, into this assembly'**
+  String get addPartTip;
+
+  /// No description provided for @partFromFile.
+  ///
+  /// In en, this message translates to:
+  /// **'From a file…'**
+  String get partFromFile;
+
+  /// No description provided for @partFromFileNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Parts of another AIO-CAD document come with all their steps; STEP and IGES as solids'**
+  String get partFromFileNote;
+
+  /// No description provided for @meshNoPart.
+  ///
+  /// In en, this message translates to:
+  /// **'The file holds a mesh, not a solid. It is in the document, but can\'t be a part of an assembly.'**
+  String get meshNoPart;
+
+  /// No description provided for @fewerOf.
+  ///
+  /// In en, this message translates to:
+  /// **'One {name} less'**
+  String fewerOf(String name);
+
+  /// No description provided for @moreOf.
+  ///
+  /// In en, this message translates to:
+  /// **'One {name} more'**
+  String moreOf(String name);
+
+  /// No description provided for @mate.
+  ///
+  /// In en, this message translates to:
+  /// **'Mate'**
+  String get mate;
+
+  /// No description provided for @mates.
+  ///
+  /// In en, this message translates to:
+  /// **'Mates'**
+  String get mates;
+
+  /// No description provided for @mateTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Join two parts: tap a face or round edge of each'**
+  String get mateTip;
+
+  /// No description provided for @mateAgainst.
+  ///
+  /// In en, this message translates to:
+  /// **'Face to face'**
+  String get mateAgainst;
+
+  /// No description provided for @mateLevel.
+  ///
+  /// In en, this message translates to:
+  /// **'Level'**
+  String get mateLevel;
+
+  /// No description provided for @mateAxis.
+  ///
+  /// In en, this message translates to:
+  /// **'In line'**
+  String get mateAxis;
+
+  /// No description provided for @mateFlip.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn round'**
+  String get mateFlip;
+
+  /// No description provided for @mateOffset.
+  ///
+  /// In en, this message translates to:
+  /// **'Distance'**
+  String get mateOffset;
+
+  /// No description provided for @opAddMate.
+  ///
+  /// In en, this message translates to:
+  /// **'Mate'**
+  String get opAddMate;
+
+  /// No description provided for @opEditMate.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit mate'**
+  String get opEditMate;
+
+  /// No description provided for @editMate.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit mate'**
+  String get editMate;
+
+  /// No description provided for @matePickFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a flat face, a round face or an edge of the first part'**
+  String get matePickFirst;
+
+  /// No description provided for @matePickSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Now tap where it goes on the other part'**
+  String get matePickSecond;
+
+  /// No description provided for @mateSamePart.
+  ///
+  /// In en, this message translates to:
+  /// **'Those are of the same part: choose one of another'**
+  String get mateSamePart;
+
+  /// No description provided for @mateNoAxis.
+  ///
+  /// In en, this message translates to:
+  /// **'That has neither a flat face nor an axis'**
+  String get mateNoAxis;
+
+  /// No description provided for @mateNotAlike.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose two flat faces, or two round faces or edges'**
+  String get mateNotAlike;
+
+  /// No description provided for @fixPart.
+  ///
+  /// In en, this message translates to:
+  /// **'Fix in place'**
+  String get fixPart;
+
+  /// No description provided for @unfixPart.
+  ///
+  /// In en, this message translates to:
+  /// **'Let it move'**
+  String get unfixPart;
+
+  /// No description provided for @fixPartNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The other parts move to it'**
+  String get fixPartNote;
+
+  /// No description provided for @partFixed.
+  ///
+  /// In en, this message translates to:
+  /// **'Fixed'**
+  String get partFixed;
+
+  /// No description provided for @partHeld.
+  ///
+  /// In en, this message translates to:
+  /// **'Held in place by its mates'**
+  String get partHeld;
+
+  /// No description provided for @partFree.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{Can move in 1 way} other{Can move in {n} ways}}'**
+  String partFree(int n);
+
+  /// No description provided for @partNoSolid.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} has no solid'**
+  String partNoSolid(String name);
+
+  /// No description provided for @partOf.
+  ///
+  /// In en, this message translates to:
+  /// **'A {name}'**
+  String partOf(String name);
+
+  /// No description provided for @dragPartHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag the part to move it'**
+  String get dragPartHint;
+
+  /// No description provided for @opMovePart.
+  ///
+  /// In en, this message translates to:
+  /// **'Move part'**
+  String get opMovePart;
+
+  /// No description provided for @duplicatePart.
+  ///
+  /// In en, this message translates to:
+  /// **'Another one'**
+  String get duplicatePart;
+
+  /// No description provided for @openBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to its steps'**
+  String get openBody;
+
+  /// No description provided for @colourOfBody.
+  ///
+  /// In en, this message translates to:
+  /// **'As its body'**
+  String get colourOfBody;
+
+  /// No description provided for @placeNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Its mates still count: it goes as near as they allow.'**
+  String get placeNote;
+
+  /// No description provided for @sheetContentAssembly.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}: three views and a 3D view'**
+  String sheetContentAssembly(String name);
+
+  /// No description provided for @optionViewOf.
+  ///
+  /// In en, this message translates to:
+  /// **'Show another'**
+  String get optionViewOf;
+
+  /// No description provided for @viewParts.
+  ///
+  /// In en, this message translates to:
+  /// **'Parts it shows'**
+  String get viewParts;
+
+  /// No description provided for @promptTableAssembly.
+  ///
+  /// In en, this message translates to:
+  /// **'Click the upper left corner of the parts list of {name}'**
+  String promptTableAssembly(String name);
+
+  /// No description provided for @optionTableAssembly.
+  ///
+  /// In en, this message translates to:
+  /// **'Parts of an assembly'**
+  String get optionTableAssembly;
+
+  /// No description provided for @tableOfAssembly.
+  ///
+  /// In en, this message translates to:
+  /// **'Parts of {name}'**
+  String tableOfAssembly(String name);
+
+  /// No description provided for @importDocumentNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The parts come with all their steps, sketches and sizes.'**
+  String get importDocumentNote;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

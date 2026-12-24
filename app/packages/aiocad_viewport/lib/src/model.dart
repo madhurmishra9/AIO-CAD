@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Other programs' 3D files: STEP, IGES, STL and OBJ (ADR-024).
+// 3D files to take parts from: STEP, IGES, STL and OBJ, and other documents (ADR-024).
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:typed_data';
@@ -57,7 +57,8 @@ final class ModelFile implements Finalizable {
   Pointer<ac_model> _ptr;
   final Map<String, dynamic> _info;
 
-  /// The format [read] needs for a file of this name, or null: it can't be imported.
+  /// The format [read] needs for a file of this name, or null: it isn't another program's 3D file.
+  /// For the parts of another document it is `aiocad`.
   static String? formatOf(String name) => switch (name.split('.').last.toLowerCase()) {
         'stp' || 'step' => 'step',
         'igs' || 'iges' => 'iges',
@@ -95,6 +96,9 @@ final class ModelFile implements Finalizable {
         core.check(core.raw.ac_job_take_model(job, out));
         return ModelFile._(core, out.value, core.readString((buf, cap, len) => core.raw.ac_model_info(out.value, buf, cap, len)));
       });
+
+  /// It is another document: its parts come with their steps, just as they are.
+  bool get isDocument => _info['format'] == 'aiocad';
 
   /// It is a mesh, not solids.
   bool get isMesh => _info['mesh'] as bool;
