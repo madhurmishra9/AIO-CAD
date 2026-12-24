@@ -99,6 +99,8 @@ struct LayerState {
 constexpr float kMmPerPixelWeight = 0.25f;
 constexpr int kMinLevel = -14, kMaxLevel = 10;  // tolerance 2^level mm
 constexpr uint64_t kSelectionKey = UINT64_MAX - 1, kHoverKey = UINT64_MAX - 2, kPaperKey = UINT64_MAX - 3;
+// The item with what is on the floor below, faintly: not an entity.
+constexpr doc::EntityId kFloorBelow = UINT64_MAX - 10;
 // The plan's 3D preview: one viewport item per surface (walls, glass, ...), after the entities' ids.
 constexpr uint64_t kPlanItemKey = UINT64_MAX - 100;
 // Highlights in 3D.
@@ -151,6 +153,8 @@ struct DocumentView::State {
   doc::EntityId sketch = 0;        // the one shown in 2D
   doc::EntityId syncedSketch = 0;  // by the last sync
   doc::EntityId sheet = 0, syncedSheet = 0;  // the same for sheets; never both
+  doc::EntityId floor = 0, syncedFloor = 0;  // the level the drawing shows; 0: the ground floor
+  bool upTo = false, syncedUpTo = false;     // 3D leaves out the floors above it
   uint64_t syncedRevision = UINT64_MAX;  // revision the last sync read
   bool syncQueued = false;
   bool syncAgain = false;
@@ -166,6 +170,13 @@ struct DocumentView::State {
   std::atomic<int> wantedLevel{-2};   // from the 2D view (0.25 px at 1 mm per pixel)
   double ltscale = 1;                 // sync only
   sheet::Drawer sheets;               // sync only
+  plan::Floors floors;                // sync only
+  struct Built {
+    plan::FloorPtr floor;
+    std::vector<plan::Furniture> furniture;
+    std::shared_ptr<const plan::Model3D> model;
+  };
+  std::vector<Built> built;           // sync only: the floors as they are in 3D
   sheet::PartViewsPtr sheetParts;     // sync only: what the views on the sheet were drawn from
   std::map<doc::EntityId, std::shared_ptr<const sheet::Shown>> sheetItems;  // sync only
   bool paper = false;                 // what is drawn is a sheet
@@ -180,8 +191,8 @@ struct DocumentView::State {
   doc::EntityId hover = doc::kNoEntity;
   std::unordered_map<doc::EntityId, uint32_t> tints;
   // Walking (under `mutex`): what blocks the walker, where a walk starts, and the walker.
-  plan::Obstacles obstacles;
-  geom2d::Vec2 walkStart;
+  plan::Walkway way;
+  plan::Walker walkStart;
   DocumentView::Walk walk;
 
   bool busy() const { return syncQueued; }
@@ -189,6 +200,10 @@ struct DocumentView::State {
   bool layerVisible(doc::EntityId layer) const {
     auto it = layerStates.find(layer);
     return it == layerStates.end() || it->second.visible;
+  }
+  // Drawn, but nothing one can pick: the automatic dimensions, the frame of a sheet, the floor below.
+  bool isNote(doc::EntityId id) const {
+    return id == doc::kDocumentEntity || id == kFloorBelow || (id != 0 && (id == sheet || id == floor));
   }
   bool pickable(const Drawn& d) const {
     auto it = layerStates.find(d.layer);
@@ -218,14 +233,14 @@ struct DocumentView::State {
     std::unordered_map<doc::EntityId, LayerState> layers;
     bool restyle = false;  // ltscale changed: every batch's pattern
     std::optional<plan::Model3D> model;  // the plan's 3D preview, when it changed
-    std::optional<plan::Obstacles> obstacles;  // with the model
-    geom2d::Vec2 walkStart;
+    std::optional<plan::Walkway> way;  // with the model
+    plan::Walker walkStart;
     std::optional<geom2d::Vec2> paper;  // a sheet of this size is shown
     bool any() const { return full || restyle || !removed.empty() || !items.empty(); }
   };
 
   // Sync thread: reads the changes since the last 2D sync and draws what they affect.
-  static Update2D prepare2d(State& s, uint64_t revision, doc::EntityId space, const sheet::PartViewsPtr& parts) {
+  static Update2D prepare2d(State& s, uint64_t revision, doc::EntityId space, bool upTo, const sheet::PartViewsPtr& parts) {
     Update2D u;
     const int level = std::clamp(s.wantedLevel.load(), kMinLevel, kMaxLevel);
     const bool regen = s.drawnLevel != INT_MIN && (level < s.drawnLevel || level > s.drawnLevel + 2);
@@ -242,6 +257,15 @@ struct DocumentView::State {
       if (owner == 0 || owner == space) return false;
       const doc::Entity* o = s.scene2d.find(owner);
       return o && (o->type == "sketch" || o->type == "sheet");
+    };
+    const auto isLevel = [&](doc::EntityId id) {
+      const doc::Entity* e = id ? s.scene2d.find(id) : nullptr;
+      return e && e->type == "level";
+    };
+    // On a floor other than the one that shows: only the 3D view and what shows through can change.
+    const auto onOtherFloor = [&](const doc::Entity* e) {
+      const doc::EntityId owner = e ? refOf(*e, "owner") : space;
+      return owner != space && (owner == 0 || isLevel(owner)) && (space == 0 || isLevel(space));
     };
     std::vector<doc::EntityId> redraw;
     if (!complete) {
@@ -272,10 +296,15 @@ struct DocumentView::State {
           }
         } else if ((!old || elsewhere(old)) && (!now || elsewhere(&*now))) {
           // Nothing to see here.
-        } else if (type == "block" || member) {
+        } else if ((drawnType(type) || planType(type)) && (!old || onOtherFloor(old)) && (!now || onOtherFloor(now ? &*now : nullptr))) {
+          replan = replan || planType(type);
+          furnish = furnish || type == "insert";
+        } else if (type == "block" || (member && type != "level")) {
           redrawAll = true;  // inserts show it (M2: all redrawn; blocks are rarely edited)
         } else if (type == "document") {
           redrawAll = redrawAll || !old || !now || !(old->props == now->props);
+        } else if (type == "level") {
+          replan = true;
         } else if (drawnType(type)) {
           redraw.push_back(id);
           furnish = furnish || type == "insert";
@@ -373,27 +402,58 @@ struct DocumentView::State {
     }
     if (!page) s.sheetItems.clear();
     // The plan: rebuilt whole when any plan object, layer or setting changes (7 ms for 200 walls).
-    if (replan || redrawAll || regen || furnish) {
+    if (replan || redrawAll || regen || furnish || upTo != s.syncedUpTo) {
+      s.syncedUpTo = upTo;
       std::vector<doc::Entity> objects;
       s.scene2d.forEach([&](const doc::Entity& e) {
-        if (planType(e.type)) objects.push_back(e);
+        if (plan::isPlanInput(e.type)) objects.push_back(e);
       });
       std::sort(objects.begin(), objects.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
-      const plan::Input in = plan::inputFrom(objects);
-      const plan::Plan built = plan::build(in);
-      const doc::Entity* document = s.scene2d.find(doc::kDocumentEntity);
-      const double* slab = nullptr;
-      if (document) {
-        if (auto it = document->props.find("slab_thickness"); it != document->props.end()) slab = std::get_if<double>(&it->second);
+      const bool onFloor = space == 0 || isLevel(space);
+      const std::vector<plan::FloorPtr> floors = s.floors.build(objects);
+      const plan::FloorPtr shownFloor = plan::floorAt(floors, onFloor ? space : 0);
+      // In 3D: each floor at its height. One that didn't change is only copied.
+      std::vector<State::Built> now;
+      u.model.emplace();
+      for (const plan::FloorPtr& f : floors) {
+        State::Built b{f, plan::furnitureOf(s.scene2d, f->in.floor), nullptr};
+        for (const State::Built& was : s.built) {
+          if (was.floor == f && was.furniture == b.furniture) b.model = was.model;
+        }
+        if (!b.model) b.model = std::make_shared<plan::Model3D>(plan::model3d(*f, b.furniture));
+        if (!upTo || f->storey.floor <= shownFloor->storey.floor) plan::append(*u.model, *b.model, f->storey.floor);
+        now.push_back(std::move(b));
       }
-      u.model = plan::model3d(in, built, plan::furnitureOf(s.scene2d), slab ? *slab : 0);
-      u.obstacles = plan::obstaclesOf(in, built);
-      u.walkStart = plan::walkStart(built);
-      if (space == 0 && (replan || redrawAll || regen) && (!objects.empty() || replan)) {
-        u.removed.push_back(doc::kDocumentEntity);  // the automatic dimensions, redrawn below
+      s.built = std::move(now);
+      u.way = plan::walkwayOf(floors);
+      u.walkStart = {plan::walkStart(shownFloor->plan), shownFloor->storey.floor};
+      if (onFloor && (replan || redrawAll || regen)) {
+        // Redrawn below: the notes (automatic dimensions, stairs from below) and the floor below.
+        u.removed.push_back(space ? space : doc::kDocumentEntity);
+        u.removed.push_back(kFloorBelow);
         plan::DrawOptions popt;
         popt.tolerance = opt.tolerance;
-        for (auto& pd : plan::draw(s.scene2d, in, built, popt)) {
+        const auto at = std::find(floors.begin(), floors.end(), shownFloor);
+        if (shownFloor->storey.below && at != floors.begin()) {
+          const plan::Floor& f = **std::prev(at);
+          Drawn d;
+          d.item.id = kFloorBelow;
+          d.layer = doc::kNoEntity;
+          for (auto& pd : plan::draw(s.scene2d, f.in, f.plan, popt)) {
+            const doc::Entity* e = s.scene2d.find(pd.id);
+            if (!e || !planType(e->type) || e->type == "room" || e->type == "stair" || e->type == "roof") continue;
+            for (auto& part : pd.item.parts) {
+              part.style.rgba = (part.style.rgba & 0xFFFFFF00u) | (part.style.rgba & 0xFF) / 4;
+              part.style.weight = std::min(part.style.weight, 0.18f);
+              d.item.parts.push_back(std::move(part));
+            }
+            d.item.bounds.add(pd.item.bounds);
+            d.snap.curves.insert(d.snap.curves.end(), pd.snap.curves.begin(), pd.snap.curves.end());
+            d.snap.points.insert(d.snap.points.end(), pd.snap.points.begin(), pd.snap.points.end());
+          }
+          u.items.emplace_back(kFloorBelow, std::move(d));
+        }
+        for (auto& pd : plan::draw(s.scene2d, shownFloor->in, shownFloor->plan, popt)) {
           Drawn d;
           const doc::Entity* e = s.scene2d.find(pd.id);
           d.item = std::move(pd.item);
@@ -602,11 +662,14 @@ struct DocumentView::State {
       for (doc::EntityId id : s->doc->list("layer")) {
         if (auto e = s->doc->get(id)) layers.emplace(id, std::move(*e));
       }
-      doc::EntityId sketch = 0, sheet = 0;
+      doc::EntityId sketch = 0, sheet = 0, floor = 0;
+      bool upTo = false;
       {
         std::lock_guard lock(s->mutex);
         sketch = s->sketch;
         sheet = s->sheet;
+        floor = s->floor;
+        upTo = s->upTo;
       }
       const part::PartPtr parts = s->parts->state();
       std::vector<std::pair<doc::Entity, part::BodyMeshPtr>> solids;  // and sketches
@@ -627,14 +690,14 @@ struct DocumentView::State {
           plane->y[k] = a.YDirection().Coord(k + 1);
         }
       }
-      Update2D update = prepare2d(*s, revision, sheet ? sheet : sketch, parts->views);
+      Update2D update = prepare2d(*s, revision, sheet ? sheet : sketch ? sketch : floor, upTo, parts->views);
 
       std::unique_lock lock(s->mutex);
       if (!s->viewport) return;
       s->viewport->setPlane(plane);
       std::optional<plan::Model3D> model = std::move(update.model);
-      if (update.obstacles) {
-        s->obstacles = std::move(*update.obstacles);
+      if (update.way) {
+        s->way = std::move(*update.way);
         s->walkStart = update.walkStart;
       }
       apply2d(*s, std::move(update));  // also layer visibility, which needs no redraw
@@ -686,6 +749,7 @@ struct DocumentView::State {
       s->syncedRevision = revision;
       s->syncedSketch = sketch;
       s->syncedSheet = sheet;
+      s->syncedFloor = floor;
       if (s->syncAgain) {
         s->syncAgain = false;
         continue;
@@ -851,6 +915,7 @@ bool DocumentView::waitIdle(std::chrono::milliseconds timeout) {
   return state_->idle.wait_until(lock, until, [this] {
     return !state_->viewport || (!state_->busy() && state_->syncedRevision == state_->doc->revision() &&
                                  state_->syncedSketch == state_->sketch && state_->syncedSheet == state_->sheet &&
+                                 state_->syncedFloor == state_->floor && state_->syncedUpTo == state_->upTo &&
                                  state_->shownParts == state_->parts->state());
   });
 }
@@ -879,10 +944,20 @@ void DocumentView::setSheet(doc::EntityId sheet) {
   State::requestSync(state_);
 }
 
+void DocumentView::setFloor(doc::EntityId level, bool upTo) {
+  {
+    std::lock_guard lock(state_->mutex);
+    if (state_->floor == level && state_->upTo == upTo) return;
+    state_->floor = level;
+    state_->upTo = upTo;
+  }
+  State::requestSync(state_);
+}
+
 void DocumentView::walkBegin() {
   std::lock_guard lock(state_->mutex);
   State& s = *state_;
-  s.walk = {true, s.walkStart.x, s.walkStart.y, plan::kEyeHeight, 90, 0};
+  s.walk = {true, s.walkStart.at.x, s.walkStart.at.y, s.walkStart.feet + plan::kEyeHeight, 90, 0};
   if (s.viewport) s.viewport->setWalkCamera(s.walk.x, s.walk.y, s.walk.z, s.walk.yaw, s.walk.pitch);
 }
 
@@ -895,9 +970,10 @@ void DocumentView::walk(double forward, double right, double turnDeg, double loo
   if (!s.walk.active) throw Error(ErrorKind::State, "not walking");
   const double y = s.walk.yaw * doc::kDegToRad;
   const geom2d::Vec2 ahead{std::cos(y), std::sin(y)}, rightward{std::sin(y), -std::cos(y)};
-  const geom2d::Vec2 p = plan::walkStep(s.obstacles, {s.walk.x, s.walk.y}, ahead * forward + rightward * right);
-  s.walk.x = p.x;
-  s.walk.y = p.y;
+  const plan::Walker p = plan::walkStep(s.way, {{s.walk.x, s.walk.y}, s.walk.z - plan::kEyeHeight}, ahead * forward + rightward * right);
+  s.walk.x = p.at.x;
+  s.walk.y = p.at.y;
+  s.walk.z = p.feet + plan::kEyeHeight;
   s.walk.yaw = std::fmod(s.walk.yaw + turnDeg, 360.0);
   if (s.walk.yaw < 0) s.walk.yaw += 360;
   s.walk.pitch = std::clamp(s.walk.pitch + lookDeg, -80.0, 80.0);
@@ -925,7 +1001,7 @@ doc::EntityId DocumentView::pick(double x, double y, double tolerance) const {
   double bestD = HUGE_VAL;
   s.index.query(geom2d::Box2{p, p}.inflated(tolerance), [&](doc::EntityId id, const geom2d::Box2&) {
     const Drawn& d = s.drawn.at(id);
-    if (id == doc::kDocumentEntity || id == s.sheet || !s.pickable(d)) return;  // the automatic dimensions, the frame
+    if (s.isNote(id) || !s.pickable(d)) return;
     double dist = !d.frame.empty() && d.frame.contains(p) ? 0 : draw2d::distanceTo(d.item, p, d.area, filter);
     if (dist >= tolerance) return;
     dist += d.behind * tolerance;
@@ -946,7 +1022,7 @@ std::vector<doc::EntityId> DocumentView::pickBox(const geom2d::Box2& box, bool c
   std::vector<doc::EntityId> out;
   s.index.query(box, [&](doc::EntityId id, const geom2d::Box2&) {
     const Drawn& d = s.drawn.at(id);
-    if (id == doc::kDocumentEntity || id == s.sheet || !s.pickable(d)) return;  // the automatic dimensions, the frame
+    if (s.isNote(id) || !s.pickable(d)) return;
     // A view is as large as what is on it: only all of it means the view.
     if (!d.frame.empty()) {
       if (box.contains(d.frame.min) && box.contains(d.frame.max)) out.push_back(id);
@@ -1012,7 +1088,7 @@ draw2d::SnapResult DocumentView::snap(const draw2d::SnapQuery& q) const {
         if (on.bounds.inflated(q.aperture).contains(q.cursor)) close.push_back({on.of, &on.geometry});
       }
     } else if (s.layerVisible(d.layer)) {
-      close.push_back({id, &d.snap});
+      close.push_back({id == kFloorBelow || id == s.floor ? doc::kNoEntity : id, &d.snap});
     }
   });
   std::sort(close.begin(), close.end(), [](const auto& a, const auto& b) { return a.id < b.id; });

@@ -43,7 +43,7 @@ struct AutoDimension {
 // The dimensions for `plan` (built from `in`), spaced for `style`.
 std::vector<AutoDimension> autoDimensions(const Input& in, const Plan& plan, const draw2d::DimStyle& style);
 // Those of the document's committed state; none if they are switched off.
-std::vector<AutoDimension> autoDimensions(const doc::Document& d);
+std::vector<AutoDimension> autoDimensions(const doc::Document& d, EntityId floor = 0);
 
 // The dimension drawn nearest to p, within `tolerance`: on its line or its text.
 std::optional<size_t> dimensionAt(const std::vector<AutoDimension>& dims, const draw2d::DimStyle& style, Vec2 p,

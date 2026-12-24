@@ -108,6 +108,55 @@ struct Builder {
     }
   }
 
+  // The region between two planes, which may slope.
+  void between(const Region& r, const Plane& low, const Plane& high) {
+    if (r.outer.size() < 3) return;
+    std::vector<std::vector<std::array<double, 2>>> rings;
+    std::vector<Vec2> flat;
+    const auto add = [&](const Ring& ring) {
+      auto& out = rings.emplace_back();
+      for (Vec2 p : ring) out.push_back({p.x, p.y}), flat.push_back(p);
+    };
+    add(r.outer);
+    for (const Ring& h : r.holes) {
+      if (h.size() >= 3) add(h);
+    }
+    const std::vector<uint32_t> tri = mapbox::earcut<uint32_t>(rings);
+    const auto cap = [&](const Plane& plane, double up) {
+      const double l = std::sqrt(1 + dot(plane.slope, plane.slope)) * up;
+      const uint32_t first = uint32_t(m.positions.size() / 3);
+      for (Vec2 p : flat) vertex(p, plane.at(p), float(-plane.slope.x / l), float(-plane.slope.y / l), float(1 / l));
+      for (size_t k = 0; k + 2 < tri.size(); k += 3) {
+        uint32_t a = tri[k], b = tri[k + 1], c = tri[k + 2];
+        if ((cross(flat[b] - flat[a], flat[c] - flat[a]) < 0) == (up > 0)) std::swap(b, c);
+        m.indices.insert(m.indices.end(), {first + a, first + b, first + c});
+      }
+    };
+    cap(high, 1);
+    cap(low, -1);
+    const auto sides = [&](const Ring& ring) {
+      const size_t n = ring.size();
+      for (size_t i = 0; i < n; ++i) {
+        const Vec2 a = ring[i], b = ring[(i + 1) % n];
+        const double len = geom2d::dist(a, b);
+        if (len <= 1e-9) continue;
+        const Vec2 d = (b - a) * (1 / len), out{d.y, -d.x};
+        const uint32_t v = vertex(a, low.at(a), float(out.x), float(out.y), 0);
+        vertex(b, low.at(b), float(out.x), float(out.y), 0);
+        vertex(b, high.at(b), float(out.x), float(out.y), 0);
+        vertex(a, high.at(a), float(out.x), float(out.y), 0);
+        m.indices.insert(m.indices.end(), {v, v + 1, v + 2, v, v + 2, v + 3});
+        edge(a, low.at(a), b, low.at(b));
+        edge(a, high.at(a), b, high.at(b));
+        edge(a, low.at(a), a, high.at(a));
+      }
+    };
+    sides(r.outer);
+    for (const Ring& h : r.holes) {
+      if (h.size() >= 3) sides(h);
+    }
+  }
+
   // A box on the floor plan: from `o` along unit `u` by `lu`, along perp(u) by `lv`, z0 to z1.
   void box(Vec2 o, Vec2 u, double lu, double lv, double z0, double z1) {
     if (lu <= 1e-6 || lv <= 1e-6) return;
@@ -203,11 +252,14 @@ uint32_t surfaceColour(Surface s) {
     case Surface::Frame: return 0x5B524AFF;
     case Surface::Glass: return 0xA8D0E659;
     case Surface::Furniture: return 0xCBB894FF;
+    case Surface::Stair: return 0xC4BCAEFF;
+    case Surface::Beam: return 0xC9C3B8FF;
+    case Surface::Roof: return 0xA65F45FF;
   }
   return 0xFFFFFFFF;
 }
 
-std::vector<Furniture> furnitureOf(const draw2d::Scene& scene) {
+std::vector<Furniture> furnitureOf(const draw2d::Scene& scene, EntityId floor) {
   std::vector<Furniture> out;
   std::map<EntityId, geom2d::Box2> boxes;  // block -> the box around its members
   auto boxOf = [&](const doc::Entity& block) -> const geom2d::Box2& {
@@ -237,7 +289,7 @@ std::vector<Furniture> furnitureOf(const draw2d::Scene& scene) {
   scene.forEach([&](const doc::Entity& e) {
     if (e.type != "insert") return;
     auto* owner = prop<doc::Ref>(e, "owner");
-    if (owner && owner->id != doc::kNoEntity) return;  // inside a block
+    if ((owner ? owner->id : doc::kNoEntity) != floor) return;  // inside a block, or on another floor
     auto* bref = prop<doc::Ref>(e, "block");
     const doc::Entity* block = bref ? scene.find(bref->id) : nullptr;
     if (!block) return;
@@ -324,6 +376,90 @@ Model3D model3d(const Input& in, const Plan& plan, const std::vector<Furniture>&
   }
   for (auto& m : out.parts) bounds(m);
   return out;
+}
+
+namespace {
+
+constexpr double kWaist = 150;     // of a stair's slab, under its steps
+constexpr double kUnderRoof = 230; // the walls that fill up to a roof
+
+void stair3d(Builder& b, const StairGeometry& g) {
+  for (const Step& s : g.steps) {
+    Region r;
+    r.outer = s.ring;
+    if (s.landing) {
+      b.prism(r, std::max(0.0, s.top - kWaist - g.rise), s.top);
+      continue;
+    }
+    // The underside climbs with the stair; where that is below the floor, the step is solid.
+    const double tan = g.rise / std::max(g.going, 1.0), waist = kWaist * std::sqrt(1 + tan * tan);
+    const Vec2 front = s.ring.front();
+    Plane low{s.top - g.rise - waist, s.ahead * tan};
+    low.z0 -= dot(low.slope, front);
+    double least = HUGE_VAL;
+    for (Vec2 p : s.ring) least = std::min(least, low.at(p));
+    if (least < 0) low = {};
+    b.between(r, low, {s.top, {}});
+  }
+}
+
+}  // namespace
+
+Model3D model3d(const Floor& f, const std::vector<Furniture>& furniture) {
+  Model3D out = model3d(f.in, f.plan, furniture, 0);
+  Builder slab{out.parts[int(Surface::Slab)]}, stairs{out.parts[int(Surface::Stair)]}, beams{out.parts[int(Surface::Beam)]},
+      roof{out.parts[int(Surface::Roof)]}, walls{out.parts[int(Surface::Wall)]};
+  for (const Region& r : f.slab) slab.prism(r, -f.storey.slab, 0);
+  for (const Slab& s : f.in.slabs) {
+    if (s.opening) continue;
+    for (const Region& r : difference({s.outline}, f.wells)) slab.prism(r, s.top - s.thickness, s.top);
+  }
+  for (const StairGeometry& g : f.stairs) stair3d(stairs, g);
+  for (const Beam& b : f.in.beams) {
+    const Vec2 u = geom2d::unit(b.end - b.start);
+    const double top = f.in.ceiling - b.drop;
+    beams.box(b.start - perp(u) * (b.width / 2), u, geom2d::dist(b.start, b.end), b.width, std::max(0.0, top - b.depth), top);
+  }
+  for (const RoofGeometry& g : f.roofs) {
+    std::vector<Ring> band;
+    for (const Ring& w : g.walls) {
+      std::vector<Ring> inner;
+      for (const Region& r : offset({w}, -kUnderRoof)) inner.push_back(r.outer);
+      for (const Region& r : difference({w}, inner)) {
+        band.push_back(r.outer);
+        for (const Ring& h : r.holes) band.push_back(h);
+      }
+    }
+    for (const RoofFace& face : g.faces) {
+      Region r;
+      r.outer = face.ring;
+      Plane high = face.under;
+      high.z0 += g.thickness;
+      roof.between(r, face.under, high);
+      if (face.under.slope == Vec2{0, 0}) continue;
+      const Plane base{std::min(g.base, f.in.ceiling), {}};
+      for (const Region& w : intersection(band, {face.ring})) walls.between(w, base, face.under);
+    }
+  }
+  for (auto& m : out.parts) bounds(m);
+  return out;
+}
+
+void append(Model3D& to, const Model3D& add, double up) {
+  for (int k = 0; k < kSurfaceCount; ++k) {
+    geom::Mesh& t = to.parts[k];
+    const geom::Mesh& a = add.parts[k];
+    const uint32_t first = uint32_t(t.positions.size() / 3);
+    const auto raised = [&](std::vector<float>& into, const std::vector<float>& from) {
+      into.reserve(into.size() + from.size());
+      for (size_t i = 0; i < from.size(); ++i) into.push_back(i % 3 == 2 ? float(from[i] + up) : from[i]);
+    };
+    raised(t.positions, a.positions);
+    raised(t.edgePositions, a.edgePositions);
+    t.normals.insert(t.normals.end(), a.normals.begin(), a.normals.end());
+    for (uint32_t i : a.indices) t.indices.push_back(first + i);
+    bounds(t);
+  }
 }
 
 }  // namespace aiocad::plan

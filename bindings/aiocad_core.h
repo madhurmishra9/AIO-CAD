@@ -321,17 +321,18 @@ AC_API int32_t ac_document_project(ac_document* doc, uint64_t sketch, const char
  * A new sheet, behind the others. `options`, JSON: {"name", "paper": "A3", "landscape": true,
  * "projection": "first" | "third", "title": one of ac_sheet_info's title_blocks, "#<id>" for any
  * block, or "" for none, "content": "part" (front, side, top and 3D view) | "model" (all of the
- * drawing or plan) | "", "scale": 1:scale, 0: the largest standard one that fits}. NULL: {}.
+ * drawing or plan) | "", "scale": 1:scale, 0: the largest standard one that fits, "floors":
+ * [levels, 0 for the ground floor] shown side by side for "model"}. NULL: {}.
  */
 AC_API int32_t ac_sheet_add(ac_document* doc, const char* options, uint64_t* out_sheet);
 /** A view of the part: "front", "back", "left", "right", "top", "bottom" or "iso", with its middle at
  * (x, y). scale 0: that of the sheet's other views, or one that fits. */
 AC_API int32_t ac_sheet_add_view(ac_document* doc, uint64_t sheet, const char* direction, double x, double y, double scale,
                                  uint64_t* out_view);
-/** A view of the drawing or plan between these corners (mm in the drawing), or of all of it if they
+/** A view of a floor of the drawing or plan (a level, or 0 for the ground floor) between these corners (mm in the drawing), or of all of it if they
  * hold nothing. scale 0: one that fits. */
 AC_API int32_t ac_sheet_add_drawing_view(ac_document* doc, uint64_t sheet, double min_x, double min_y, double max_x,
-                                         double max_y, double x, double y, double scale, uint64_t* out_view);
+                                         double max_y, double x, double y, double scale, uint64_t floor, uint64_t* out_view);
 /** The part from the side of `view` that (x, y) lies on, in line with it. */
 AC_API int32_t ac_sheet_project_view(ac_document* doc, uint64_t view, double x, double y, uint64_t* out_view);
 /** The part cut along a line over `view`, placed at (x, y): that side also decides which way it looks. */
@@ -480,7 +481,8 @@ AC_API int32_t ac_hatch_patterns(char* buf, size_t capacity, size_t* out_len);
 
 /* ---------------------------------------------------------------- plan (M3) */
 /**
- * The plan built from the committed state (not an open transaction), as JSON (areas in mm², lengths in mm):
+ * One floor of the plan (a level, or 0 for the ground floor), built from the committed state (not
+ * an open transaction), as JSON (areas in mm², lengths in mm):
  *   {"rows":[{"room":id,"name":s,"carpet":a,"built_up":a,"perimeter":l}], "carpet":a,
  *    "built_up":a, "floor_built_up":a, "rooms":[{"id":id,"space":i,"problem":s}],
  *    "spaces":[{"enclosed":b,"room":id,"carpet":a,"ring":[x0,y0,x1,y1,...]}]}
@@ -489,7 +491,7 @@ AC_API int32_t ac_hatch_patterns(char* buf, size_t capacity, size_t* out_len);
  * label isn't in a space of its own. spaces: enclosed spaces first, each ring anticlockwise.
  * Per the string-out convention.
  */
-AC_API int32_t ac_plan_info(ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+AC_API int32_t ac_plan_info(ac_document* doc, uint64_t floor, char* buf, size_t capacity, size_t* out_len);
 
 /**
  * The automatic dimension drawn at (x, y), within `tolerance` mm of its line or text, as JSON;
@@ -498,7 +500,7 @@ AC_API int32_t ac_plan_info(ac_document* doc, char* buf, size_t capacity, size_t
  * from, to: what typing a length changes when that end moves. 0: nothing, 1: a wall moves, 2: a
  * door or window moves, 3: its width, 4: a wall's thickness. Built from the committed state.
  */
-AC_API int32_t ac_plan_dimension_at(ac_document* doc, double x, double y, double tolerance, char* buf,
+AC_API int32_t ac_plan_dimension_at(ac_document* doc, uint64_t floor, double x, double y, double tolerance, char* buf,
                                     size_t capacity, size_t* out_len);
 /**
  * Gives automatic dimension `index` the length `value` (mm), in the open transaction. The end
@@ -506,7 +508,7 @@ AC_API int32_t ac_plan_dimension_at(ac_document* doc, double x, double y, double
  * their directions, and openings their distance from the nearer end of their wall. Fails with the
  * reason if that can't be done.
  */
-AC_API int32_t ac_edit_plan_dimension(ac_document* doc, int32_t index, double value, int32_t move_from);
+AC_API int32_t ac_edit_plan_dimension(ac_document* doc, uint64_t floor, int32_t index, double value, int32_t move_from);
 
 /**
  * Plan to Draft: a new document with the committed state's plan objects as ordinary drawing
@@ -853,6 +855,9 @@ AC_API int32_t ac_viewport_set_sketch(ac_viewport* vp, uint64_t sketch);
  * from the lower left corner, and lines are as wide as they are printed. Snapping to what a view of
  * the drawing shows gives that object's id. 0: the drawing. It ends a sketch, and a sketch ends it. */
 AC_API int32_t ac_viewport_set_sheet(ac_viewport* vp, uint64_t sheet);
+/** The floor (ADR-023) that the 2D view shows when it shows the drawing: a level, or 0 for the ground
+ * floor. up_to != 0: the 3D view leaves out the floors above it. A walk starts on it. */
+AC_API int32_t ac_viewport_set_floor(ac_viewport* vp, uint64_t level, int32_t up_to);
 /** The view at a point of the sheet, the smallest where they overlap; *out = 0: none. */
 AC_API int32_t ac_viewport_view_at(ac_viewport* vp, double x, double y, uint64_t* out);
 /** The corner, edge or round face of a part that is drawn nearest to a point of the sheet, within

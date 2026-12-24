@@ -249,17 +249,17 @@ TEST(SheetCApi, OfADrawing) {
   const uint64_t s = t.info()["sheets"][0]["id"];
   uint64_t all = 0, part = 0;
   double area[4];
-  ASSERT_EQ(ac_sheet_add_drawing_view(t.d, s, 0, 0, 0, 0, 100, 100, 0, &all), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_sheet_add_drawing_view(t.d, s, 0, 0, 0, 0, 100, 100, 0, 0, &all), AC_OK) << ac_last_error();
   EXPECT_EQ(t.number(all, "scale"), 100);  // 120 x 90 on half of 390 x 277
   ASSERT_EQ(ac_sheet_view_area(t.d, all, area), AC_OK);
   EXPECT_NEAR(area[0], 100 - 62, 1e-6);
   EXPECT_NEAR(area[3], 100 + 47, 1e-6);
-  ASSERT_EQ(ac_sheet_add_drawing_view(t.d, s, 0, 0, 5000, 4000, 100, 100, 100, &part), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_sheet_add_drawing_view(t.d, s, 0, 0, 5000, 4000, 100, 100, 100, 0, &part), AC_OK) << ac_last_error();
   EXPECT_EQ(t.number(part, "width"), 50);
   Doc empty;
   const uint64_t e = empty.sheet({{"content", "model"}});  // nothing to show: just the sheet
   EXPECT_TRUE(empty.list("view").empty());
-  EXPECT_EQ(ac_sheet_add_drawing_view(empty.d, e, 0, 0, 0, 0, 100, 100, 0, &all), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_sheet_add_drawing_view(empty.d, e, 0, 0, 0, 0, 100, 100, 0, 0, &all), AC_ERR_INVALID_ARGUMENT);
 }
 
 TEST(SheetCApi, CopyAndOrder) {

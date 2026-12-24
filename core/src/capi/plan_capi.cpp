@@ -26,6 +26,15 @@ nlohmann::json ringJson(const aiocad::plan::Ring& r) {
   return a;
 }
 
+// Throws unless it is 0 or a level.
+uint64_t floorOf(const ac_document* d, uint64_t floor) {
+  if (floor) {
+    const auto e = d->impl->getPending(floor);
+    if (!e || e->type != "level") throw aiocad::Error(aiocad::ErrorKind::NotFound, "no floor #" + std::to_string(floor));
+  }
+  return floor;
+}
+
 }  // namespace
 
 int32_t ac_plan_as_drawing(ac_document* d, ac_document** out, uint64_t* out_plan_objects) {
@@ -40,11 +49,11 @@ int32_t ac_plan_as_drawing(ac_document* d, ac_document** out, uint64_t* out_plan
   });
 }
 
-int32_t ac_plan_info(ac_document* d, char* buf, size_t capacity, size_t* out_len) {
+int32_t ac_plan_info(ac_document* d, uint64_t floor, char* buf, size_t capacity, size_t* out_len) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
   return guarded([&] {
     namespace plan = aiocad::plan;
-    const plan::Input in = plan::inputFrom(*d->impl);
+    const plan::Input in = plan::inputFrom(*d->impl, floorOf(d, floor));
     const plan::Plan p = plan::build(in);
     plan::Schedule s = plan::schedule(p);
     for (auto& r : s.rows) {
@@ -80,13 +89,13 @@ int32_t ac_plan_info(ac_document* d, char* buf, size_t capacity, size_t* out_len
   });
 }
 
-int32_t ac_plan_dimension_at(ac_document* d, double x, double y, double tolerance, char* buf, size_t capacity,
+int32_t ac_plan_dimension_at(ac_document* d, uint64_t floor, double x, double y, double tolerance, char* buf, size_t capacity,
                              size_t* out_len) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
   return guarded([&] {
     namespace plan = aiocad::plan;
     std::string out;
-    const auto dims = plan::autoDimensions(*d->impl);
+    const auto dims = plan::autoDimensions(*d->impl, floorOf(d, floor));
     const auto document = d->impl->get(aiocad::doc::kDocumentEntity);
     const auto style = plan::planDimStyle(document ? &*document : nullptr);
     if (const auto i = plan::dimensionAt(dims, style, {x, y}, tolerance)) {
@@ -103,10 +112,10 @@ int32_t ac_plan_dimension_at(ac_document* d, double x, double y, double toleranc
   });
 }
 
-int32_t ac_edit_plan_dimension(ac_document* d, int32_t index, double value, int32_t move_from) {
+int32_t ac_edit_plan_dimension(ac_document* d, uint64_t floor, int32_t index, double value, int32_t move_from) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
   return guarded([&] {
-    const auto dims = aiocad::plan::autoDimensions(*d->impl);
+    const auto dims = aiocad::plan::autoDimensions(*d->impl, floorOf(d, floor));
     if (index < 0 || size_t(index) >= dims.size()) {
       throw aiocad::Error(aiocad::ErrorKind::NotFound, "there is no such dimension any more");
     }

@@ -17,9 +17,9 @@ uint64_t make(ac_document* d, const char* type, const char* name = nullptr) {
 
 nlohmann::json info(ac_document* d) {
   size_t len = 0;
-  EXPECT_EQ(ac_plan_info(d, nullptr, 0, &len), AC_OK);
+  EXPECT_EQ(ac_plan_info(d, 0, nullptr, 0, &len), AC_OK);
   std::string s(len + 1, '\0');
-  EXPECT_EQ(ac_plan_info(d, s.data(), s.size(), &len), AC_OK);
+  EXPECT_EQ(ac_plan_info(d, 0, s.data(), s.size(), &len), AC_OK);
   s.resize(len);
   return nlohmann::json::parse(s);
 }
@@ -79,5 +79,5 @@ TEST(PlanCApi, ScheduleAndSpaces) {
 
   ac_document_destroy(d);
   size_t len = 0;
-  EXPECT_EQ(ac_plan_info(nullptr, nullptr, 0, &len), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_plan_info(nullptr, 0, nullptr, 0, &len), AC_ERR_INVALID_ARGUMENT);
 }

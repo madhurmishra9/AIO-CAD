@@ -136,7 +136,7 @@ std::vector<uint8_t> thumbnailRgb(const std::vector<doc::Entity>& entities, int 
   if (plan::hasPlanObjects(entities)) {
     doc::EntityId next = 1;
     for (const doc::Entity& e : entities) next = std::max(next, e.id + 1);
-    std::vector<doc::Entity> drawing = plan::asDrawing(entities, next).document->snapshot();
+    std::vector<doc::Entity> drawing = plan::asDrawing(entities, next, doc::kNoEntity).document->snapshot();
     if (!plan::hasPlanObjects(drawing)) return thumbnailRgb(drawing, size);
   }
   draw2d::Scene scene;

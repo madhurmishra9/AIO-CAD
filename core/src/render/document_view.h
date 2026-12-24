@@ -47,6 +47,10 @@ class DocumentView {
   // 0: the drawing. One of a sketch and a sheet can be shown.
   void setSheet(doc::EntityId sheet);
 
+  // The floor (ADR-023) that the drawing shows: a level, or 0 for the ground floor. `upTo`: 3D leaves
+  // out the floors above it.
+  void setFloor(doc::EntityId level, bool upTo);
+
   // --- 3D, and what is behind a sketch (pixels from the top left of the frame).
   struct Hit {
     doc::ShapeRef ref;  // a face or edge of a body, or an area or curve of a sketch
@@ -95,7 +99,7 @@ class DocumentView {
     bool active = false;
     double x = 0, y = 0, z = 0, yaw = 90, pitch = 0;
   };
-  // Starts at plan::walkStart, at eye height, facing +y.
+  // Starts at plan::walkStart of the floor that shows, at eye height, facing +y.
   void walkBegin();
   // Moves `forward` and `right` (mm, relative to the way the walker faces), sliding along walls,
   // then turns by `turnDeg` (anticlockwise) and looks up by `lookDeg` (pitch within ±80°).

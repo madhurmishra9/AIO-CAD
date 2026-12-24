@@ -211,21 +211,41 @@ void addUsualViews(Document& d, const Entity& sheet, const Extents& part, double
   }
 }
 
-void addWholeModel(Document& d, const Entity& sheet, double wanted) {
-  const Box2 model = modelBox(d);
-  if (model.empty()) return;
+// What a view of this floor is called; nothing if there is only one floor.
+std::optional<std::string> floorName(const Document& d, EntityId floor) {
+  if (d.listPending("level").empty()) return std::nullopt;
+  const auto e = d.getPending(floor ? floor : doc::kDocumentEntity);
+  if (!e) return std::nullopt;
+  const std::string name = floor ? e->name : prop<std::string>(*e, "ground_name");
+  return name.empty() ? std::nullopt : std::optional(name);
+}
+
+void addWholeModel(Document& d, const Entity& sheet, double wanted, const std::vector<EntityId>& floors) {
   Box2 room = doc::sheetFrame(sheet).inflated(-5);
   const Box2 title = titleBox(d, sheet);
   if (!title.empty()) room.min.y = title.max.y + 5;
-  const Vec2 size = sizeOf(room), m = sizeOf(model);
-  const double scale = wanted > 0 ? wanted : standardScale(std::max({m.x / size.x, m.y / size.y, 1e-6}));
-  // As large as what it shows, with some room for what is added.
-  const Vec2 on{std::clamp(m.x / scale + 10, 10.0, size.x), std::clamp(m.y / scale + 10, 10.0, size.y)};
-  const Vec2 c = model.centre();
-  const EntityId v = make(d, "view", {{"owner", Ref{sheet.id}}, {"kind", std::string("model")}, {"scale", scale},
-                                      {"position", Point{room.centre().x, room.centre().y}}, {"target", Point{c.x, c.y}},
-                                      {"width", on.x}, {"height", on.y}});
-  d.rename(v, "Drawing");
+  std::vector<std::pair<EntityId, Box2>> shown;  // the floors with something on them
+  for (EntityId f : floors) {
+    if (const Box2 b = modelBox(d, f); !b.empty()) shown.emplace_back(f, b);
+  }
+  if (shown.empty()) return;
+  // Side by side, all at one scale.
+  const Vec2 size{sizeOf(room).x / double(shown.size()), sizeOf(room).y};
+  double scale = wanted;
+  if (!(scale > 0)) {
+    double least = 1e-6;
+    for (const auto& [f, m] : shown) least = std::max({least, sizeOf(m).x / size.x, sizeOf(m).y / size.y});
+    scale = standardScale(least);
+  }
+  for (size_t i = 0; i < shown.size(); ++i) {
+    const auto& [f, m] = shown[i];
+    // As large as what it shows, with some room for what is added.
+    const Vec2 on{std::clamp(sizeOf(m).x / scale + 10, 10.0, size.x), std::clamp(sizeOf(m).y / scale + 10, 10.0, size.y)}, c = m.centre();
+    const EntityId v = make(d, "view", {{"owner", Ref{sheet.id}}, {"kind", std::string("model")}, {"scale", scale}, {"floor", Ref{f}},
+                                        {"position", Point{room.min.x + size.x * (double(i) + 0.5), room.centre().y}}, {"target", Point{c.x, c.y}},
+                                        {"width", on.x}, {"height", on.y}});
+    d.rename(v, floorName(d, f).value_or("Drawing"));
+  }
 }
 
 // `but`: the one it is for.
@@ -278,10 +298,10 @@ Box2 partBox(const Extents& p, const Entity& view) {
   return b;
 }
 
-Box2 modelBox(const Document& d) {
+Box2 modelBox(const Document& d, EntityId floor) {
   // Drawn small on a sheet as large as can be, by the one who knows how.
   draw2d::Scene s = sceneOf(d);
-  return modelBounds(s, 100);
+  return modelBounds(s, 100, floor);
 }
 
 std::vector<std::string> titleBlocks() {
@@ -377,7 +397,7 @@ EntityId addSheet(Document& d, const NewSheet& spec, const std::optional<Extents
       if (!part) bad("there is no part to show");
       addUsualViews(d, sheet, *part, spec.scale);
     } else if (spec.content == "model") {
-      addWholeModel(d, sheet, spec.scale);
+      addWholeModel(d, sheet, spec.scale, spec.floors.empty() ? std::vector<EntityId>{0} : spec.floors);
     }
     return id;
   });
@@ -405,10 +425,10 @@ EntityId addPartView(Document& d, EntityId sheet, const std::string& direction, 
   });
 }
 
-EntityId addModelView(Document& d, EntityId sheet, const Box2& shown, Vec2 at, double wanted) {
+EntityId addModelView(Document& d, EntityId sheet, const Box2& shown, Vec2 at, double wanted, EntityId floor) {
   return inTransaction(d, "Add view", [&] {
     const Entity s = need(d, sheet, "sheet");
-    const Box2 window = shown.empty() ? modelBox(d) : shown;
+    const Box2 window = shown.empty() ? modelBox(d, floor) : shown;
     if (window.empty()) bad("nothing is drawn yet that a view could show");
     double scale = wanted;
     if (!(scale > 0)) {
@@ -417,9 +437,10 @@ EntityId addModelView(Document& d, EntityId sheet, const Box2& shown, Vec2 at, d
     }
     const Vec2 c = window.centre(), size = Vec2{std::max(window.max.x - window.min.x, 1e-6), std::max(window.max.y - window.min.y, 1e-6)} / scale +
                       (shown.empty() ? Vec2{4, 4} : Vec2{});
-    const EntityId v = make(d, "view", {{"owner", Ref{sheet}}, {"kind", std::string("model")}, {"scale", scale}, {"position", Point{at.x, at.y}},
+    const EntityId v = make(d, "view", {{"owner", Ref{sheet}}, {"kind", std::string("model")}, {"floor", Ref{floor}}, {"scale", scale}, {"position", Point{at.x, at.y}},
                                         {"target", Point{c.x, c.y}}, {"width", size.x}, {"height", size.y}});
-    d.rename(v, freeName(d, "view", "Drawing", v));
+    const auto named = floorName(d, floor);
+    d.rename(v, named ? *named : freeName(d, "view", "Drawing", v));
     return v;
   });
 }

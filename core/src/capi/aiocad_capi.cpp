@@ -251,6 +251,12 @@ int32_t ac_viewport_set_sheet(ac_viewport* vp, uint64_t sheet) {
   return guarded([&] { vp->view->setSheet(sheet); });
 }
 
+int32_t ac_viewport_set_floor(ac_viewport* vp, uint64_t level, int32_t up_to) {
+  if (!vp) return fail(AC_ERR_INVALID_ARGUMENT, "null viewport");
+  if (!vp->view) return fail(AC_ERR_STATE, "no document");
+  return guarded([&] { vp->view->setFloor(level, up_to != 0); });
+}
+
 int32_t ac_viewport_view_at(ac_viewport* vp, double x, double y, uint64_t* out) {
   if (!vp || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
   if (!vp->view) return fail(AC_ERR_STATE, "no document");
@@ -490,6 +496,7 @@ int32_t ac_viewport_pick_3d(ac_viewport*, double, double, double, char*, size_t,
 }
 int32_t ac_viewport_set_shapes(ac_viewport*, const char*, const char*) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_set_sketch(ac_viewport*, uint64_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
+int32_t ac_viewport_set_floor(ac_viewport*, uint64_t, int32_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_set_sheet(ac_viewport*, uint64_t) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_view_at(ac_viewport*, double, double, uint64_t*) { return fail(AC_ERR_RENDER, "built without rendering"); }
 int32_t ac_viewport_drawn_points(ac_viewport*, uint64_t, double*, size_t, size_t*) {

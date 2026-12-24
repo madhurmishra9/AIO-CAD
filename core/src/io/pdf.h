@@ -32,6 +32,7 @@ struct PdfOptions {
   std::string title;    // the title strip's (the document name)
   std::string date;     // printed as given (the app passes the local date)
   bool schedule = true;  // a plan's room schedule beside the drawing
+  doc::EntityId floor = 0;  // which floor; 0: the ground floor, or the drawing
 };
 
 struct PdfLayout {
@@ -57,7 +58,7 @@ PdfLayout exportPdf(const doc::Document& d, const std::string& path, const PdfOp
 std::vector<uint8_t> pdfPreviewPng(const doc::Document& d, const PdfOptions& o, int widthPx, PdfLayout* layout = nullptr);
 
 // Options from JSON: {"paper","landscape","margin","scale","window":[x0,y0,x1,y1]|null,
-// "clip","centre","monochrome","title","date","schedule"}; missing keys keep their defaults.
+// "clip","centre","monochrome","title","date","schedule","floor"}; missing keys keep their defaults.
 // Throws Error(InvalidArgument) on malformed JSON or values of the wrong type.
 // Sheets (ADR-022): a page each, drawn as on the screen, true to scale.
 struct PdfSheetOptions {

@@ -563,10 +563,10 @@ std::vector<AutoDimension> autoDimensions(const Input& in, const Plan& plan, con
   return out;
 }
 
-std::vector<AutoDimension> autoDimensions(const doc::Document& d) {
+std::vector<AutoDimension> autoDimensions(const doc::Document& d, EntityId floor) {
   const auto document = d.get(doc::kDocumentEntity);
   if (!document || !std::get<bool>(document->props.at("auto_dimensions"))) return {};
-  const Input in = inputFrom(d);
+  const Input in = inputFrom(d, floor);
   return autoDimensions(in, build(in), planDimStyle(&*document));
 }
 

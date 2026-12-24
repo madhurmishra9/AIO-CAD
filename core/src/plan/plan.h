@@ -63,7 +63,53 @@ struct Room {
   Vec2 label;
 };
 
+// ---- a building's other parts (M6b, ADR-023)
+
+struct Stair {
+  EntityId id = 0;
+  enum class Kind { Straight, L, U } kind = Kind::Straight;
+  Vec2 position;        // the middle of the first step's edge
+  double rotation = 0;  // the way up, degrees
+  double width = 900, going = 250, gap = 100;
+  int steps = 0, first = 0;  // 0: chosen
+  bool right = false;        // it turns right
+  double height = 3150;      // from floor to floor
+  EntityId layer = 0;
+};
+
+struct Beam {
+  EntityId id = 0;
+  Vec2 start, end;
+  double width = 230, depth = 450, drop = 0;
+  EntityId layer = 0;
+};
+
+struct Slab {
+  EntityId id = 0;
+  std::vector<Vec2> outline;
+  double thickness = 150, top = 0;
+  bool opening = false;
+  EntityId layer = 0;
+};
+
+struct Roof {
+  EntityId id = 0;
+  enum class Kind { Flat, Shed, Gable, Hip } kind = Kind::Hip;
+  std::vector<Vec2> outline;  // empty: around the walls
+  double pitch = 30, fall = 270, overhang = 600, thickness = 150, base = 0;
+  std::vector<int> gables;  // edges of the outline; empty: chosen
+  EntityId layer = 0;
+};
+
 struct Input {
+  EntityId floor = 0;      // the level, 0: the ground floor
+  double ceiling = 3000;   // the underside of the slab above, from the floor
+  double slabAbove = 150;  // that slab
+  std::vector<Stair> stairs, stairsBelow;  // on this floor, and those that arrive from the one below
+  double belowCeiling = 3000;              // of the floor below
+  std::vector<Beam> beams;
+  std::vector<Slab> slabs;
+  std::vector<Roof> roofs;
   std::vector<Wall> walls;
   std::vector<Opening> openings;
   std::vector<Column> columns;
@@ -71,8 +117,12 @@ struct Input {
   std::vector<Vec2> plot;  // the plot boundary (straight edges), empty if none
 };
 
-Input inputFrom(const doc::Document& d);
-Input inputFrom(const std::vector<doc::Entity>& entities);
+// What is on one floor. Heights of 0 become those to the slab or floor above. The entities have to
+// include the document's own and its levels.
+Input inputFrom(const doc::Document& d, EntityId floor = 0);
+Input inputFrom(const std::vector<doc::Entity>& entities, EntityId floor = 0);
+// The types inputFrom reads: plan objects, the document and its levels.
+bool isPlanInput(const std::string& type);
 
 // ---- output
 
@@ -167,5 +217,8 @@ double area(const Region& r);  // outer minus holes
 bool contains(const Ring& r, Vec2 p);  // even-odd, boundary counts as inside
 // Polygon booleans on the engine's 1 µm grid (non-zero fill): the subjects united, less the clips.
 std::vector<Region> difference(const std::vector<Ring>& subjects, const std::vector<Ring>& clips);
+std::vector<Region> intersection(const std::vector<Ring>& subjects, const std::vector<Ring>& clips);
+// The rings united and moved outwards (by > 0) or inwards, with sharp corners.
+std::vector<Region> offset(const std::vector<Ring>& rings, double by);
 
 }  // namespace aiocad::plan

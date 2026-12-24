@@ -14,6 +14,8 @@
 #include "draw2d/linetypes.h"
 #include "draw2d/patterns.h"
 #include "plan/dimensions.h"
+#include "plan/roof.h"
+#include "plan/stairs.h"
 
 namespace aiocad::plan {
 
@@ -351,6 +353,57 @@ void drawOpening(Builder& b, const Opening& o, const OpeningGeometry& og, const 
   }
 }
 
+constexpr double kCutPlane = 1200;  // what is higher is dashed
+
+// The steps' front edges and the outline, with an arrow along the way. From above ("DN"), it points
+// the other way.
+void drawStair(Builder& b, const StairGeometry& g, EntityId layer, const Style& base, double cut, const char* word,
+               double scale, double tol) {
+  const Style solid = weighted(base, kSymbol), light = weighted(base, kLight), hidden = dashed(base, kLight);
+  const bool down = word[0] == 'D';
+  for (const Region& r : g.outline) {
+    for (size_t i = 0, n = r.outer.size(); i < n; ++i) {
+      const Vec2 a = r.outer[i], c = r.outer[(i + 1) % n];
+      b.line(layer, down ? light : solid, a, c, !down);
+    }
+  }
+  for (size_t i = 1; i < g.steps.size(); ++i) {
+    const Step& s = g.steps[i];
+    // The front edge: the one that faces the way down.
+    const size_t n = s.ring.size();
+    size_t front = 0;
+    double most = -HUGE_VAL;
+    Vec2 d = s.ahead;
+    if (s.landing) d = g.steps[i - 1].ahead;
+    for (size_t k = 0; k < n; ++k) {
+      const Vec2 e = geom2d::unit(s.ring[(k + 1) % n] - s.ring[k]), out{e.y, -e.x};
+      if (-dot(out, d) > most) most = -dot(out, d), front = k;
+    }
+    b.line(layer, s.top <= cut ? light : hidden, s.ring[front], s.ring[(front + 1) % n], !down);
+  }
+  // A landing's far edge, where the next flight starts.
+  for (size_t i = 0; i + 1 < g.steps.size(); ++i) {
+    if (!g.steps[i].landing) continue;
+    const Step& s = g.steps[i + 1];
+    const size_t n = s.ring.size();
+    for (size_t k = 0; k < n; ++k) {
+      const Vec2 e = geom2d::unit(s.ring[(k + 1) % n] - s.ring[k]), out{e.y, -e.x};
+      if (dot(out, s.ahead) < -0.99) b.line(layer, s.top <= cut ? light : hidden, s.ring[k], s.ring[(k + 1) % n], !down);
+    }
+  }
+  std::vector<Vec2> path = g.path;
+  if (path.size() < 2) return;
+  if (down) std::reverse(path.begin(), path.end());
+  const double head = 1.5 * scale, tail = 2.5 * scale;
+  for (size_t i = 0; i + 1 < path.size(); ++i) b.line(layer, light, path[i], path[i + 1], false);
+  const Vec2 tip = path.back(), d = geom2d::unit(tip - path[path.size() - 2]), q = perp(d);
+  if (d == Vec2{0, 0}) return;
+  b.line(layer, light, tip, tip - d * head + q * (head / 3), false);
+  b.line(layer, light, tip, tip - d * head - q * (head / 3), false);
+  const Vec2 from = geom2d::unit(path[1] - path[0]);
+  b.text(layer, light, word, path[0] - from * (tail * 0.7), 2 * scale, tol);
+}
+
 }  // namespace
 
 std::string formatArea(double mm2, const std::string& units) {
@@ -527,8 +580,60 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
     finish(room.id, std::move(b));
   }
 
+  // ---- stairs, slabs, beams and roofs (ADR-023)
+  for (const Stair& s : in.stairs) {
+    const doc::Entity* e = scene.find(s.id);
+    if (!e) continue;
+    Builder b = start(s.id, "A-FLOR-STRS");
+    drawStair(b, stairOf(s), layerOf(*e), draw2d::styleOf(scene, *e), kCutPlane, "UP", opt.scale, tol);
+    b.snap.points.push_back({s.position, draw2d::kSnapInsertion});
+    finish(s.id, std::move(b));
+  }
+  for (const Slab& s : in.slabs) {
+    const doc::Entity* e = scene.find(s.id);
+    if (!e || s.outline.size() < 3) continue;
+    Builder b = start(s.id, s.opening ? "A-FLOR-OVHD" : "S-SLAB");
+    const Style base = draw2d::styleOf(scene, *e);
+    const Style st = weighted(base, s.opening ? kSymbol : kLight);
+    for (size_t i = 0, n = s.outline.size(); i < n; ++i) b.line(layerOf(*e), st, s.outline[i], s.outline[(i + 1) % n]);
+    if (s.opening) {  // a hole is crossed out
+      for (size_t i = 0; i + 2 < s.outline.size() && i < 2; ++i) b.line(layerOf(*e), dashed(base, kLight), s.outline[i], s.outline[i + 2], false);
+    }
+    finish(s.id, std::move(b));
+  }
+  for (const Beam& m : in.beams) {
+    const doc::Entity* e = scene.find(m.id);
+    if (!e) continue;
+    Builder b = start(m.id, "S-BEAM");
+    const Style st = dashed(draw2d::styleOf(scene, *e), kSymbol);
+    const Vec2 v = perp(geom2d::unit(m.end - m.start)) * (m.width / 2);
+    b.outline(layerOf(*e), st, {m.start - v, m.end - v, m.end + v, m.start + v});
+    b.snap.curves.push_back(geom2d::Line{m.start, m.end});
+    b.snap.points.push_back({m.start, draw2d::kSnapEndpoint});
+    b.snap.points.push_back({m.end, draw2d::kSnapEndpoint});
+    finish(m.id, std::move(b));
+  }
+  for (const Roof& r : in.roofs) {
+    const doc::Entity* e = scene.find(r.id);
+    if (!e) continue;
+    Builder b = start(r.id, "A-ROOF");
+    const RoofGeometry g = roofOf(r, plan, in.ceiling);
+    const Style base = draw2d::styleOf(scene, *e);
+    Style eaves = dashed(base, kSymbol);
+    if (!g.problem.empty()) eaves.rgba = kProblemColour;
+    for (const Ring& ring : g.eaves) {
+      b.outline(layerOf(*e), eaves, ring);
+      for (size_t i = 0, n = ring.size(); i < n; ++i) b.snap.curves.push_back(geom2d::Line{ring[i], ring[(i + 1) % n]});
+    }
+    for (const auto& [p, q] : g.folds) b.line(layerOf(*e), dashed(base, kLight), p, q);
+    if (g.eaves.empty() && !r.outline.empty()) b.outline(layerOf(*e), eaves, r.outline);
+    finish(r.id, std::move(b));
+  }
+
   // ---- plots and north arrows
   scene.forEach([&](const doc::Entity& e) {
+    const doc::Ref* on = prop<doc::Ref>(e, "owner");
+    if ((on ? on->id : doc::kNoEntity) != in.floor) return;
     if (e.type == "plot") {
       const doc::Points* v = prop<doc::Points>(e, "vertices");
       if (!v || v->size() < 3) return;
@@ -572,11 +677,21 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
     }
   });
 
-  // ---- automatic dimensions, under the document's id (they aren't entities; not picked)
+  // ---- under the floor's own id (they aren't entities; not picked): the stairs that arrive from
+  // below, and the automatic dimensions
+  const EntityId notesOf = in.floor ? in.floor : doc::kDocumentEntity;
+  Builder notes = start(notesOf, "A-FLOR-STRS");
+  for (const Stair& s : in.stairsBelow) {
+    const doc::Entity* e = scene.find(s.id);
+    const StairGeometry g = stairOf(s);
+    if (!e || wellOf(g, in.belowCeiling).empty()) continue;
+    drawStair(notes, g, layerOf(*e), weighted(draw2d::styleOf(scene, *e), kLight), HUGE_VAL, "DN", opt.scale, tol);
+  }
   const bool* autoDims = document ? prop<bool>(*document, "auto_dimensions") : nullptr;
   if (!autoDims || *autoDims) {
     const draw2d::DimStyle ds = planDimStyle(document, opt.scale);
-    Builder b = start(doc::kDocumentEntity, "A-ANNO-DIMS");
+    Builder& b = notes;
+    b.standard = "A-ANNO-DIMS";
     for (const AutoDimension& ad : autoDimensions(in, plan, ds)) {
       const doc::Entity& dim = ad.entity;
       const Style st = weighted(draw2d::styleOf(scene, dim), kLight);
@@ -590,8 +705,8 @@ std::vector<Drawing> draw(const draw2d::Scene& scene, const Input& in, const Pla
         b.add(std::move(e), layer, st);
       }
     }
-    if (!b.item.parts.empty()) finish(doc::kDocumentEntity, std::move(b));
   }
+  if (!notes.item.parts.empty()) finish(notesOf, std::move(notes));
   return out;
 }
 

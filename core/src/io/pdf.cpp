@@ -158,7 +158,10 @@ Box2 extentsOf(const std::vector<draw2d::Item>& items) {
 }
 
 // The document's entities to plot (a plan as its drawing), and what the sheet needs to know.
-std::vector<doc::Entity> plotted(const doc::Document& d, Drawing& dr) {
+std::vector<doc::Entity> plotted(const doc::Document& d, doc::EntityId floor, Drawing& dr) {
+  if (floor) {
+    if (const auto l = d.get(floor); !l || l->type != "level") throw Error(ErrorKind::NotFound, "no floor #" + std::to_string(floor));
+  }
   std::vector<doc::Entity> all = d.snapshot();
   const doc::Entity* docEnt = findEntity(all, doc::kDocumentEntity);
   if (const double* lt = prop<double>(docEnt, "ltscale"); lt && *lt > 0) dr.ltscale = *lt;
@@ -166,7 +169,7 @@ std::vector<doc::Entity> plotted(const doc::Document& d, Drawing& dr) {
   if (const std::string* u = prop<std::string>(docEnt, "units")) dr.units = *u;
   if (plan::hasPlanObjects(all)) {
     dr.plan = true;
-    const plan::Input in = plan::inputFrom(all);
+    const plan::Input in = plan::inputFrom(all, floor);
     if (!in.walls.empty()) {
       dr.schedule = plan::schedule(plan::build(in));
       for (auto& r : dr.schedule.rows) {
@@ -175,7 +178,7 @@ std::vector<doc::Entity> plotted(const doc::Document& d, Drawing& dr) {
         }
       }
     }
-    return plan::asDrawing(std::move(all), d.nextId()).document->snapshot();
+    return plan::asDrawing(std::move(all), d.nextId(), floor).document->snapshot();
   }
   return all;
 }
@@ -442,7 +445,7 @@ void addSheet(Page& pg, const Drawing& dr, const PdfOptions& o) {
 
 Page buildPage(const doc::Document& d, const PdfOptions& o) {
   Drawing dr;
-  const std::vector<doc::Entity> all = plotted(d, dr);
+  const std::vector<doc::Entity> all = plotted(d, o.floor, dr);
   // A coarse pass for the extents and the scale, then the tolerance for 0.01 mm on paper.
   std::vector<draw2d::Item> coarse = drawItems(all, 1.0, dr.ltscale);
   const Box2 ext = extentsOf(coarse);
@@ -771,7 +774,7 @@ const std::vector<std::string>& paperNames() { return doc::paperNames(); }
 
 PdfLayout pdfLayout(const doc::Document& d, const PdfOptions& o) {
   Drawing dr;
-  const std::vector<doc::Entity> all = plotted(d, dr);
+  const std::vector<doc::Entity> all = plotted(d, o.floor, dr);
   return layoutFor(o, extentsOf(drawItems(all, 1.0, dr.ltscale)), o.schedule && !dr.schedule.rows.empty());
 }
 
@@ -862,6 +865,7 @@ PdfOptions pdfOptionsFromJson(const std::string& text) {
     if (j.contains("title")) o.title = j.at("title").get<std::string>();
     if (j.contains("date")) o.date = j.at("date").get<std::string>();
     if (j.contains("schedule")) o.schedule = j.at("schedule").get<bool>();
+    if (j.contains("floor")) o.floor = j.at("floor").get<uint64_t>();
   } catch (const nlohmann::json::exception& e) {
     throw Error(ErrorKind::InvalidArgument, std::string("bad PDF options: ") + e.what());
   }

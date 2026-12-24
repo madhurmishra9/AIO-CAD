@@ -15,6 +15,7 @@
 #include "draw2d/annotate.h"
 #include "draw2d/dimension.h"
 #include "draw2d/linetypes.h"
+#include "document/building.h"
 #include "plan/drawing.h"
 #include "plan/plan.h"
 #include "sheet/attach.h"
@@ -160,26 +161,27 @@ struct ModelItem {
 };
 using Model = std::vector<ModelItem>;
 
-Model modelOf(const Scene& scene, double scale, double tolerance) {
+Model modelOf(const Scene& scene, double scale, double tolerance, EntityId floor) {
   Model out;
   draw2d::DrawOptions opt;
   opt.tolerance = tolerance * scale;
   opt.pointSize = scale;
   opt.ltscale = kPatternScale * scale;  // the dashes of wide lines are drawn as areas
   std::vector<const doc::Entity*> drawn, planned;
+  bool objects = false;
   scene.forEach([&](const doc::Entity& e) {
     const doc::TypeSpec* t = doc::findType(e.type);
-    if (!t || refOf(e, "owner") != doc::kNoEntity) return;
-    if (t->plan) planned.push_back(&e);
-    if (t->drawable2d) drawn.push_back(&e);
+    if (!t) return;
+    if (plan::isPlanInput(e.type)) planned.push_back(&e), objects = objects || t->plan;
+    if (t->drawable2d && refOf(e, "owner") == floor) drawn.push_back(&e);
   });
   const auto byId = [](const doc::Entity* a, const doc::Entity* b) { return a->id < b->id; };
   std::sort(drawn.begin(), drawn.end(), byId);
   std::sort(planned.begin(), planned.end(), byId);
-  if (!planned.empty()) {
-    std::vector<doc::Entity> objects;
-    for (const doc::Entity* e : planned) objects.push_back(*e);
-    const plan::Input in = plan::inputFrom(objects);
+  if (objects) {
+    std::vector<doc::Entity> all;
+    for (const doc::Entity* e : planned) all.push_back(*e);
+    const plan::Input in = plan::inputFrom(all, floor);
     plan::DrawOptions popt;
     popt.tolerance = opt.tolerance;
     popt.scale = scale;
@@ -335,20 +337,28 @@ std::optional<doc::Entity> filledIn(const Scene& scene, const doc::Entity& table
   std::vector<doc::Strings> rows;
   if (source == "rooms") {
     std::vector<doc::Entity> objects;
+    std::vector<const doc::Entity*> levels;
     std::string units = "mm";
     scene.forEach([&](const doc::Entity& e) {
-      const doc::TypeSpec* t = doc::findType(e.type);
-      if (t && t->plan && refOf(e, "owner") == doc::kNoEntity) objects.push_back(e);
+      if (plan::isPlanInput(e.type)) objects.push_back(e);
+      if (e.type == "document" || e.type == "level") levels.push_back(&e);
       if (e.type == "document") units = prop<std::string>(e, "units");
     });
     std::sort(objects.begin(), objects.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
-    const plan::Schedule s = plan::schedule(plan::build(plan::inputFrom(objects)));
     rows.push_back({"Room", "Carpet area", "Built-up area"});
-    for (const auto& r : s.rows) {
-      const doc::Entity* room = r.room ? scene.find(r.room) : nullptr;
-      rows.push_back({room && !room->name.empty() ? room->name : r.name, plan::formatArea(r.carpetArea, units), plan::formatArea(r.builtUpArea, units)});
+    const std::vector<doc::Storey> storeys = doc::storeysOf(levels);
+    double carpet = 0, builtUp = 0;
+    for (const doc::Storey& floor : storeys) {
+      const plan::Schedule s = plan::schedule(plan::build(plan::inputFrom(objects, floor.id)));
+      if (s.rows.empty()) continue;
+      if (storeys.size() > 1) rows.push_back({floor.name.empty() ? "Floor " + std::to_string(floor.order) : floor.name});
+      for (const auto& r : s.rows) {
+        const doc::Entity* room = r.room ? scene.find(r.room) : nullptr;
+        rows.push_back({room && !room->name.empty() ? room->name : r.name, plan::formatArea(r.carpetArea, units), plan::formatArea(r.builtUpArea, units)});
+      }
+      carpet += s.carpetArea, builtUp += s.builtUpArea;
     }
-    if (!s.rows.empty()) rows.push_back({"Total", plan::formatArea(s.carpetArea, units), plan::formatArea(s.builtUpArea, units)});
+    if (rows.size() > 1) rows.push_back({"Total", plan::formatArea(carpet, units), plan::formatArea(builtUp, units)});
   } else {
     std::vector<const doc::Entity*> bodies;
     scene.forEach([&](const doc::Entity& e) {
@@ -485,9 +495,9 @@ std::string scaleText(double s) {
   return buf;
 }
 
-Box2 modelBounds(const Scene& scene, double scale) {
+Box2 modelBounds(const Scene& scene, double scale, EntityId floor) {
   Box2 b;
-  for (const ModelItem& m : modelOf(scene, scale, 0.1)) {
+  for (const ModelItem& m : modelOf(scene, scale, 0.1, floor)) {
     for (const Part& p : m.item.parts) {
       if (!layerShows(scene, p.layer)) continue;
       for (const auto& s : p.strokes) {
@@ -578,7 +588,7 @@ std::optional<ShapeHit> shapeAt(const doc::Entity& view, const PartView& part, V
 }
 
 struct Drawer::Impl {
-  std::map<std::pair<double, double>, std::shared_ptr<const Model>> models;  // by scale and tolerance
+  std::map<std::tuple<EntityId, double, double>, std::shared_ptr<const Model>> models;  // by floor, scale and tolerance
   struct Kept {
     doc::Entity view, sheet;
     PartViewPtr part;
@@ -589,9 +599,9 @@ struct Drawer::Impl {
   };
   std::map<EntityId, Kept> views;
 
-  std::shared_ptr<const Model> model(const Scene& scene, double scale, double tolerance) {
-    auto& m = models[{scale, tolerance}];
-    if (!m) m = std::make_shared<Model>(modelOf(scene, scale, tolerance));
+  std::shared_ptr<const Model> model(const Scene& scene, EntityId floor, double scale, double tolerance) {
+    auto& m = models[{floor, scale, tolerance}];
+    if (!m) m = std::make_shared<Model>(modelOf(scene, scale, tolerance, floor));
     return m;
   }
 
@@ -601,7 +611,7 @@ struct Drawer::Impl {
     if (ofPart && opt.parts) {
       if (const auto it = opt.parts->views.find(v.id); it != opt.parts->views.end()) now.part = it->second;
     }
-    if (!ofPart) now.model = model(scene, prop<double>(v, "scale"), opt.tolerance);
+    if (!ofPart) now.model = model(scene, refOf(v, "floor"), prop<double>(v, "scale"), opt.tolerance);
     const doc::Entity* parent = scene.find(refOf(v, "parent"));
     if (doc::isSection(v) && parent) now.cuts.push_back(*parent);
     Kept& kept = views[v.id];

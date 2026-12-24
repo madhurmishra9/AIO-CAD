@@ -1725,7 +1725,19 @@ DxfReport exportWith(const doc::Document& d, const std::string& path, const std:
   // A plan is written as its drawing (Plan to Draft): other programs see lines, hatches, text...
   if (std::vector<doc::Entity> all = d.snapshot(); plan::hasPlanObjects(all)) {
     const plan::DrawingExport x = plan::asDrawing(std::move(all), d.nextId());
-    DxfReport rep = exportWith<W>(*x.document, path, version, sheets);
+    std::vector<sheet::SheetDrawing> moved = sheets;  // their windows follow the floors they show
+    for (auto& s : moved) {
+      for (auto& w : s.windows) {
+        const auto v = d.get(w.view);
+        const auto f = v ? x.floors.find(std::get<doc::Ref>(v->props.at("floor")).id) : x.floors.end();
+        if (f != x.floors.end()) w.centre = w.centre + f->second;
+      }
+    }
+    DxfReport rep = exportWith<W>(*x.document, path, version, moved);
+    if (!x.floors.empty()) {
+      rep.notes.insert(rep.notes.begin(), dxf::counted(x.floors.size(), "floor above or below the ground floor was", "floors above or below the ground floor were") +
+                                              " written as a block beside it.");
+    }
     rep.notes.insert(rep.notes.begin(),
                      dxf::counted(x.planObjects, "plan object was", "plan objects were") + " written as " +
                          dxf::counted(x.entities, "drawing entity", "drawing entities") +

@@ -29,6 +29,7 @@ struct NewSheet {
   std::string title = "iso-large";  // a name from titleBlocks(), "#<id>" for a block of one's own, "" for none
   // The usual views of the solids, or the drawing or plan; "" for none.
   std::string content;
+  std::vector<EntityId> floors;  // of the drawing, side by side; empty: the ground floor
   double scale = 0;  // 1:scale; 0: the largest standard one that fits
 };
 EntityId addSheet(doc::Document& d, const NewSheet& spec, const std::optional<Extents>& part);
@@ -49,13 +50,13 @@ double standardScale(double atLeast);  // the largest picture that isn't larger 
 
 // Where the solids lie in a view, or the drawing's extents on visible layers.
 geom2d::Box2 partBox(const Extents& part, const doc::Entity& view);
-geom2d::Box2 modelBox(const doc::Document& d);
+geom2d::Box2 modelBox(const doc::Document& d, EntityId floor = 0);
 
 // `at`: the view's middle on paper. scale 0: like the sheet's other views, or what fits half of it.
 EntityId addPartView(doc::Document& d, EntityId sheet, const std::string& direction, geom2d::Vec2 at, double scale,
                      const std::optional<Extents>& part);
 // An empty window: all of the drawing. scale 0: one that fits half the sheet.
-EntityId addModelView(doc::Document& d, EntityId sheet, const geom2d::Box2& window, geom2d::Vec2 at, double scale);
+EntityId addModelView(doc::Document& d, EntityId sheet, const geom2d::Box2& window, geom2d::Vec2 at, double scale, EntityId floor = 0);
 // The part from the side of `parent` that `to` is on, in line with it.
 EntityId projectView(doc::Document& d, EntityId parent, geom2d::Vec2 to, const std::optional<Extents>& part);
 // The part cut along a → b (on paper, over `parent`), seen the way `to` lies.

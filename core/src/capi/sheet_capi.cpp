@@ -88,6 +88,7 @@ int32_t ac_sheet_add(ac_document* d, const char* options, uint64_t* out) {
     s.title = value<std::string>(j, "title", s.title);
     s.content = value<std::string>(j, "content", s.content);
     s.scale = value<double>(j, "scale", s.scale);
+    s.floors = value<std::vector<uint64_t>>(j, "floors", {});
     return sheet::addSheet(*d->impl, s, extentsOf(d));
   });
 }
@@ -101,12 +102,12 @@ int32_t ac_sheet_add_view(ac_document* d, uint64_t id, const char* direction, do
 }
 
 int32_t ac_sheet_add_drawing_view(ac_document* d, uint64_t id, double min_x, double min_y, double max_x, double max_y, double x,
-                                  double y, double scale, uint64_t* out) {
+                                  double y, double scale, uint64_t floor, uint64_t* out) {
   return made(d, out, [&] {
     finite({min_x, min_y, max_x, max_y, x, y, scale});
     aiocad::geom2d::Box2 window;
     if (min_x < max_x && min_y < max_y) window = {{min_x, min_y}, {max_x, max_y}};
-    return sheet::addModelView(*d->impl, id, window, {x, y}, scale);
+    return sheet::addModelView(*d->impl, id, window, {x, y}, scale, floor);
   });
 }
 

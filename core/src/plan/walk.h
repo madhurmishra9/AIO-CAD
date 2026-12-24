@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "plan/building.h"
 #include "plan/plan.h"
 
 namespace aiocad::plan {
@@ -27,5 +28,26 @@ Vec2 walkStep(const Obstacles& o, Vec2 from, Vec2 move, double radius = kWalkRad
 // Where a walk starts: inside the largest enclosed space, else in front of the building (its
 // bounding box's bottom side, 3 m out), else the origin.
 Vec2 walkStart(const Plan& plan);
+
+// ---- on several floors: up and down the stairs, over slabs, and on the land around the house
+
+constexpr double kStepUp = 450;   // what one can climb at once
+constexpr double kDropDown = 600; // and drop; edges higher than that hold the walker back
+
+struct WalkFloor {
+  double floor = 0, ceiling = 3000;
+  bool ground = false;  // the land goes on around it
+  Obstacles obstacles;
+  FloorPtr of;
+};
+using Walkway = std::vector<WalkFloor>;
+Walkway walkwayOf(const std::vector<FloorPtr>& floors);
+
+struct Walker {
+  Vec2 at;
+  double feet = 0;  // above the ground floor
+};
+// Moves a walker, sliding along walls, up and down steps, and along edges too high to step off.
+Walker walkStep(const Walkway& way, Walker from, Vec2 move);
 
 }  // namespace aiocad::plan
