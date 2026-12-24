@@ -47,6 +47,8 @@ std::map<std::string, std::string> textsOf(const draw2d::Scene& scene, EntityId 
 std::string scaleText(double scale);
 // How dimensions on the sheet look.
 draw2d::DimStyle dimStyle(const draw2d::Scene& scene, const doc::Entity& sheet);
+// Where the drawing or plan is, on visible layers, drawn at 1:scale; empty if there is nothing.
+geom2d::Box2 modelBounds(const draw2d::Scene& scene, double scale);
 // The colour something is drawn in on white paper: what is too light for it turns black, and so does
 // the colour layers start with, which nobody chose.
 uint32_t onPaper(uint32_t rgba);

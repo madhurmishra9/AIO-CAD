@@ -4275,6 +4275,373 @@ class AiocadCoreBindings {
   late final _ac_renderer_version = _ac_renderer_versionPtr
       .asFunction<ffi.Pointer<ffi.Char> Function()>();
 
+  /// A new sheet, behind the others. `options`, JSON: {"name", "paper": "A3", "landscape": true,
+  /// "projection": "first" | "third", "title": one of ac_sheet_info's title_blocks, "#<id>" for any
+  /// block, or "" for none, "content": "part" (front, side, top and 3D view) | "model" (all of the
+  /// drawing or plan) | "", "scale": 1:scale, 0: the largest standard one that fits}. NULL: {}.
+  int ac_sheet_add(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> options,
+    ffi.Pointer<ffi.Uint64> out_sheet,
+  ) {
+    return _ac_sheet_add(doc, options, out_sheet);
+  }
+
+  late final _ac_sheet_addPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_sheet_add');
+  late final _ac_sheet_add = _ac_sheet_addPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// A view of the drawing or plan between these corners (mm in the drawing).
+  int ac_sheet_add_drawing_view(
+    ffi.Pointer<ac_document> doc,
+    int sheet,
+    double min_x,
+    double min_y,
+    double max_x,
+    double max_y,
+    double x,
+    double y,
+    double scale,
+    ffi.Pointer<ffi.Uint64> out_view,
+  ) {
+    return _ac_sheet_add_drawing_view(
+      doc,
+      sheet,
+      min_x,
+      min_y,
+      max_x,
+      max_y,
+      x,
+      y,
+      scale,
+      out_view,
+    );
+  }
+
+  late final _ac_sheet_add_drawing_viewPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_sheet_add_drawing_view');
+  late final _ac_sheet_add_drawing_view = _ac_sheet_add_drawing_viewPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          double,
+          double,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// A view of the part: "front", "back", "left", "right", "top", "bottom" or "iso", with its middle at
+  /// (x, y). scale 0: that of the sheet's other views, or one that fits.
+  int ac_sheet_add_view(
+    ffi.Pointer<ac_document> doc,
+    int sheet,
+    ffi.Pointer<ffi.Char> direction,
+    double x,
+    double y,
+    double scale,
+    ffi.Pointer<ffi.Uint64> out_view,
+  ) {
+    return _ac_sheet_add_view(doc, sheet, direction, x, y, scale, out_view);
+  }
+
+  late final _ac_sheet_add_viewPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_sheet_add_view');
+  late final _ac_sheet_add_view = _ac_sheet_add_viewPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  int ac_sheet_copy(
+    ffi.Pointer<ac_document> doc,
+    int sheet,
+    ffi.Pointer<ffi.Uint64> out_sheet,
+  ) {
+    return _ac_sheet_copy(doc, sheet, out_sheet);
+  }
+
+  late final _ac_sheet_copyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_sheet_copy');
+  late final _ac_sheet_copy = _ac_sheet_copyPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Uint64>)
+      >();
+
+  /// What can be filled in on an insert, as JSON: [{"tag", "prompt", "default", "text"}]. Its property
+  /// "fields" has the texts that aren't the default: [tag, text, tag, text...].
+  int ac_sheet_fields(
+    ffi.Pointer<ac_document> doc,
+    int insert,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_sheet_fields(doc, insert, buf, capacity, out_len);
+  }
+
+  late final _ac_sheet_fieldsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_sheet_fields');
+  late final _ac_sheet_fields = _ac_sheet_fieldsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// The committed sheets in their order, and what there is to choose from, as JSON: {"sheets": [{"id",
+  /// "name", "width", "height", "frame": [x0, y0, x1, y1], "title": the title block's insert or 0,
+  /// "texts": what "{scale}" and the like stand for}], "title_blocks", "papers", "scales"}.
+  int ac_sheet_info(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_sheet_info(doc, buf, capacity, out_len);
+  }
+
+  late final _ac_sheet_infoPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_sheet_info');
+  late final _ac_sheet_info = _ac_sheet_infoPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// Move a sheet before another one; 0: to the end.
+  int ac_sheet_move(ffi.Pointer<ac_document> doc, int sheet, int before) {
+    return _ac_sheet_move(doc, sheet, before);
+  }
+
+  late final _ac_sheet_movePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64, ffi.Uint64)
+        >
+      >('ac_sheet_move');
+  late final _ac_sheet_move = _ac_sheet_movePtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int, int)>();
+
+  /// The part from the side of `view` that (x, y) lies on, in line with it.
+  int ac_sheet_project_view(
+    ffi.Pointer<ac_document> doc,
+    int view,
+    double x,
+    double y,
+    ffi.Pointer<ffi.Uint64> out_view,
+  ) {
+    return _ac_sheet_project_view(doc, view, x, y, out_view);
+  }
+
+  late final _ac_sheet_project_viewPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_sheet_project_view');
+  late final _ac_sheet_project_view = _ac_sheet_project_viewPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// The part cut along a line over `view`, placed at (x, y): that side also decides which way it looks.
+  int ac_sheet_section_view(
+    ffi.Pointer<ac_document> doc,
+    int view,
+    double ax,
+    double ay,
+    double bx,
+    double by,
+    double x,
+    double y,
+    ffi.Pointer<ffi.Uint64> out_view,
+  ) {
+    return _ac_sheet_section_view(doc, view, ax, ay, bx, by, x, y, out_view);
+  }
+
+  late final _ac_sheet_section_viewPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_sheet_section_view');
+  late final _ac_sheet_section_view = _ac_sheet_section_viewPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          double,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// Another paper size; the title block stays in its corner.
+  int ac_sheet_set_paper(
+    ffi.Pointer<ac_document> doc,
+    int sheet,
+    ffi.Pointer<ffi.Char> paper,
+    int landscape,
+  ) {
+    return _ac_sheet_set_paper(doc, sheet, paper, landscape);
+  }
+
+  late final _ac_sheet_set_paperPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Int32,
+          )
+        >
+      >('ac_sheet_set_paper');
+  late final _ac_sheet_set_paper = _ac_sheet_set_paperPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Char>, int)
+      >();
+
+  /// Replace the title block (as in ac_sheet_add); fields of the same name keep their text.
+  int ac_sheet_set_title_block(
+    ffi.Pointer<ac_document> doc,
+    int sheet,
+    ffi.Pointer<ffi.Char> title,
+  ) {
+    return _ac_sheet_set_title_block(doc, sheet, title);
+  }
+
+  late final _ac_sheet_set_title_blockPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('ac_sheet_set_title_block');
+  late final _ac_sheet_set_title_block = _ac_sheet_set_title_blockPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Char>)
+      >();
+
   /// Engine version string, e.g. "0.0.1". Static storage. [any thread]
   ffi.Pointer<ffi.Char> ac_version() {
     return _ac_version();
@@ -4914,6 +5281,22 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Show a sheet (ADR-022) in the 2D view instead of the drawing: x and y are then mm of its paper,
+  /// from the lower left corner, and lines are as wide as they are printed. Snapping to what a view of
+  /// the drawing shows gives that object's id. 0: the drawing. It ends a sketch, and a sketch ends it.
+  int ac_viewport_set_sheet(ffi.Pointer<ac_viewport> vp, int sheet) {
+    return _ac_viewport_set_sheet(vp, sheet);
+  }
+
+  late final _ac_viewport_set_sheetPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Uint64)
+        >
+      >('ac_viewport_set_sheet');
+  late final _ac_viewport_set_sheet = _ac_viewport_set_sheetPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>, int)>();
+
   /// Show what is drawn on a sketch in the 2D view instead of the drawing, with the solids as the
   /// sketch finds them (without what comes after it) faded behind. ac_viewport_get_camera and
   /// ac_viewport_pick_3d then go by the 2D view. 0: the drawing.
@@ -4987,6 +5370,48 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ac_viewport>, double, double, double)
       >();
 
+  /// The corner, edge or round face of a part that is drawn nearest to a point of the sheet, within
+  /// `tolerance` mm of paper, as JSON: {"view": id, "ref": as an item of ac_document_set_shapes,
+  /// "distance": mm of paper}; "null" if there is none.
+  int ac_viewport_shape_at(
+    ffi.Pointer<ac_viewport> vp,
+    double x,
+    double y,
+    double tolerance,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_viewport_shape_at(vp, x, y, tolerance, buf, capacity, out_len);
+  }
+
+  late final _ac_viewport_shape_atPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_viewport_shape_at');
+  late final _ac_viewport_shape_at = _ac_viewport_shape_atPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_viewport>,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// The object snap at cursor (x, y) within aperture (world mm) among the enabled kinds: the
   /// closest specific snap (a centre also while the cursor is on its circle or arc), else the
   /// nearest point on a curve, else the grid point (spacing `grid` mm). Perpendicular and tangent
@@ -5049,6 +5474,37 @@ class AiocadCoreBindings {
           double,
           double,
           ffi.Pointer<ac_snap>,
+        )
+      >();
+
+  /// The view at a point of the sheet, the smallest where they overlap; *out = 0: none.
+  int ac_viewport_view_at(
+    ffi.Pointer<ac_viewport> vp,
+    double x,
+    double y,
+    ffi.Pointer<ffi.Uint64> out,
+  ) {
+    return _ac_viewport_view_at(vp, x, y, out);
+  }
+
+  late final _ac_viewport_view_atPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_viewport_view_at');
+  late final _ac_viewport_view_at = _ac_viewport_view_atPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_viewport>,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
         )
       >();
 

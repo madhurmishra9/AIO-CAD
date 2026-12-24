@@ -314,6 +314,45 @@ AC_API int32_t ac_document_remove_body(ac_document* doc, uint64_t body);
 AC_API int32_t ac_document_project(ac_document* doc, uint64_t sketch, const char* shapes, uint64_t* ids, size_t capacity,
                                    size_t* out_count);
 
+/* ---- sheets (ADR-022): entities of type "sheet", with "view"s and drawn entities whose owner they
+ * are, in mm of paper from the lower left corner. Every function here is one transaction, or part of
+ * the open one. Places are on paper. */
+/**
+ * A new sheet, behind the others. `options`, JSON: {"name", "paper": "A3", "landscape": true,
+ * "projection": "first" | "third", "title": one of ac_sheet_info's title_blocks, "#<id>" for any
+ * block, or "" for none, "content": "part" (front, side, top and 3D view) | "model" (all of the
+ * drawing or plan) | "", "scale": 1:scale, 0: the largest standard one that fits}. NULL: {}.
+ */
+AC_API int32_t ac_sheet_add(ac_document* doc, const char* options, uint64_t* out_sheet);
+/** A view of the part: "front", "back", "left", "right", "top", "bottom" or "iso", with its middle at
+ * (x, y). scale 0: that of the sheet's other views, or one that fits. */
+AC_API int32_t ac_sheet_add_view(ac_document* doc, uint64_t sheet, const char* direction, double x, double y, double scale,
+                                 uint64_t* out_view);
+/** A view of the drawing or plan between these corners (mm in the drawing). */
+AC_API int32_t ac_sheet_add_drawing_view(ac_document* doc, uint64_t sheet, double min_x, double min_y, double max_x,
+                                         double max_y, double x, double y, double scale, uint64_t* out_view);
+/** The part from the side of `view` that (x, y) lies on, in line with it. */
+AC_API int32_t ac_sheet_project_view(ac_document* doc, uint64_t view, double x, double y, uint64_t* out_view);
+/** The part cut along a line over `view`, placed at (x, y): that side also decides which way it looks. */
+AC_API int32_t ac_sheet_section_view(ac_document* doc, uint64_t view, double ax, double ay, double bx, double by, double x,
+                                     double y, uint64_t* out_view);
+/** Replace the title block (as in ac_sheet_add); fields of the same name keep their text. */
+AC_API int32_t ac_sheet_set_title_block(ac_document* doc, uint64_t sheet, const char* title);
+/** Another paper size; the title block stays in its corner. */
+AC_API int32_t ac_sheet_set_paper(ac_document* doc, uint64_t sheet, const char* paper, int32_t landscape);
+AC_API int32_t ac_sheet_copy(ac_document* doc, uint64_t sheet, uint64_t* out_sheet);
+/** Move a sheet before another one; 0: to the end. */
+AC_API int32_t ac_sheet_move(ac_document* doc, uint64_t sheet, uint64_t before);
+/**
+ * The committed sheets in their order, and what there is to choose from, as JSON: {"sheets": [{"id",
+ * "name", "width", "height", "frame": [x0, y0, x1, y1], "title": the title block's insert or 0,
+ * "texts": what "{scale}" and the like stand for}], "title_blocks", "papers", "scales"}.
+ */
+AC_API int32_t ac_sheet_info(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+/** What can be filled in on an insert, as JSON: [{"tag", "prompt", "default", "text"}]. Its property
+ * "fields" has the texts that aren't the default: [tag, text, tag, text...]. */
+AC_API int32_t ac_sheet_fields(const ac_document* doc, uint64_t insert, char* buf, size_t capacity, size_t* out_len);
+
 /**
  * The last finished build, as JSON: {"revision": of the document, "steps": [{"id", "type", "body",
  * "status": "built" | "failed" | "suppressed" | "waiting" (after the rollback bar), "message",

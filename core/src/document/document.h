@@ -137,7 +137,7 @@ class Document {
   void continueEdit(uint64_t edit);
   // Reads inside the open transaction (pending state), e.g. to show a just-created entity.
   std::optional<Entity> getPending(EntityId id) const;
-  std::vector<EntityId> listPending(std::string_view type) const;  // ascending ids
+  std::vector<EntityId> listPending(std::string_view type = {}) const;  // ascending ids
 
   // --- history
   bool canUndo() const;

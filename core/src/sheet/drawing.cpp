@@ -435,6 +435,24 @@ std::string scaleText(double s) {
   return buf;
 }
 
+Box2 modelBounds(const Scene& scene, double scale) {
+  Box2 b;
+  for (const ModelItem& m : modelOf(scene, scale, 0.1)) {
+    for (const Part& p : m.item.parts) {
+      if (!layerShows(scene, p.layer)) continue;
+      for (const auto& s : p.strokes) {
+        for (Vec2 q : s) b.add(q);
+      }
+      for (const auto& f : p.fills) {
+        for (const auto& r : f) {
+          for (Vec2 q : r) b.add(q);
+        }
+      }
+    }
+  }
+  return b;
+}
+
 std::vector<EntityId> sheetsOf(const Scene& scene) {
   std::vector<std::pair<double, EntityId>> all;
   scene.forEach([&](const doc::Entity& e) {

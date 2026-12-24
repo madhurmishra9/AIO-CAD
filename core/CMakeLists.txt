@@ -166,7 +166,7 @@ target_link_libraries(aiocad_plan PUBLIC aiocad_document aiocad_geom2d aiocad_dr
 target_include_directories(aiocad_plan PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 
 # Drawing sheets (ADR-022): views, dimensions and tables in mm of paper. No OCCT or Filament.
-add_library(aiocad_sheet STATIC src/sheet/attach.cpp src/sheet/drawing.cpp)
+add_library(aiocad_sheet STATIC src/sheet/attach.cpp src/sheet/compose.cpp src/sheet/drawing.cpp)
 target_link_libraries(aiocad_sheet PUBLIC aiocad_document aiocad_geom2d aiocad_draw2d aiocad_plan PRIVATE aiocad_clipper2)
 target_include_directories(aiocad_sheet PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 
@@ -235,6 +235,7 @@ add_library(aiocad_core SHARED
   src/capi/edit_capi.cpp
   src/capi/plan_capi.cpp
   src/capi/part_capi.cpp
+  src/capi/sheet_capi.cpp
   src/capi/job_capi.cpp
 )
 target_include_directories(aiocad_core

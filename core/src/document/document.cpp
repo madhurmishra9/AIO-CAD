@@ -301,11 +301,11 @@ std::vector<EntityId> Document::listPending(std::string_view type) const {
   std::shared_lock lock(mutex_);
   std::vector<EntityId> out;
   for (const auto& [id, e] : entities_) {
-    if (const Entity* now = lookup(id); now && now->type == type) out.push_back(id);
+    if (const Entity* now = lookup(id); now && (type.empty() || now->type == type)) out.push_back(id);
   }
   if (pending_) {
     for (const auto& [id, e] : pending_->touched) {
-      if (e && e->type == type && !entities_.contains(id)) out.push_back(id);
+      if (e && (type.empty() || e->type == type) && !entities_.contains(id)) out.push_back(id);
     }
   }
   std::sort(out.begin(), out.end());

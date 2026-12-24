@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Making sheets through the C ABI (ADR-022): the usual views, title blocks, projections, sections.
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+
+#include <cmath>
+#include <functional>
+#include <string>
+
+#include "aiocad_core.h"
+
+using nlohmann::json;
+
+namespace {
+
+struct Doc {
+  ac_document* d = nullptr;
+  Doc() { EXPECT_EQ(ac_document_create(&d), AC_OK); }
+  ~Doc() { ac_document_destroy(d); }
+  json text(const std::function<int32_t(char*, size_t, size_t*)>& f) const {
+    size_t len = 0;
+    EXPECT_EQ(f(nullptr, 0, &len), AC_OK) << ac_last_error();
+    std::string s(len + 1, '\0');
+    EXPECT_EQ(f(s.data(), s.size(), &len), AC_OK);
+    s.resize(len);
+    return json::parse(s);
+  }
+  json info() const {
+    return text([&](char* b, size_t c, size_t* n) { return ac_sheet_info(d, b, c, n); });
+  }
+  json fields(uint64_t insert) const {
+    return text([&](char* b, size_t c, size_t* n) { return ac_sheet_fields(d, insert, b, c, n); });
+  }
+  uint64_t box(double w, double l, double h) {
+    uint64_t body = 0;
+    EXPECT_EQ(ac_document_add_box(d, 0, 0, 0, w, l, h, nullptr, &body), AC_OK) << ac_last_error();
+    EXPECT_EQ(ac_part_wait_idle(d, 20000), AC_OK);
+    return body;
+  }
+  uint64_t sheet(const json& options) {
+    uint64_t id = 0;
+    EXPECT_EQ(ac_sheet_add(d, options.dump().c_str(), &id), AC_OK) << ac_last_error();
+    return id;
+  }
+  std::vector<uint64_t> list(const char* type) const {
+    size_t n = 0;
+    EXPECT_EQ(ac_document_list(d, type, nullptr, 0, &n), AC_OK);
+    std::vector<uint64_t> ids(n);
+    EXPECT_EQ(ac_document_list(d, type, ids.data(), n, &n), AC_OK);
+    return ids;
+  }
+  void edit(const std::function<void()>& f) {
+    ASSERT_EQ(ac_document_begin(d, "edit"), AC_OK);
+    f();
+    ASSERT_EQ(ac_document_commit(d), AC_OK) << ac_last_error();
+  }
+  double number(uint64_t id, const char* prop) const {
+    double v = NAN;
+    EXPECT_EQ(ac_document_get_number(d, id, prop, &v), AC_OK) << ac_last_error();
+    return v;
+  }
+  std::pair<double, double> point(uint64_t id, const char* prop) const {
+    double x = NAN, y = NAN;
+    EXPECT_EQ(ac_document_get_point(d, id, prop, &x, &y), AC_OK) << ac_last_error();
+    return {x, y};
+  }
+};
+
+}  // namespace
+
+// The largest standard scale at which three views and the title block fit, whatever the paper.
+TEST(SheetCApi, UsualViewsFit) {
+  for (const char* projection : {"first", "third"}) {
+    for (const auto& [paper, across] : std::vector<std::pair<std::string, bool>>{{"A4", false}, {"A4", true}, {"A3", true}, {"A0", true}, {"Letter", true}}) {
+      Doc t;
+      t.box(120, 80, 40);
+      const uint64_t s = t.sheet({{"paper", paper}, {"landscape", across}, {"projection", projection}, {"content", "part"},
+                                  {"title", paper == "A4" && !across ? "iso-small" : "iso-large"}});
+      const json info = t.info()["sheets"][0];
+      EXPECT_EQ(info["id"], s);
+      EXPECT_NE(info["title"], 0);
+      const auto views = t.list("view");
+      ASSERT_GE(views.size(), 3u) << paper;
+      const double scale = t.number(views[0], "scale");
+      const double sizes[][2] = {{120, 40}, {80, 40}, {120, 80}};
+      std::vector<std::array<double, 4>> boxes;
+      for (int k = 0; k < 3; ++k) {
+        EXPECT_EQ(t.number(views[size_t(k)], "scale"), scale);
+        const auto [x, y] = t.point(views[size_t(k)], "position");
+        const double w = sizes[k][0] / scale / 2, h = sizes[k][1] / scale / 2;
+        boxes.push_back({x - w, y - h, x + w, y + h});
+        EXPECT_GT(boxes.back()[0], info["frame"][0].get<double>()) << paper << k;
+        EXPECT_GT(boxes.back()[1], info["frame"][1].get<double>()) << paper << k;
+        EXPECT_LT(boxes.back()[2], info["frame"][2].get<double>()) << paper << k;
+        EXPECT_LT(boxes.back()[3], info["frame"][3].get<double>()) << paper << k;
+      }
+      EXPECT_NEAR(boxes[0][1], boxes[1][1], 1e-9);  // front and side in line
+      EXPECT_NEAR(boxes[0][0], boxes[2][0], 1e-9);  // front and top
+      EXPECT_LT(boxes[0][2], boxes[1][0]);
+      EXPECT_EQ(boxes[2][3] < boxes[0][1], std::string(projection) == "first");
+    }
+  }
+}
+
+TEST(SheetCApi, KnownScales) {
+  Doc t;
+  t.box(120, 80, 40);
+  // A3: 200 x 120 in two columns and rows go on 390 x 277 at 1:1.
+  t.sheet({{"content", "part"}});
+  EXPECT_EQ(t.number(t.list("view")[0], "scale"), 1);
+  Doc small;
+  small.box(12, 8, 4);
+  small.sheet({{"content", "part"}});
+  EXPECT_EQ(small.number(small.list("view")[0], "scale"), 0.1);
+  Doc large;
+  large.box(1200, 800, 400);
+  large.sheet({{"content", "part"}, {"scale", 50}});
+  EXPECT_EQ(large.number(large.list("view")[0], "scale"), 50);
+}
+
+TEST(SheetCApi, TitleBlocks) {
+  Doc t;
+  uint64_t s = t.sheet({{"name", "Lid"}});
+  for (const json all = t.info(); const auto& name : all["title_blocks"]) {
+    ASSERT_EQ(ac_sheet_set_title_block(t.d, s, name.get<std::string>().c_str()), AC_OK) << ac_last_error();
+    const uint64_t title = t.info()["sheets"][0]["title"];
+    const json fields = t.fields(title);
+    EXPECT_GE(fields.size(), 7u);
+    EXPECT_EQ(t.list("insert").size(), 1u);
+    if (name == "iso-large") {
+      EXPECT_EQ(fields[1]["text"], "{sheet}");
+      t.edit([&] { ASSERT_EQ(ac_document_set_strings(t.d, title, "fields", R"(["NUMBER", "A-100", "REVISION", "2"])"), AC_OK) << ac_last_error(); });
+    }
+  }
+  // What was filled in is still there.
+  const json fields = t.fields(t.info()["sheets"][0]["title"]);
+  bool found = false;
+  for (const auto& f : fields) found = found || (f["tag"] == "NUMBER" && f["text"] == "A-100");
+  EXPECT_TRUE(found);
+  // On other paper it stays in the corner.
+  ASSERT_EQ(ac_sheet_set_paper(t.d, s, "A1", 0), AC_OK) << ac_last_error();
+  EXPECT_NE(t.info()["sheets"][0]["title"], 0);
+  EXPECT_EQ(t.info()["sheets"][0]["width"], 594);
+  // One of one's own, and none.
+  uint64_t block = 0;
+  t.edit([&] { ASSERT_EQ(ac_document_create_entity(t.d, "block", "Mine", &block), AC_OK); });
+  ASSERT_EQ(ac_sheet_set_title_block(t.d, s, ("#" + std::to_string(block)).c_str()), AC_OK) << ac_last_error();
+  EXPECT_NE(t.info()["sheets"][0]["title"], 0);
+  ASSERT_EQ(ac_sheet_set_title_block(t.d, s, ""), AC_OK);
+  EXPECT_EQ(t.info()["sheets"][0]["title"], 0);
+  EXPECT_EQ(ac_sheet_set_title_block(t.d, s, "fancy"), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_sheet_set_title_block(t.d, s, "#99999"), AC_ERR_NOT_FOUND);
+}
+
+TEST(SheetCApi, ProjectAndCut) {
+  Doc t;
+  t.box(120, 80, 40);
+  const uint64_t s = t.sheet({{"paper", "A2"}});
+  uint64_t front = 0, v = 0;
+  ASSERT_EQ(ac_sheet_add_view(t.d, s, "front", 200, 200, 2, &front), AC_OK) << ac_last_error();
+  // Beside it: in line, whatever the height it was put at. First angle: from the left.
+  ASSERT_EQ(ac_sheet_project_view(t.d, front, 300, 220, &v), AC_OK) << ac_last_error();
+  EXPECT_NEAR(t.point(v, "position").second, 200, 1e-9);
+  EXPECT_NEAR(t.point(v, "position").first, 300, 1e-9);
+  EXPECT_EQ(t.number(v, "scale"), 2);
+  t.edit([&] { ASSERT_EQ(ac_document_set_number(t.d, front, "scale", 1), AC_OK); });
+  EXPECT_EQ(t.number(v, "scale"), 1);
+  // An upright cut through its middle, put on the right: it looks to the right.
+  const auto axes = [&](uint64_t view) {
+    double a[6];
+    size_t n = 0;
+    EXPECT_EQ(ac_document_get_numbers(t.d, view, "axes", a, 6, &n), AC_OK);
+    return std::vector<double>(a, a + 6);
+  };
+  for (const auto& [x, right] : {std::pair{320.0, true}, std::pair{80.0, false}}) {
+    ASSERT_EQ(ac_sheet_section_view(t.d, front, 200, 250, 200, 150, x, 300, &v), AC_OK) << ac_last_error();
+    EXPECT_NEAR(t.point(v, "position").second, 200, 1e-9);
+    // Looking along +x, y points to the left.
+    EXPECT_NEAR(axes(v)[1], right ? -1 : 1, 1e-9);
+    EXPECT_NEAR(t.number(v, "cut_at"), right ? -60 : 60, 1e-9);
+  }
+  // The second one has the next letter.
+  char letter[8];
+  size_t n = 0;
+  ASSERT_EQ(ac_document_get_string(t.d, v, "letter", letter, sizeof letter, &n), AC_OK);
+  EXPECT_STREQ(letter, "B");
+  EXPECT_EQ(ac_sheet_section_view(t.d, front, 200, 250, 200, 250, 300, 300, &v), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_sheet_project_view(t.d, s, 0, 0, &v), AC_ERR_NOT_FOUND);
+  EXPECT_EQ(ac_sheet_add_view(t.d, s, "sideways", 0, 0, 0, &v), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_sheet_add_view(t.d, s, "front", NAN, 0, 0, &v), AC_ERR_INVALID_ARGUMENT);
+}
+
+TEST(SheetCApi, OfADrawing) {
+  Doc t;
+  uint64_t line = 0;
+  t.edit([&] {
+    ASSERT_EQ(ac_document_create_entity(t.d, "line", nullptr, &line), AC_OK);
+    ASSERT_EQ(ac_document_set_point(t.d, line, "end", 12000, 9000), AC_OK);
+  });
+  t.sheet({{"content", "model"}});
+  const uint64_t v = t.list("view").at(0);
+  EXPECT_EQ(t.number(v, "scale"), 50);  // 240 x 180 on 380 x 226
+  EXPECT_NEAR(t.number(v, "width"), 250, 1e-6);
+  EXPECT_NEAR(t.point(v, "target").first, 6000, 1e-6);
+}
+
+TEST(SheetCApi, CopyAndOrder) {
+  Doc t;
+  t.box(120, 80, 40);
+  const uint64_t a = t.sheet({{"name", "One"}, {"content", "part"}}), b = t.sheet({{"name", "Two"}});
+  uint64_t copy = 0;
+  ASSERT_EQ(ac_sheet_copy(t.d, a, &copy), AC_OK) << ac_last_error();
+  const auto order = [&] {
+    std::vector<uint64_t> ids;
+    for (const json all = t.info(); const auto& s : all["sheets"]) ids.push_back(s["id"]);
+    return ids;
+  };
+  EXPECT_EQ(order(), (std::vector<uint64_t>{a, copy, b}));
+  EXPECT_EQ(t.list("view").size(), 8u);
+  // The copies' views follow the copies.
+  const auto views = t.list("view");
+  uint64_t parent = 0;
+  ASSERT_EQ(ac_document_get_ref(t.d, views[5], "parent", &parent), AC_OK);
+  EXPECT_EQ(parent, views[4]);
+  ASSERT_EQ(ac_sheet_move(t.d, b, a), AC_OK);
+  EXPECT_EQ(order(), (std::vector<uint64_t>{b, a, copy}));
+  ASSERT_EQ(ac_sheet_move(t.d, b, 0), AC_OK);
+  EXPECT_EQ(order(), (std::vector<uint64_t>{a, copy, b}));
+  // One undo each.
+  for (int k = 0; k < 3; ++k) ASSERT_EQ(ac_document_undo(t.d), AC_OK);
+  EXPECT_EQ(order(), (std::vector<uint64_t>{a, b}));
+}
