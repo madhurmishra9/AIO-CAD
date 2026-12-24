@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
+import 'dart:io';
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 import '../../l10n/app_localizations.dart';
 import '../draft/constraint_ui.dart';
@@ -24,6 +26,7 @@ import '../part/part_tree.dart';
 import '../part/sketch_ui.dart';
 import '../plan/preview_3d.dart';
 import '../plan/library_sheet.dart';
+import '../services/pictures.dart';
 import '../sheet/sheet_tabs.dart';
 import 'about_screen.dart';
 import 'dialogs.dart';
@@ -111,6 +114,13 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     final library = await Library.load();
     if (!mounted) return null;
     return showLibrarySheet(context, s, library, symbols: symbols);
+  }
+
+  @override
+  Future<PickedPicture?> pickPicture() async {
+    final f = await widget.workspace.services.dialogs.pickPicture();
+    final bytes = f == null ? null : f.bytes ?? await File(f.path!).readAsBytes();
+    return bytes == null ? null : (name: p.basenameWithoutExtension(f!.name), bytes: await pngOrJpeg(bytes));
   }
 
   @override

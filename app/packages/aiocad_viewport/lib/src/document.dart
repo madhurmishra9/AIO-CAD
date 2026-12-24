@@ -155,6 +155,9 @@ typedef DxfImport = ({AiocadDocument document, DxfReport report});
 
 typedef SerializedDocument = ({Uint8List bytes, int saveToken});
 
+/// A picture in the document, by its checksum, and its size in pixels.
+typedef AddedPicture = ({String id, int width, int height});
+
 /// A document in the engine (ADR-013). All calls are cheap and synchronous except [save],
 /// [load], [loadBytes] and [serialize], which run as [AiocadJob]s.
 ///
@@ -360,14 +363,15 @@ class AiocadDocument implements Finalizable {
   /// Writes the committed state as DXF to a local path (replaced atomically). [version] is a
   /// key of [dxfVersions]. Doesn't change the dirty state: a DXF isn't the document's file.
   /// Sheets become layouts; [title] is what `{document}` in a title block stands for.
-  AiocadJob<DxfReport> exportDxf(String path, {String version = 'AC1027', String title = ''}) {
+  AiocadJob<DxfReport> exportDxf(String path, {String version = 'AC1027', String title = '', bool pictures = false}) {
     final cPath = path.toNativeUtf8();
     final cVersion = version.toNativeUtf8();
     final cTitle = title.toNativeUtf8();
     try {
       return AiocadJob.start(
           core,
-          (cb, out) => _raw.ac_job_export_dxf(_p, cPath.cast(), cVersion.cast(), cTitle.cast(), cb, nullptr, out),
+          (cb, out) => _raw.ac_job_export_dxf(
+              _p, cPath.cast(), cVersion.cast(), cTitle.cast(), pictures ? 1 : 0, cb, nullptr, out),
           _report);
     } finally {
       calloc.free(cPath);
@@ -511,6 +515,25 @@ class AiocadDocument implements Finalizable {
       return out.value;
     });
   }
+
+  /// Adds a PNG or JPEG file's picture, for an `image` entity's `media`. It is no edit. Throws
+  /// [AiocadCoreException] if it can't be read or is too large (32 MB, 40 million pixels).
+  AddedPicture addPicture(Uint8List bytes) => using((arena) {
+        final data = arena<Uint8>(bytes.isEmpty ? 1 : bytes.length);
+        data.asTypedList(bytes.length).setAll(0, bytes);
+        final id = arena<Uint8>(65), w = arena<Int32>(), h = arena<Int32>();
+        _core.check(_raw.ac_document_add_picture(_p, data, bytes.length, id.cast(), 65, w, h));
+        return (id: id.cast<Utf8>().toDartString(), width: w.value, height: h.value);
+      });
+
+  /// The size of a picture in pixels, or null if the document doesn't have it.
+  ({int width, int height})? pictureSize(String id) => using((arena) {
+        final w = arena<Int32>(), h = arena<Int32>();
+        final rc = _raw.ac_document_picture_size(_p, id.toNativeUtf8(allocator: arena).cast(), w, h);
+        if (rc == AC_ERR_NOT_FOUND) return null;
+        _core.check(rc);
+        return (width: w.value, height: h.value);
+      });
 
   void removeEntity(int id) => _core.check(_raw.ac_document_remove_entity(_p, id));
   void renameEntity(int id, String name) =>

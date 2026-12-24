@@ -267,10 +267,17 @@ class Workspace extends ChangeNotifier {
     final dir = await Directory.systemTemp.createTemp('aiocad_dxf');
     try {
       final tmp = p.join(dir.path, 'export.dxf');
-      final report = await presentJob(s.document.exportDxf(tmp, version: version, title: s.title), savingLabel);
+      final report = await presentJob(
+        s.document.exportDxf(tmp, version: version, title: s.title, pictures: services.dialogs.exportsBeside),
+        savingLabel,
+      );
       final saved = await services.dialogs.exportFile(
         withExtension(s.title, dxfExtension),
         await File(tmp).readAsBytes(),
+        beside: {
+          await for (final f in dir.list())
+            if (f is File && f.path != tmp) p.basename(f.path): await f.readAsBytes(),
+        },
       );
       return saved ? report : null;
     } finally {

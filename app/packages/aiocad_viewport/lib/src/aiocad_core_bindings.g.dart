@@ -284,6 +284,57 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Pictures (M6b). An `image` entity shows the picture its `media` names. Adding one is no edit and
+  /// needs no transaction; a picture that no image shows is left out when saving. PNG or JPEG, at
+  /// most 32 MB and 40 million pixels (AC_ERR_FORMAT). `id_buf` gets its name, 64 characters and a
+  /// null. The size is that of the picture the right way up (photos say how they are turned).
+  int ac_document_add_picture(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint8> bytes,
+    int size,
+    ffi.Pointer<ffi.Char> id_buf,
+    int capacity,
+    ffi.Pointer<ffi.Int32> out_width,
+    ffi.Pointer<ffi.Int32> out_height,
+  ) {
+    return _ac_document_add_picture(
+      doc,
+      bytes,
+      size,
+      id_buf,
+      capacity,
+      out_width,
+      out_height,
+    );
+  }
+
+  late final _ac_document_add_picturePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Size,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Int32>,
+            ffi.Pointer<ffi.Int32>,
+          )
+        >
+      >('ac_document_add_picture');
+  late final _ac_document_add_picture = _ac_document_add_picturePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint8>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Int32>,
+          ffi.Pointer<ffi.Int32>,
+        )
+      >();
+
   /// Where a part of an entity is, as in anchors ("start", "v3"). AC_ERR_INVALID_ARGUMENT if the part
   /// isn't a point of it.
   int ac_document_anchor_point(
@@ -1400,6 +1451,37 @@ class AiocadCoreBindings {
           ffi.Pointer<ffi.Char>,
           int,
           ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// AC_ERR_NOT_FOUND if the document doesn't have it: it was missing or damaged in the file.
+  int ac_document_picture_size(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> id,
+    ffi.Pointer<ffi.Int32> out_width,
+    ffi.Pointer<ffi.Int32> out_height,
+  ) {
+    return _ac_document_picture_size(doc, id, out_width, out_height);
+  }
+
+  late final _ac_document_picture_sizePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Int32>,
+            ffi.Pointer<ffi.Int32>,
+          )
+        >
+      >('ac_document_picture_size');
+  late final _ac_document_picture_size = _ac_document_picture_sizePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Int32>,
+          ffi.Pointer<ffi.Int32>,
         )
       >();
 
@@ -3168,17 +3250,28 @@ class AiocadCoreBindings {
   /// (R2018), "AC1027" (R2013; NULL or "" means this), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
   /// Doesn't change the dirty state. The report (ac_job_report) says what was written and left out.
   /// Sheets become layouts (R2000 or later). `title` is what "{document}" in a title block stands
-  /// for; NULL: "".
+  /// for; NULL: "". With `pictures`, those the drawing shows are written beside `path` as files
+  /// named picture-<...>.png or .jpg; else they are left out.
   int ac_job_export_dxf(
     ffi.Pointer<ac_document> doc,
     ffi.Pointer<ffi.Char> path,
     ffi.Pointer<ffi.Char> version,
     ffi.Pointer<ffi.Char> title,
+    int pictures,
     ac_job_callback cb,
     ffi.Pointer<ffi.Void> user_data,
     ffi.Pointer<ffi.Pointer<ac_job>> out,
   ) {
-    return _ac_job_export_dxf(doc, path, version, title, cb, user_data, out);
+    return _ac_job_export_dxf(
+      doc,
+      path,
+      version,
+      title,
+      pictures,
+      cb,
+      user_data,
+      out,
+    );
   }
 
   late final _ac_job_export_dxfPtr =
@@ -3189,6 +3282,7 @@ class AiocadCoreBindings {
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
+            ffi.Int32,
             ac_job_callback,
             ffi.Pointer<ffi.Void>,
             ffi.Pointer<ffi.Pointer<ac_job>>,
@@ -3202,6 +3296,7 @@ class AiocadCoreBindings {
           ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Char>,
+          int,
           ac_job_callback,
           ffi.Pointer<ffi.Void>,
           ffi.Pointer<ffi.Pointer<ac_job>>,

@@ -540,6 +540,70 @@ class DraftPropertiesPanel extends StatelessWidget {
           num('rotation', l.propRotation, ExprExpect.angle),
           num('height', l.propHeightToSlab),
         ];
+      case 'image':
+        final size = doc.pictureSize(doc.getString(id, 'media'));
+        // Its proportions stay: one side follows the other.
+        ValueField side(String prop, String label, String other) => ValueField(
+          key: Key('prop-$prop-$id'),
+          label: label,
+          value: formatLength(doc.getNumber(id, prop), s.units),
+          numeric: true,
+          onCommit: (text) {
+            final v =
+                parseLength(text, s.units) ??
+                AiocadCore.instance!.evaluate(text, document: doc, expect: ExprExpect.length).value;
+            s.edit(l.opChange(label), () {
+              final k = v / doc.getNumber(id, prop);
+              doc.setNumber(id, prop, v);
+              doc.setNumber(id, other, doc.getNumber(id, other) * k);
+            });
+          },
+        );
+        return [
+          if (size == null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                l.pictureMissing,
+                key: Key('pictureMissing-$id'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            )
+          else
+            info(l.pictureSize(size.width, size.height)),
+          if (onTool case final start?)
+            Wrap(
+              spacing: 8,
+              children: [
+                if (size != null)
+                  TextButton(
+                    key: Key('pictureScale-$id'),
+                    onPressed: () => start(DraftToolKind.pictureScale),
+                    child: Text(l.toolPictureScale),
+                  ),
+                TextButton(
+                  key: Key('pictureReplace-$id'),
+                  onPressed: () => start(DraftToolKind.pictureReplace),
+                  child: Text(l.pictureReplace),
+                ),
+              ],
+            ),
+          pt('position', l.propPosition),
+          side('width', l.propWidth, 'height'),
+          side('height', l.propHeight, 'width'),
+          num('rotation', l.propRotation, ExprExpect.angle),
+          ValueField(
+            key: Key('prop-opacity-$id'),
+            label: l.propOpacity,
+            value: (doc.getNumber(id, 'opacity') * 100).round().toString(),
+            numeric: true,
+            onCommit: (text) {
+              final v = double.tryParse(text.replaceAll('%', '').trim());
+              if (v == null || v < 0 || v > 100) throw FormatException(l.opacityRange);
+              s.edit(l.opChange(l.propOpacity), () => doc.setNumber(id, 'opacity', v / 100));
+            },
+          ),
+        ];
       case 'stair':
         final kind = doc.getString(id, 'kind');
         final worked = doc.stairInfo(floor: doc.getRef(id, 'owner').id, id: id);

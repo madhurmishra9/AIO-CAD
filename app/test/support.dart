@@ -30,6 +30,15 @@ class FakeFileDialogs implements FileDialogs {
   @override
   Future<PickedDocument?> pickDocument() async => nextPick;
 
+  /// The picture picked next (null: cancelled).
+  PickedDocument? nextPicture;
+
+  @override
+  Future<PickedDocument?> pickPicture() async => nextPicture;
+
+  @override
+  bool exportsBeside = true;
+
   @override
   Future<String?> saveAs(String suggestedName, Uint8List bytes) async {
     final path = nextSavePath;
@@ -45,8 +54,10 @@ class FakeFileDialogs implements FileDialogs {
   }
 
   @override
-  Future<bool> exportFile(String fileName, Uint8List bytes) async {
-    exported[fileName] = bytes;
+  Future<bool> exportFile(String fileName, Uint8List bytes, {Map<String, Uint8List> beside = const {}}) async {
+    exported
+      ..[fileName] = bytes
+      ..addAll(beside);
     return true;
   }
 }

@@ -6191,6 +6191,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{backend}, {width} × {height} pixels'**
   String speedView(String backend, int width, int height);
+
+  /// No description provided for @toolPicture.
+  ///
+  /// In en, this message translates to:
+  /// **'Picture'**
+  String get toolPicture;
+
+  /// No description provided for @toolPictureTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Picture (IM): place a PNG or JPEG file, such as a scanned plan to trace'**
+  String get toolPictureTip;
+
+  /// No description provided for @toolPictureScale.
+  ///
+  /// In en, this message translates to:
+  /// **'Scale to a known distance'**
+  String get toolPictureScale;
+
+  /// No description provided for @pictureReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose another file'**
+  String get pictureReplace;
+
+  /// No description provided for @pictureSelect.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a picture first.'**
+  String get pictureSelect;
+
+  /// No description provided for @pictureNeedsWidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Type a length above 0.'**
+  String get pictureNeedsWidth;
+
+  /// No description provided for @pictureTwoPoints.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick two different points.'**
+  String get pictureTwoPoints;
+
+  /// No description provided for @promptPictureFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a PNG or JPEG file'**
+  String get promptPictureFile;
+
+  /// No description provided for @promptPictureCorner.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a corner of the picture'**
+  String get promptPictureCorner;
+
+  /// No description provided for @promptPictureOpposite.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the opposite corner, or type its width'**
+  String get promptPictureOpposite;
+
+  /// No description provided for @promptPictureScaleFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'To make it true to scale, pick one end of a distance you know (Enter: skip)'**
+  String get promptPictureScaleFirst;
+
+  /// No description provided for @promptPictureScaleSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the other end'**
+  String get promptPictureScaleSecond;
+
+  /// No description provided for @promptPictureScaleLength.
+  ///
+  /// In en, this message translates to:
+  /// **'Type the real distance between them'**
+  String get promptPictureScaleLength;
+
+  /// No description provided for @pictureMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'This picture isn\'t in the file. Choose its file again.'**
+  String get pictureMissing;
+
+  /// No description provided for @layerPictures.
+  ///
+  /// In en, this message translates to:
+  /// **'Pictures'**
+  String get layerPictures;
+
+  /// No description provided for @propOpacity.
+  ///
+  /// In en, this message translates to:
+  /// **'Opacity (%)'**
+  String get propOpacity;
+
+  /// No description provided for @opacityRange.
+  ///
+  /// In en, this message translates to:
+  /// **'The opacity is from 0 to 100.'**
+  String get opacityRange;
+
+  /// No description provided for @pictureSize.
+  ///
+  /// In en, this message translates to:
+  /// **'{width} × {height} pixels'**
+  String pictureSize(int width, int height);
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

@@ -4,6 +4,7 @@
 //   AIOCAD_CORE_LIB=$PWD/../build/core/libaiocad_core.so flutter test test/draft_test.dart
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:aio_cad/l10n/app_localizations.dart';
 import 'package:aio_cad/src/draft/auto_rules.dart';
@@ -44,6 +45,11 @@ class _Host implements ToolHost {
   Future<String?> askName(String title, String initial) async => nextName;
 
   LibraryPick? nextPick;
+
+  PickedPicture? nextPicture;
+
+  @override
+  Future<PickedPicture?> pickPicture() async => nextPicture;
 
   @override
   Future<LibraryPick?> pickLibraryItem({required bool symbols}) async => nextPick;
@@ -1400,6 +1406,82 @@ void main() {
       expect(() => SetbacksTool(host), returnsNormally);
       s.undo();
       expect(() => SetbacksTool(host), throwsA(isA<StateError>()));
+    });
+
+    test('pictures: placed by two corners, made true to scale, moved, turned, replaced', () async {
+      final doc = s.document;
+      PickedPicture file(String name) =>
+          (name: name, bytes: File('../tests/fixtures/pictures/$name').readAsBytesSync());
+      // Cancelled: nothing happens.
+      d.submit('im');
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool, isNull);
+      expect(d.message, isNull);
+      // Not a picture: it says so.
+      host.nextPicture = (name: 'x', bytes: Uint8List.fromList('nonsense'.codeUnits));
+      d.submit('im');
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool, isNull);
+      expect(d.message, isNotNull);
+
+      host.nextPicture = file('corners.png'); // 48 x 32
+      d.submit('im');
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool, isA<PictureTool>());
+      // The first corner may be any of them: here the upper right one.
+      d.submit('4800,3200');
+      d.submit('0,1000');
+      final id = all('image').single;
+      expect(pt(id, 'position'), const Point2(0, 0));
+      expect(doc.getNumber(id, 'width'), 4800);
+      expect(doc.getNumber(id, 'height'), 3200);
+      expect(doc.getNumber(id, 'opacity'), 0.5);
+      expect(doc.entityName(doc.getRef(id, 'layer').id), 'Pictures');
+      expect(s.selection, [id]);
+
+      // Then its scale: 2400 on it are 12 m.
+      expect(d.tool, isA<PictureScaleTool>());
+      d.submit('1000,1000');
+      d.submit('3400,1000');
+      expect(d.tool!.prompt, contains('real distance'));
+      d.submit('12000');
+      expect(d.tool, isNull);
+      expect(doc.getNumber(id, 'width'), closeTo(24000, 1e-6));
+      expect(doc.getNumber(id, 'height'), closeTo(16000, 1e-6));
+      expect(pt(id, 'position').x, closeTo(-4000, 1e-6)); // about the first point
+
+      // Its grips: middle moves, the far corner scales, the near one turns.
+      s.edit('m', () => gripsOf(doc, id)[0].apply(doc, Point2.zero));
+      s.edit('s', () => gripsOf(doc, id)[2].apply(doc, const Point2(12000, 8000)));
+      expect(doc.getNumber(id, 'width'), closeTo(12000, 1e-6));
+      expect(doc.getNumber(id, 'height'), closeTo(8000, 1e-6));
+      s.edit('t', () => gripsOf(doc, id)[3].apply(doc, const Point2(0, 5)));
+      expect(doc.getNumber(id, 'rotation'), closeTo(90, 1e-9));
+      final corners = pictureCorners(doc, id);
+      expect(corners[2].x, closeTo(-8000, 1e-6));
+      expect(corners[2].y, closeTo(12000, 1e-6));
+
+      // Another file in its place keeps its width.
+      final before = doc.getString(id, 'media');
+      s.selection = [id];
+      host.nextPicture = file('grey.jpg'); // 16 x 16
+      d.start(DraftToolKind.pictureReplace);
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool, isNull);
+      expect(doc.getString(id, 'media'), isNot(before));
+      expect(doc.getNumber(id, 'height'), closeTo(12000, 1e-6));
+      s.undo();
+      expect(doc.getString(id, 'media'), before);
+
+      // By its lower left corner and width; Enter skips the scale.
+      d.submit('im');
+      await Future<void>.delayed(Duration.zero);
+      d.submit('100,200');
+      d.submit('500');
+      d.enter();
+      expect(d.tool, isNull);
+      expect(pt(all('image').last, 'position'), const Point2(100, 200));
+      expect(doc.getNumber(all('image').last, 'width'), 500);
     });
 
     test('stairs: shape, turn, width, place and way; grips move and turn them', () {

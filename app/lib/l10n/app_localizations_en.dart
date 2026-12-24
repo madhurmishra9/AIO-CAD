@@ -3408,4 +3408,60 @@ class AppLocalizationsEn extends AppLocalizations {
   String speedView(String backend, int width, int height) {
     return '$backend, $width × $height pixels';
   }
+
+  @override
+  String get toolPicture => 'Picture';
+
+  @override
+  String get toolPictureTip => 'Picture (IM): place a PNG or JPEG file, such as a scanned plan to trace';
+
+  @override
+  String get toolPictureScale => 'Scale to a known distance';
+
+  @override
+  String get pictureReplace => 'Choose another file';
+
+  @override
+  String get pictureSelect => 'Select a picture first.';
+
+  @override
+  String get pictureNeedsWidth => 'Type a length above 0.';
+
+  @override
+  String get pictureTwoPoints => 'Pick two different points.';
+
+  @override
+  String get promptPictureFile => 'Choose a PNG or JPEG file';
+
+  @override
+  String get promptPictureCorner => 'Pick a corner of the picture';
+
+  @override
+  String get promptPictureOpposite => 'Pick the opposite corner, or type its width';
+
+  @override
+  String get promptPictureScaleFirst => 'To make it true to scale, pick one end of a distance you know (Enter: skip)';
+
+  @override
+  String get promptPictureScaleSecond => 'Pick the other end';
+
+  @override
+  String get promptPictureScaleLength => 'Type the real distance between them';
+
+  @override
+  String get pictureMissing => 'This picture isn\'t in the file. Choose its file again.';
+
+  @override
+  String get layerPictures => 'Pictures';
+
+  @override
+  String get propOpacity => 'Opacity (%)';
+
+  @override
+  String get opacityRange => 'The opacity is from 0 to 100.';
+
+  @override
+  String pictureSize(int width, int height) {
+    return '$width × $height pixels';
+  }
 }

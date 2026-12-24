@@ -577,6 +577,29 @@ void main() {
       empty.dispose();
     });
 
+    test('pictures', () async {
+      final doc = AiocadDocument.create(core);
+      final bytes = File('../../../tests/fixtures/pictures/corners.png').readAsBytesSync();
+      final p = doc.addPicture(bytes);
+      expect(p.id, hasLength(64));
+      expect((p.width, p.height), (48, 32));
+      expect(doc.addPicture(bytes).id, p.id);
+      expect(doc.pictureSize(p.id), (width: 48, height: 32));
+      expect(doc.pictureSize('0' * 64), isNull);
+      expect(
+        () => doc.addPicture(Uint8List(0)),
+        throwsA(isA<AiocadCoreException>()),
+      );
+      doc.edit('picture', () => doc.setString(doc.createEntity('image'), 'media', p.id));
+      final alone = await doc.exportDxf('${tmp.path}/alone.dxf').result;
+      expect(alone.leftOut, {'image': 1});
+      final both = await doc.exportDxf('${tmp.path}/both.dxf', pictures: true).result;
+      expect(both.leftOut, isEmpty);
+      final files = tmp.listSync().whereType<File>().where((f) => f.path.contains('picture-'));
+      expect(files.single.readAsBytesSync(), bytes);
+      doc.dispose();
+    });
+
     test('DXF report JSON', () {
       final r = DxfReport.fromJson(
           '{"version":"AC1027","converted":3,"kept":{"HATCH":2},"left_out":{"IMAGE":1},"notes":["n"]}');

@@ -23,6 +23,9 @@ abstract class FileDialogs {
   /// Picks an AIO-CAD document, or a DXF or DWG file to open.
   Future<PickedDocument?> pickDocument();
 
+  /// Picks a picture.
+  Future<PickedDocument?> pickPicture();
+
   /// Desktop "Save as": asks where to save, writes [bytes] there and returns the path.
   Future<String?> saveAs(String suggestedName, Uint8List bytes);
 
@@ -30,8 +33,13 @@ abstract class FileDialogs {
   Future<bool> exportCopy(String suggestedName, Uint8List bytes);
 
   /// "Export as DXF" (and later formats): hands [bytes] to the system's save dialog with
-  /// [fileName] (extension included) suggested. False if cancelled.
-  Future<bool> exportFile(String fileName, Uint8List bytes);
+  /// [fileName] (extension included) suggested. False if cancelled. [beside]: files it needs,
+  /// written into the same folder; only where [exportsBeside].
+  Future<bool> exportFile(String fileName, Uint8List bytes, {Map<String, Uint8List> beside = const {}});
+
+  /// Whether the app may write more than the file the user chose: not on phones, nor in macOS's
+  /// sandbox.
+  bool get exportsBeside;
 }
 
 const aiocadExtension = 'aiocad';
@@ -82,6 +90,20 @@ class PlatformFileDialogs implements FileDialogs {
   }
 
   @override
+  bool get exportsBeside => Platform.isLinux || Platform.isWindows;
+
+  @override
+  Future<PickedDocument?> pickPicture() async {
+    // On a phone, from its photos.
+    final files = await FilePicker.pickFiles(
+      type: _mobile ? FileType.image : FileType.custom,
+      allowedExtensions: _mobile ? null : const ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'],
+    );
+    if (files.isEmpty) return null;
+    return PickedDocument(name: files.single.name, bytes: await files.single.readAsBytes());
+  }
+
+  @override
   Future<String?> saveAs(String suggestedName, Uint8List bytes) async {
     final uri = await FilePicker.saveFile(fileName: withAiocadExtension(suggestedName), bytes: bytes);
     if (uri == null || uri.scheme != 'file') return null;
@@ -95,8 +117,14 @@ class PlatformFileDialogs implements FileDialogs {
   }
 
   @override
-  Future<bool> exportFile(String fileName, Uint8List bytes) async {
+  Future<bool> exportFile(String fileName, Uint8List bytes, {Map<String, Uint8List> beside = const {}}) async {
     final uri = await FilePicker.saveFile(fileName: fileName, bytes: bytes);
+    if (uri != null && uri.scheme == 'file') {
+      final dir = p.dirname(uri.toFilePath());
+      for (final f in beside.entries) {
+        await File(p.join(dir, f.key)).writeAsBytes(f.value, flush: true);
+      }
+    }
     return uri != null;
   }
 }

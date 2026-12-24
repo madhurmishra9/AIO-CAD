@@ -759,6 +759,72 @@ void main() {
     expect(find.text('Ground floor'), findsOneWidget);
   });
 
+  testWidgets('a picture: placed from Draft, its properties, missing and chosen again, in a DXF', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final app = await start(tester, dialogs: dialogs);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    final bytes = File('../tests/fixtures/pictures/corners.png').readAsBytesSync(); // 48 x 32
+    late int id;
+    s.edit('picture', () {
+      id = doc.createEntity('image');
+      doc
+        ..setString(id, 'media', doc.addPicture(bytes).id)
+        ..setNumber(id, 'width', 4800)
+        ..setNumber(id, 'height', 3200);
+    });
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    s.selection = [id];
+    await settle(tester);
+    expect(find.text('48 × 32 pixels'), findsOneWidget);
+    Future<void> commit(String key, String text) async {
+      final field = find.descendant(of: find.byKey(Key(key)), matching: find.byType(EditableText));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+
+    await commit('prop-width-$id', '2400*2.5');
+    expect(doc.getNumber(id, 'width'), 6000);
+    expect(doc.getNumber(id, 'height'), closeTo(4000, 1e-9), reason: 'it keeps its proportions');
+    await commit('prop-opacity-$id', '80 %');
+    expect(doc.getNumber(id, 'opacity'), closeTo(0.8, 1e-12));
+    await commit('prop-opacity-$id', '101');
+    expect(doc.getNumber(id, 'opacity'), closeTo(0.8, 1e-12));
+
+    // In a DXF, beside the drawing.
+    await tester.tap(find.byKey(const Key('menu')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export-dxf')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('dxf-version-AC1027')));
+    await settleUntil(tester, () => dialogs.exported.length > 1, 'the export');
+    final written = dialogs.exported.entries.singleWhere((e) => e.key.startsWith('picture-'));
+    expect(written.key, endsWith('.png'));
+    expect(written.value, bytes);
+    await settleUntil(tester, () => find.textContaining('keep them together').evaluate().isNotEmpty, 'the report');
+    await tester.tap(find.text('OK'));
+    await settle(tester);
+
+    // One whose picture isn't in the file.
+    s.edit('lost', () => doc.setString(id, 'media', 'a' * 64));
+    await settle(tester);
+    expect(find.byKey(Key('pictureMissing-$id')), findsOneWidget);
+    expect(find.byKey(Key('pictureScale-$id')), findsNothing);
+    dialogs.nextPicture = PickedDocument(
+      name: 'corners.webp',
+      bytes: File('../tests/fixtures/pictures/corners.webp').readAsBytesSync(),
+    );
+    await tester.ensureVisible(find.byKey(Key('pictureReplace-$id')));
+    await tester.tap(find.byKey(Key('pictureReplace-$id')));
+    await settleUntil(tester, () => doc.getString(id, 'media') != 'a' * 64, 'the picture');
+    expect(doc.pictureSize(doc.getString(id, 'media')), (width: 48, height: 32));
+  }, skip: engineSkip);
+
   testWidgets('Plan mode: properties of stairs, beams, slabs and roofs', (tester) async {
     final app = await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));

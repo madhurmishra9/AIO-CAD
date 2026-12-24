@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The M6b flow on every platform: a two-storey house. Walls, a door and a U-shaped stair on the
+// The M6b flow on every platform: a two-storey house. A scanned plan made true to scale; walls, a door and a U-shaped stair on the
 // ground floor, copied up to a first floor, which the stair opens; a hip roof on top; walking from
 // the ground up the stair; both floors on one sheet; save, close and reopen.
 //
@@ -8,10 +8,13 @@
 //   flutter test integration_test/building_flow_test.dart -d <device>   (android, ios, macos, windows)
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:aio_cad/main.dart';
 import 'package:aio_cad/src/draft/draft_view.dart';
 import 'package:aio_cad/src/plan/preview_3d.dart';
+import 'package:aio_cad/src/services/file_dialogs.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
@@ -29,6 +32,22 @@ const expectNoViewport = bool.fromEnvironment('AIOCAD_EXPECT_NO_VIEWPORT');
 
 /// --dart-define=AIOCAD_SCREENSHOTS=true: holds the screen still at some points (see plan_flow_test).
 const screenshots = bool.fromEnvironment('AIOCAD_SCREENSHOTS');
+
+/// A scan of an old plan: 10 mm a pixel, 9 m by 7 m of walls half a metre from its edges.
+Future<Uint8List> oldPlan() async {
+  final recorder = ui.PictureRecorder();
+  final c = Canvas(recorder);
+  c.drawRect(const Rect.fromLTWH(0, 0, 1000, 800), Paint()..color = const Color(0xFFF3E9D2));
+  final ink = Paint()
+    ..color = const Color(0xFF3A3F6B)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 14;
+  c.drawRect(const Rect.fromLTRB(50, 50, 950, 750), ink);
+  c.drawLine(const Offset(550, 50), const Offset(550, 750), ink);
+  c.drawArc(const Rect.fromLTRB(150, 650, 350, 850), 4.712, 1.571, true, ink..strokeWidth = 4);
+  final image = await recorder.endRecording().toImage(1000, 800);
+  return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -110,6 +129,31 @@ void main() {
       await settle(8);
     }
 
+    final hasViewport = vp.isReady && vp.error == null;
+    if (expectNoViewport) expect(hasViewport, isFalse, reason: 'this platform was expected to have no viewport');
+
+    // --- a scanned plan to trace, placed at any size; then 4500 on it are 9 m
+    dialogs.nextPicture = PickedDocument(name: 'Old plan.png', bytes: await tester.runAsync(oldPlan));
+    await type('im');
+    await waitFor(() => find.textContaining('corner of the picture').evaluate().isNotEmpty, 'the picture');
+    await type('-250,-250');
+    await type('5000');
+    await type('0,0');
+    await type('4500,0');
+    await type('9000');
+    final scan = doc.list('image').single;
+    expect(doc.entityName(scan), 'Old plan');
+    expect(doc.getNumber(scan, 'width'), closeTo(10000, 1e-6));
+    expect(doc.getNumber(scan, 'height'), closeTo(8000, 1e-6));
+    expect(doc.getPoint(scan, 'position').x, closeTo(-500, 1e-6));
+    if (hasViewport) {
+      vp.fitAll();
+      await settle();
+    }
+    await shot('b0-scan');
+    s.selection = [];
+    await settle();
+
     // --- the ground floor: 9 m × 7 m, an inner wall, the front door, a window, two rooms
     await type('wa');
     for (final pt in ['0,0', '9000,0', '9000,7000', '0,7000']) {
@@ -130,9 +174,6 @@ void main() {
     await escape();
     expect(doc.listIn('wall', 0), hasLength(5));
     expect(doc.listIn('opening', 0), hasLength(3));
-
-    final hasViewport = vp.isReady && vp.error == null;
-    if (expectNoViewport) expect(hasViewport, isFalse, reason: 'this platform was expected to have no viewport');
 
     // --- a U-shaped stair in the hall, going up towards the back wall
     await type('st');
@@ -301,6 +342,7 @@ void main() {
     s = app.workspace.active!;
     doc = s.document;
     expect([for (final f in doc.floors) f.name], ['Ground floor', 'First floor']);
+    expect(doc.pictureSize(doc.getString(doc.listIn('image', 0).single, 'media')), (width: 1000, height: 800));
     expect(doc.listIn('stair', 0), hasLength(1));
     expect(doc.listIn('roof', doc.floors.last.id), hasLength(1));
     expect(doc.list('sheet'), hasLength(1));

@@ -20,12 +20,14 @@ import 'annotate_tools.dart';
 import 'auto_rules.dart';
 import 'hatch_tool.dart';
 import 'modify_tools.dart';
+import 'picture_tools.dart';
 import 'rule_tools.dart';
 
 export 'annotate_tools.dart';
 export 'dim_tools.dart';
 export 'hatch_tool.dart';
 export 'modify_tools.dart';
+export 'picture_tools.dart';
 export 'rule_tools.dart';
 export '../part/project_tool.dart';
 export '../plan/building_tools.dart';
@@ -113,6 +115,9 @@ abstract interface class ToolHost {
   /// symbols) and the document's own blocks; null if dismissed.
   Future<LibraryPick?> pickLibraryItem({required bool symbols});
 
+  /// Asks for a PNG or JPEG file; null if cancelled.
+  Future<PickedPicture?> pickPicture();
+
   /// Finds the constraints that [ids] nearly keep and lists them; the ones to add, or null if
   /// cancelled.
   Future<List<RuleSuggestion>?> reviewRules(List<int> ids);
@@ -139,6 +144,9 @@ enum DraftToolKind {
   point,
   text,
   hatch,
+  picture,
+  pictureScale,
+  pictureReplace,
   erase,
   move,
   copy,
@@ -219,6 +227,9 @@ enum DraftToolKind {
 
 /// Tools for what a sketch can't hold: it has curves, points, dimensions and constraints.
 const _notInSketches = {
+  DraftToolKind.picture,
+  DraftToolKind.pictureScale,
+  DraftToolKind.pictureReplace,
   DraftToolKind.text,
   DraftToolKind.hatch,
   DraftToolKind.printWindow,
@@ -275,11 +286,11 @@ bool _notOnSheets(DraftToolKind kind) =>
       DraftToolKind.window,
       DraftToolKind.opening,
       DraftToolKind.column,
-  DraftToolKind.stair,
-  DraftToolKind.beam,
-  DraftToolKind.slab,
-  DraftToolKind.roof,
-  DraftToolKind.gable,
+      DraftToolKind.stair,
+      DraftToolKind.beam,
+      DraftToolKind.slab,
+      DraftToolKind.roof,
+      DraftToolKind.gable,
       DraftToolKind.room,
       DraftToolKind.library,
       DraftToolKind.symbols,
@@ -474,6 +485,9 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.point => PointTool(host),
   DraftToolKind.text => TextTool(host),
   DraftToolKind.hatch => HatchTool(host),
+  DraftToolKind.picture => PictureTool(host),
+  DraftToolKind.pictureScale => PictureScaleTool(host),
+  DraftToolKind.pictureReplace => PictureTool(host, replace: true),
   DraftToolKind.erase => EraseTool(host),
   DraftToolKind.move => TransformTool(host, TransformKind.move),
   DraftToolKind.copy => TransformTool(host, TransformKind.copy),

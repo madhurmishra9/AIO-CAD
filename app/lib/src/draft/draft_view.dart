@@ -585,6 +585,7 @@ List<ToolEntry> drawTools(AppLocalizations l) => [
   (kind: DraftToolKind.point, icon: Icons.scatter_plot_outlined, label: l.toolPoint, tip: l.toolPointTip),
   (kind: DraftToolKind.text, icon: Icons.text_fields, label: l.toolText, tip: l.toolTextTip),
   (kind: DraftToolKind.hatch, icon: Icons.texture, label: l.toolHatch, tip: l.toolHatchTip),
+  (kind: DraftToolKind.picture, icon: Icons.image_outlined, label: l.toolPicture, tip: l.toolPictureTip),
   (kind: DraftToolKind.field, icon: Icons.input, label: l.toolField, tip: l.toolFieldTip),
 ];
 
@@ -783,6 +784,7 @@ List<ToolEntry> furnishTools(AppLocalizations l) => [
 List<ToolEntry> siteTools(AppLocalizations l) => [
   (kind: DraftToolKind.plot, icon: Icons.landscape_outlined, label: l.toolPlot, tip: l.toolPlotTip),
   (kind: DraftToolKind.setbacks, icon: Icons.fit_screen_outlined, label: l.toolSetbacks, tip: l.toolSetbacksTip),
+  (kind: DraftToolKind.picture, icon: Icons.image_outlined, label: l.toolPicture, tip: l.toolPictureTip),
   (kind: DraftToolKind.north, icon: Icons.explore_outlined, label: l.toolNorth, tip: l.toolNorthTip),
 ];
 

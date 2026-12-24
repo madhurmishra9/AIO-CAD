@@ -161,6 +161,38 @@ List<Grip> gripsOf(AiocadDocument doc, int id, {List<Point2> Function(int id)? d
       ];
     case 'point':
       return [_mover(id, doc.getPoint(id, 'position'), (_) => const [], part: '')];
+    case 'image':
+      final v = pictureCorners(doc, id);
+      final w = doc.getNumber(id, 'width'), h = doc.getNumber(id, 'height');
+      final turn = _rad(doc.getNumber(id, 'rotation'));
+      Preview outline(List<Point2> c) => PreviewPolyline(c, closed: true);
+      List<Point2> laid(double k, double t) {
+        final along = _polar(Point2.zero, w * k, t), up = _polar(Point2.zero, h * k, t + math.pi / 2);
+        return [v[0], v[0] + along, v[0] + along + up, v[0] + up];
+      }
+      // The opposite corner scales it, the one along its bottom edge turns it: about the first.
+      final diagonal = v[2] - v[0];
+      double scaleTo(Point2 to) {
+        final d = to - v[0];
+        return math.max((d.x * diagonal.x + d.y * diagonal.y) / (w * w + h * h), 1e-3);
+      }
+      double turnTo(Point2 to) => math.atan2(to.y - v[0].y, to.x - v[0].x);
+      return [
+        _mover(id, v[0], (d) => [outline([for (final c in v) c + d])]),
+        _mover(id, (v[0] + v[2]) * 0.5, (d) => [outline([for (final c in v) c + d])]),
+        Grip(id, v[2], (to) => [outline(laid(scaleTo(to), turn))], (d, to) {
+          final k = scaleTo(to);
+          d
+            ..setNumber(id, 'width', w * k)
+            ..setNumber(id, 'height', h * k);
+        }),
+        Grip(
+          id,
+          v[1],
+          (to) => [outline(laid(1, turnTo(to)))],
+          (d, to) => d.setNumber(id, 'rotation', (_deg(turnTo(to)) + 360) % 360),
+        ),
+      ];
     case 'text':
     case 'insert':
       final p = doc.getPoint(id, 'position');
