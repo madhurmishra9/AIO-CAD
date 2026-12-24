@@ -10,9 +10,11 @@
 #include <BRep_Builder.hxx>
 #include <TopoDS_Compound.hxx>
 
+#include "document/shapes.h"
 #include "document/sheets.h"
 #include "error.h"
 #include "geom/mesh.h"
+#include "part/describe.h"
 #include "part/measure.h"
 
 namespace aiocad::part {
@@ -340,6 +342,15 @@ sheet::PartViewsPtr Engine::drawViews(const std::vector<doc::Entity>& entities, 
       to.push_back(views_.find(v->second.bodies, v->second.axes, v->second.cut, ref));
     }
     if (to.empty()) out->targets.erase(e.id);
+    if (const doc::Entity* hole = doc::holeOf(e, [&](EntityId id) {
+          const auto i = byId.find(id);
+          return i == byId.end() ? nullptr : i->second;
+        })) {
+      const ShapeRef& ref = std::get<doc::Shapes>(shapes->second).at(0);
+      const auto body = std::find_if(v->second.bodies.begin(), v->second.bodies.end(), [&](const ViewBody& b) { return b.id == ref.of; });
+      const int n = body == v->second.bodies.end() ? 0 : holesLike(*body->solid, ref, hole->id, std::get<double>(hole->props.at("diameter")));
+      if (n) out->holes[e.id] = n;
+    }
   }
   return out;
 }
@@ -476,7 +487,7 @@ void Engine::run() {
       if (guard_) guard_(Moment::After);
       const auto same = [&] {
         return built->views && built->views->views == views->views && built->views->targets == views->targets &&
-               built->views->volumes == views->volumes;
+               built->views->volumes == views->volumes && built->views->holes == views->holes;
       };
       if (views && !same()) {
         auto copy = std::make_shared<PartState>(*built);

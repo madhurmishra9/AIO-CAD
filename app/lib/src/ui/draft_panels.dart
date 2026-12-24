@@ -457,10 +457,12 @@ class DraftPropertiesPanel extends StatelessWidget {
           ),
         ];
       case 'leader':
+        final ofHole = doc.getString(id, 'note') == 'hole';
         return [
+          if (ofHole) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(l.holeNoteSays)),
           ValueField(
             key: Key('prop-text-$id'),
-            label: l.propText,
+            label: ofHole ? l.propHoleNoteMore : l.propText,
             value: doc.getString(id, 'text'),
             multiline: true,
             onCommit: (t) => s.edit(l.opChange(l.propText), () => doc.setString(id, 'text', t)),

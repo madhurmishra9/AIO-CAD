@@ -60,6 +60,17 @@ std::vector<EntityId> stepsNamedIn(std::string_view name) {
   return {out.begin(), out.end()};
 }
 
+const Entity* holeOf(const Entity& leader, const std::function<const Entity*(EntityId)>& find) {
+  if (leader.type != "leader" || std::get<std::string>(leader.props.at("note")) != "hole") return nullptr;
+  const Entity* hole = nullptr;
+  for (const ShapeRef& r : std::get<Shapes>(leader.props.at("shapes"))) {
+    for (EntityId id : stepsNamedIn(r.name)) {
+      if (const Entity* e = find(id); e && e->type == "hole") hole = e;
+    }
+  }
+  return hole;
+}
+
 namespace {
 
 std::string sorted(std::vector<std::string> parts, char between) {

@@ -1608,5 +1608,12 @@
   "optionTableAssembly": "Parts of an assembly",
   "tableOfAssembly": "Parts of {name}",
   "@tableOfAssembly": {"placeholders": {"name": {"type": "String"}}},
-  "importDocumentNote": "The parts come with all their steps, sketches and sizes."
+  "importDocumentNote": "The parts come with all their steps, sketches and sizes.",
+  "toolHoleNote": "Hole note",
+  "toolHoleNoteTip": "How many holes, how large, how deep: \"4 × ⌀5.5 THRU\" (HOLENOTE, HN)",
+  "promptHoleNote": "Click a hole",
+  "promptHoleNoteAt": "Click where the note goes",
+  "holeNotePick": "Click the edge or side of a hole that was made with the Hole step",
+  "holeNoteSays": "Its text follows the hole.",
+  "propHoleNoteMore": "Text below it"
 }

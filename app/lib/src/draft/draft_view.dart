@@ -714,6 +714,7 @@ List<(String, List<ToolEntry>)> sheetToolGroups(AppLocalizations l) => [
         tip: l.toolViewDimensionsTip,
       ),
       (kind: DraftToolKind.leader, icon: Icons.north_west, label: l.toolLeader, tip: l.toolLeaderTip),
+      (kind: DraftToolKind.holeNote, icon: Icons.adjust, label: l.toolHoleNote, tip: l.toolHoleNoteTip),
       (kind: DraftToolKind.centreMark, icon: Icons.gps_fixed, label: l.toolCentreMark, tip: l.toolCentreMarkTip),
       (kind: DraftToolKind.centreLine, icon: Icons.more_horiz, label: l.toolCentreLine, tip: l.toolCentreLineTip),
       (kind: DraftToolKind.table, icon: Icons.table_chart_outlined, label: l.toolTable, tip: l.toolTableTip),

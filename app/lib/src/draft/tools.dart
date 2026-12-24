@@ -239,6 +239,7 @@ enum DraftToolKind {
   spline,
   polygon,
   slot,
+  holeNote,
 }
 
 /// Tools for what a sketch can't hold: it has curves, points, dimensions and constraints.
@@ -281,6 +282,7 @@ const _onlyOnSheets = {
   DraftToolKind.sectionView,
   DraftToolKind.drawingView,
   DraftToolKind.leader,
+  DraftToolKind.holeNote,
   DraftToolKind.centreMark,
   DraftToolKind.centreLine,
   DraftToolKind.table,
@@ -494,6 +496,7 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.dimOrdinate => SheetDimTool(host, kind),
   DraftToolKind.dimAgain => SheetDimTool.again(host, _selectedDimension(host)),
   DraftToolKind.leader => LeaderTool(host),
+  DraftToolKind.holeNote => HoleNoteTool(host),
   DraftToolKind.centreMark => CentreMarkTool(host),
   DraftToolKind.centreLine => CentreLineTool(host),
   DraftToolKind.table => TableTool(host),

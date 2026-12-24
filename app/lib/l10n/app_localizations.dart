@@ -7325,6 +7325,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The parts come with all their steps, sketches and sizes.'**
   String get importDocumentNote;
+
+  /// No description provided for @toolHoleNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Hole note'**
+  String get toolHoleNote;
+
+  /// No description provided for @toolHoleNoteTip.
+  ///
+  /// In en, this message translates to:
+  /// **'How many holes, how large, how deep: \"4 × ⌀5.5 THRU\" (HOLENOTE, HN)'**
+  String get toolHoleNoteTip;
+
+  /// No description provided for @promptHoleNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a hole'**
+  String get promptHoleNote;
+
+  /// No description provided for @promptHoleNoteAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Click where the note goes'**
+  String get promptHoleNoteAt;
+
+  /// No description provided for @holeNotePick.
+  ///
+  /// In en, this message translates to:
+  /// **'Click the edge or side of a hole that was made with the Hole step'**
+  String get holeNotePick;
+
+  /// No description provided for @holeNoteSays.
+  ///
+  /// In en, this message translates to:
+  /// **'Its text follows the hole.'**
+  String get holeNoteSays;
+
+  /// No description provided for @propHoleNoteMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Text below it'**
+  String get propHoleNoteMore;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

@@ -115,10 +115,15 @@ void main() {
     final undone = doc.lastEdit;
     await tap(tester, 'addMate');
     expect(textOf(tester, 'matePrompt'), contains('first part'));
-    await hit(tester, face(s, box, 'end'));
+    // A tap beside the face's edge means the face, and what lies behind it is not meant.
+    ShapeHit at0(ShapeRef r) => ShapeHit(r, r.of, (x: 0, y: 0, z: 0), 0);
+    final beside = ShapeRef(kind: 'edge', of: box, name: ([face(s, box, 'end').name, face(s, box, 's0').name]..sort()).join('&'));
+    expect(doc.describeShape(beside).type, 'line');
+    part.grab!([at0(beside), at0(face(s, box, 'end')), at0(face(s, box, 'start'))]);
+    await settle(tester);
     expect(textOf(tester, 'matePrompt'), contains('other part'));
     expect(part.marked, [face(s, box, 'end')]);
-    final edge = ShapeRef(kind: 'edge', of: lid, name: '${face(s, lid, 'end').name}&${face(s, lid, 's0').name}');
+    final edge = ShapeRef(kind: 'edge', of: lid, name: ([face(s, lid, 'end').name, face(s, lid, 's0').name]..sort()).join('&'));
     await hit(tester, edge);
     expect(textOf(tester, 'mateMessage'), contains('two flat faces'));
     await hit(tester, face(s, lid, 'start'));

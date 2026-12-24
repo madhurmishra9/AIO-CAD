@@ -402,6 +402,49 @@ TEST(SheetDrawing, PartsListWithMass) {
   EXPECT_EQ(cells(3, nullptr, "assembly", assembly), (Strings{"Item", "Name", "Quantity", "1", "Plate", "3"}));
 }
 
+TEST(SheetDrawing, HoleNotes) {
+  Paper p;
+  const EntityId hole = p.make("hole", {{"sketch", Ref{p.make("sketch", {})}}, {"body", Ref{p.make("body", {})}}});
+  const auto note = [&](int times) { return sheet::holeNote(*p.d.get(hole), times, {}); };
+  EXPECT_EQ(note(1), "⌀5.5 THRU");
+  p.set(hole, "extent", std::string("depth"));
+  p.set(hole, "depth", 12.0);
+  EXPECT_EQ(note(4), "4 × ⌀5.5 ↧ 12");
+  p.set(hole, "kind", std::string("counterbore"));
+  EXPECT_EQ(note(4), "4 × ⌀5.5 ↧ 12\n⌴ ⌀10 ↧ 5.4");
+  p.set(hole, "kind", std::string("countersink"));
+  EXPECT_EQ(note(1), "⌀5.5 ↧ 12\n⌵ ⌀10 × 90°");
+  p.set(hole, "kind", std::string("plain"));
+  p.set(hole, "thread", std::string("M5"));
+  EXPECT_EQ(note(2), "2 × M5 ↧ 12");
+  p.set(hole, "thread_depth", 9.0);
+  EXPECT_EQ(note(1), "⌀5.5 ↧ 12\nM5 ↧ 9");
+  // Both fonts have its signs.
+  for (const char* font : {"standard", "simplex"}) {
+    for (char32_t c : U"⌀↧⌴⌵×°") EXPECT_TRUE(!c || draw2d::StrokeFont::named(font).has(c)) << font << " " << uint32_t(c);
+  }
+
+  // On a sheet, with what the part says of it.
+  const EntityId view = p.view("part", {100, 100}, 1), body = p.make("body", {});
+  const std::string name = std::to_string(hole) + "/7";
+  const EntityId l = p.make("leader", {{"owner", Ref{p.page}}, {"view", Ref{view}}, {"note", std::string("hole")},
+                                       {"points", Points{{0, 0, 0}, {20, 20, 0}}}, {"shapes", Shapes{{"edge", body, name + "&3/end", "", {}}}}});
+  const auto says = [&](const sheet::PartViews* parts) {
+    const auto placed = sheet::placedOnSheet(p.scene(), *p.d.get(p.page), *p.d.get(l), parts);
+    return std::pair(std::get<std::string>(placed.entity.props.at("text")), placed.lost);
+  };
+  EXPECT_EQ(says(nullptr), std::pair(note(1), false));  // not counted yet
+  sheet::PartViews parts;
+  parts.targets[l] = {Target{Target::Circle, {0, 0}, {}, 2.75}};
+  parts.holes[l] = 3;
+  EXPECT_EQ(says(&parts), std::pair(note(3), false));
+  p.set(l, "text", std::string("DEBURR"));
+  EXPECT_EQ(says(&parts).first, note(3) + "\nDEBURR");
+  parts.holes.clear();
+  parts.targets[l] = {std::nullopt};
+  EXPECT_EQ(says(&parts), std::pair(note(1) + " (?)\nDEBURR", true));
+}
+
 TEST(SheetDrawing, LeadersAndCentreMarks) {
   Paper p;
   const EntityId l = p.make("leader", {{"owner", Ref{p.page}}, {"points", Points{{0, 0, 0}, {20, 20, 0}}}, {"text", std::string("M6")}});

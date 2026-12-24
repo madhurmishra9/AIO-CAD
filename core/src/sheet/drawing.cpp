@@ -8,6 +8,7 @@
 #include <set>
 
 #include "clipper2/clipper.h"
+#include "document/shapes.h"
 #include "document/document.h"
 #include "document/geometry.h"
 #include "document/schema.h"
@@ -509,6 +510,24 @@ std::vector<Mark> cutMarks(const doc::Entity& section, const doc::Entity& parent
   return {std::move(line), std::move(ends), std::move(arrows), std::move(letters)};
 }
 
+std::string holeNote(const doc::Entity& hole, int times, const draw2d::DimStyle& style) {
+  const auto length = [&](const char* name) { return draw2d::formatLength(prop<double>(hole, name), style.units, style.precision); };
+  const std::string& thread = prop<std::string>(hole, "thread");
+  const std::string& kind = prop<std::string>(hole, "kind");
+  const std::string drilled = "⌀" + length("diameter"), depth = prop<std::string>(hole, "extent") == "through" ? " THRU" : " ↧ " + length("depth");
+  std::string says = times > 1 ? std::to_string(times) + " × " : "";
+  if (thread.empty()) {
+    says += drilled + depth;
+  } else if (prop<double>(hole, "thread_depth") > 0) {
+    says += drilled + depth + "\n" + thread + " ↧ " + length("thread_depth");
+  } else {
+    says += thread + depth;
+  }
+  if (kind == "counterbore") says += "\n⌴ ⌀" + length("head_diameter") + " ↧ " + length("head_depth");
+  if (kind == "countersink") says += "\n⌵ ⌀" + length("head_diameter") + " × " + draw2d::formatAngle(prop<double>(hole, "head_angle"), style.precision);
+  return says;
+}
+
 Placed placedOnSheet(const Scene& scene, const doc::Entity& sheet, const doc::Entity& given, const PartViews* parts) {
   Placed out{given, false};
   const doc::Entity* view = scene.find(refOf(given, "view"));
@@ -529,6 +548,19 @@ Placed placedOnSheet(const Scene& scene, const doc::Entity& sheet, const doc::En
     std::string says = draw2d::dimensionText(out.entity, dimStyle(scene, sheet));
     if (out.lost) says += " (?)";
     out.entity.props["text"] = std::move(says);
+  }
+  if (given.type == "leader" && prop<std::string>(given, "note") == "hole") {
+    const doc::Entity* hole = doc::holeOf(given, [&](EntityId id) { return scene.find(id); });
+    const std::string own = prop<std::string>(given, "text");
+    std::string says = "(?)";
+    out.lost = !hole;
+    if (hole) {
+      const auto n = parts ? parts->holes.find(given.id) : decltype(parts->holes.end()){};
+      const bool counted = parts && n != parts->holes.end();
+      out.lost = parts && !counted;
+      says = holeNote(*hole, counted ? n->second : 1, dimStyle(scene, sheet)) + (out.lost ? " (?)" : "");
+    }
+    out.entity.props["text"] = own.empty() ? says : says + "\n" + own;
   }
   const doc::ViewMap map = doc::mapOf(*view);
   for (auto& q : p) {

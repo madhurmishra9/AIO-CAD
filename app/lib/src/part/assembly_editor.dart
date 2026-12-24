@@ -110,8 +110,30 @@ class AssemblyEditor extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// What a tap means: something in front that goes with the first one. Otherwise not the straight
+  /// edge of a face, which is easily hit for the face, as few things are mated by one.
+  ShapeRef? _meant(List<ShapeHit> hits) {
+    final refs = [for (final h in hits) h.ref].where(_ofInstance).toList();
+    final face = refs.indexWhere((r) => r.kind == 'face');
+    final near = face < 0 ? refs : refs.sublist(0, face + 1); // no further than the first face
+    if (_first case final first?) {
+      for (final r in near) {
+        if (_mismatch(first, r) == null) return r;
+      }
+    }
+    String type(ShapeRef r) {
+      try {
+        return _doc.describeShape(r).type;
+      } on AiocadCoreException {
+        return 'other';
+      }
+    }
+
+    return near.where((r) => !const {'line', 'other', 'sphere'}.contains(type(r))).firstOrNull ?? near.firstOrNull;
+  }
+
   void _tapped(List<ShapeHit> hits) {
-    final ref = hits.map((h) => h.ref).where(_ofInstance).firstOrNull;
+    final ref = _meant(hits);
     if (ref == null) return;
     final first = _first;
     _problem = null;

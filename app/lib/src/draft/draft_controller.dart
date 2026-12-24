@@ -171,6 +171,8 @@ const toolAliases = {
   'viewdim': DraftToolKind.viewDimensions,
   'dimreassociate': DraftToolKind.dimAgain,
   'le': DraftToolKind.leader,
+  'holenote': DraftToolKind.holeNote,
+  'hn': DraftToolKind.holeNote,
   'mld': DraftToolKind.leader,
   'mleader': DraftToolKind.leader,
   'leader': DraftToolKind.leader,

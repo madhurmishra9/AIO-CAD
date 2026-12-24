@@ -330,7 +330,9 @@ Solid::Found Solid::find(const ShapeRef& ref) const {
       second = std::min(second, d);
     }
   }
-  if (best < 1e8 && second > 3 * best + 0.05) return {{pick}};
+  // Where the part is as it was, it is the very one, however close another lies.
+  const bool same = best < 1e-7 && second > 1e-5;
+  if (same || (best < 1e8 && second > 3 * best + 0.05)) return {{pick}};
   return {out.shapes, true};
 }
 

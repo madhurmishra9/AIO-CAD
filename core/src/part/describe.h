@@ -26,6 +26,10 @@ ShapeInfo describe(const TopoDS_Shape& faceOrEdge);
 // Throws Error(NotFound) if the solids don't have it.
 ShapeInfo describe(const PartState& state, const ShapeRef& ref);
 
+// How many holes of the step `hole`, its copies included, a solid has whose axes go the way of the one
+// that `ref` belongs to. 0: that isn't there. A hole through two walls is one.
+int holesLike(const Solid& solid, const ShapeRef& ref, EntityId hole, double diameter);
+
 // Where a handle for a step's main size goes. A length: `value * scale` from `point` along
 // `direction`. An angle: `point` turned by `value * scale` about the axis through `axis` along
 // `direction`. Kind "": it has none, or what it works on isn't there.

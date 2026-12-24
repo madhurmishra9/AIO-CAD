@@ -68,6 +68,9 @@ struct PartViews {
   std::map<doc::EntityId, std::vector<std::optional<Target>>> targets;
   // Of the bodies, in mm³, if a parts list on one of the sheets says what they weigh.
   std::map<doc::EntityId, double> volumes;
+  // How many holes like the one that a leader's note is about the part has, drilled the same way.
+  // None: it is gone.
+  std::map<doc::EntityId, int> holes;
 };
 using PartViewsPtr = std::shared_ptr<const PartViews>;
 

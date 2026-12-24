@@ -92,8 +92,8 @@ final class Held {
 }
 
 /// What is at [p] for a tool, within its reach: [snap] is what the pointer snapped to there.
-/// Points only, unless [curves].
-Held heldAt(DraftTool tool, Point2 p, Snap? snap, {bool curves = true}) {
+/// Points only, unless [curves]. [reach]: how much of its reach is used, in a view of a part.
+Held heldAt(DraftTool tool, Point2 p, Snap? snap, {bool curves = true, double reach = 1}) {
   final doc = tool.doc, vp = tool.host.viewport;
   Held drawn(ViewFrame? view, int owner) {
     Point2 there(Point2 q) => view?.toView(q) ?? q;
@@ -129,7 +129,7 @@ Held heldAt(DraftTool tool, Point2 p, Snap? snap, {bool curves = true}) {
   if (snap != null && snap.id != 0 && doc.exists(snap.id) && _ownerOf(doc, snap.id) == sheet) {
     if (doc.entityType(snap.id) != 'view') return drawn(null, sheet);
   }
-  if (vp.sheetShapeAt(p, tool.reach) case final s?) {
+  if (vp.sheetShapeAt(p, tool.reach * reach) case final s?) {
     final view = ViewFrame.of(doc, s.view);
     return switch (s.kind) {
       null => Held(view, null, p),

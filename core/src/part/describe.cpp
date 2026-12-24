@@ -21,6 +21,7 @@
 #include <gp_Sphere.hxx>
 #include <gp_Torus.hxx>
 
+#include "document/shapes.h"
 #include "error.h"
 
 namespace aiocad::part {
@@ -204,6 +205,32 @@ HandleInfo find(const PartState& state, const doc::Entity& step) {
 }
 
 }  // namespace
+
+int holesLike(const Solid& solid, const ShapeRef& ref, EntityId hole, double diameter) {
+  try {
+    const auto found = solid.find(ref);
+    if (found.shapes.empty()) return 0;
+    const ShapeInfo own = describe(found.shapes[0]);
+    if (own.type == "other" || own.type == "sphere") return 0;
+    std::vector<gp_Lin> axes;
+    for (int i = 1; i <= solid.faces().Extent(); ++i) {
+      const TopoDS_Shape& f = solid.faces()(i);
+      const Names& names = solid.namesOf(f);
+      const bool made = std::any_of(names.begin(), names.end(), [&](const std::string& n) {
+        const auto by = doc::stepsNamedIn(n);
+        return std::find(by.begin(), by.end(), hole) != by.end();
+      });
+      if (!made) continue;
+      const ShapeInfo info = describe(f);
+      if (info.type != "cylinder" || std::abs(info.radius - diameter / 2) > 1e-6 * diameter) continue;
+      if (!info.direction.IsParallel(own.direction, 1e-6)) continue;
+      if (std::none_of(axes.begin(), axes.end(), [&](const gp_Lin& a) { return a.Distance(info.point) < 1e-5; })) axes.emplace_back(info.point, info.direction);
+    }
+    return int(axes.size());
+  } catch (const Standard_Failure&) {
+    return 0;
+  }
+}
 
 part::Handle handleOf(const PartState& state, const doc::Entity& step) {
   try {

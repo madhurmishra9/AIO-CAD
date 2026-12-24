@@ -4049,4 +4049,25 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importDocumentNote => 'The parts come with all their steps, sketches and sizes.';
+
+  @override
+  String get toolHoleNote => 'Hole note';
+
+  @override
+  String get toolHoleNoteTip => 'How many holes, how large, how deep: \"4 × ⌀5.5 THRU\" (HOLENOTE, HN)';
+
+  @override
+  String get promptHoleNote => 'Click a hole';
+
+  @override
+  String get promptHoleNoteAt => 'Click where the note goes';
+
+  @override
+  String get holeNotePick => 'Click the edge or side of a hole that was made with the Hole step';
+
+  @override
+  String get holeNoteSays => 'Its text follows the hole.';
+
+  @override
+  String get propHoleNoteMore => 'Text below it';
 }

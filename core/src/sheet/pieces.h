@@ -42,13 +42,15 @@ std::vector<Mark> cutMarks(const doc::Entity& section, const doc::Entity& parent
 std::map<doc::EntityId, size_t> bodiesCut(const PartView& part);
 std::pair<double, double> hatchOf(size_t body, const geom2d::Box2& area);
 
-// A dimension, leader or centre mark where it is on paper, and a dimension's text with the size it
-// measures. Other things as they are.
+// A dimension, leader or centre mark where it is on paper, a dimension's text with the size it
+// measures, and that of a hole's note. Other things as they are.
 struct Placed {
   doc::Entity entity;
   bool lost = false;  // what it measured is gone
 };
 Placed placedOnSheet(const draw2d::Scene& scene, const doc::Entity& sheet, const doc::Entity& given, const PartViews* parts);
+// "4 × ⌀5.5 THRU", and what its head is on a line below. `times`: how many of them there are.
+std::string holeNote(const doc::Entity& hole, int times, const draw2d::DimStyle& style);
 // A table that fills itself from the document, with its cells; nothing for one that doesn't.
 std::optional<doc::Entity> filledIn(const draw2d::Scene& scene, const doc::Entity& table, const PartViews* parts);
 bool drawnThin(const draw2d::Scene& scene, const doc::Entity& e);

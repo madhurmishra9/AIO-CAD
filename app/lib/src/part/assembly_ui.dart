@@ -338,6 +338,7 @@ class MateBar extends StatelessWidget {
                     for (final k in e.kindsOf(e.mate))
                       ChoiceChip(
                         key: Key('mate-${k.name}'),
+                        showCheckmark: false,
                         avatar: Icon(mateIcon(k)),
                         label: Text(mateLabel(l, k)),
                         selected: _kindOf(doc, e.mate) == k,

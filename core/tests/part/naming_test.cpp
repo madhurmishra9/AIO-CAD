@@ -198,6 +198,25 @@ TEST(Pieces, OneOfThemIsFoundOrFlagged) {
   EXPECT_FALSE(s.find(top).unsure);
 }
 
+// The two rims of a narrow groove lie between the same two faces, close together.
+TEST(Pieces, CloseOnesAreFoundWhereNothingChanged) {
+  const auto grooved = [](double at) {
+    const Solid block = raise(rect(0, 0, 120, 80), 0, 50, 1);
+    return combine(block, raise({circle("1", at, 40, 20)}, 45, 10, 2), Result::Cut, 2);
+  };
+  const auto ringed = [&](double at) {
+    return combine(grooved(at), raise({circle("1", at, 40, 19)}, 40, 10, 2), Result::Add, 2);
+  };
+  const Solid a = ringed(60);
+  for (int i = 1; i <= a.edges().Extent(); ++i) {
+    const auto ref = a.refer(a.edges()(i), 7);
+    const auto found = a.find(ref);
+    ASSERT_EQ(found.shapes.size(), 1u) << ref.name;
+    EXPECT_FALSE(found.unsure);
+    EXPECT_TRUE(found.shapes[0].IsSame(a.edges()(i))) << ref.name;
+  }
+}
+
 TEST(Names, LongOnesAreShortened) {
   EXPECT_EQ(shorten("7/12", 10), "7/12");
   const std::string a = shorten("7<" + std::string(500, 'a') + ">", 400), b = shorten("7<" + std::string(501, 'a') + ">", 400);

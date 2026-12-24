@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "part/view.h"
 
+#include <set>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -9,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "document/shapes.h"
 #include "document/box.h"
 #include "part/engine.h"
 #include "part_test_util.h"
@@ -358,4 +361,77 @@ TEST(PartView, FollowTheDocument) {
   EXPECT_GT(engine.viewsOn({sheet})->volumes.begin()->second, 1);
   engine.setSheets({});
   EXPECT_EQ(now()->views, nullptr);
+}
+
+// How many holes there are like the one a note points at, with the copies of a pattern.
+TEST(PartView, CountsHoles) {
+  const auto d = std::make_shared<doc::Document>();
+  const auto edit = [&](auto f) {
+    d->begin("edit");
+    f();
+    d->commit();
+  };
+  EntityId body = 0, sheet = 0, view = 0, hole = 0, row = 0, note = 0, points = 0;
+  edit([&] {
+    body = doc::addBox(*d, doc::BoxShape{0, 0, 0, 60, 40, 20});
+    points = d->create("sketch");
+    for (const double x : {10.0, 20.0}) {
+      const EntityId p = d->create("point");
+      d->set(p, "owner", doc::Ref{points});
+      d->set(p, "position", doc::Point{x, 10});
+    }
+    hole = d->create("hole");
+    d->set(hole, "sketch", doc::Ref{points});
+    d->set(hole, "body", doc::Ref{body});
+    d->set(hole, "reverse", true);
+    d->set(hole, "kind", std::string("counterbore"));
+    row = d->create("pattern");
+    d->set(row, "body", doc::Ref{body});
+    d->set(row, "steps", doc::Refs{hole});
+    d->set(row, "axis", std::string("y"));
+    d->set(row, "count", int64_t(2));
+    sheet = d->create("sheet");
+    view = d->create("view");
+    d->set(view, "owner", doc::Ref{sheet});
+    d->set(view, "axes", doc::Numbers{1, 0, 0, 0, 1, 0});
+  });
+  Engine engine(d);
+  engine.setSheets({sheet});
+  const auto now = [&] {
+    EXPECT_TRUE(engine.waitIdle(std::chrono::seconds(20)));
+    return engine.state();
+  };
+  ASSERT_EQ(now()->step(row)->message, "");
+  // Any edge or face of one of them will do, also of its copy.
+  std::vector<doc::ShapeRef> of;
+  const auto& solid = *now()->bodies.at(body);
+  for (int i = 1; i <= solid.faces().Extent(); ++i) {
+    const auto ref = solid.refer(solid.faces()(i), body);
+    const auto steps = doc::stepsNamedIn(ref.name);
+    if (std::find(steps.begin(), steps.end(), hole) != steps.end()) of.push_back(ref);
+  }
+  ASSERT_GE(of.size(), 12u);
+  for (const auto& ref : of) {
+    edit([&] {
+      if (!note) note = d->create("leader");
+      d->set(note, "owner", doc::Ref{sheet});
+      d->set(note, "view", doc::Ref{view});
+      d->set(note, "note", std::string("hole"));
+      d->set(note, "shapes", doc::Shapes{ref});
+    });
+    const auto& holes = now()->views->holes;
+    ASSERT_TRUE(holes.contains(note)) << ref.name;
+    EXPECT_EQ(holes.at(note), 4) << ref.name;
+  }
+  // Without the copies, a note at an original counts two, and one at a copy is lost.
+  edit([&] { d->set(row, "suppressed", true); });
+  std::set<int> counts;
+  for (const auto& ref : of) {
+    edit([&] { d->set(note, "shapes", doc::Shapes{ref}); });
+    const auto& holes = now()->views->holes;
+    counts.insert(holes.contains(note) ? holes.at(note) : 0);
+  }
+  EXPECT_EQ(counts, (std::set<int>{0, 2}));
+  edit([&] { d->set(note, "note", std::string("")); });
+  EXPECT_TRUE(now()->views->holes.empty());
 }
