@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <set>
 #include <vector>
 
 #include "draw2d/drawing.h"
@@ -34,6 +35,7 @@ struct Solid {
 // made of: the library's own look (furniture.h), or for other blocks a box.
 struct Furniture {
   EntityId id = 0;  // the insert
+  EntityId layer = 0;
   Ring footprint;   // anticlockwise
   double height = 0;
   std::vector<Solid> solids;
@@ -49,12 +51,16 @@ struct Model3D {
   const geom::Mesh& operator[](Surface s) const { return parts[int(s)]; }
 };
 
+// Layers whose objects are left out. An opening on one leaves its hole in the wall.
+using Hidden = std::set<EntityId>;
+
 // The preview: z up, the floor at z = 0, the slab below it (`slabThickness`, 0 for none).
-Model3D model3d(const Input& in, const Plan& plan, const std::vector<Furniture>& furniture, double slabThickness);
+Model3D model3d(const Input& in, const Plan& plan, const std::vector<Furniture>& furniture, double slabThickness,
+                const Hidden& hidden = {});
 
 // A floor with all that belongs to it, its floor at z = 0: also its slab with the stairwells in it,
 // slabs, stairs, beams, roofs and the walls that reach up to them.
-Model3D model3d(const Floor& floor, const std::vector<Furniture>& furniture);
+Model3D model3d(const Floor& floor, const std::vector<Furniture>& furniture, const Hidden& hidden = {});
 // `add` on top of what is there, `up` mm higher.
 void append(Model3D& to, const Model3D& add, double up);
 

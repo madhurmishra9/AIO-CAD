@@ -181,7 +181,8 @@ void bounds(geom::Mesh& m) {
   }
 }
 
-void opening3d(Model3D& out, const Opening& o, const OpeningGeometry& og, const Wall& w, const WallGeometry& g) {
+void opening3d(Model3D& out, const Opening& o, const OpeningGeometry& og, const Wall& w, const WallGeometry& g,
+               bool holeOnly) {
   Builder wall{out.parts[int(Surface::Wall)]}, door{out.parts[int(Surface::Door)]},
       frame{out.parts[int(Surface::Frame)]}, glass{out.parts[int(Surface::Glass)]};
   const Vec2 S = w.start, u = g.u, n = g.n;
@@ -192,7 +193,7 @@ void opening3d(Model3D& out, const Opening& o, const OpeningGeometry& og, const 
   // The wall below and above the opening, at the wall's faces.
   wall.box(at(from, g.right), u, width, T, 0, sill);
   wall.box(at(from, g.right), u, width, T, head, H);
-  if (o.kind == "opening" || head - sill <= 0) return;
+  if (holeOnly || o.kind == "opening" || head - sill <= 0) return;
 
   const double fr = std::min(o.frame, width / 4);
   const bool isDoor = o.kind == "door" || o.kind == "double_door" || o.kind == "sliding_door";
@@ -309,6 +310,7 @@ std::vector<Furniture> furnitureOf(const draw2d::Scene& scene, EntityId floor) {
                                  .then(geom2d::Affine::translate(pos ? doc::vec(*pos) : Vec2{}));
     Furniture f;
     f.id = e.id;
+    if (auto* layer = prop<doc::Ref>(e, "layer")) f.layer = layer->id;
     f.height = h;
     f.footprint = {t.apply(b.min), t.apply({b.max.x, b.min.y}), t.apply(b.max), t.apply({b.min.x, b.max.y})};
     const bool mirrored = area(f.footprint) < 0;
@@ -328,7 +330,8 @@ std::vector<Furniture> furnitureOf(const draw2d::Scene& scene, EntityId floor) {
   return out;
 }
 
-Model3D model3d(const Input& in, const Plan& plan, const std::vector<Furniture>& furniture, double slabThickness) {
+Model3D model3d(const Input& in, const Plan& plan, const std::vector<Furniture>& furniture, double slabThickness,
+                const Hidden& hidden) {
   Model3D out;
   // Walls, grouped by height: each group's outlines (and the junctions whose tallest wall is in
   // it) united, less the openings in its walls. Heights in whole µm, as the polygons.
@@ -336,6 +339,7 @@ Model3D model3d(const Input& in, const Plan& plan, const std::vector<Furniture>&
   auto key = [](double h) { return std::llround(h * 1000); };
   std::map<EntityId, size_t> wallIndex;
   for (size_t k = 0; k < in.walls.size() && k < plan.walls.size(); ++k) {
+    if (hidden.count(in.walls[k].layer)) continue;
     wallIndex[in.walls[k].id] = k;
     if (in.walls[k].height > 0 && plan.walls[k].outline.size() >= 3) {
       byHeight[key(in.walls[k].height)].first.push_back(plan.walls[k].outline);
@@ -344,7 +348,7 @@ Model3D model3d(const Input& in, const Plan& plan, const std::vector<Furniture>&
   for (const Junction& j : plan.junctions) {
     double h = 0;
     for (size_t k : j.walls) {
-      if (k < in.walls.size()) h = std::max(h, in.walls[k].height);
+      if (k < in.walls.size() && !hidden.count(in.walls[k].layer)) h = std::max(h, in.walls[k].height);
     }
     if (h > 0 && j.ring.size() >= 3) byHeight[key(h)].first.push_back(j.ring);
   }
@@ -362,11 +366,12 @@ Model3D model3d(const Input& in, const Plan& plan, const std::vector<Furniture>&
     const OpeningGeometry& og = plan.openings[k];
     auto w = wallIndex.find(og.wall);
     if (!og.fits || w == wallIndex.end()) continue;
-    opening3d(out, in.openings[k], og, in.walls[w->second], plan.walls[w->second]);
+    opening3d(out, in.openings[k], og, in.walls[w->second], plan.walls[w->second], hidden.count(in.openings[k].layer) > 0);
   }
   // Columns.
   Builder columns{out.parts[int(Surface::Column)]};
   for (size_t k = 0; k < in.columns.size() && k < plan.columns.size(); ++k) {
+    if (hidden.count(in.columns[k].layer)) continue;
     Region r;
     r.outer = plan.columns[k];
     if (area(r.outer) < 0) std::reverse(r.outer.begin(), r.outer.end());
@@ -383,6 +388,7 @@ Model3D model3d(const Input& in, const Plan& plan, const std::vector<Furniture>&
     }
   }
   for (const Furniture& f : furniture) {
+    if (hidden.count(f.layer)) continue;
     for (const Solid& s : f.solids) {
       Region r;
       r.outer = s.ring;
@@ -421,22 +427,26 @@ void stair3d(Builder& b, const StairGeometry& g) {
 
 }  // namespace
 
-Model3D model3d(const Floor& f, const std::vector<Furniture>& furniture) {
-  Model3D out = model3d(f.in, f.plan, furniture, 0);
+Model3D model3d(const Floor& f, const std::vector<Furniture>& furniture, const Hidden& hidden) {
+  Model3D out = model3d(f.in, f.plan, furniture, 0, hidden);
   Builder slab{out.parts[int(Surface::Slab)]}, stairs{out.parts[int(Surface::Stair)]}, beams{out.parts[int(Surface::Beam)]},
       roof{out.parts[int(Surface::Roof)]}, walls{out.parts[int(Surface::Wall)]};
   for (const Region& r : f.slab) slab.prism(r, -f.storey.slab, 0);
   for (const Slab& s : f.in.slabs) {
-    if (s.opening) continue;
+    if (s.opening || hidden.count(s.layer)) continue;
     for (const Region& r : difference({s.outline}, f.wells)) slab.prism(r, s.top - s.thickness, s.top);
   }
-  for (const StairGeometry& g : f.stairs) stair3d(stairs, g);
+  for (const StairGeometry& g : f.stairs) {
+    if (!hidden.count(g.layer)) stair3d(stairs, g);
+  }
   for (const Beam& b : f.in.beams) {
+    if (hidden.count(b.layer)) continue;
     const Vec2 u = geom2d::unit(b.end - b.start);
     const double top = f.in.ceiling - b.drop;
     beams.box(b.start - perp(u) * (b.width / 2), u, geom2d::dist(b.start, b.end), b.width, std::max(0.0, top - b.depth), top);
   }
   for (const RoofGeometry& g : f.roofs) {
+    if (hidden.count(g.layer)) continue;  // and the walls that fill up to it
     std::vector<Ring> band;
     for (const Ring& w : g.walls) {
       std::vector<Ring> inner;

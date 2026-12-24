@@ -201,6 +201,26 @@ TEST(Floors, InThreeDimensions) {
   EXPECT_NEAR(volumeOf(all[Surface::Slab]) / 150, 2 * 8230.0 * 6230.0 + 1385.0 * 2000, 1e3);
 }
 
+TEST(Floors, HiddenLayersInThreeDimensions) {
+  Building b;
+  const EntityId wall = b.box(8000, 6000)[0];
+  const EntityId attic = b.d.create("layer", "Roof"), doors = b.d.create("layer", "Doors");
+  b.add("roof", {{"layer", doc::Ref{attic}}});
+  b.add("opening", {{"wall", doc::Ref{wall}}, {"offset", 3000.0}, {"layer", doc::Ref{doors}}});
+  const auto f = b.floors();
+  const Model3D all = model3d(*f[0], {}), open = model3d(*f[0], {}, {attic}), noDoor = model3d(*f[0], {}, {doors});
+  EXPECT_FALSE(all[Surface::Roof].positions.empty());
+  EXPECT_FALSE(all[Surface::Door].positions.empty());
+  // Without its roof one looks into the house: the walls end at the ceiling again.
+  EXPECT_TRUE(open[Surface::Roof].positions.empty());
+  EXPECT_FLOAT_EQ(open[Surface::Wall].boundsMax[2], 3000);
+  // Without its door the hole stays.
+  EXPECT_TRUE(noDoor[Surface::Door].positions.empty());
+  EXPECT_NEAR(volumeOf(noDoor[Surface::Wall]), volumeOf(all[Surface::Wall]), 1);
+  const EntityId base = f[0]->in.walls[0].layer;
+  EXPECT_TRUE(model3d(*f[0], {}, {base, attic})[Surface::Wall].positions.empty());
+}
+
 TEST(Floors, StepsInThreeDimensions) {
   for (const char* kind : {"straight", "l", "u"}) {
     Building b;

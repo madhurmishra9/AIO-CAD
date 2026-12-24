@@ -146,6 +146,28 @@ TEST_F(RenderDraft, Pictures) {
   EXPECT_NEAR(at(100, 80).b, 220, 12);
 }
 
+// A change of zoom redraws curves only; a line drawn at the same moment must not get lost in it.
+TEST_F(RenderDraft, EditsWhileZooming) {
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  ASSERT_EQ(ac_viewport_set_grid(vp, 0), AC_OK);
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_set_view_2d(vp, 0, 0, 1), AC_OK);
+  frame();
+  constexpr int kLines = 60;
+  for (int k = 0; k < kLines; ++k) {
+    ASSERT_EQ(ac_viewport_set_view_2d(vp, 0, 0, k % 2 ? 1 : 0.01), AC_OK);
+    ASSERT_EQ(ac_document_begin(doc, "line"), AC_OK);
+    const uint64_t id = line(-190 + 6 * k, -100, -190 + 6 * k, 100);
+    ASSERT_EQ(ac_document_set_colour(doc, id, "colour", 0x000000FF), AC_OK);
+    ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  }
+  ASSERT_EQ(ac_viewport_set_view_2d(vp, 0, 0, 1), AC_OK);
+  frame();
+  int missing = 0;
+  for (int k = 0; k < kLines; ++k) missing += around(-190 + 6 * k, 20, 2, dark) == 0;
+  EXPECT_EQ(missing, 0);
+}
+
 // A building's dashes, millimetres long, still show when the whole of it is in view.
 TEST_F(RenderDraft, FineDashesAreDrawnCoarser) {
   ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
@@ -736,6 +758,28 @@ TEST_F(RenderDraft, PlanIn3D) {
   }
   EXPECT_GT(walls, int(W * H / 20));
   EXPECT_GT(glass, 50);
+  // With the window's layer hidden its hole is left; shown again, so is the glass.
+  uint64_t layer = 0;
+  ASSERT_EQ(ac_document_begin(doc, "layer"), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc, "layer", "Windows", &layer), AC_OK);
+  ASSERT_EQ(ac_document_set_ref(doc, win, "layer", layer), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  const auto pane = [&](Rgb c) { return bluish(c) && c.r > 110; };  // not the edges
+  const auto glassWhen = [&](int32_t visible) {
+    EXPECT_EQ(ac_document_begin(doc, "hide"), AC_OK);
+    EXPECT_EQ(ac_document_set_bool(doc, layer, "visible", visible), AC_OK);
+    EXPECT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+    EXPECT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
+    frame(visible ? "plan_3d_shown" : "plan_3d_hidden");
+    int n = 0;
+    for (uint32_t y = 0; y < H; ++y) {
+      for (uint32_t x = 0; x < W; ++x) n += pane(at2(x, y));
+    }
+    return n;
+  };
+  const int without = glassWhen(0), with = glassWhen(1);
+  EXPECT_GT(with, 200);
+  EXPECT_LT(without, with / 2);
   // Walking: from the middle of the room, facing +y (the north wall), into it, and turning
   // to face the window.
   ac_walk w{};

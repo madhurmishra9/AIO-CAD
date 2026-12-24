@@ -196,6 +196,7 @@ struct DocumentView::State {
   struct Built {
     plan::FloorPtr floor;
     std::vector<plan::Furniture> furniture;
+    plan::Hidden hidden;  // layers that weren't shown
     std::shared_ptr<const plan::Model3D> model;
   };
   std::vector<Built> built;           // sync only: the floors as they are in 3D
@@ -272,7 +273,7 @@ struct DocumentView::State {
     bool complete = !s.first2d;
     std::vector<doc::EntityId> changed;
     if (complete) changed = s.doc->changedSince(s.synced2d, &complete);
-    bool redrawAll = space != s.space2d, replan = false, furnish = false;
+    bool redrawAll = space != s.space2d, replan = false, furnish = false, rehide = false;
     s.space2d = space;
     const auto here = [&](const doc::Entity& e) { return refOf(e, "owner") == space; };
     bool modelChanged = !complete, sheetChanged = redrawAll || !complete || parts != s.sheetParts;
@@ -309,14 +310,15 @@ struct DocumentView::State {
         // In a block, or it changes places.
         const bool member = (old && !here(*old)) || (now && !here(*now));
         if (type == "layer") {
-          // Visibility and locking need no redraw; anything else restyles its entities.
+          // Visibility changes only the plan in 3D, locking nothing; anything else restyles its entities.
           if (!old || !now || old->props.size() != now->props.size()) {
             redrawAll = true;
           } else {
             for (const auto& [k, v] : now->props) {
-              if (k == "visible" || k == "locked") continue;
+              if (k == "locked") continue;
               auto o = old->props.find(k);
-              if (o == old->props.end() || !(o->second == v)) redrawAll = true;
+              if (o != old->props.end() && o->second == v) continue;
+              (k == "visible" ? rehide : redrawAll) = true;
             }
           }
         } else if ((!old || elsewhere(old)) && (!now || elsewhere(&*now))) {
@@ -406,13 +408,18 @@ struct DocumentView::State {
         s.sheetItems = std::move(now);
         s.sheetParts = parts;
       }
-    } else if (redrawAll || regen) {
-      if (redrawAll) u.full = true;
+    } else if (redrawAll) {
+      u.full = true;
       s.scene2d.forEach([&](const doc::Entity& e) {
-        if (!drawnType(e.type) || !here(e)) return;
-        if (redrawAll || !straight(e.type)) drawOne(e);
+        if (drawnType(e.type) && here(e)) drawOne(e);
       });
     } else {
+      // A new level of detail redraws what is curved, besides what changed since the last time.
+      if (regen) {
+        s.scene2d.forEach([&](const doc::Entity& e) {
+          if (drawnType(e.type) && here(e) && !straight(e.type)) redraw.push_back(e.id);
+        });
+      }
       std::sort(redraw.begin(), redraw.end());
       redraw.erase(std::unique(redraw.begin(), redraw.end()), redraw.end());
       for (doc::EntityId id : redraw) {
@@ -427,7 +434,7 @@ struct DocumentView::State {
     }
     if (!page) s.sheetItems.clear();
     // The plan: rebuilt whole when any plan object, layer or setting changes (7 ms for 200 walls).
-    if (replan || redrawAll || regen || furnish || upTo != s.syncedUpTo) {
+    if (replan || redrawAll || regen || furnish || rehide || upTo != s.syncedUpTo) {
       s.syncedUpTo = upTo;
       std::vector<doc::Entity> objects;
       s.scene2d.forEach([&](const doc::Entity& e) {
@@ -439,13 +446,17 @@ struct DocumentView::State {
       const plan::FloorPtr shownFloor = plan::floorAt(floors, onFloor ? space : 0);
       // In 3D: each floor at its height. One that didn't change is only copied.
       std::vector<State::Built> now;
+      plan::Hidden hidden;
+      for (const auto& [id, layer] : u.layers) {
+        if (!layer.visible) hidden.insert(id);
+      }
       u.model.emplace();
       for (const plan::FloorPtr& f : floors) {
-        State::Built b{f, plan::furnitureOf(s.scene2d, f->in.floor), nullptr};
+        State::Built b{f, plan::furnitureOf(s.scene2d, f->in.floor), hidden, nullptr};
         for (const State::Built& was : s.built) {
-          if (was.floor == f && was.furniture == b.furniture) b.model = was.model;
+          if (was.floor == f && was.furniture == b.furniture && was.hidden == hidden) b.model = was.model;
         }
-        if (!b.model) b.model = std::make_shared<plan::Model3D>(plan::model3d(*f, b.furniture));
+        if (!b.model) b.model = std::make_shared<plan::Model3D>(plan::model3d(*f, b.furniture, hidden));
         if (!upTo || f->storey.floor <= shownFloor->storey.floor) plan::append(*u.model, *b.model, f->storey.floor);
         now.push_back(std::move(b));
       }
