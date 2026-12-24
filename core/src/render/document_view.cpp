@@ -67,8 +67,8 @@ bool drawnType(std::string_view type) {
 }
 // Plan objects (ADR-019) are drawn together: a wall's drawing depends on the walls it joins.
 bool planType(std::string_view type) {
-  return type == "wall" || type == "opening" || type == "column" || type == "room" || type == "plot" ||
-         type == "north_arrow";
+  const doc::TypeSpec* t = doc::findType(type);
+  return t && t->plan;
 }
 bool straight(std::string_view type) { return type == "line" || type == "point"; }
 

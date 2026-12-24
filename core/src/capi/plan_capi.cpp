@@ -7,6 +7,8 @@
 #include "aiocad_core.h"
 #include "capi/guard.h"
 #include "capi/handles.h"
+#include "document/building.h"
+#include "document/floors.h"
 #include "error.h"
 #include "plan/dimensions.h"
 #include "plan/plan.h"
@@ -36,6 +38,37 @@ uint64_t floorOf(const ac_document* d, uint64_t floor) {
 }
 
 }  // namespace
+
+int32_t ac_plan_floors(const ac_document* d, char* buf, size_t capacity, size_t* out_len) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  return guarded([&] {
+    auto j = nlohmann::json::array();
+    for (const auto& s : aiocad::doc::pendingStoreysOf(*d->impl)) {
+      j.push_back({{"id", s.id}, {"name", s.name}, {"order", s.order}, {"floor", s.floor},
+                   {"height", s.height}, {"slab", s.slab}, {"below", s.below}});
+    }
+    aiocad::capi::copyOut(j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), buf, capacity, out_len);
+  });
+}
+
+int32_t ac_plan_add_floor(ac_document* d, const char* name, uint64_t beside, int32_t above, uint64_t* out) {
+  if (!d || !name || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return guarded([&] { *out = aiocad::doc::addFloor(*d->impl, name, floorOf(d, beside), above != 0); });
+}
+
+int32_t ac_plan_copy_floor(ac_document* d, uint64_t floor, const char* name, uint32_t with, uint64_t* out) {
+  if (!d || !name || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return guarded([&] {
+    const aiocad::doc::FloorCopy what{(with & AC_FLOOR_ROOMS) != 0, (with & AC_FLOOR_STAIRS) != 0,
+                                      (with & AC_FLOOR_DRAWING) != 0, (with & AC_FLOOR_ROOFS_UP) != 0};
+    *out = aiocad::doc::copyFloor(*d->impl, floorOf(d, floor), name, what);
+  });
+}
+
+int32_t ac_plan_move_floor(ac_document* d, uint64_t level, int32_t steps) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  return guarded([&] { aiocad::doc::moveFloor(*d->impl, floorOf(d, level), steps); });
+}
 
 int32_t ac_plan_as_drawing(ac_document* d, ac_document** out, uint64_t* out_plan_objects) {
   if (!d || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");

@@ -139,7 +139,8 @@ extension DocumentSheets on AiocadDocument {
 
   /// A new sheet behind the others. [title]: one of [SheetsInfo.titleBlocks], `#<id>` for any block,
   /// or '' for none. [content]: `part` (the usual views of the solids), `model` (all of the drawing
-  /// or plan) or ''. [scale] 0: the largest standard one that fits.
+  /// or plan) or ''. [scale] 0: the largest standard one that fits. [floors] of a `model`: levels, or 0
+  /// for the ground floor, side by side; empty: the ground floor.
   int addSheet({
     String name = '',
     String paper = 'A3',
@@ -148,6 +149,7 @@ extension DocumentSheets on AiocadDocument {
     String title = 'iso-large',
     String content = '',
     double scale = 0,
+    List<int> floors = const [],
   }) =>
       _made((out, arena) {
         final options = jsonEncode({
@@ -158,6 +160,7 @@ extension DocumentSheets on AiocadDocument {
           'title': title,
           'content': content,
           'scale': scale,
+          'floors': floors,
         });
         return core.raw.ac_sheet_add(handle, options.toNativeUtf8(allocator: arena).cast(), out);
       });
@@ -167,10 +170,11 @@ extension DocumentSheets on AiocadDocument {
   int addPartView(int sheet, String direction, Point2 at, {double scale = 0}) => _made((out, arena) =>
       core.raw.ac_sheet_add_view(handle, sheet, direction.toNativeUtf8(allocator: arena).cast(), at.x, at.y, scale, out));
 
-  /// A view of the drawing or plan, of all of it unless a window is given.
-  int addDrawingView(int sheet, Point2 at, {Point2? min, Point2? max, double scale = 0}) =>
+  /// A view of the drawing or plan, of all of it unless a window is given. [floor]: a level, or 0 for
+  /// the ground floor.
+  int addDrawingView(int sheet, Point2 at, {Point2? min, Point2? max, double scale = 0, int floor = 0}) =>
       _made((out, _) => core.raw.ac_sheet_add_drawing_view(
-          handle, sheet, min?.x ?? 0, min?.y ?? 0, max?.x ?? 0, max?.y ?? 0, at.x, at.y, scale, out));
+          handle, sheet, min?.x ?? 0, min?.y ?? 0, max?.x ?? 0, max?.y ?? 0, at.x, at.y, scale, floor, out));
 
   /// The part from the side of [view] that [at] lies on, in line with it.
   int projectView(int view, Point2 at) =>

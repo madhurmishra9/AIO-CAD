@@ -295,6 +295,53 @@ void transformEntity(Document& d, const Entity& e, const Affine& m) {
     put(d, e.id, e, "setbacks", setbacks);
     return;
   }
+  const auto turned = [&](const char* k) {
+    const double th = num(k) * kDegToRad;
+    return geom2d::normAngle(mirrored ? rot - th : rot + th) * kRadToDeg;
+  };
+  if (e.type == "stair") {
+    put(d, e.id, e, "position", apply(m, pt("position")));
+    put(d, e.id, e, "rotation", turned("rotation"));
+    put(d, e.id, e, "width", num("width") * s);
+    put(d, e.id, e, "going", num("going") * s);
+    put(d, e.id, e, "gap", num("gap") * s);
+    const std::string turn = std::get<std::string>(e.props.at("turn"));
+    if (mirrored) put(d, e.id, e, "turn", std::string(turn == "left" ? "right" : "left"));
+    return;
+  }
+  if (e.type == "beam") {
+    put(d, e.id, e, "start", apply(m, pt("start")));
+    put(d, e.id, e, "end", apply(m, pt("end")));
+    put(d, e.id, e, "width", num("width") * s);
+    return;
+  }
+  if (e.type == "slab" || e.type == "roof") {
+    Points p = std::get<Points>(e.props.at("vertices"));
+    for (auto& q : p) {
+      const Vec2 v = m.apply({q.x, q.y});
+      q.x = v.x, q.y = v.y;
+    }
+    put(d, e.id, e, "vertices", p);
+    if (e.type == "slab") return;
+    put(d, e.id, e, "fall", turned("fall"));
+    put(d, e.id, e, "overhang", num("overhang") * s);
+    return;
+  }
+  if (e.type == "image") {
+    // A mirrored picture stays readable, as text does: what it covers is mirrored.
+    const double w = num("width"), h = num("height"), th = num("rotation") * kDegToRad;
+    const Vec2 u{std::cos(th), std::sin(th)};
+    const Point at = pt("position");
+    const Vec2 middle = m.apply({at.x + u.x * w / 2 - u.y * h / 2, at.y + u.y * w / 2 + u.x * h / 2});
+    double to = geom2d::angleOf(m.applyVector(u));
+    if (mirrored && std::cos(to) < -1e-9) to += geom2d::kPi;
+    const Vec2 t{std::cos(to), std::sin(to)};
+    put(d, e.id, e, "position", Point{middle.x - (t.x * w - t.y * h) * s / 2, middle.y - (t.y * w + t.x * h) * s / 2});
+    put(d, e.id, e, "rotation", geom2d::normAngle(to) * kRadToDeg);
+    put(d, e.id, e, "width", w * s);
+    put(d, e.id, e, "height", h * s);
+    return;
+  }
   if (e.type == "north_arrow") {
     // It points to the document's north, which doesn't turn with it.
     put(d, e.id, e, "position", apply(m, pt("position")));

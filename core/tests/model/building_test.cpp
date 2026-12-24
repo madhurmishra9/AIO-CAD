@@ -7,11 +7,15 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <numbers>
 #include <random>
 
 #include "document/building.h"
 #include "document/document.h"
+#include "document/edit.h"
+#include "document/floors.h"
 #include "draw2d/drawing.h"
+#include "error.h"
 #include "plan/building.h"
 #include "plan/dimensions.h"
 #include "plan/drawing.h"
@@ -493,4 +497,151 @@ TEST(FloorDrawings, ARoomTableListsAllFloors) {
   EXPECT_EQ(cells[3], "Ground floor");
   EXPECT_EQ(cells[9], "First");
   EXPECT_EQ(cells[15], "Total");
+}
+
+TEST(BuildingFloors, AddedCopiedAndMoved) {
+  Building b;
+  const auto walls = b.box(6000, 4000);
+  const EntityId door = b.d.create("opening");
+  b.d.set(door, "wall", Ref{walls[0]});
+  b.d.set(door, "offset", 1500.0);
+  const EntityId room = b.d.create("room", "Kitchen");
+  b.d.set(room, "label", Point{3000, 2000});
+  b.add("stair", {{"position", Point{1000, 1000}}});
+  const EntityId roof = b.add("roof", {});
+  const EntityId text = b.add("text", {{"text", std::string("hall")}, {"position", Point{100, 100}}});
+  b.add("plot", {{"vertices", doc::Points{{-1000, -1000, 0}, {9000, -1000, 0}, {9000, 9000, 0}}}});
+  const EntityId line = b.add("line", {{"start", Point{0, 0}}, {"end", Point{500, 0}}});
+  const EntityId rule = b.d.create("constraint");
+  b.d.set(rule, "kind", std::string("horizontal"));
+  b.d.set(rule, "anchors", doc::Anchors{{line, ""}});
+  b.d.commit();
+  const size_t before = b.d.size();
+
+  const EntityId first = doc::copyFloor(b.d, 0, "First floor", {});
+  const auto on = [&](EntityId level, const char* type) {
+    std::vector<Entity> out;
+    for (EntityId id : b.d.list(type)) {
+      if (auto e = b.d.get(id); std::get<Ref>(e->props.at("owner")).id == level) out.push_back(*e);
+    }
+    return out;
+  };
+  EXPECT_EQ(on(first, "wall").size(), 4u);
+  ASSERT_EQ(on(first, "opening").size(), 1u);
+  EXPECT_EQ(std::get<Ref>(on(first, "opening")[0].props.at("wall")).id, on(first, "wall")[0].id);
+  EXPECT_EQ(on(first, "room").size() + on(first, "stair").size() + on(first, "roof").size() + on(first, "text").size() + on(first, "plot").size(), 0u);
+  EXPECT_EQ(b.d.size(), before + 6);  // the level, walls and door
+  b.d.undo();
+  EXPECT_EQ(b.d.size(), before);
+
+  const EntityId full = doc::copyFloor(b.d, 0, "First floor", {true, true, true, true});
+  ASSERT_EQ(on(full, "room").size(), 1u);
+  EXPECT_EQ(on(full, "room")[0].name, "Kitchen");
+  EXPECT_EQ(on(full, "stair").size(), 1u);
+  EXPECT_EQ(on(full, "text").size(), 1u);
+  EXPECT_NE(on(full, "text")[0].id, text);
+  EXPECT_EQ(on(full, "line").size(), 1u);
+  EXPECT_EQ(b.d.list("constraint").size(), 2u);
+  ASSERT_EQ(on(full, "roof").size(), 1u);
+  EXPECT_EQ(on(full, "roof")[0].id, roof);
+  EXPECT_EQ(on(full, "plot").size(), 0u);
+
+  const EntityId second = doc::addFloor(b.d, "Second floor", full, true);
+  const EntityId cellar = doc::addFloor(b.d, "Cellar", 0, false);
+  const auto names = [&] {
+    std::string s;
+    for (const auto& f : doc::storeysOf(b.d)) s += (f.id ? f.name : "0") + "/" + std::to_string(f.order) + " ";
+    return s;
+  };
+  EXPECT_EQ(names(), "Cellar/-1 0/0 First floor/1 Second floor/2 ");
+  doc::addFloor(b.d, "Between", full, false);
+  EXPECT_EQ(names(), "Cellar/-1 0/0 Between/1 First floor/2 Second floor/3 ");
+  doc::moveFloor(b.d, second, -1);
+  EXPECT_EQ(names(), "Cellar/-1 0/0 Between/1 Second floor/2 First floor/3 ");
+  doc::moveFloor(b.d, cellar, 1);
+  EXPECT_EQ(names(), "0/0 Cellar/1 Between/2 Second floor/3 First floor/4 ");
+  doc::moveFloor(b.d, cellar, -9);
+  EXPECT_EQ(names(), "Cellar/-1 0/0 Between/1 Second floor/2 First floor/3 ");
+  EXPECT_THROW(doc::moveFloor(b.d, 0, 1), Error);
+  EXPECT_THROW(doc::addFloor(b.d, "x", 99999, true), Error);
+}
+
+// Moving, turning, scaling and mirroring move what is drawn just so.
+TEST(BuildingEdits, FollowTheirTransform) {
+  std::mt19937 rng(3);
+  std::uniform_real_distribution<double> any(-1, 1);
+  for (int round = 0; round < 60; ++round) {
+    Building b;
+    const char* kinds[] = {"straight", "l", "u"};
+    const char* roofs[] = {"flat", "shed", "gable", "hip"};
+    std::vector<EntityId> all{
+        b.add("stair", {{"kind", std::string(kinds[round % 3])}, {"position", Point{any(rng) * 3000, 500}}, {"rotation", 180 + any(rng) * 180},
+                        {"turn", std::string(round % 2 ? "left" : "right")}, {"steps", int64_t(12)}, {"first", int64_t(4)}}),
+        b.add("beam", {{"start", Point{0, 200}}, {"end", Point{2000, any(rng) * 900}}}),
+        b.add("slab", {{"vertices", doc::Points{{0, 0, 0}, {4000, 0, 0}, {4500, 2500, 0}}}}),
+        b.add("roof", {{"kind", std::string(roofs[round % 4])}, {"vertices", doc::Points{{0, 0, 0}, {9000, 0, 0}, {9000, 5000, 0}, {0, 5000, 0}}},
+                       {"fall", 180 + any(rng) * 180}})};
+    const auto shape = [&] {
+      std::vector<std::vector<Ring>> out;
+      const FloorPtr f = floorAt(b.floors(), 0);
+      const auto regions = [&](const std::vector<Region>& rs) {
+        std::vector<Ring> r;
+        for (const Region& g : rs) r.push_back(g.outer);
+        out.push_back(r);
+      };
+      for (const auto& st : f->stairs) regions(st.outline);
+      for (const auto& bm : f->in.beams) {
+        const Vec2 u = (bm.end - bm.start) * (1 / geom2d::norm(bm.end - bm.start)), n = Vec2{-u.y, u.x} * (bm.width / 2);
+        out.push_back({Ring{bm.start + n, bm.start - n, bm.end - n, bm.end + n}});
+      }
+      for (const auto& r : f->roofs) {
+        std::vector<Ring> faces;
+        for (const auto& face : r.faces) faces.push_back(face.ring);
+        out.push_back(faces);
+      }
+      return out;
+    };
+    const auto before = shape();
+    const double k = round % 5 ? 1 : 1.5;
+    geom2d::Affine m = geom2d::Affine::rotate(any(rng) * 3, {any(rng) * 900, 0}).then(geom2d::Affine::scale(k, k));
+    if (round % 2) m = m.then(geom2d::Affine::mirror({0, 0}, {any(rng), 1}));
+    doc::edit::transform(b.d, all, m, false, "Move");
+    const auto after = shape();
+    ASSERT_EQ(before.size(), after.size());
+    for (size_t i = 0; i < before.size(); ++i) {
+      double a0 = 0, a1 = 0;
+      geom2d::Box2 was, is;
+      for (const Ring& r : before[i]) {
+        a0 += std::fabs(area(r));
+        for (Vec2 p : r) was.add(m.apply(p));
+      }
+      for (const Ring& r : after[i]) {
+        a1 += std::fabs(area(r));
+        for (Vec2 p : r) is.add(p);
+      }
+      EXPECT_NEAR(a1, a0 * k * k, 1e-3 * a1) << round << " " << i;
+      EXPECT_NEAR(is.min.x, was.min.x, 1) << round << " " << i;
+      EXPECT_NEAR(is.min.y, was.min.y, 1) << round << " " << i;
+      EXPECT_NEAR(is.max.x, was.max.x, 1) << round << " " << i;
+      EXPECT_NEAR(is.max.y, was.max.y, 1) << round << " " << i;
+    }
+  }
+}
+
+TEST(BuildingEdits, AMirroredPictureStaysReadable) {
+  Building b;
+  const EntityId id = b.add("image", {{"position", Point{100, 200}}, {"width", 400.0}, {"height", 300.0}, {"rotation", 30.0}});
+  b.d.commit();
+  const auto middle = [&] {
+    const Entity e = *b.d.get(id);
+    const double t = std::get<double>(e.props.at("rotation")) * std::numbers::pi / 180;
+    const double w = std::get<double>(e.props.at("width")), h = std::get<double>(e.props.at("height"));
+    const Point p = std::get<Point>(e.props.at("position"));
+    return Vec2{p.x + (std::cos(t) * w - std::sin(t) * h) / 2, p.y + (std::sin(t) * w + std::cos(t) * h) / 2};
+  };
+  const Vec2 was = middle();
+  doc::edit::transform(b.d, {id}, geom2d::Affine::mirror({0, 0}, {0, 1}), false, "Mirror");
+  EXPECT_NEAR(middle().x, -was.x, 1e-9);
+  EXPECT_NEAR(middle().y, was.y, 1e-9);
+  EXPECT_NEAR(std::get<double>(b.d.get(id)->props.at("rotation")), 330, 1e-9);
 }

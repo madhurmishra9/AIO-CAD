@@ -53,15 +53,30 @@ std::vector<Storey> storeysOf(const std::vector<const Entity*>& entities) {
   return all;
 }
 
+namespace {
+std::vector<Storey> storeysAmong(const std::vector<Entity>& found) {
+  std::vector<const Entity*> at;
+  for (const Entity& e : found) at.push_back(&e);
+  return storeysOf(at);
+}
+}  // namespace
+
 std::vector<Storey> storeysOf(const Document& d) {
   std::vector<Entity> found;
   if (auto e = d.get(kDocumentEntity)) found.push_back(std::move(*e));
   for (EntityId id : d.list("level")) {
     if (auto e = d.get(id)) found.push_back(std::move(*e));
   }
-  std::vector<const Entity*> at;
-  for (const Entity& e : found) at.push_back(&e);
-  return storeysOf(at);
+  return storeysAmong(found);
+}
+
+std::vector<Storey> pendingStoreysOf(const Document& d) {
+  std::vector<Entity> found;
+  if (auto e = d.getPending(kDocumentEntity)) found.push_back(std::move(*e));
+  for (EntityId id : d.listPending("level")) {
+    if (auto e = d.getPending(id)) found.push_back(std::move(*e));
+  }
+  return storeysAmong(found);
 }
 
 const Storey& storeyAt(const std::vector<Storey>& all, EntityId id) {

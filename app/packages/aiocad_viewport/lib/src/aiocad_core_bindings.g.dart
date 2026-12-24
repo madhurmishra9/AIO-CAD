@@ -4236,6 +4236,40 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// A new level right above (above != 0) or right below floor `beside`, as high as that one.
+  int ac_plan_add_floor(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> name,
+    int beside,
+    int above,
+    ffi.Pointer<ffi.Uint64> out_level,
+  ) {
+    return _ac_plan_add_floor(doc, name, beside, above, out_level);
+  }
+
+  late final _ac_plan_add_floorPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Uint64,
+            ffi.Int32,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_plan_add_floor');
+  late final _ac_plan_add_floor = _ac_plan_add_floorPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          int,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
   /// Plan to Draft: a new document with the committed state's plan objects as ordinary drawing
   /// entities (lines, arcs, hatches, text, dimensions) on the A-WALL, A-DOOR, A-GLAZ... layers,
   /// and everything else copied. It isn't dirty and has no history. *out_plan_objects (if not
@@ -4263,6 +4297,41 @@ class AiocadCoreBindings {
         int Function(
           ffi.Pointer<ac_document>,
           ffi.Pointer<ffi.Pointer<ac_document>>,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// A new level right above `floor` with its walls, their openings, columns, beams and slabs, and what
+  /// `with` (AC_FLOOR_* bits) adds. Constraints go with what they join.
+  int ac_plan_copy_floor(
+    ffi.Pointer<ac_document> doc,
+    int floor,
+    ffi.Pointer<ffi.Char> name,
+    int with$,
+    ffi.Pointer<ffi.Uint64> out_level,
+  ) {
+    return _ac_plan_copy_floor(doc, floor, name, with$, out_level);
+  }
+
+  late final _ac_plan_copy_floorPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Uint32,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_plan_copy_floor');
+  late final _ac_plan_copy_floor = _ac_plan_copy_floorPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          int,
           ffi.Pointer<ffi.Uint64>,
         )
       >();
@@ -4323,6 +4392,40 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// The floors of the building (ADR-023) from the lowest to the highest, with the open transaction, as
+  /// JSON: [{"id": the level, or 0 for the ground floor, "name", "order": 0 for the ground floor,
+  /// "floor": mm above the ground floor, "height": mm to the floor above, "slab": mm, "below": whether
+  /// the plan shows the floor below it}]. Per the string-out convention.
+  int ac_plan_floors(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_plan_floors(doc, buf, capacity, out_len);
+  }
+
+  late final _ac_plan_floorsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_plan_floors');
+  late final _ac_plan_floors = _ac_plan_floorsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// One floor of the plan (a level, or 0 for the ground floor), built from the committed state (not
   /// an open transaction), as JSON (areas in mm², lengths in mm):
   /// {"rows":[{"room":id,"name":s,"carpet":a,"built_up":a,"perimeter":l}], "carpet":a,
@@ -4364,6 +4467,20 @@ class AiocadCoreBindings {
           ffi.Pointer<ffi.Size>,
         )
       >();
+
+  /// Move a level `steps` up, or down if negative, among the floors. The ground floor can be passed.
+  int ac_plan_move_floor(ffi.Pointer<ac_document> doc, int level, int steps) {
+    return _ac_plan_move_floor(doc, level, steps);
+  }
+
+  late final _ac_plan_move_floorPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64, ffi.Int32)
+        >
+      >('ac_plan_move_floor');
+  late final _ac_plan_move_floor = _ac_plan_move_floorPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int, int)>();
 
   /// Filament version string, e.g. "1.82.0" (or "none" if built without rendering). [any thread]
   ffi.Pointer<ffi.Char> ac_renderer_version() {

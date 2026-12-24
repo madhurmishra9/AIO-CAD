@@ -481,6 +481,25 @@ AC_API int32_t ac_hatch_patterns(char* buf, size_t capacity, size_t* out_len);
 
 /* ---------------------------------------------------------------- plan (M3) */
 /**
+ * The floors of the building (ADR-023) from the lowest to the highest, with the open transaction, as
+ * JSON: [{"id": the level, or 0 for the ground floor, "name", "order": 0 for the ground floor,
+ * "floor": mm above the ground floor, "height": mm to the floor above, "slab": mm, "below": whether
+ * the plan shows the floor below it}]. Per the string-out convention.
+ */
+AC_API int32_t ac_plan_floors(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+/** A new level right above (above != 0) or right below floor `beside`, as high as that one. */
+AC_API int32_t ac_plan_add_floor(ac_document* doc, const char* name, uint64_t beside, int32_t above, uint64_t* out_level);
+#define AC_FLOOR_ROOMS    (1u << 0) /* the rooms' names */
+#define AC_FLOOR_STAIRS   (1u << 1)
+#define AC_FLOOR_DRAWING  (1u << 2) /* furniture, lines, text, dimensions and hatches */
+#define AC_FLOOR_ROOFS_UP (1u << 3) /* its roofs move to the new floor */
+/** A new level right above `floor` with its walls, their openings, columns, beams and slabs, and what
+ * `with` (AC_FLOOR_* bits) adds. Constraints go with what they join. */
+AC_API int32_t ac_plan_copy_floor(ac_document* doc, uint64_t floor, const char* name, uint32_t with, uint64_t* out_level);
+/** Move a level `steps` up, or down if negative, among the floors. The ground floor can be passed. */
+AC_API int32_t ac_plan_move_floor(ac_document* doc, uint64_t level, int32_t steps);
+
+/**
  * One floor of the plan (a level, or 0 for the ground floor), built from the committed state (not
  * an open transaction), as JSON (areas in mm², lengths in mm):
  *   {"rows":[{"room":id,"name":s,"carpet":a,"built_up":a,"perimeter":l}], "carpet":a,

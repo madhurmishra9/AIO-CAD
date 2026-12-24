@@ -167,6 +167,30 @@ class AiocadViewportController extends ChangeNotifier {
     notifyListeners();
   }
 
+  int _floor = 0;
+  bool _upToFloor = false;
+
+  /// The floor the 2D view shows when it shows the drawing: a level, or 0 for the ground floor. A walk
+  /// starts on it.
+  int get floor => _floor;
+
+  /// 3D leaves out the floors above [floor].
+  bool get upToFloor => _upToFloor;
+
+  void setFloor(int level, {bool? upTo}) {
+    if (level == _floor && (upTo ?? _upToFloor) == _upToFloor) return;
+    _floor = level;
+    _upToFloor = upTo ?? _upToFloor;
+    _applyFloor();
+    notifyListeners();
+  }
+
+  void _applyFloor() {
+    if (_vp == nullptr || _document == null) return;
+    AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_floor(_vp, _floor, _upToFloor ? 1 : 0));
+    if (_mode2d) _followView();
+  }
+
   void _applySheet() {
     if (_vp == nullptr || _document == null) return;
     AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_sheet(_vp, _sheet));
@@ -552,6 +576,7 @@ class AiocadViewportController extends ChangeNotifier {
     final core = AiocadCore.instance!;
     final doc = _document;
     core.check(core.raw.ac_viewport_set_document(_vp, doc == null || doc.isDisposed ? nullptr : doc.handle));
+    if (_floor != 0 || _upToFloor) _applyFloor();
     if (_sketch != 0) _applySketch();
     if (_sheet != 0) _applySheet();
     if (_tints.isNotEmpty) setTints(_tints);

@@ -27,6 +27,7 @@ struct Storey {
 // From the lowest to the highest. `entities`: the document and its levels; others are ignored.
 std::vector<Storey> storeysOf(const std::vector<const Entity*>& entities);
 std::vector<Storey> storeysOf(const Document& d);
+std::vector<Storey> pendingStoreysOf(const Document& d);  // with the open transaction
 // The one with this id, or the ground floor.
 const Storey& storeyAt(const std::vector<Storey>& all, EntityId id);
 
