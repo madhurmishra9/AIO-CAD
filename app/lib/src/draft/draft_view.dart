@@ -5,11 +5,13 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../ui/gestures.dart' show tapSize;
+import '../model/session.dart' show DrawnOn;
 import '../model/units.dart';
 import 'constraint_ui.dart';
 import 'draft_controller.dart';
@@ -24,6 +26,7 @@ class DraftViewport extends StatefulWidget {
     required this.viewport,
     this.offsetCursor = false,
     this.onPointerDown,
+    this.onMenu,
   });
 
   final DraftController draft;
@@ -31,6 +34,9 @@ class DraftViewport extends StatefulWidget {
 
   /// Called on every press in the drawing (the screen hands focus back to the command line).
   final VoidCallback? onPointerDown;
+
+  /// A right click, or a long press that didn't move, in the view and on the screen.
+  final void Function(Offset at, Offset global)? onMenu;
 
   /// Touch: aim 90 logical pixels (about 15 mm) above the finger, so it doesn't hide the point.
   final bool offsetCursor;
@@ -65,12 +71,26 @@ class _DraftViewportState extends State<DraftViewport> {
 
   DraftController get d => widget.draft;
 
-  Offset _aimPoint(Offset finger) => widget.offsetCursor ? finger + _offset : finger;
+  /// A finger hides the point under it; a pen doesn't.
+  bool _pen = false;
+
+  /// Where the right button went down. A drag with it pans.
+  Offset? _rightDown;
+
+  /// The long press began a selection box: without one, it opens the menu.
+  bool _longPressed = false;
+
+  Offset _aimPoint(Offset finger) => widget.offsetCursor && !_pen ? finger + _offset : finger;
 
   bool get _shift => HardwareKeyboard.instance.isShiftPressed;
 
   void _down(PointerDownEvent e) {
     widget.onPointerDown?.call();
+    _rightDown = null;
+    if (e.buttons == kSecondaryButton) {
+      _rightDown = e.localPosition;
+      return;
+    }
     if (e.kind == PointerDeviceKind.mouse) {
       d.aperture = 12;
       if (e.buttons != kPrimaryButton) return;
@@ -85,7 +105,8 @@ class _DraftViewportState extends State<DraftViewport> {
       setState(() {});
       return;
     }
-    d.aperture = 20;
+    _pen = e.kind == PointerDeviceKind.stylus || e.kind == PointerDeviceKind.invertedStylus;
+    d.aperture = _pen ? 12 : 20;
     _touches[e.pointer] = e.localPosition;
     if (_touches.length > 1) {
       // Two fingers: pan and zoom; whatever one finger began is dropped.
@@ -101,12 +122,16 @@ class _DraftViewportState extends State<DraftViewport> {
     } else {
       _touch = e.pointer;
       _touchDownAt = e.localPosition;
-      _touchMoved = false;
+      _touchMoved = _longPressed = false;
       _touchDragging = d.gripAt(e.localPosition) != null && d.beginDrag(e.localPosition);
       if (!_touchDragging) {
         _longPress = Timer(const Duration(milliseconds: 450), () {
           if (_touch != null && !_touchMoved && mounted) {
-            setState(() => _touchDragging = d.beginDrag(_touchDownAt!, forceBox: true));
+            Feedback.forLongPress(context);
+            setState(() {
+              _longPressed = true;
+              _touchDragging = d.beginDrag(_touchDownAt!, forceBox: true);
+            });
           }
         });
       }
@@ -115,6 +140,10 @@ class _DraftViewportState extends State<DraftViewport> {
   }
 
   void _move(PointerMoveEvent e) {
+    if (_rightDown case final from?) {
+      if ((e.localPosition - from).distance > 6) _rightDown = null;
+      return;
+    }
     if (e.kind == PointerDeviceKind.mouse) {
       if (_mouseDragging) {
         d.dragTo(e.localPosition);
@@ -134,6 +163,11 @@ class _DraftViewportState extends State<DraftViewport> {
   }
 
   void _up(PointerUpEvent e) {
+    if (_rightDown != null) {
+      _rightDown = null;
+      widget.onMenu?.call(e.localPosition, e.position);
+      return;
+    }
     if (e.kind == PointerDeviceKind.mouse) {
       if (_dragFrom case final from?) {
         _dragFrom = null;
@@ -153,7 +187,10 @@ class _DraftViewportState extends State<DraftViewport> {
       d.click(_aimPoint(e.localPosition));
     } else if (_touch == e.pointer) {
       final moved = _touchMoved;
-      if (_touchDragging) {
+      if (_longPressed && !moved) {
+        if (_touchDragging) d.escapeDrag();
+        widget.onMenu?.call(e.localPosition, e.position);
+      } else if (_touchDragging) {
         if (!d.endDrag(e.localPosition)) d.click(e.localPosition);
       } else if (!moved) {
         d.click(e.localPosition);
@@ -172,6 +209,7 @@ class _DraftViewportState extends State<DraftViewport> {
   }
 
   void _cancel(PointerCancelEvent e) {
+    _rightDown = null;
     _touches.remove(e.pointer);
     if (_aiming == e.pointer) _aiming = null;
     if (_touch == e.pointer) _endTouch(cancel: true);
@@ -200,7 +238,11 @@ class _DraftViewportState extends State<DraftViewport> {
           cursor: d.placesPoints || d.hotGrip != null ? SystemMouseCursors.precise : MouseCursor.defer,
           onEnter: (_) => setState(() => _mouseInside = true),
           onExit: (_) => setState(() => _mouseInside = false),
-          onHover: (e) => d.hover(e.localPosition),
+          // A pen near the screen, too: its snap shows before it touches.
+          onHover: (e) {
+            d.aperture = 12;
+            d.hover(e.localPosition);
+          },
           child: Listener(
             onPointerDown: _down,
             onPointerMove: _move,
@@ -365,7 +407,7 @@ class _CommandBarState extends State<CommandBar> {
                 // At least as tall as its chips and buttons: were it to grow with them, the drawing would
                 // shift under the pointer between two clicks.
                 ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 40),
+                  constraints: BoxConstraints(minHeight: tapSize(context)),
                   child: LayoutBuilder(
                     builder: (context, box) => Row(
                     children: [
@@ -398,7 +440,6 @@ class _CommandBarState extends State<CommandBar> {
                                   padding: const EdgeInsets.only(left: 4),
                                   child: ActionChip(
                                     key: Key('option-${o.keyword}'),
-                                    visualDensity: VisualDensity.compact,
                                     label: Text(o.label),
                                     onPressed: () => d.submit(o.keyword),
                                   ),
@@ -410,14 +451,12 @@ class _CommandBarState extends State<CommandBar> {
                         IconButton(
                           key: const Key('finishTool'),
                           tooltip: l.finishTool,
-                          visualDensity: VisualDensity.compact,
                           icon: const Icon(Icons.check),
                           onPressed: d.enter,
                         ),
                         IconButton(
                           key: const Key('cancelTool'),
                           tooltip: l.cancelTool,
-                          visualDensity: VisualDensity.compact,
                           icon: const Icon(Icons.close),
                           onPressed: d.escape,
                         ),
@@ -467,7 +506,7 @@ class _CommandBarState extends State<CommandBar> {
                         onChanged: (v) => d.toggle(auto: v),
                       ),
                     ];
-                    final fixed = (widget.compact ? 48.0 : 0.0) + toggles.length * 40.0;
+                    final fixed = (widget.compact ? 48.0 : 0.0) + toggles.length * tapSize(context);
                     final readout = showField && !widget.compact && box.maxWidth - fixed - 170 >= 120;
                     final scroll = box.maxWidth - fixed < 120;
                     return Row(
@@ -482,7 +521,7 @@ class _CommandBarState extends State<CommandBar> {
                               enableSuggestions: false,
                               textInputAction: TextInputAction.done,
                               decoration: InputDecoration(
-                                isDense: true,
+                                isDense: tapSize(context) < 48,
                                 hintText: l.commandBarHint,
                                 semanticCounterText: l.commandBar,
                                 prefixText: '› ',
@@ -566,7 +605,6 @@ class _Toggle extends StatelessWidget {
     key: Key('toggle-$keyName'),
     tooltip: tooltip,
     isSelected: on,
-    visualDensity: VisualDensity.compact,
     icon: Icon(icon),
     onPressed: () => onChanged(!on),
   );
@@ -581,9 +619,16 @@ List<ToolEntry> drawTools(AppLocalizations l) => [
   (kind: DraftToolKind.circle, icon: Icons.circle_outlined, label: l.toolCircle, tip: l.toolCircleTip),
   (kind: DraftToolKind.arc, icon: Icons.architecture, label: l.toolArc, tip: l.toolArcTip),
   (kind: DraftToolKind.rectangle, icon: Icons.rectangle_outlined, label: l.toolRectangle, tip: l.toolRectangleTip),
+  (kind: DraftToolKind.ellipse, icon: Icons.panorama_fish_eye, label: l.toolEllipse, tip: l.toolEllipseTip),
+  (kind: DraftToolKind.spline, icon: Icons.gesture, label: l.toolSpline, tip: l.toolSplineTip),
+  (kind: DraftToolKind.polygon, icon: Icons.hexagon_outlined, label: l.toolPolygon, tip: l.toolPolygonTip),
+  (kind: DraftToolKind.slot, icon: Icons.crop_16_9, label: l.toolSlot, tip: l.toolSlotTip),
   (kind: DraftToolKind.point, icon: Icons.scatter_plot_outlined, label: l.toolPoint, tip: l.toolPointTip),
   (kind: DraftToolKind.text, icon: Icons.text_fields, label: l.toolText, tip: l.toolTextTip),
   (kind: DraftToolKind.hatch, icon: Icons.texture, label: l.toolHatch, tip: l.toolHatchTip),
+  (kind: DraftToolKind.picture, icon: Icons.image_outlined, label: l.toolPicture, tip: l.toolPictureTip),
+  (kind: DraftToolKind.link, icon: Icons.add_link, label: l.toolLink, tip: l.toolLinkTip),
+  (kind: DraftToolKind.field, icon: Icons.input, label: l.toolField, tip: l.toolFieldTip),
 ];
 
 /// The Annotate tools (dimensions).
@@ -593,6 +638,7 @@ List<ToolEntry> annotateTools(AppLocalizations l) => [
   (kind: DraftToolKind.dimAngular, icon: Icons.square_foot, label: l.toolDimAngular, tip: l.toolDimAngularTip),
   (kind: DraftToolKind.dimRadius, icon: Icons.adjust, label: l.toolDimRadius, tip: l.toolDimRadiusTip),
   (kind: DraftToolKind.dimDiameter, icon: Icons.blur_circular, label: l.toolDimDiameter, tip: l.toolDimDiameterTip),
+  (kind: DraftToolKind.dimOrdinate, icon: Icons.straighten, label: l.toolDimOrdinate, tip: l.toolDimOrdinateTip),
 ];
 
 /// A tool's icon: constraints have symbols of their own.
@@ -662,11 +708,62 @@ List<(String, List<ToolEntry>)> sketchToolGroups(AppLocalizations l) => [
       name,
       [
         for (final t in tools)
-          if (worksOn(t.kind, sketch: true)) t,
+          if (worksOn(t.kind, DrawnOn.sketch)) t,
         if (name == l.groupDraw)
           (kind: DraftToolKind.project, icon: Icons.vertical_align_bottom, label: l.toolProject, tip: l.toolProjectTip),
       ],
     ),
+];
+
+/// The tools for a sheet: views, and Draft's for what is drawn over them.
+List<(String, List<ToolEntry>)> sheetToolGroups(AppLocalizations l) => [
+  (
+    l.groupViews,
+    [
+      (kind: DraftToolKind.partView, icon: Icons.view_in_ar_outlined, label: l.toolPartView, tip: l.toolPartViewTip),
+      (
+        kind: DraftToolKind.projectView,
+        icon: Icons.flip_outlined,
+        label: l.toolProjectView,
+        tip: l.toolProjectViewTip,
+      ),
+      (
+        kind: DraftToolKind.sectionView,
+        icon: Icons.content_cut,
+        label: l.toolSectionView,
+        tip: l.toolSectionViewTip,
+      ),
+      (
+        kind: DraftToolKind.drawingView,
+        icon: Icons.picture_in_picture_outlined,
+        label: l.toolDrawingView,
+        tip: l.toolDrawingViewTip,
+      ),
+    ],
+  ),
+  (
+    l.groupNotes,
+    [
+      (
+        kind: DraftToolKind.viewDimensions,
+        icon: Icons.auto_fix_high,
+        label: l.toolViewDimensions,
+        tip: l.toolViewDimensionsTip,
+      ),
+      (kind: DraftToolKind.leader, icon: Icons.north_west, label: l.toolLeader, tip: l.toolLeaderTip),
+      (kind: DraftToolKind.holeNote, icon: Icons.adjust, label: l.toolHoleNote, tip: l.toolHoleNoteTip),
+      (kind: DraftToolKind.centreMark, icon: Icons.gps_fixed, label: l.toolCentreMark, tip: l.toolCentreMarkTip),
+      (kind: DraftToolKind.centreLine, icon: Icons.more_horiz, label: l.toolCentreLine, tip: l.toolCentreLineTip),
+      (kind: DraftToolKind.table, icon: Icons.table_chart_outlined, label: l.toolTable, tip: l.toolTableTip),
+    ],
+  ),
+  for (final (name, tools) in toolGroups(l))
+    if ([
+          for (final t in tools)
+            if (worksOn(t.kind, DrawnOn.sheet)) t,
+        ]
+        case final here when here.isNotEmpty)
+      (name, here),
 ];
 
 /// Plan mode's Build tools (M3).
@@ -677,6 +774,10 @@ List<ToolEntry> buildTools(AppLocalizations l) => [
   (kind: DraftToolKind.opening, icon: Icons.crop_portrait, label: l.toolOpening, tip: l.toolOpeningTip),
   (kind: DraftToolKind.column, icon: Icons.crop_square, label: l.toolColumn, tip: l.toolColumnTip),
   (kind: DraftToolKind.room, icon: Icons.meeting_room_outlined, label: l.toolRoom, tip: l.toolRoomTip),
+  (kind: DraftToolKind.stair, icon: Icons.stairs_outlined, label: l.toolStair, tip: l.toolStairTip),
+  (kind: DraftToolKind.slab, icon: Icons.rectangle_outlined, label: l.toolSlab, tip: l.toolSlabTip),
+  (kind: DraftToolKind.beam, icon: Icons.horizontal_rule, label: l.toolBeam, tip: l.toolBeamTip),
+  (kind: DraftToolKind.roof, icon: Icons.roofing, label: l.toolRoof, tip: l.toolRoofTip),
 ];
 
 /// Plan mode's groups: Build, then Draft's Modify, Annotate (dimensions and text) and Measure.
@@ -726,6 +827,8 @@ List<ToolEntry> furnishTools(AppLocalizations l) => [
 List<ToolEntry> siteTools(AppLocalizations l) => [
   (kind: DraftToolKind.plot, icon: Icons.landscape_outlined, label: l.toolPlot, tip: l.toolPlotTip),
   (kind: DraftToolKind.setbacks, icon: Icons.fit_screen_outlined, label: l.toolSetbacks, tip: l.toolSetbacksTip),
+  (kind: DraftToolKind.picture, icon: Icons.image_outlined, label: l.toolPicture, tip: l.toolPictureTip),
+  (kind: DraftToolKind.link, icon: Icons.add_link, label: l.toolLink, tip: l.toolLinkTip),
   (kind: DraftToolKind.north, icon: Icons.explore_outlined, label: l.toolNorth, tip: l.toolNorthTip),
 ];
 

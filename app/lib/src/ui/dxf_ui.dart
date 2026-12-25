@@ -130,7 +130,34 @@ Future<void> exportDwg(BuildContext context, Workspace ws, DocumentSession s) as
 }
 
 /// Asks for a DXF version, exports, and reports anything that wasn't written.
-Future<void> exportDxf(BuildContext context, Workspace ws, DocumentSession s) async {
+Future<void> exportDxf(BuildContext context, Workspace ws, DocumentSession s) =>
+    _exportDxf(context, (version, l) => ws.exportDxf(s, version, l.saving), AppLocalizations.of(context).dxfExported);
+
+/// The same with what is drawn on [sketch] only.
+Future<void> exportSketchDxf(BuildContext context, Workspace ws, DocumentSession s, int sketch) async {
+  final AiocadDocument drawing;
+  try {
+    drawing = s.document.sketchAsDrawing(sketch);
+  } on AiocadCoreException catch (e) {
+    showError(context, e);
+    return;
+  }
+  try {
+    await _exportDxf(
+      context,
+      (version, l) => ws.exportDxf(s, version, l.saving, drawing: drawing, title: s.nameOf(sketch)),
+      AppLocalizations.of(context).sketchDxfExported,
+    );
+  } finally {
+    drawing.dispose();
+  }
+}
+
+Future<void> _exportDxf(
+  BuildContext context,
+  Future<DxfReport?> Function(String version, AppLocalizations l) export,
+  String done,
+) async {
   final l = AppLocalizations.of(context);
   final version = await showDialog<String>(
     context: context,
@@ -148,12 +175,12 @@ Future<void> exportDxf(BuildContext context, Workspace ws, DocumentSession s) as
   );
   if (version == null || !context.mounted) return;
   try {
-    final report = await ws.exportDxf(s, version, l.saving);
+    final report = await export(version, l);
     if (report == null || !context.mounted) return;
     if (report.leftOut.isNotEmpty || report.notes.isNotEmpty) {
       await showDxfReport(context, report, imported: false);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.dxfExported)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
     }
   } on Object catch (e) {
     if (context.mounted) showError(context, e);

@@ -33,6 +33,7 @@ class StrokeFont {
   // Distance between baselines of multi-line text, in font units.
   double lineSpacing() const { return kCapHeight * 5.0 / 3.0 * lineSpacingFactor_; }
   bool has(char32_t c) const { return glyphs_.count(c) != 0; }
+  double letterSpacing() const { return letterSpacing_; }
   size_t glyphCount() const { return glyphs_.size(); }
 
  private:

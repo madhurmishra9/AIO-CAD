@@ -12,13 +12,16 @@ add_executable(aiocad_core_tests
   geom_test.cpp
   geom2d_occt_test.cpp
   capi_test.cpp
+  crash_log_test.cpp
   document_capi_test.cpp
   job_capi_test.cpp
   drag_capi_test.cpp
   plan_capi_test.cpp
+  sheet_capi_test.cpp
   $<$<BOOL:${AIOCAD_WITH_RENDER}>:render_test.cpp>
   $<$<BOOL:${AIOCAD_WITH_RENDER}>:render_document_test.cpp>
   $<$<BOOL:${AIOCAD_WITH_RENDER}>:render_draft_test.cpp>
+  $<$<BOOL:${AIOCAD_WITH_RENDER}>:render_sheet_test.cpp>
 )
 target_link_libraries(aiocad_core_tests PRIVATE aiocad_geom aiocad_geom2d aiocad_core GTest::gtest_main)
 target_include_directories(aiocad_core_tests SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/../third_party/nlohmann_json")
@@ -44,12 +47,13 @@ gtest_discover_tests(aiocad_core_tests DISCOVERY_TIMEOUT 60)
 add_executable(aiocad_part_tests
   part/naming_test.cpp
   part/sketch_test.cpp
-  part/features_test.cpp
+  part/features_test.cpp part/forms_test.cpp part/steps_test.cpp
   part/build_test.cpp
   part/pick_test.cpp
   part/project_test.cpp
-  part/export_test.cpp
+  part/export_test.cpp part/import_test.cpp part/section_test.cpp part/assembly_test.cpp part/insert_test.cpp
   part/sample_test.cpp
+  part/view_test.cpp
 )
 target_link_libraries(aiocad_part_tests PRIVATE aiocad_part aiocad_io GTest::gtest_main)
 target_compile_definitions(aiocad_part_tests PRIVATE AIOCAD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}")

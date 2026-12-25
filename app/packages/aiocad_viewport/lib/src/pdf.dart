@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// PDF export at scale (M3): the sheet options, the page layout, the preview
-// and the export.
+// A page at scale (M3): the sheet options, the page layout, the preview, and its export as PDF,
+// SVG or PNG (M8).
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:typed_data';
@@ -37,6 +37,12 @@ final class PdfBox {
   String toString() => 'PdfBox($x0, $y0, $x1, $y1)';
 }
 
+/// What a page is written as. Only a PDF holds several.
+enum PageFormat { pdf, svg, png }
+
+/// [PdfOptions.paper] as large as the drawing at its scale and the margin, without frame and title.
+const paperOfDrawing = 'drawing';
+
 /// The sheet: paper, scale (0 fits the page), the window plotted, colours.
 final class PdfOptions {
   const PdfOptions({
@@ -51,6 +57,11 @@ final class PdfOptions {
     this.title = '',
     this.date = '',
     this.schedule = true,
+    this.floor = 0,
+    this.tiles = false,
+    this.page = 0,
+    this.format = PageFormat.pdf,
+    this.dpi = 300,
   });
   final String paper;
   final bool landscape;
@@ -62,6 +73,11 @@ final class PdfOptions {
   final bool monochrome;
   final String title, date;
   final bool schedule; // a plan's room schedule beside the drawing
+  final int floor; // a level, or 0 for the ground floor
+  final bool tiles; // as many pages as the drawing needs at its scale, without the schedule
+  final int page; // which of them the preview shows
+  final PageFormat format;
+  final int dpi; // of a PNG
 
   PdfOptions copyWith({
     String? paper,
@@ -75,6 +91,11 @@ final class PdfOptions {
     String? title,
     String? date,
     bool? schedule,
+    int? floor,
+    bool? tiles,
+    int? page,
+    PageFormat? format,
+    int? dpi,
   }) =>
       PdfOptions(
         paper: paper ?? this.paper,
@@ -88,6 +109,11 @@ final class PdfOptions {
         title: title ?? this.title,
         date: date ?? this.date,
         schedule: schedule ?? this.schedule,
+        floor: floor ?? this.floor,
+        tiles: tiles ?? this.tiles,
+        page: page ?? this.page,
+        format: format ?? this.format,
+        dpi: dpi ?? this.dpi,
       );
 
   String toJson() => jsonEncode({
@@ -102,6 +128,11 @@ final class PdfOptions {
         'title': title,
         'date': date,
         'schedule': schedule,
+        'floor': floor,
+        'tiles': tiles,
+        'page': page,
+        'format': format.name,
+        'dpi': dpi,
       });
 }
 
@@ -117,25 +148,35 @@ final class PdfLayout {
     required this.scale,
     required this.model,
     required this.empty,
+    this.cols = 1,
+    this.rows = 1,
+    this.page = 0,
   });
   final double width, height;
-  final PdfBox frame, strip, area;
-  final PdfBox? table, model;
+  final PdfBox area;
+  final PdfBox? frame, strip, table, model;
   final double scale;
   final bool empty;
+
+  /// Of several pages: how many, and which this is, along the rows from the top.
+  final int cols, rows, page;
+  int get pages => cols * rows;
 
   factory PdfLayout.fromJson(String s) {
     final j = jsonDecode(s) as Map<String, dynamic>;
     return PdfLayout(
       width: (j['width'] as num).toDouble(),
       height: (j['height'] as num).toDouble(),
-      frame: PdfBox.fromJson(j['frame'])!,
-      strip: PdfBox.fromJson(j['strip'])!,
+      frame: PdfBox.fromJson(j['frame']),
+      strip: PdfBox.fromJson(j['strip']),
       table: PdfBox.fromJson(j['table']),
       area: PdfBox.fromJson(j['area'])!,
       scale: (j['scale'] as num).toDouble(),
       model: PdfBox.fromJson(j['model']),
       empty: j['empty'] as bool,
+      cols: j['cols'] as int,
+      rows: j['rows'] as int,
+      page: j['page'] as int,
     );
   }
 }
@@ -152,7 +193,7 @@ extension PdfExport on AiocadDocument {
             (b, c, l) => core.raw.ac_pdf_layout(handle, opts.cast(), b, c, l)));
       });
 
-  /// Writes the PDF to a local path (replaced atomically).
+  /// Writes the PDF, SVG or PNG to a local path (replaced atomically).
   AiocadJob<PdfLayout> exportPdf(String path, PdfOptions o) {
     final cPath = path.toNativeUtf8();
     final opts = o.toJson().toNativeUtf8();
@@ -168,6 +209,25 @@ extension PdfExport on AiocadDocument {
     }
   }
 
+  /// Writes a PDF of [sheets] (all of them, if none are given), a page each at true size, or one of
+  /// them as another format. How many pages it has.
+  AiocadJob<int> exportSheetsPdf(String path,
+          {List<int> sheets = const [],
+          bool monochrome = false,
+          String title = '',
+          PageFormat format = PageFormat.pdf,
+          int dpi = 300}) =>
+      using((arena) {
+        final cPath = path.toNativeUtf8(allocator: arena);
+        final opts = jsonEncode({'sheets': sheets, 'monochrome': monochrome, 'title': title, 'format': format.name, 'dpi': dpi})
+            .toNativeUtf8(allocator: arena);
+        return AiocadJob.start(
+            core,
+            (cb, out) => core.raw.ac_job_export_sheets_pdf(handle, cPath.cast(), opts.cast(), cb, nullptr, out),
+            (core, job) => (jsonDecode(core.readString((b, c, l) => core.raw.ac_job_report(job, b, c, l)))
+                    as Map<String, dynamic>)['pages'].length as int);
+      });
+
   /// The page as an image [widthPx] wide (64-4096).
   AiocadJob<PdfPreview> pdfPreview(PdfOptions o, int widthPx) {
     final opts = o.toJson().toNativeUtf8();
@@ -175,21 +235,7 @@ extension PdfExport on AiocadDocument {
       return AiocadJob.start(
           core,
           (cb, out) => core.raw.ac_job_pdf_preview(
-              handle, opts.cast(), widthPx, cb, nullptr, out), (core, job) {
-        final layout = _layout(core, job);
-        return using((arena) {
-          final bytes = arena<Pointer<ac_bytes>>();
-          final token = arena<Uint64>();
-          core.check(core.raw.ac_job_take_bytes(job, bytes, token));
-          try {
-            final n = core.raw.ac_bytes_size(bytes.value);
-            final data = core.raw.ac_bytes_data(bytes.value).asTypedList(n);
-            return (png: Uint8List.fromList(data), layout: layout);
-          } finally {
-            core.raw.ac_bytes_destroy(bytes.value);
-          }
-        });
-      });
+              handle, opts.cast(), widthPx, cb, nullptr, out), (core, job) => (png: takeBytes(core, job), layout: _layout(core, job)));
     } finally {
       calloc.free(opts);
     }

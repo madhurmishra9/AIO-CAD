@@ -13,8 +13,9 @@ import '../model/units.dart';
 import '../ui/dialogs.dart';
 import '../ui/draft_panels.dart' show NumberPropField;
 import 'feature_editor.dart';
+import 'hole_sizes.dart';
 import 'part_controller.dart';
-import 'step_fields.dart' show stepLabel;
+import 'step_fields.dart' show WholePropField, placeFields, stepLabel;
 
 IconData featureIcon(FeatureKind kind) => switch (kind) {
   FeatureKind.extrude => Icons.expand,
@@ -23,13 +24,23 @@ IconData featureIcon(FeatureKind kind) => switch (kind) {
   FeatureKind.chamfer => Icons.change_history,
   FeatureKind.shell => Icons.check_box_outline_blank,
   FeatureKind.combine => Icons.join_full,
+  FeatureKind.hole => Icons.adjust,
+  FeatureKind.sweep => Icons.route,
+  FeatureKind.loft => Icons.filter_none,
+  FeatureKind.draft => Icons.signal_cellular_null,
+  FeatureKind.pattern => Icons.apps,
+  FeatureKind.mirror => Icons.flip,
+  FeatureKind.imported => Icons.input,
 };
 
 /// Buttons for what fits the selection.
 class FeatureOffers extends StatelessWidget {
-  const FeatureOffers({super.key, required this.part});
+  const FeatureOffers({super.key, required this.part, this.onHolePoints});
 
   final PartController part;
+
+  /// Draws the points of holes on a face.
+  final ValueChanged<ShapeRef>? onHolePoints;
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +61,7 @@ class FeatureOffers extends StatelessWidget {
                 label: Text(stepLabel(l, o.kind.name)),
                 onPressed: () {
                   try {
+                    if (o.needsPoints) return onHolePoints?.call(o.shapes.single);
                     part.editor.start(o, l.opAddFeature(stepLabel(l, o.kind.name)));
                   } on Object catch (e) {
                     showError(context, e);
@@ -248,7 +260,7 @@ class _FeatureBarState extends State<FeatureBar> {
   List<Widget> _references(AppLocalizations l) {
     final e = _editor;
     final refs = e.references;
-    final areas = e.type == 'extrude' || e.type == 'revolve';
+    final areas = const ['extrude', 'revolve', 'sweep'].contains(e.type);
     if (areas && refs.isEmpty) return [Chip(label: Text(l.featureAllAreas))];
     return [
       for (final (i, r) in refs.indexed)
@@ -275,14 +287,14 @@ class _FeatureBarState extends State<FeatureBar> {
         final fresh = doc.getString(step, 'result') == 'new';
         return [
           if (type == 'extrude') ...[
-            _choice('extent', l.propExtent, e.extent, [
+            _choice('extent', l.propExtent, e.choiceOf('target'), [
               ('length', l.extentLength),
               ('symmetric', l.extentSymmetric),
               if (!fresh) ('through', l.extentThrough),
               if (targets.isNotEmpty) ('to_face', l.extentToFace),
-            ], (v) => e.extent = v),
-            if (const ['length', 'symmetric'].contains(e.extent)) _number('length', l.propExtrudeLength),
-            if (e.wantsTarget) _hint(l.featurePickTarget),
+            ], (v) => e.choose('target', v)),
+            if (const ['length', 'symmetric'].contains(e.choiceOf('target'))) _number('length', l.propExtrudeLength),
+            if (e.wanting != null) _hint(l.featurePickTarget),
           ] else ...[
             _choice('axis', l.propAxis, _axis(doc, step), [
               ('x', l.partXAxis),
@@ -311,9 +323,213 @@ class _FeatureBarState extends State<FeatureBar> {
           _body('tool', l.propTool, [for (final b in targets) if (b != body) b]),
           _toggle('keep_tool', l.propKeepTool),
         ];
+      case 'hole':
+        return _hole(l, targets);
+      case 'pattern':
+        return _pattern(l);
+      case 'mirror':
+        return [
+          _plane(l, 'face'),
+          if (e.wanting != null) _hint(l.featurePickMirrorFace),
+          _number('offset', l.propPlaneOffset),
+          ..._repeated(l),
+        ];
+      case 'sweep':
+        final outline = doc.getRef(step, 'sketch').id;
+        return [
+          _choice('path', l.propPath, doc.getRef(step, 'path').id, [
+            for (final s in e.sketches)
+              if (s != outline) (s, e.session.nameOf(s)),
+          ], (s) => e.change(() => doc.setRef(step, 'path', EntityRef(s)))),
+          ActionChip(
+            key: const Key('featureSwapPath'),
+            avatar: const Icon(Icons.swap_horiz),
+            label: Text(l.featureSwapPath),
+            onPressed: () => _try(e.swapPath),
+          ),
+          _result(l, const ['new', 'add', 'cut', 'keep'], targets.isNotEmpty),
+          if (doc.getString(step, 'result') != 'new') _body('body', l.typeBody, targets),
+          ..._references(l),
+        ];
+      case 'loft':
+        final sections = doc.getRefs(step, 'sections');
+        return [
+          for (final (i, s) in sections.indexed)
+            InputChip(
+              key: Key('feature-section-$s'),
+              label: Text('${i + 1}: ${e.session.nameOf(s)}'),
+              onDeleted: sections.length < 3 ? null : () => _try(() => e.toggleIn('sections', s)),
+            ),
+          for (final s in e.sketches)
+            if (!sections.contains(s))
+              ActionChip(
+                key: Key('feature-section-$s'),
+                avatar: const Icon(Icons.add),
+                label: Text(e.session.nameOf(s)),
+                onPressed: () => _try(() => e.toggleIn('sections', s)),
+              ),
+          _toggle('ruled', l.propRuled),
+          _result(l, const ['new', 'add', 'cut', 'keep'], targets.isNotEmpty),
+          if (doc.getString(step, 'result') != 'new') _body('body', l.typeBody, targets),
+        ];
+      case 'draft':
+        return [
+          _number('angle', l.propAngle, ExprExpect.angle),
+          _plane(l, 'neutral'),
+          if (e.wanting != null) _hint(l.featurePickNeutral),
+          _number('offset', l.propPlaneOffset),
+          _toggle('reverse', l.propReverse),
+          ..._references(l),
+          _hint(l.featurePickSlanted),
+        ];
+      case 'imported':
+        return [
+          for (final (prop, label) in placeFields(l))
+            _number(prop, label, prop == 'scale' ? ExprExpect.number : (prop.length == 2 ? ExprExpect.angle : ExprExpect.length)),
+        ];
       default:
         return const [];
     }
+  }
+
+  Widget _whole(String prop, String label) => SizedBox(
+    width: 110,
+    child: WholePropField(session: _editor.session, id: _editor.step, prop: prop, label: label, change: _change),
+  );
+
+  /// The plane of a mirror, or the one that stays as it is while faces are slanted.
+  Widget _plane(AppLocalizations l, String face) => _choice(
+    'plane',
+    l.propPlane,
+    _editor.choiceOf(face),
+    [('xy', l.planeTop), ('xz', l.planeFront), ('yz', l.planeRight), ('face', l.planeFace)],
+    (v) => _editor.choose(face, v),
+  );
+
+  /// The steps a pattern or a mirror repeats: none is the whole body.
+  List<Widget> _repeated(AppLocalizations l) {
+    final e = _editor, doc = e.session.document;
+    final on = doc.getRefs(e.step, 'steps');
+    return [
+      FilterChip(
+        key: const Key('feature-wholeBody'),
+        label: Text(l.featureWholeBody),
+        selected: on.isEmpty,
+        onSelected: (_) => _try(() => e.change(() => doc.setRefs(e.step, 'steps', const []))),
+      ),
+      for (final s in e.repeatable)
+        FilterChip(
+          key: Key('feature-step-$s'),
+          label: Text(e.session.nameOf(s)),
+          selected: on.contains(s),
+          onSelected: (_) => _try(() => e.toggleIn('steps', s)),
+        ),
+    ];
+  }
+
+  List<Widget> _pattern(AppLocalizations l) {
+    final e = _editor, doc = e.session.document, step = e.step;
+    final circular = doc.getString(step, 'kind') == 'circular';
+    Widget axis(String shape, String label) => _choice(shape, label, e.choiceOf(shape), [
+      ('x', 'X'),
+      ('y', 'Y'),
+      ('z', 'Z'),
+      ('shape', l.axisByShape),
+    ], (v) => e.choose(shape, v));
+    return [
+      _choice('kind', l.propKind, circular ? 'circular' : 'linear', [
+        ('linear', l.patternLinear),
+        ('circular', l.patternCircular),
+      ], (v) => e.change(() {
+        doc.setString(step, 'kind', v);
+        // The usual axis of each: along the front, and around what stands up.
+        final a = doc.getString(step, 'axis');
+        if (a != 'shape') doc.setString(step, 'axis', v == 'circular' ? 'z' : 'x');
+      })),
+      axis('along', circular ? l.propAxis : l.propDirection),
+      if (e.wanting != null) _hint(l.featurePickAxis),
+      _whole('count', l.propCount),
+      if (circular) _number('angle', l.propAngle, ExprExpect.angle) else _number('distance', l.propDistance),
+      _toggle('reverse', l.propReverse),
+      if (!circular) ...[
+        _whole('count2', l.propRows),
+        if (doc.getInt(step, 'count2') > 1) ...[
+          axis('along2', l.propDirection2),
+          _number('distance2', l.propDistance2),
+          _toggle('reverse2', l.propReverse2),
+        ],
+      ],
+      ..._repeated(l),
+    ];
+  }
+
+  List<Widget> _hole(AppLocalizations l, List<int> targets) {
+    final e = _editor, doc = e.session.document, step = e.step;
+    double number(String p) => doc.getNumber(step, p);
+    final kind = doc.getString(step, 'kind'), thread = doc.getString(step, 'thread');
+    final now = holeSizeOf(number('diameter'), thread);
+    final deep = doc.getString(step, 'extent') == 'depth';
+
+    // Sets the head for a size, or one in proportion if the table has none.
+    void head(String kind, HoleSize? size, double diameter) {
+      final wide = kind == 'countersink' ? size?.sunk : (kind == 'plain' ? null : size?.head);
+      if (wide != null) {
+        doc.setNumber(step, 'head_diameter', wide);
+        if (kind == 'counterbore') doc.setNumber(step, 'head_depth', size!.headDepth);
+      } else if (kind != 'plain' && (size != null || number('head_diameter') <= diameter)) {
+        doc
+          ..setNumber(step, 'head_diameter', diameter * 2)
+          ..setNumber(step, 'head_depth', diameter);
+      }
+      // A blind hole stays deeper than its head.
+      final least = kind == 'plain' ? 0.0 : (kind == 'counterbore' ? number('head_depth') : number('head_diameter') / 2);
+      if (deep && number('depth') <= least) doc.setNumber(step, 'depth', least + diameter);
+    }
+
+    void size(HoleSize size, HoleFit fit) => e.change(() {
+      doc
+        ..setNumber(step, 'diameter', size.diameter(fit))
+        ..setString(step, 'thread', fit == HoleFit.thread ? size.name : '');
+      head(kind, size, size.diameter(fit));
+    });
+
+    return [
+      _choice('size', l.propHoleSize, now?.$1.name ?? '', [
+        if (now == null) ('', l.holeCustom),
+        for (final s in holeSizes)
+          if (kind != 'countersink' || s.sunk != null || s == now?.$1) (s.name, s.name),
+      ], (v) => size(holeSizes.firstWhere((s) => s.name == v), now?.$2 ?? HoleFit.normal)),
+      if (now != null)
+        _choice('fit', l.propHoleFit, now.$2.name, [
+          ('close', l.fitClose),
+          ('normal', l.fitNormal),
+          ('loose', l.fitLoose),
+          ('thread', l.fitThread),
+        ], (v) => size(now.$1, HoleFit.values.byName(v))),
+      _choice('kind', l.propKind, kind, [
+        ('plain', l.holePlain),
+        ('counterbore', l.holeCounterbore),
+        ('countersink', l.holeCountersink),
+      ], (v) => e.change(() {
+        head(v, now?.$1, number('diameter'));
+        doc.setString(step, 'kind', v);
+      })),
+      _number('diameter', l.propDiameter),
+      if (kind != 'plain') _number('head_diameter', l.propHeadDiameter),
+      if (kind == 'counterbore') _number('head_depth', l.propHeadDepth),
+      if (kind == 'countersink') _number('head_angle', l.propHeadAngle, ExprExpect.angle),
+      _choice('extent', l.propExtent, deep ? 'depth' : 'through', [
+        ('through', l.extentThrough),
+        ('depth', l.propDepth),
+      ], (v) => e.change(() {
+        doc.setString(step, 'extent', v);
+        head(kind, now?.$1, number('diameter'));
+      })),
+      if (deep) ...[_number('depth', l.propDepth), _number('tip', l.propTip, ExprExpect.angle)],
+      if (thread.isNotEmpty) _number('thread_depth', l.propThreadDepth),
+      if (targets.length > 1) _body('body', l.typeBody, targets),
+      _toggle('reverse', l.propReverse),
+    ];
   }
 
   static String _axis(AiocadDocument doc, int step) {

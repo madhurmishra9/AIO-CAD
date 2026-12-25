@@ -3,8 +3,11 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../draft/tools.dart' show DraftToolKind;
 import '../model/session.dart';
 import '../model/workspace.dart';
+import '../part/assembly_ui.dart';
+import '../part/materials.dart';
 import '../part/part_controller.dart';
 import '../part/part_tree.dart';
 import '../part/step_fields.dart';
@@ -22,10 +25,14 @@ class SidePanels extends StatelessWidget {
     this.drafting = false,
     this.planning = false,
     required this.part,
+    this.onTool,
   });
 
   final DocumentSession session;
   final Workspace workspace;
+
+  /// Starts a tool for the selection.
+  final ValueChanged<DraftToolKind>? onTool;
   final bool drafting;
   final bool planning;
   final PartController part;
@@ -34,7 +41,7 @@ class SidePanels extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return DefaultTabController(
-      key: ValueKey((drafting, planning, session.sketch)),
+      key: ValueKey((drafting, planning, session.space, session.assembly)),
       length: planning ? 5 : 4,
       child: Column(
         children: [
@@ -44,7 +51,7 @@ class SidePanels extends StatelessWidget {
             tabs: [
               for (final (key, label) in [
                 ('propertiesTab', l.properties),
-                ('objectsTab', drafting ? l.objects : l.partTree),
+                ('objectsTab', drafting ? l.objects : session.assembly != 0 ? l.assemblyParts : l.partTree),
                 ('layersTab', l.layers),
                 ('variablesTab', l.variables),
                 if (planning) ('roomsTab', l.rooms),
@@ -58,8 +65,12 @@ class SidePanels extends StatelessWidget {
           Expanded(
             child: TabBarView(
               children: [
-                if (drafting) DraftPropertiesPanel(session: session, part: part) else PropertiesPanel(session: session, part: part),
-                if (drafting) DraftObjectsPanel(session: session) else PartTree(session: session, part: part),
+                if (drafting) DraftPropertiesPanel(session: session, part: part, onTool: onTool)
+                else if (session.assembly != 0) AssemblyProperties(session: session, part: part)
+                else PropertiesPanel(session: session, part: part),
+                if (drafting) DraftObjectsPanel(session: session)
+                else if (session.assembly != 0) AssemblyTree(session: session, part: part, workspace: workspace)
+                else PartTree(session: session, part: part, workspace: workspace),
                 LayersPanel(session: session),
                 VariablesPanel(session: session),
                 if (planning) RoomSchedulePanel(session: session),
@@ -109,7 +120,7 @@ class PropertiesPanel extends StatelessWidget {
             ),
     );
     final type = doc.entityType(id);
-    if (type != 'body') {
+    if (type != 'body' && type != 'mesh') {
       return ListView(
         key: const Key('propertiesPanel'),
         padding: const EdgeInsets.all(16),
@@ -125,7 +136,7 @@ class PropertiesPanel extends StatelessWidget {
       key: const Key('propertiesPanel'),
       padding: const EdgeInsets.all(16),
       children: [
-        Text(l.typeBody, style: Theme.of(context).textTheme.labelMedium),
+        Text(type == 'mesh' ? l.typeMesh : l.typeBody, style: Theme.of(context).textTheme.labelMedium),
         const SizedBox(height: 8),
         ValueField(
           key: Key('prop-name-$id'),
@@ -155,6 +166,7 @@ class PropertiesPanel extends StatelessWidget {
             if (c != null && c != own && context.mounted) _guard(context, () => s.setColour(l.opColour, id, c));
           },
         ),
+        if (type == 'mesh') fields(id) else ...[const SizedBox(height: 8), MaterialFields(session: s, body: id)],
         for (final step in stepsOf(doc, id)) fields(step),
       ],
     );
@@ -181,6 +193,7 @@ class ValueField extends StatefulWidget {
     this.multiline = false,
     this.helper,
     this.clearOnCommit = false,
+    this.spaces = false,
   });
 
   final String label;
@@ -194,6 +207,9 @@ class ValueField extends StatefulWidget {
 
   /// An action rather than a value (a multiplier): the text goes back to [value] once applied.
   final bool clearOnCommit;
+
+  /// Spaces around the text count.
+  final bool spaces;
 
   /// Throws to reject the text; the message is shown under the field.
   final void Function(String text) onCommit;
@@ -234,7 +250,7 @@ class ValueFieldState extends State<ValueField> {
 
   void _commit() {
     if (!mounted) return;
-    final text = _text.text.trim();
+    final text = widget.spaces ? _text.text : _text.text.trim();
     if (text == widget.value) {
       if (_error != null) setState(() => _error = null);
       return;
@@ -261,6 +277,8 @@ class ValueFieldState extends State<ValueField> {
         focusNode: _focus,
         keyboardType: widget.numeric
             ? const TextInputType.numberWithOptions(decimal: true, signed: true)
+            : widget.multiline
+            ? TextInputType.multiline
             : TextInputType.text,
         textInputAction: widget.multiline ? TextInputAction.newline : TextInputAction.done,
         minLines: 1,

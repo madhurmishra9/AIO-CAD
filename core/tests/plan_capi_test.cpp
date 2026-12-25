@@ -17,9 +17,9 @@ uint64_t make(ac_document* d, const char* type, const char* name = nullptr) {
 
 nlohmann::json info(ac_document* d) {
   size_t len = 0;
-  EXPECT_EQ(ac_plan_info(d, nullptr, 0, &len), AC_OK);
+  EXPECT_EQ(ac_plan_info(d, 0, nullptr, 0, &len), AC_OK);
   std::string s(len + 1, '\0');
-  EXPECT_EQ(ac_plan_info(d, s.data(), s.size(), &len), AC_OK);
+  EXPECT_EQ(ac_plan_info(d, 0, s.data(), s.size(), &len), AC_OK);
   s.resize(len);
   return nlohmann::json::parse(s);
 }
@@ -32,6 +32,34 @@ void wall(ac_document* d, double x0, double y0, double x1, double y1, double t) 
 }
 
 }  // namespace
+
+TEST(PlanCApi, ThePlanGoesToRenderers) {
+  ac_document* d = nullptr;
+  ASSERT_EQ(ac_document_create(&d), AC_OK);
+  ASSERT_EQ(ac_document_begin(d, "walls"), AC_OK);
+  wall(d, 0, 0, 4000, 0, 200);
+  wall(d, 4000, 0, 4000, 3000, 200);
+  ASSERT_EQ(ac_document_commit(d), AC_OK);
+  for (const char* format : {"gltf", "obj", "stl"}) {
+    const std::string path = std::string(AIOCAD_TEST_OUTPUT_DIR) + "/plan." + (format == std::string("gltf") ? "glb" : format == std::string("obj") ? "zip" : "stl");
+    const std::string options = std::string("{\"title\":\"My house\",\"format\":\"") + format + "\"}";
+    ac_job* job = nullptr;
+    ASSERT_EQ(ac_job_export_part(d, path.c_str(), options.c_str(), nullptr, nullptr, &job), AC_OK) << ac_last_error();
+    ASSERT_EQ(ac_job_wait(job, 60000), AC_OK);
+    // STL is for printing solids: there are none.
+    int32_t status = 1;
+    ASSERT_EQ(ac_job_status(job, &status), AC_OK);
+    EXPECT_EQ(status, format == std::string("stl") ? AC_ERR_STATE : AC_OK) << format << ac_last_error();
+    if (format != std::string("stl")) {
+      char report[400];
+      size_t n = 0;
+      ASSERT_EQ(ac_job_report(job, report, sizeof report, &n), AC_OK);
+      EXPECT_NE(std::string(report).find("\"triangles\":"), std::string::npos) << report;
+    }
+    ac_job_destroy(job);
+  }
+  ac_document_destroy(d);
+}
 
 TEST(PlanCApi, ScheduleAndSpaces) {
   ac_document* d = nullptr;
@@ -79,5 +107,5 @@ TEST(PlanCApi, ScheduleAndSpaces) {
 
   ac_document_destroy(d);
   size_t len = 0;
-  EXPECT_EQ(ac_plan_info(nullptr, nullptr, 0, &len), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_plan_info(nullptr, 0, nullptr, 0, &len), AC_ERR_INVALID_ARGUMENT);
 }

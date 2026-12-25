@@ -7,12 +7,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../model/workspace.dart';
+import '../services/updates.dart';
+import '../version.dart';
+import 'dialogs.dart';
+import 'report_screen.dart';
 import 'speed_screen.dart';
 
-const appVersion = '0.0.1';
-const sourceUrl = 'https://github.com/madhurmishra9/aio-cad';
-
-/// Versions, the licence (GPL-3.0-or-later, ADR-004), open-source licences, and diagnostics.
+/// Versions, the update check, the licence (GPL-3.0-or-later, ADR-004), open-source licences, and diagnostics.
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key, required this.workspace, this.viewport});
 
@@ -31,8 +32,22 @@ class AboutScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text(l.appTitle, style: theme.textTheme.headlineSmall),
-          Text(l.versionLine(appVersion)),
+          Row(
+            children: [
+              const ExcludeSemantics(child: Image(image: AssetImage('assets/icon.png'), width: 64, height: 64)),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(l.appTitle, style: theme.textTheme.headlineSmall),
+                    Text(l.versionLine(appVersion)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (offersUpdateCheck) _Updates(updates: workspace.services.updates),
           const SizedBox(height: 16),
           Text(l.licenceNotice),
           const SizedBox(height: 8),
@@ -44,7 +59,13 @@ class AboutScreen extends StatelessWidget {
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
+            runSpacing: 4,
             children: [
+              OutlinedButton(
+                key: const Key('openSource'),
+                onPressed: () => openLink(context, sourceUrl),
+                child: Text(l.openSource),
+              ),
               OutlinedButton(
                 onPressed: () => Clipboard.setData(const ClipboardData(text: sourceUrl)),
                 child: Text(l.copySourceLink),
@@ -62,17 +83,27 @@ class AboutScreen extends StatelessWidget {
           const SizedBox(height: 8),
           SelectableText(_diagnostics(l, core), key: const Key('diagnostics'), style: theme.textTheme.bodySmall),
           const SizedBox(height: 8),
-          if (core != null)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton(
-                key: const Key('measureSpeed'),
-                onPressed: () => Navigator.of(
-                  context,
-                ).push(MaterialPageRoute<void>(builder: (_) => SpeedScreen(core: core))),
-                child: Text(l.measureSpeed),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              if (core != null)
+                OutlinedButton(
+                  key: const Key('measureSpeed'),
+                  onPressed: () => Navigator.of(
+                    context,
+                  ).push(MaterialPageRoute<void>(builder: (_) => SpeedScreen(core: core))),
+                  child: Text(l.measureSpeed),
+                ),
+              OutlinedButton(
+                key: const Key('showLog'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => ReportScreen(services: workspace.services, crash: false)),
+                ),
+                child: Text(l.logTitle),
               ),
-            ),
+            ],
+          ),
         ],
       ),
     );
@@ -99,5 +130,68 @@ class AboutScreen extends StatelessWidget {
       lines.add(vp.isReady ? l.viewportBackend(vp.backendName) : (vp.error ?? l.viewportStarting));
     }
     return lines.join('\n');
+  }
+}
+
+/// The switch for the update check, and a check at once.
+class _Updates extends StatefulWidget {
+  const _Updates({required this.updates});
+
+  final UpdateChecker updates;
+
+  @override
+  State<_Updates> createState() => _UpdatesState();
+}
+
+class _UpdatesState extends State<_Updates> {
+  bool _busy = false;
+
+  Future<void> _check() async {
+    final l = AppLocalizations.of(context);
+    setState(() => _busy = true);
+    String said;
+    try {
+      final v = await widget.updates.check();
+      said = v == null ? l.updateNone : l.updateAvailable(v);
+    } on Object {
+      said = l.updateFailed;
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    showError(context, said);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final u = widget.updates;
+    return ListenableBuilder(
+      listenable: u,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SwitchListTile(
+            key: const Key('updateCheck'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.updateSwitch),
+            subtitle: Text(l.updateExplained),
+            value: u.on,
+            onChanged: (v) async {
+              await u.setOn(v);
+              if (v) await u.checkDaily();
+            },
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              OutlinedButton(key: const Key('updateNow'), onPressed: _busy ? null : _check, child: Text(l.updateNow)),
+              if (u.available case final v?)
+                FilledButton(onPressed: () => openLink(context, releasesUrl), child: Text(l.updateGet(v))),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }

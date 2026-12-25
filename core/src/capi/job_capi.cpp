@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // C ABI: background jobs (bindings/aiocad_core.h, "jobs"; ADR-009).
-#include <chrono>
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <memory>
 #include <numbers>
 #include <sstream>
@@ -17,16 +17,22 @@
 #include "capi/handles.h"
 #include "document/infer.h"
 #include "document/shapes.h"
+#include "geom/exchange.h"
+#include "geom/scene_file.h"
 #include "io/aiocad_file.h"
 #include "io/atomic_file.h"
 #include "io/dxf.h"
 #include "io/pdf.h"
+#include "io/png.h"
 #include "io/thumbnail.h"
 #include "jobs/job.h"
 #include "part/engine.h"
 #include "part/export.h"
+#include "part/import.h"
+#include "part/insert.h"
 #include "part/measure.h"
 #include "part/sample.h"
+#include "plan/scene.h"
 
 using aiocad::Progress;
 using aiocad::capi::copyOut;
@@ -235,16 +241,21 @@ int32_t ac_job_import_dxf_bytes(const uint8_t* data, size_t size, ac_job_callbac
       cb, user, out);
 }
 
-int32_t ac_job_export_dxf(ac_document* d, const char* path, const char* version, ac_job_callback cb, void* user,
-                          ac_job** out) {
+int32_t ac_job_export_dxf(ac_document* d, const char* path, const char* version, const char* title, int32_t pictures, ac_job_callback cb,
+                          void* user, ac_job** out) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
   if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
   return startJob(
-      [docRef = d->impl, p = std::string(path), v = std::string(version && *version ? version : "AC1027")](
-          ac_job_state& s, Progress& progress) {
+      [docRef = d->impl, parts = d->parts(), p = std::string(path), v = std::string(version && *version ? version : "AC1027"),
+       t = std::string(title ? title : ""), pictures](ac_job_state& s, Progress& progress) {
         s.hasReport = true;
         progress.check();
-        s.report = io::exportDxf(*docRef, p, v).toJson();
+        io::SheetExport sheets;
+        sheets.pictures = pictures != 0;
+        sheets.title = t;
+        if (const auto ids = docRef->list("sheet"); !ids.empty()) sheets.parts = parts->viewsOn(ids, &progress);
+        progress.check();
+        s.report = io::exportDxf(*docRef, p, v, sheets).toJson();
       },
       cb, user, out);
 }
@@ -315,6 +326,22 @@ int32_t ac_job_export_pdf(ac_document* d, const char* path, const char* options,
       cb, user, out);
 }
 
+int32_t ac_job_export_sheets_pdf(ac_document* d, const char* path, const char* options, ac_job_callback cb, void* user,
+                                 ac_job** out) {
+  if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  io::PdfSheetOptions o;
+  if (int32_t st = guarded([&] { o = io::pdfSheetOptionsFromJson(options ? options : ""); }); st != AC_OK) return st;
+  return startJob(
+      [docRef = d->impl, parts = d->parts(), p = std::string(path), o](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        const auto views = parts->viewsOn(o.sheets.empty() ? docRef->list("sheet") : o.sheets, &progress);
+        progress.check();
+        s.report = io::pdfPagesJson(io::exportSheetsPdf(*docRef, views, p, o));
+      },
+      cb, user, out);
+}
+
 int32_t ac_job_pdf_preview(ac_document* d, const char* options, int32_t width, ac_job_callback cb, void* user,
                            ac_job** out) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
@@ -334,25 +361,38 @@ int32_t ac_job_pdf_preview(ac_document* d, const char* options, int32_t width, a
       cb, user, out);
 }
 
+int32_t ac_job_encode_png(ac_bytes* rgba, uint32_t width, uint32_t height, ac_job_callback cb, void* user, ac_job** out) {
+  if (!rgba || !width || !height || rgba->data.size() != size_t(width) * height * 4) return fail(AC_ERR_INVALID_ARGUMENT, "bad picture");
+  const auto pixels = std::make_shared<std::vector<uint8_t>>(std::move(rgba->data));
+  return startJob(
+      [pixels, width, height](ac_job_state& s, Progress&) {
+        s.bytes = std::make_unique<ac_bytes>();
+        s.bytes->data = io::encodePng(pixels->data(), int(width), int(height), 4);
+      },
+      cb, user, out);
+}
+
 int32_t ac_job_export_part(ac_document* d, const char* path, const char* options, ac_job_callback cb, void* user,
                            ac_job** out) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
   if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
   using nlohmann::json;
   struct {
-    bool step = false;
+    std::string format = "stl";
     double deviation = 0.05, angle = 0.26;
     std::string title;
     std::vector<doc::EntityId> bodies;
+    doc::EntityId assembly = 0;
   } o;
   const int32_t st = guarded([&] {
     const auto bad = [](const char* m) { throw aiocad::Error(aiocad::ErrorKind::InvalidArgument, m); };
     const json j = json::parse(options ? options : "", nullptr, false);
     if (!j.is_object()) bad("options must be a JSON object");
     for (const auto& [key, v] : j.items()) {
-      if (key == "format" && (v == "stl" || v == "step")) o.step = v == "step";
+      if (key == "format" && (v == "stl" || v == "step" || v == "iges" || v == "obj" || v == "gltf")) o.format = v.get<std::string>();
       else if (key == "deviation" && v.is_number()) o.deviation = v.get<double>();
       else if (key == "angle" && v.is_number()) o.angle = v.get<double>() * std::numbers::pi / 180;
+      else if (key == "assembly" && v.is_number_unsigned()) o.assembly = v.get<doc::EntityId>();
       else if (key == "title" && v.is_string()) o.title = v.get<std::string>();
       else if (key == "bodies" && v.is_array()) {
         for (const json& id : v) {
@@ -374,14 +414,32 @@ int32_t ac_job_export_part(ac_document* d, const char* path, const char* options
           while (!parts->waitIdle(std::chrono::milliseconds(50))) progress.check();
           state = parts->state();
           parts->exclusively([&] {
-            bodies = aiocad::part::copies(aiocad::part::exportBodies(docRef->snapshot(), *state, o.bodies));
+            const auto all = docRef->snapshot();
+            bodies = aiocad::part::copies(o.assembly ? aiocad::part::exportAssembly(all, *state, o.assembly)
+                                                     : aiocad::part::exportBodies(all, *state, o.bodies));
           });
         }
-        if (bodies.empty()) throw aiocad::Error(aiocad::ErrorKind::State, "there is no solid to export that shows");
+        const bool scene = o.format == "obj" || o.format == "gltf";
+        if (bodies.empty() && !scene) throw aiocad::Error(aiocad::ErrorKind::State, "there is no solid to export that shows");
         json report{{"bodies", bodies.size()}};
         std::vector<uint8_t> bytes;
-        if (o.step) {
-          const std::string text = aiocad::part::toStep(bodies, o.title, &progress);
+        if (scene) {
+          aiocad::geom::SceneFile all;
+          all.title = o.title;
+          aiocad::part::addTo(all, bodies, o.deviation, o.angle, &progress);
+          if (!o.assembly && o.bodies.empty()) aiocad::plan::addTo(all, docRef->snapshot());
+          if (o.format == "gltf") {
+            bytes = aiocad::geom::toGlb(all, &progress);
+          } else {
+            std::string name;  // of the files: no blanks, which OBJ readers stumble over
+            for (const char c : o.title) name += static_cast<unsigned char>(c) <= 0x20 || std::strchr("/\\:*?\"<>|", c) ? '_' : c;
+            if (name.empty() || name[0] == '.') name = "model" + name;
+            const auto files = aiocad::geom::toObj(all, name + ".mtl", &progress);
+            bytes = io::zipOf({{name + ".obj", files.obj}, {name + ".mtl", files.mtl}});
+          }
+          report["bodies"] = all.objects.size(), report["triangles"] = all.triangles();
+        } else if (o.format != "stl") {
+          const std::string text = o.format == "step" ? aiocad::part::toStep(bodies, o.title, &progress) : aiocad::part::toIges(bodies, &progress);
           bytes.assign(text.begin(), text.end());
         } else {
           auto stl = aiocad::part::toStl(bodies, o.deviation, o.angle, &progress);
@@ -391,7 +449,7 @@ int32_t ac_job_export_part(ac_document* d, const char* path, const char* options
         progress.check();
         report["bytes"] = bytes.size();
         json failed = json::array();
-        for (const auto& step : state->steps) {
+        for (const auto& step : state ? state->steps : std::vector<aiocad::part::StepState>{}) {
           if (step.status == aiocad::part::StepState::Failed) failed.push_back(step.id);
         }
         report["failed"] = failed;
@@ -401,18 +459,120 @@ int32_t ac_job_export_part(ac_document* d, const char* path, const char* options
       cb, user, out);
 }
 
+int32_t ac_job_read_model(const char* path, const uint8_t* data, size_t size, const char* format, const char* name,
+                          ac_job_callback cb, void* user, ac_job** out) {
+  if (path ? !*path : !data && size) return fail(AC_ERR_INVALID_ARGUMENT, "no file");
+  if (!format) return fail(AC_ERR_INVALID_ARGUMENT, "null format");
+  const auto copy = std::make_shared<std::string>();
+  if (!path) {
+    if (const int32_t st = guarded([&] { copy->assign(reinterpret_cast<const char*>(data), size); }); st != AC_OK) return st;
+  }
+  return startJob(
+      [p = std::string(path ? path : ""), copy, f = std::string(format),
+       n = std::string(name ? name : "")](ac_job_state& s, Progress& progress) {
+        s.hasReport = true;
+        if (!p.empty()) {
+          const std::vector<uint8_t> all = io::readFile(p, aiocad::media::kMaxFileBytes);
+          copy->assign(all.begin(), all.end());
+        }
+        if (f == "aiocad") {
+          const std::shared_ptr<const doc::Document> from =
+              io::deserialize(reinterpret_cast<const uint8_t*>(copy->data()), copy->size(), {}, &progress);
+          s.parts = aiocad::part::readParts(from, &progress);
+          if (s.parts->bodies.empty()) throw aiocad::Error(aiocad::ErrorKind::Format, "there are no solid parts in that document");
+          s.report = aiocad::part::toJson(*s.parts);
+          return;
+        }
+        auto m = std::make_shared<aiocad::part::Model>(aiocad::part::readModel(std::move(*copy), f, n, &progress));
+        s.report = aiocad::part::toJson(*m);
+        s.model = std::move(m);
+      },
+      cb, user, out);
+}
+
+int32_t ac_job_take_model(ac_job* j, ac_model** out) {
+  if (!j || !out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  *out = nullptr;
+  if (!j->job->finished()) return fail(AC_ERR_STATE, "job still running");
+  if (!j->state->model && !j->state->parts) return fail(AC_ERR_STATE, "no model (not a job that read one, or already taken)");
+  return guarded([&] {
+    auto h = std::make_unique<ac_model>();
+    h->impl = std::move(j->state->model), h->parts = std::move(j->state->parts);
+    *out = h.release();
+  });
+}
+
+void ac_model_destroy(ac_model* m) { delete m; }
+
+int32_t ac_model_info(const ac_model* m, char* buf, size_t capacity, size_t* out_len) {
+  if (!m) return fail(AC_ERR_INVALID_ARGUMENT, "null model");
+  return guarded([&] { copyOut(m->parts ? aiocad::part::toJson(*m->parts) : aiocad::part::toJson(*m->impl), buf, capacity, out_len); });
+}
+
+int32_t ac_document_add_model(ac_document* d, const ac_model* m, const char* options, const char* label, uint64_t* ids,
+                              size_t capacity, size_t* out_count) {
+  if (!d || !m || !out_count) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return guarded([&] {
+    using nlohmann::json;
+    aiocad::part::ModelOptions o;
+    const auto bad = [](const char* why) { throw aiocad::Error(aiocad::ErrorKind::InvalidArgument, why); };
+    if (options && *options) {
+      const json j = json::parse(options, nullptr, false);
+      if (!j.is_object()) bad("import options must be a JSON object");
+      for (const auto& [key, v] : j.items()) {
+        if (key == "scale" && v.is_number()) o.scale = v.get<double>();
+        else if (key == "centre" && v.is_boolean()) o.centre = v.get<bool>();
+        else if (key == "unnamed" && v.is_string()) o.unnamed = v.get<std::string>();
+        else if (key == "parts" && v.is_array()) {
+          for (const json& i : v) {
+            if (!i.is_number_unsigned()) bad("parts must be numbers");
+            o.parts.push_back(i.get<size_t>());
+          }
+        } else {
+          bad("an import option that isn't known");
+        }
+      }
+    }
+    const std::string called = label && *label ? label : "Import";
+    std::vector<doc::EntityId> made;
+    if (m->parts) {
+      std::vector<doc::EntityId> bodies;
+      for (const size_t i : o.parts) {
+        if (i >= m->parts->bodies.size()) bad("the file has no such part");
+        bodies.push_back(m->parts->bodies[i]);
+      }
+      made = aiocad::part::insertParts(*d->impl, *m->parts, o.parts.empty() ? m->parts->bodies : bodies, called);
+    } else {
+      made = aiocad::part::addModel(*d->impl, *m->impl, o, called);
+    }
+    *out_count = made.size();
+    for (size_t i = 0; ids && i < made.size() && i < capacity; ++i) ids[i] = made[i];
+  });
+}
+
+int32_t ac_set_scratch_dir(const char* path) {
+  if (!path || !*path) return fail(AC_ERR_INVALID_ARGUMENT, "empty path");
+  return guarded([&] { aiocad::geom::setScratchFolder(path); });
+}
+
 int32_t ac_job_measure(ac_document* d, const char* shapes, ac_job_callback cb, void* user, ac_job** out) {
   if (!d) return fail(AC_ERR_INVALID_ARGUMENT, "null document");
   if (!shapes) return fail(AC_ERR_INVALID_ARGUMENT, "null shapes");
   doc::Shapes refs;
   if (int32_t st = guarded([&] { refs = doc::parseShapes(shapes); }); st != AC_OK) return st;
   return startJob(
-      [parts = d->partsIfAny(), refs = std::move(refs)](ac_job_state& s, Progress& progress) {
+      [parts = d->partsIfAny(), document = d->impl, refs = std::move(refs)](ac_job_state& s, Progress& progress) {
         s.hasReport = true;
         if (!parts) throw aiocad::Error(aiocad::ErrorKind::NotFound, "there is no solid");
+        std::map<doc::EntityId, double> densities;
+        for (const auto& r : refs) {
+          auto e = document->get(r.of);
+          if (e && e->type == "instance") e = document->get(std::get<doc::Ref>(e->props.at("body")).id);
+          if (e && e->type == "body") densities[r.of] = std::get<double>(e->props.at("density"));
+        }
         parts->exclusively([&] {
           progress.check();
-          s.report = aiocad::part::toJson(aiocad::part::measure(*parts->state(), refs));
+          s.report = aiocad::part::toJson(aiocad::part::measure(*parts->state(), refs, densities));
         });
       },
       cb, user, out);

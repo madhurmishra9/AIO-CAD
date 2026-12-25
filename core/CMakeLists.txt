@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(aiocad_core VERSION 0.0.1 LANGUAGES C CXX)
+project(aiocad_core VERSION 1.0.0 LANGUAGES C CXX)
 
 # ---------------------------------------------------------------- options
 get_directory_property(_has_parent PARENT_DIRECTORY)
@@ -49,6 +49,9 @@ endif()
 # can't see which inputs reach new parser code.
 if(AIOCAD_FUZZ)
   add_compile_options(-fsanitize=fuzzer-no-link)
+  # Variables that are read before they are set hold a pattern, not by luck a harmless zero (a bool of 0xAA is an
+  # error to UBSan). ASan does the same for the heap.
+  add_compile_options(-ftrivial-auto-var-init=pattern)
 endif()
 if(AIOCAD_SANITIZE)
   add_compile_options(-fsanitize=${AIOCAD_SANITIZE} -fno-omit-frame-pointer -fno-sanitize-recover=all)
@@ -76,9 +79,13 @@ add_library(aiocad_document STATIC
   src/document/document.cpp
   src/document/geometry.cpp src/document/anchors.cpp src/document/edit.cpp
   src/document/measure.cpp src/document/constraints.cpp src/document/attachments.cpp
-  src/document/rule_state.cpp src/document/suggest.cpp src/document/shapes.cpp src/document/steps.cpp src/document/box.cpp src/document/drag.cpp src/document/infer.cpp src/document/hatching.cpp
+  src/document/rule_state.cpp src/document/suggest.cpp src/document/unused.cpp src/document/sketch_drawing.cpp src/document/shapes.cpp src/document/sheets.cpp src/document/building.cpp src/document/features.cpp src/document/floors.cpp src/document/steps.cpp src/document/box.cpp src/document/drag.cpp src/document/infer.cpp src/document/hatching.cpp
 )
-target_link_libraries(aiocad_document PUBLIC aiocad_geom2d aiocad_expr PRIVATE aiocad_solver)
+# Pictures (M6b) through stb_image: the only code that sees it.
+add_library(aiocad_media STATIC src/media/picture.cpp)
+target_include_directories(aiocad_media PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+target_include_directories(aiocad_media SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/stb")
+target_link_libraries(aiocad_document PUBLIC aiocad_geom2d aiocad_expr aiocad_media PRIVATE aiocad_solver)
 target_include_directories(aiocad_document PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 target_include_directories(aiocad_document SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 
@@ -93,7 +100,7 @@ endif()
 add_library(aiocad_io STATIC
   src/io/atomic_file.cpp
   src/io/aiocad_file.cpp
-  src/io/thumbnail.cpp src/io/shaded_image.cpp)
+  src/io/png.cpp src/io/thumbnail.cpp src/io/shaded_image.cpp)
 target_include_directories(aiocad_io SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 target_link_libraries(aiocad_io PUBLIC aiocad_document PRIVATE aiocad_miniz aiocad_draw2d aiocad_plan)  # plan: thumbnails of plans
 target_compile_definitions(aiocad_io PRIVATE AIOCAD_VERSION="${PROJECT_VERSION}")
@@ -116,9 +123,10 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp.tmp" "${_out}
 configure_file("${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp.tmp"
   "${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp" COPYONLY)
 
+include(TextLibs)
 include(PlaneGCS)
 # The constraint solver (ADR-008): the only code that sees PlaneGCS.
-add_library(aiocad_solver STATIC src/solver/sketch.cpp src/solver/rules.cpp)
+add_library(aiocad_solver STATIC src/solver/sketch.cpp src/solver/rules.cpp src/solver/mates.cpp)
 target_link_libraries(aiocad_solver PUBLIC aiocad_geom2d PRIVATE aiocad_planegcs)
 target_include_directories(aiocad_solver PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 if(MSVC)
@@ -127,7 +135,9 @@ endif()
 
 # 2D drawing: entities as styled strokes and wide-line meshes (no Filament; render/ draws them).
 add_library(aiocad_draw2d STATIC
+  src/draw2d/annotate.cpp
   src/draw2d/font.cpp
+  src/draw2d/text.cpp
   src/draw2d/linetypes.cpp
   src/draw2d/drawing.cpp
   src/draw2d/dimension.cpp
@@ -137,7 +147,7 @@ add_library(aiocad_draw2d STATIC
   src/draw2d/patterns.cpp
   "${CMAKE_CURRENT_BINARY_DIR}/generated/aiocad_fonts.cpp"
 )
-target_link_libraries(aiocad_draw2d PUBLIC aiocad_document PRIVATE aiocad_clipper2)
+target_link_libraries(aiocad_draw2d PUBLIC aiocad_document PRIVATE aiocad_clipper2 aiocad_text_libs aiocad_noto)
 target_include_directories(aiocad_draw2d SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/earcut/include")
 target_include_directories(aiocad_draw2d PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 
@@ -145,7 +155,7 @@ target_include_directories(aiocad_draw2d PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 include(Libdxfrw)
 add_library(aiocad_dxf STATIC src/io/dxf_import.cpp src/io/dxf_export.cpp src/io/dxf_tokens.cpp src/io/dxf_common.cpp
             src/io/dxf_aci.cpp src/io/dxf_report.cpp)
-target_link_libraries(aiocad_dxf PUBLIC aiocad_document PRIVATE aiocad_io aiocad_draw2d aiocad_plan aiocad_dxfrw)
+target_link_libraries(aiocad_dxf PUBLIC aiocad_document PRIVATE aiocad_io aiocad_draw2d aiocad_plan aiocad_sheet aiocad_dxfrw)
 target_include_directories(aiocad_dxf SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 
 # Vendored: Clipper2 (polygon booleans, offsets, open-path clipping), see third_party/VENDORED.md.
@@ -158,25 +168,37 @@ if(NOT MSVC)
 endif()
 
 # Plan mode geometry (ADR-019): walls, joins, openings, spaces. No OCCT or Filament.
-add_library(aiocad_plan STATIC src/plan/plan.cpp src/plan/drawing.cpp src/plan/dimensions.cpp src/plan/mesh.cpp src/plan/walk.cpp
-            src/plan/to_drawing.cpp)
+add_library(aiocad_plan STATIC src/plan/plan.cpp src/plan/scene.cpp src/plan/drawing.cpp src/plan/dimensions.cpp src/plan/mesh.cpp src/plan/walk.cpp
+            src/plan/to_drawing.cpp src/plan/link.cpp src/plan/stairs.cpp src/plan/roof.cpp src/plan/building.cpp src/plan/furniture.cpp)
 target_include_directories(aiocad_plan SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/earcut/include")
 target_link_libraries(aiocad_plan PUBLIC aiocad_document aiocad_geom2d aiocad_draw2d PRIVATE aiocad_clipper2)
 target_include_directories(aiocad_plan PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 
+# Drawing sheets (ADR-022): views, dimensions and tables in mm of paper. No OCCT or Filament.
+add_library(aiocad_sheet STATIC src/sheet/attach.cpp src/sheet/auto_dims.cpp src/sheet/compose.cpp src/sheet/drawing.cpp
+            src/sheet/to_drawing.cpp)
+target_link_libraries(aiocad_sheet PUBLIC aiocad_document aiocad_geom2d aiocad_draw2d aiocad_plan PRIVATE aiocad_clipper2)
+target_include_directories(aiocad_sheet PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+
 # PDF export at scale (M3): our own small writer, through Plan to Draft for plans.
 add_library(aiocad_pdf STATIC src/io/pdf.cpp)
-target_link_libraries(aiocad_pdf PUBLIC aiocad_document aiocad_geom2d PRIVATE aiocad_io aiocad_plan aiocad_draw2d aiocad_miniz)
+target_link_libraries(aiocad_pdf PUBLIC aiocad_document aiocad_geom2d PRIVATE aiocad_io aiocad_plan aiocad_sheet aiocad_draw2d aiocad_miniz)
 target_include_directories(aiocad_pdf SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json"
                            "${CMAKE_CURRENT_LIST_DIR}/../third_party/miniz")
+
+# Other programs' 3D files, as far as they need no OCCT: meshes, and what STEP and IGES files may hold (M7).
+add_library(aiocad_files STATIC src/geom/exchange_check.cpp src/geom/mesh_file.cpp src/geom/scene_file.cpp)
+target_include_directories(aiocad_files PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
+target_include_directories(aiocad_files SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/earcut/include"
+                           "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 
 add_library(aiocad_jobs STATIC src/jobs/job.cpp)
 target_include_directories(aiocad_jobs PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 find_package(Threads REQUIRED)
 target_link_libraries(aiocad_jobs PUBLIC Threads::Threads)
 
-set_target_properties(aiocad_expr aiocad_geom2d aiocad_document aiocad_draw2d aiocad_io aiocad_miniz aiocad_dxf aiocad_jobs
-  aiocad_clipper2 aiocad_plan aiocad_pdf PROPERTIES
+set_target_properties(aiocad_expr aiocad_geom2d aiocad_media aiocad_document aiocad_draw2d aiocad_io aiocad_miniz aiocad_dxf aiocad_jobs
+  aiocad_clipper2 aiocad_plan aiocad_sheet aiocad_pdf aiocad_files PROPERTIES
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON C_VISIBILITY_PRESET hidden)
 
 if(AIOCAD_MODEL_ONLY)
@@ -199,7 +221,7 @@ set(OpenCASCADE_DIR "${OCCT_PREFIX}/lib/cmake/opencascade")
 find_package(OpenCASCADE CONFIG REQUIRED NO_DEFAULT_PATH PATHS "${OpenCASCADE_DIR}" NO_CMAKE_FIND_ROOT_PATH)
 set(AIOCAD_OCCT_LIBS TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo TKPrim TKBO TKMesh
                       TKShHealing TKXSBase TKDE TKDESTEP TKBool TKFillet TKOffset
-                      TKXCAF TKLCAF TKCAF TKCDF)  # STEP with names and colours
+                      TKXCAF TKLCAF TKCAF TKCDF TKDEIGES)  # STEP and IGES with names and colours
 set(AIOCAD_OCCT_LIB_DIR "${OCCT_PREFIX}/lib" CACHE INTERNAL "")
 set(AIOCAD_OCCT_BIN_DIR "${OCCT_PREFIX}/bin" CACHE INTERNAL "")  # Windows DLLs
 
@@ -207,18 +229,19 @@ set(AIOCAD_OCCT_BIN_DIR "${OCCT_PREFIX}/bin" CACHE INTERNAL "")  # Windows DLLs
 add_library(aiocad_geom STATIC
   src/geom/mesh.cpp
   src/geom/step_io.cpp
+  src/geom/exchange.cpp
 )
 target_include_directories(aiocad_geom PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 target_include_directories(aiocad_geom SYSTEM PUBLIC "${OpenCASCADE_INCLUDE_DIR}")
-target_link_libraries(aiocad_geom PUBLIC ${AIOCAD_OCCT_LIBS})
+target_link_libraries(aiocad_geom PUBLIC ${AIOCAD_OCCT_LIBS} aiocad_files aiocad_media)
 set_target_properties(aiocad_geom PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
 # ---------------------------------------------------------------- parts: solids from sketches and features (ADR-021)
-add_library(aiocad_part STATIC src/part/solid.cpp src/part/sketch.cpp src/part/features.cpp src/part/build.cpp
+add_library(aiocad_part STATIC src/part/solid.cpp src/part/sketch.cpp src/part/operate.cpp src/part/features.cpp src/part/forms.cpp src/part/repeat.cpp src/part/build.cpp
   src/part/engine.cpp src/part/pick.cpp src/part/describe.cpp
-  src/part/project.cpp src/part/export.cpp src/part/measure.cpp src/part/sample.cpp)
+  src/part/project.cpp src/part/export.cpp src/part/measure.cpp src/part/sample.cpp src/part/view.cpp src/part/import.cpp src/part/assembly.cpp src/part/insert.cpp)
 target_include_directories(aiocad_part SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
-target_link_libraries(aiocad_part PUBLIC aiocad_geom aiocad_document Threads::Threads)
+target_link_libraries(aiocad_part PUBLIC aiocad_geom aiocad_document aiocad_solver Threads::Threads)
 set_target_properties(aiocad_part PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
 # ---------------------------------------------------------------- core library (the C ABI)
@@ -229,12 +252,14 @@ add_library(aiocad_core SHARED
   src/capi/edit_capi.cpp
   src/capi/plan_capi.cpp
   src/capi/part_capi.cpp
+  src/capi/sheet_capi.cpp
   src/capi/job_capi.cpp
+  src/platform/crash_log.cpp
 )
 target_include_directories(aiocad_core
   PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../bindings"
   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src")
-target_link_libraries(aiocad_core PRIVATE aiocad_part aiocad_geom aiocad_io aiocad_draw2d aiocad_plan aiocad_dxf aiocad_pdf aiocad_jobs ${CMAKE_DL_LIBS})
+target_link_libraries(aiocad_core PRIVATE aiocad_part aiocad_geom aiocad_io aiocad_draw2d aiocad_plan aiocad_sheet aiocad_dxf aiocad_pdf aiocad_jobs ${CMAKE_DL_LIBS})
 target_include_directories(aiocad_core SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/nlohmann_json")
 target_compile_definitions(aiocad_core PRIVATE AIOCAD_CORE_BUILD AIOCAD_VERSION="${PROJECT_VERSION}")
 set_target_properties(aiocad_core PROPERTIES
@@ -263,7 +288,7 @@ else()
   endif()
 endif()
 if(AIOCAD_TARGET_ID STREQUAL "linux" OR ANDROID)
-  target_link_options(aiocad_core PRIVATE -Wl,--no-undefined)
+  target_link_options(aiocad_core PRIVATE -Wl,--no-undefined -Wl,--exclude-libs,libaiocad_text_libs.a)
 endif()
 if(APPLE)
   # OCCT is static on Apple (tools/build_occt.sh): export only the C ABI and drop unused code.
@@ -278,7 +303,7 @@ endif()
 if(AIOCAD_WITH_RENDER)
   include(Filament)
   set(AIOCAD_MATERIALS_DIR "${AIOCAD_DEPS_DIR}/materials/${FILAMENT_VERSION}" CACHE PATH "Compiled .filamat")
-  set(_mats "${AIOCAD_MATERIALS_DIR}/cad_lit.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge.filamat;${AIOCAD_MATERIALS_DIR}/cad_line.filamat;${AIOCAD_MATERIALS_DIR}/cad_fill.filamat;${AIOCAD_MATERIALS_DIR}/cad_glass.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge3.filamat;${AIOCAD_MATERIALS_DIR}/cad_tint.filamat")
+  set(_mats "${AIOCAD_MATERIALS_DIR}/cad_lit.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge.filamat;${AIOCAD_MATERIALS_DIR}/cad_line.filamat;${AIOCAD_MATERIALS_DIR}/cad_fill.filamat;${AIOCAD_MATERIALS_DIR}/cad_glass.filamat;${AIOCAD_MATERIALS_DIR}/cad_edge3.filamat;${AIOCAD_MATERIALS_DIR}/cad_tint.filamat;${AIOCAD_MATERIALS_DIR}/cad_image.filamat")
   foreach(_m IN LISTS _mats)
     if(NOT EXISTS "${_m}")
       message(FATAL_ERROR "Material ${_m} missing. Run: tools/build_materials.sh")
@@ -309,7 +334,7 @@ if(AIOCAD_WITH_RENDER)
   add_custom_command(
     OUTPUT "${_gen}/aiocad_materials.c" "${_gen}/aiocad_materials.h"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_gen}"
-    COMMAND ${CMAKE_COMMAND} "-DINPUTS=${_mats}" "-DNAMES=AIOCAD_MAT_CAD_LIT;AIOCAD_MAT_CAD_EDGE;AIOCAD_MAT_CAD_LINE;AIOCAD_MAT_CAD_FILL;AIOCAD_MAT_CAD_GLASS;AIOCAD_MAT_CAD_EDGE3;AIOCAD_MAT_CAD_TINT"
+    COMMAND ${CMAKE_COMMAND} "-DINPUTS=${_mats}" "-DNAMES=AIOCAD_MAT_CAD_LIT;AIOCAD_MAT_CAD_EDGE;AIOCAD_MAT_CAD_LINE;AIOCAD_MAT_CAD_FILL;AIOCAD_MAT_CAD_GLASS;AIOCAD_MAT_CAD_EDGE3;AIOCAD_MAT_CAD_TINT;AIOCAD_MAT_CAD_IMAGE"
             "-DOUT_C=${_gen}/aiocad_materials.c" "-DOUT_H=${_gen}/aiocad_materials.h"
             "-DEXTRA_H=#define AIOCAD_FILAMENT_VERSION \"${FILAMENT_VERSION}\""
             -P "${CMAKE_CURRENT_LIST_DIR}/cmake/bin2c.cmake"

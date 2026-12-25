@@ -209,7 +209,7 @@ Now that the app is GPL-3.0-or-later (ADR-004), LibreDWG can be linked in-proces
 **Amendment (M2, 2026-12-22): stroke fonts instead of SDF text.**
 - Drawing text uses LibreCAD's single-stroke `.lff` fonts: `standard.lff` (ISO 3098, GPL-2.0-or-later) and `simplex.lff` (Hershey, public domain), shipped as app assets.
 - Glyphs are polylines, so text goes through the wide-line pipeline: there's no glyph atlas, and FreeType and HarfBuzz aren't needed on five platforms. Text is exact at any zoom, and the same strokes feed PDF and DXF output later.
-- DXF text styles map onto these fonts. TrueType rendering and complex scripts (right-to-left, shaping) are a known gap (KNOWN_GAPS G22), to be revisited with the M6 drawing sheets.
+- DXF text styles map onto these fonts. TrueType rendering and complex scripts (right-to-left, shaping) are a known gap (KNOWN_GAPS G22), to be revisited with the M6 drawing sheets. *(Done in M8: ADR-026.)*
 
 **Amendment (M3, 2026-12-22): fills and hatches.**
 - Solid fills (hatches, wall fills, solids) are triangulated on the CPU with earcut and drawn with an unlit fill material.
@@ -306,6 +306,7 @@ Now that the app is GPL-3.0-or-later (ADR-004), LibreDWG can be linked in-proces
 | M4 | Constraints (PlaneGCS) (brief's M3) |
 | M5 | Part mode v1 (brief's M4) |
 | M6 | Drawings & layouts |
+| **M6b** | Building elements: floors, stairs, beams, slabs, roofs, 3D furniture, images and linked drawings as underlays (owner decision, 2026-12-24) |
 | M7 | Advanced 3D |
 | M8 | Polish & release |
 
@@ -446,6 +447,97 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 
 ---
 
+## ADR-022 — Drawing sheets
+
+**Status:** Accepted (M6, 2026-12-24, owner approval of the M6 plan)
+
+**Decision.**
+- **A `sheet`** is paper (size, orientation, margins, frame, first or third angle). It owns ordinary drawing entities, as blocks and sketches do, in millimetres of paper from its lower left corner.
+- **A `view`** shows either the drawing (a window at a scale, with its own hidden layers) or the part from a direction, given by where the sheet's right and up point in space. The point `target` of what is shown lies at `position` on the sheet.
+- **A view beside another one** follows it on commit: in line with it (the part's origin lies as high, or as far across) and at its scale. **A section** gets its direction and depth from the line it is cut along on its parent.
+- **What is on a view** (`dimension`, `leader`, `centre_mark` with a `view`) has its points in the view's coordinates. Its `shapes` name edges, corners and faces of the part (ADR-012). If they can't be found the points stay, and the object is marked.
+- **The lines of a view are derived,** as solids are: never saved, never in the undo history.
+- **Hidden lines are found by our own code** (`core/src/part/view.*`): the part's edges and the outlines of its curved faces, cut where they cross, each piece tested against the part's triangles.
+- **Title blocks** are ordinary blocks with `field`s, which each `insert` fills in.
+- **In DXF** a sheet is a layout: views of the drawing are viewports, views of a part plain lines. DWG gets no sheets (G40).
+
+**Measured** (`docs/plans/M6.md`): on 348 views, OCCT's exact method drew 12 wrong, its triangle method 9, ours none. OCCT's don't say which edge a line comes from, so dimensions couldn't follow.
+
+**Consequences.** Other programs get plain lines for views of a part. The direction of each view is stored as numbers, so any direction is possible; the app offers the usual ones.
+
+---
+
+## ADR-023 — Buildings: floors and what stands on them
+
+**Status:** Accepted (M6b, 2026-12-24). The owner approved the milestone with the M6 plan, and the work without further plan approvals on 2026-12-24.
+
+**Decision.**
+- **A floor is a `level`, which owns what is on it,** as sheets and sketches do. Every tool, snap and undo step then works on it as it is.
+- **The ground floor is the drawing itself** (owner 0). Older files need no conversion beyond a name and a storey height for it.
+- **Where a floor lies is derived** from the storeys between it and the ground floor. A changed storey height moves everything above.
+- **Walls and columns of height 0 reach the floor above.** Stairs do so unless they have a height.
+- **Geometry is derived** (ADR-019): steps, the opening above a stair, roof planes and the 3D view are never in the file.
+- **Roofs** are found by moving the outline's edges inwards, each at its own speed: slopes at 1, gables at 0.
+- **Pictures** are stored once each in the file, as they came, under their SHA-256 checksum.
+- **A linked drawing** is a block whose source is a file.
+
+**Alternatives.** A height and a floor number on every object would have needed filters in every tool, and moving a floor would have meant editing all of it. One document per floor would have kept rooms, layers and undo apart.
+
+**Consequences.** Something on two floors, such as a double-height room, is drawn on the lower one with a taller wall, and an opening in the slab above.
+
+## ADR-024 — More features, imported parts and assemblies
+
+**Status:** Accepted (M7, 2026-12-24), under the owner's approval of the work up to the release.
+
+**Decision.**
+- **New features are steps like the others** (ADR-021), with named faces (ADR-012). What a pattern copies is named after the copied face and the copy's number, `20<7/12*3>`, so later steps keep hold of it when the number of copies changes.
+- **A pattern or mirror repeats what steps added or cut,** all in one operation, or the whole body.
+- **An imported part is its original file,** kept in the document under its checksum, as pictures are, and read again when the part is built. No solids of our own are in files.
+- **STL and OBJ become meshes,** not solids. Triangles as solids would make every later step slow and fragile.
+- **An assembly owns places for bodies of its own document** (`instance`) and `mate`s between them. Parts from other files are copied in, with their steps.
+- **Solved places are in the document,** as solved drawings are (ADR-020). The solver starts from them.
+- **A face in an assembly is named by its instance** in place of its body, so mates and measurements say which copy they mean.
+
+**Alternatives.** Assemblies that point to other files would break when files are moved, sent or opened on a phone. Keeping an imported part as a converted solid would need the reader that crashed on a third of damaged files in M5.
+
+**Consequences.** A copied-in part doesn't follow changes in the file it came from. One file holds a whole product.
+
+---
+
+## ADR-025 — Groups, dimension styles and fonts in a document
+
+**Status:** Accepted (M8, 2026-12-24), under the owner's approval of the work up to the release.
+
+**Decision.**
+- **A `group` lists its objects.** Objects don't know their group, so nothing else in a document changes when they are grouped. An object is in one group: a new group takes it out of the last one. Groups don't nest, and one left with a single object is removed.
+- **A `dim_style` holds the whole look of a dimension:** its sizes, what stands at the ends, rounding, a factor, a suffix and a font. The document keeps its own look, which dimensions without a style have. So old files look as they did.
+- **A `font` is a font file kept in the document** under its checksum, as pictures are (ADR-019), so that a drawing looks the same on every device.
+- **DXF and DWG:** a style becomes a DIMSTYLE and back. A DXF GROUP becomes a `group` when all its members were converted, and is kept as it was otherwise. DWG groups are read but not written, because libdxfrw doesn't write the list that names them; the export says so.
+
+**Alternatives.** A `group` property on every object, as layers are, would have added a property to 25 types and a rule for what an empty group is. Fonts of the system would make one drawing look different on each device.
+
+---
+
+## ADR-026 — Text in outline fonts and any script
+
+**Status:** Accepted (M8, 2026-12-24). The owner agreed to it for M8 in the M6 plan (Decision 4). It closes KNOWN_GAPS G22 and changes the M2 amendment of ADR-007.
+
+**Context.** Stroke fonts have Latin letters and a few signs. A drawing in Hindi or Arabic showed question marks.
+
+**Decision.**
+- **HarfBuzz** (MIT) shapes text and gives the outlines of letters; **SheenBidi** (Apache-2.0) puts right-to-left text in order. Both are fetched at pinned commits (`tools/fetch_text_libs.sh`) and built into the core, so text is the same on every device. No FreeType: HarfBuzz reads outlines itself.
+- **Fourteen Noto fonts** (OFL-1.1, about 2 MB, `third_party/fonts/noto`) are in the core: Noto Sans in two weights (Latin, Greek, Cyrillic), nine scripts of India, Arabic, Hebrew and Thai.
+- **A text's `font` is a name:** `standard` and `simplex` (stroke fonts, as before), `sans` and `sans-bold`, or the checksum of a font file in the document (ADR-025). So a font can be renamed, and drawing needs no lookup in the document.
+- **A letter the chosen font lacks is taken from the app's fonts**, also in a stroke font: an old drawing with Hindi text needs no change to be readable. Lines whose letters a stroke font has are laid out exactly as before.
+- **Letters with outlines are areas**, drawn, picked, printed and exported like hatches, but in the colour of lines.
+- **DXF and DWG:** fonts become text styles with Arial (which nearly every computer has) or the document's font file by name; files aren't embedded, as those formats don't do that. Read back, TrueType styles become Noto Sans.
+
+**Alternatives.** Flutter's own text engine draws only on the screen, not in PDF files, DXF blocks or thumbnails. Fonts of the system differ on each device. ICU does more than we need and is ten times as large.
+
+**Consequences.** Chinese, Japanese and Korean need a font file of the user's (theirs are several MB each). Noto Sans isn't Arial, so an imported text may be a little wider or narrower than in the other program.
+
+---
+
 ## Open decisions (recorded, not yet made)
 
 - **ADR-012** is decided, above.
@@ -474,5 +566,44 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
   - **Schema 5 (M5, approved by the owner 2026-12-23):**
     - It adds the value kind `shapes` (ADR-012) and the types `body`, `sketch`, `extrude`, `revolve`, `fillet`, `chamfer`, `shell`, `combine` and `projection` (ADR-021). A drawing entity's `owner` may be a sketch. The document gains `rollback`.
     - `upgrade(4 → 5)` adds the new document property.
+  - **Schema 6 (M6, approved by the owner 2026-12-24):**
+    - It adds the types `sheet`, `view`, `field`, `leader`, `centre_mark` and `table` (ADR-022), and the value kinds `strings` (a list of texts) and `refs` (a list of entity ids). A drawing entity's `owner` may be a sheet.
+    - Dimensions gain `view`, `shapes`, `lost` and the kind `ordinate`; inserts gain `fields`. A shape may be a `vertex`, named after the faces that meet there.
+    - `upgrade(5 → 6)` adds the new properties, empty.
+  - **Schema 7 (M6b, 2026-12-24, under the owner's approval of the work up to the release):**
+    - It adds the types `level`, `stair`, `beam`, `slab`, `roof` and `image` (ADR-023). Plan objects gain `owner` (a floor), drawing views `floor`, blocks `stamp`, and the document `ground_name` and `storey_height`. Walls and columns may have height 0.
+    - Pictures are members `media/<checksum>`.
+    - `upgrade(6 → 7)` puts everything on the ground floor, whose storey is as high as the default wall and slab together.
+  - **Schema 8 (M7, 2026-12-24, under the same approval):**
+    - It adds the steps `hole`, `pattern`, `mirror`, `sweep`, `loft`, `draft` and `imported`, and the types `mesh`, `assembly`, `instance` and `mate` (ADR-024). A shape's `of` may be an instance.
+    - Bodies gain `material` and `density`, views the kind `assembly`, leaders `note`, tables the source `assembly`.
+    - Imported files are members `media/<checksum>`, compressed.
+    - `upgrade(7 → 8)` adds the new properties, empty.
+  - **Schema 9 (M8, 2026-12-24, under the same approval):**
+    - It adds the types `group`, `dim_style` and `font` (ADR-025). Dimensions gain `style`, the document `dim_tip`, `dim_rounding`, `dim_factor`, `dim_suffix` and `dim_font`, and leaders and tables `font`.
+    - Font files are members `media/<checksum>`, as pictures and 3D files are.
+    - `upgrade(8 → 9)` adds the new properties with their defaults.
   - **Saving:** crash-safe. Write `<file>.tmp`, flush it (`F_FULLFSYNC` on Apple), rename it over the file, then flush the directory. On Windows: `FlushFileBuffers` + `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`. Destinations that aren't paths (SAF, iOS document URIs) use `ac_document_serialize` and then confirm with a save token.
   - **Crash recovery:** a 30 s autosave snapshot to app-private storage (M1 step 7). The append-only command journal is deferred to M5 (G17).
+
+---
+
+## ADR-027 — Packages
+
+**Status:** Accepted (M8, 2026-12-24, under the owner's approval of M8)
+
+**Context.** The brief asks for installable packages on all platforms. They must carry the source offer the GPL asks for, work without the developer's computer, and not cost anything. Only the owner has store accounts and signing keys.
+
+**Decision.**
+- **One workflow, `release.yml`, makes all packages from a tag** and puts them into a *draft* release, which a person publishes. It checks the tag against `pubspec.yaml` and takes the notes from `CHANGELOG.md`. A change under `packaging/` runs it without releasing anything.
+- **Without its key a package is made, but never released.** It goes into an artifact called `test-…`. An APK with a test signature would stand in the way of every later update.
+- **The source archive has the libraries' source, too:** OCCT, libdxfrw, PlaneGCS, Eigen, HarfBuzz and SheenBidi at the versions used. It meets the GPL and LGPL even if those projects move.
+- **Linux:** an archive, an AppImage, and a Flatpak. The Flatpak may read and write the home folder, because linked drawings and pictures lie beside a document. The app finds all its own libraries through `DT_RPATH`, and packaging refuses a bundle that would take one of them from the system.
+- **Windows:** an Inno Setup installer that needs no administrator, with the Visual C++ runtime beside the app; and an unsigned MSIX for the Microsoft Store, which signs it.
+- **macOS:** a disk image, without Apple's sandbox. Inside it, linked drawings, files of earlier sessions and pictures beside a DXF can't be reached without asking for each one again. Only the Mac App Store needs it, and the app isn't meant for there.
+- **iOS:** an IPA for App Store Connect, made only if the owner decides so (ADR-004, Q13).
+- **Store builds have no check for new versions:** the store does that.
+
+**Consequences.**
+- An unsigned Windows installer brings up SmartScreen's warning, and a disk image without a Developer ID has to be allowed in System Settings. `docs/RELEASING.md` says what signing costs.
+- Without the sandbox, macOS doesn't confine what a malicious file could do through a fault in a reader, as Windows and Linux don't. The readers are fuzzed (G30).

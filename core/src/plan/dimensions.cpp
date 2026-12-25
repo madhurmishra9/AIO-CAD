@@ -8,7 +8,7 @@
 
 #include "document/document.h"
 #include "document/geometry.h"
-#include "draw2d/font.h"
+#include "draw2d/annotate.h"
 #include "error.h"
 
 namespace aiocad::plan {
@@ -248,8 +248,7 @@ std::vector<Tick> ticksOf(const Input& in, const Plan& plan, const Run& run, dou
 }
 
 double textWidth(const std::string& text, double height) {
-  const auto& font = draw2d::StrokeFont::named("standard");
-  return font.lineWidth(draw2d::utf32(text)) * height / draw2d::StrokeFont::kCapHeight;
+  return draw2d::textWidth(text, height);
 }
 
 // A string of dimensions: a chain, or one whole length.
@@ -442,14 +441,14 @@ EntityId commonWall(const AutoDimension& dim) {
 
 }  // namespace
 
-draw2d::DimStyle planDimStyle(const doc::Entity* document) {
+draw2d::DimStyle planDimStyle(const doc::Entity* document, double scale) {
   draw2d::DimStyle s = draw2d::DimStyle::of(document);
   if (s.textHeight < 50) {
-    s.textHeight *= 100;
-    s.arrow *= 100;
-    s.extOffset *= 100;
-    s.extBeyond *= 100;
-    s.textGap *= 100;
+    s.textHeight *= scale;
+    s.arrow *= scale;
+    s.extOffset *= scale;
+    s.extBeyond *= scale;
+    s.textGap *= scale;
   }
   return s;
 }
@@ -563,10 +562,10 @@ std::vector<AutoDimension> autoDimensions(const Input& in, const Plan& plan, con
   return out;
 }
 
-std::vector<AutoDimension> autoDimensions(const doc::Document& d) {
+std::vector<AutoDimension> autoDimensions(const doc::Document& d, EntityId floor) {
   const auto document = d.get(doc::kDocumentEntity);
   if (!document || !std::get<bool>(document->props.at("auto_dimensions"))) return {};
-  const Input in = inputFrom(d);
+  const Input in = inputFrom(d, floor);
   return autoDimensions(in, build(in), planDimStyle(&*document));
 }
 

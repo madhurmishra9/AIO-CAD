@@ -123,6 +123,8 @@ void main() {
     // --- close and reopen from the start screen (recent files, or "On this device")
     await tester.tap(find.byKey(const Key('menu')));
     await settle();
+    await tester.ensureVisible(find.byKey(const Key('menu-close'))); // it scrolls on small screens
+    await tester.pump();
     await tester.tap(find.byKey(const Key('menu-close')));
     await settle();
     expect(app.workspace.sessions, isEmpty);

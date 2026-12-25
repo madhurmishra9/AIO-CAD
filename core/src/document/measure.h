@@ -4,6 +4,7 @@
 #pragma once
 
 #include <optional>
+#include <vector>
 
 #include "document/anchors.h"
 #include "document/value.h"
@@ -22,5 +23,11 @@ bool angularSector(const Points& p, double* start, double* sweep, bool* fromP1 =
 // text keep their place relative to what is measured. nullopt: it isn't attached, or there is
 // nothing to measure (the two points are the same).
 std::optional<Points> followedPoints(const Entity& dimension, const FindEntity& find);
+// The same for one that measures these: each a point, a curve or both (a circle and its centre).
+struct Measured {
+  std::optional<geom2d::Vec2> point;
+  std::optional<geom2d::Curve> curve;
+};
+std::optional<Points> followedPoints(const Entity& dimension, const std::vector<Measured>& on);
 
 }  // namespace aiocad::doc

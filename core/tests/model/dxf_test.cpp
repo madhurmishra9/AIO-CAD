@@ -13,6 +13,7 @@
 
 #include "document/document.h"
 #include "document/schema.h"
+#include "draw2d/dimension.h"
 #include "draw2d/drawing.h"
 #include "draw2d/fill.h"
 #include "draw2d/patterns.h"
@@ -115,14 +116,14 @@ TEST(Dxf, ImportR2013) {
   EXPECT_EQ(n.at("spline"), 3u);
   EXPECT_EQ(n.at("polyline"), 3u);
   EXPECT_EQ(n.at("point"), 1u);
-  EXPECT_EQ(n.at("dimension"), 7u);  // the ordinate dimension is kept raw
+  EXPECT_EQ(n.at("dimension"), 8u);
   EXPECT_EQ(n.at("insert"), 1u);
   // Door and ezdxf's arrow blocks; converted dimensions don't need their *D blocks.
   const auto blocks = ofType(d, "block");
   ASSERT_TRUE(named(blocks, "Door"));
   size_t dimBlocks = 0;
   for (const auto& b : blocks) dimBlocks += b.name.substr(0, 2) == "*D";
-  EXPECT_EQ(dimBlocks, 1u);  // the kept ordinate dimension's
+  EXPECT_EQ(dimBlocks, 0u);
   const auto arcs = ofType(d, "arc");
   EXPECT_NEAR(p<double>(arcs[0], "start_angle"), 10, 1e-9);
   EXPECT_NEAR(p<double>(arcs[0], "end_angle"), 80, 1e-9);
@@ -152,8 +153,8 @@ TEST(Dxf, ImportR2013) {
   EXPECT_EQ(r.report.kept.at("XLINE"), 1u);
   EXPECT_EQ(r.report.kept.at("RAY"), 1u);
   EXPECT_EQ(r.report.kept.at("3DFACE"), 1u);
-  EXPECT_EQ(r.report.kept.at("DIMENSION"), 1u);  // ordinate
-  EXPECT_EQ(r.report.kept.at("ATTDEF"), 1u);
+  EXPECT_FALSE(r.report.kept.count("DIMENSION"));
+  EXPECT_FALSE(r.report.kept.count("ATTDEF"));  // a field of its block
   EXPECT_EQ(r.report.kept.at("IMAGE"), 1u);  // with its IMAGEDEF, in OBJECTS
   EXPECT_EQ(r.report.kept.at("paper space (layouts)"), 1u);
   EXPECT_TRUE(r.report.leftOut.empty());
@@ -323,6 +324,17 @@ TEST(Dxf, InchesAndCodePage) {
   EXPECT_NEAR(p<Point>(lines[0], "end").x, 100 * 25.4, 1e-9);
 }
 
+// A hatch whose group 72 comes without the group 92 before it is damaged, and libdxfrw refuses the file. It read a
+// member it had never set on the way (third_party/patches/libdxfrw); the fuzz build replays this file and stops there.
+TEST(Dxf, HatchWithoutPathType) {
+  try {
+    io::importDxfFile(kDir + "hatch_without_path_type.dxf");
+    FAIL() << "read a damaged hatch";
+  } catch (const Error& e) {
+    EXPECT_NE(std::string(e.what()).find("not a readable DXF file"), std::string::npos) << e.what();
+  }
+}
+
 TEST(Dxf, ImportR12) {
   const auto r = io::importDxfFile(kDir + "basic_r12.dxf");
   const auto n = countTypes(*r.document);
@@ -342,11 +354,11 @@ TEST(Dxf, RoundTrip) {
     std::printf("export %s: %s\n", version, rep.toJson().c_str());
     const auto b = io::importDxfFile(path);
     auto na = countTypes(*a.document), nb = countTypes(*b.document);
-    // Only the CLASS records written records need are written.
+    // Only the CLASS records written records need are written; the styles of our fonts are new.
     for (auto* n : {&na, &nb}) {
       const Document& x = n == &na ? *a.document : *b.document;
       for (const auto& e : ofType(x, "dxf_raw")) {
-        if (p<std::string>(e, "section") == "CLASSES") (*n)["dxf_raw"]--;
+        if (p<std::string>(e, "section") == "CLASSES" || e.name.starts_with("AIO ")) (*n)["dxf_raw"]--;
       }
     }
     if (std::string(version) == "AC1015") {
@@ -646,4 +658,100 @@ TEST(Dxf, ConstraintsStayBehindAndAreReported) {
     EXPECT_EQ(back.document->list(type).size(), d->list(type).size()) << type;
   }
   EXPECT_TRUE(back.document->list("constraint").empty());
+}
+
+TEST(Dxf, DimensionStyles) {
+  Document d;
+  d.begin("drawing");
+  d.set(kDocumentEntity, "units", std::string("m"));
+  d.set(kDocumentEntity, "dim_suffix", std::string(" m"));
+  const EntityId style = d.create("dim_style", "Architect");
+  const EntityId clash = d.create("dim_style", "standard");
+  for (const auto& [k, v] : std::map<std::string, Value>{{"dim_text_height", 180.0}, {"dim_arrow_size", 120.0},
+                                                         {"dim_tip", std::string("tick")}, {"dim_precision", int64_t{1}},
+                                                         {"dim_rounding", 50.0}, {"dim_factor", 2.0}, {"dim_suffix", std::string(" ca.")}}) {
+    d.set(style, k, v);
+  }
+  d.set(clash, "dim_tip", std::string("tick"));
+  d.set(clash, "dim_arrow_size", 9.0);
+  for (EntityId s : {EntityId{0}, style, clash}) {
+    const EntityId dim = d.create("dimension");
+    d.set(dim, "points", Points{{0, 0, 0}, {4030, 0, 0}, {2000, 500, 0}});
+    d.set(dim, "style", Ref{s});
+  }
+  d.commit();
+  const auto check = [&](const Document& b, bool dwg) {
+    const auto styles = ofType(b, "dim_style");
+    std::map<std::string, Entity> byName;
+    for (const Entity& s : styles) byName[s.name] = s;
+    ASSERT_EQ(byName.count("Architect"), 1u);
+    ASSERT_EQ(byName.count("Style standard"), 1u);
+    const Entity made = *d.get(style);
+    for (const auto& [k, v] : made.props) {
+      const Value& now = byName.at("Architect").props.at(k);
+      if (const double* x = std::get_if<double>(&v)) {
+        EXPECT_NEAR(std::get<double>(now), *x, 1e-6) << k;
+      } else {
+        EXPECT_TRUE(now == v) << k << (std::holds_alternative<std::string>(now) ? ": " + std::get<std::string>(now) : "");
+      }
+    }
+    const auto dims = ofType(b, "dimension");
+    ASSERT_EQ(dims.size(), 3u);
+    EXPECT_NEAR(std::get<Points>(dims[0].props.at("points"))[1].x, 4030, 1e-6);  // DWG was once read as mm
+    EXPECT_EQ(std::get<std::string>(b.get(kDocumentEntity)->props.at("units")), "m");
+    EXPECT_EQ(std::get<Ref>(dims[0].props.at("style")), Ref{});
+    EXPECT_EQ(std::get<Ref>(dims[1].props.at("style")).id, byName.at("Architect").id);
+    EXPECT_EQ(std::get<Ref>(dims[2].props.at("style")).id, byName.at("Style standard").id);
+    const Entity settings = *b.get(kDocumentEntity);
+    if (!dwg) EXPECT_EQ(std::get<std::string>(settings.props.at("dim_suffix")), " m");
+    const draw2d::DimStyle usual = draw2d::DimStyle::of(&settings);
+    const auto says = [&](const Entity& e) {
+      return draw2d::dimensionText(e, draw2d::dimStyleOf(e, usual, [&](EntityId id) {
+        for (const Entity& s : styles) {
+          if (s.id == id) return &s;
+        }
+        return static_cast<const Entity*>(nullptr);
+      }));
+    };
+    EXPECT_EQ(says(dims[1]), "8.1 ca.");
+    if (!dwg) EXPECT_EQ(says(dims[0]), "4.03 m");
+  };
+  for (const char* version : {"AC1015", "AC1027", "AC1032"}) {
+    SCOPED_TRACE(version);
+    io::exportDxf(d, tmpPath("styles.dxf"), version);
+    check(*io::importDxfFile(tmpPath("styles.dxf")).document, false);
+    io::exportDwg(d, tmpPath("styles.dwg"), version);
+    check(*io::importDwgFile(tmpPath("styles.dwg")).document, true);
+  }
+}
+
+TEST(Dxf, Groups) {
+  Document d;
+  d.begin("drawing");
+  std::vector<EntityId> ids;
+  for (int i = 0; i < 6; ++i) {
+    ids.push_back(d.create(i % 2 ? "circle" : "text"));
+    if (i % 2) d.set(ids.back(), "radius", 10.0 + i);
+  }
+  const EntityId named = d.create("group", "Table and chairs"), plain = d.create("group", "Two");
+  d.set(named, "members", Refs{ids[0], ids[1], ids[2]});
+  d.set(plain, "members", Refs{ids[4], ids[5]});
+  d.commit();
+  for (const char* version : {"AC1015", "AC1027", "AC1032"}) {
+    SCOPED_TRACE(version);
+    const auto rep = io::exportDxf(d, tmpPath("groups.dxf"), version);
+    EXPECT_TRUE(rep.leftOut.empty());
+    const auto b = io::importDxfFile(tmpPath("groups.dxf"));
+    const auto groups = ofType(*b.document, "group");
+    ASSERT_EQ(groups.size(), 2u);
+    for (const Entity& r : ofType(*b.document, "dxf_raw")) EXPECT_NE(std::get<std::string>(r.props.at("record")), "GROUP");
+    for (const Entity& g : groups) {
+      const Refs m = std::get<Refs>(g.props.at("members"));
+      EXPECT_EQ(m.size(), g.name == "Two" ? 2u : 3u) << g.name;
+      EXPECT_EQ(b.document->get(m[0])->type, "text");
+      EXPECT_EQ(std::get<double>(b.document->get(m[1])->props.at("radius")), g.name == "Two" ? 15 : 11);
+    }
+  }
+  EXPECT_EQ(io::exportDwg(d, tmpPath("groups.dwg"), "AC1027").leftOut.at("group"), 2u);
+  EXPECT_TRUE(ofType(*io::importDwgFile(tmpPath("groups.dwg")).document, "group").empty());
 }

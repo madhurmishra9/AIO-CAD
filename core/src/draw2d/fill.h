@@ -3,7 +3,9 @@
 // patterns as families of dashed lines clipped to their boundary. CPU only.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <vector>
 
 #include "draw2d/font.h"
@@ -14,12 +16,24 @@ namespace aiocad::draw2d {
 // A simple polygon: the outer ring first, then its holes. Rings are closed implicitly.
 using Polygon = std::vector<Stroke>;
 
+struct Marks {
+  std::vector<Stroke> strokes;
+  std::vector<Polygon> fills;
+  void append(Marks more) {
+    std::move(more.strokes.begin(), more.strokes.end(), std::back_inserter(strokes));
+    std::move(more.fills.begin(), more.fills.end(), std::back_inserter(fills));
+  }
+};
+
 // Any set of closed loops (they may cross or nest) as simple polygons, by the even-odd rule:
 // nested loops alternate between filled and empty, as DXF hatch islands do. Coordinates are
 // rounded to `resolution` (mm).
 std::vector<Polygon> fillPolygons(const std::vector<Stroke>& loops, double resolution = 1e-3);
 // The same for polygons that may overlap one another (each is filled; overlaps once).
 std::vector<Polygon> unitePolygons(const std::vector<Polygon>& polys, double resolution = 1e-3);
+
+// The same for loops as the outlines of letters have them: filled is what they wind around.
+std::vector<Polygon> woundPolygons(const std::vector<Stroke>& loops, double resolution);
 
 // Lines of a real width (mm), with square ends and sharp corners (cut off when very acute), as
 // areas: `closed` ones have no ends.

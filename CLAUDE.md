@@ -35,7 +35,7 @@ tools/build_occt.sh --target linux            # ~70 min on 4 cores the first tim
 tools/build_occt.sh --target android-arm64    # and android-x86_64 for emulators
 tools/fetch_filament.sh --target linux
 tools/fetch_filament.sh --target android
-tools/fetch_libdxfrw.sh && tools/fetch_planegcs.sh
+tools/fetch_libdxfrw.sh && tools/fetch_planegcs.sh && tools/fetch_text_libs.sh
 tools/build_materials.sh
 
 # core + tests (headless rendering via Mesa lavapipe Vulkan)
@@ -54,6 +54,10 @@ tools/build_occt.sh --target macos && tools/build_occt.sh --target ios && tools/
 tools/fetch_filament.sh --target macos && tools/fetch_filament.sh --target ios && tools/build_materials.sh
 tools/build_apple_framework.sh   # -> app/packages/aiocad_viewport/darwin/aiocad_viewport/AIOCADCore.xcframework
 
+# packages (docs/RELEASING.md, ADR-027); a tag v1.2.3 makes them all in .github/workflows/release.yml
+packaging/linux/make_all.sh [--flatpak] app/build/linux/x64/release/bundle dist 1.0.0
+tools/store_screenshots.sh       # pictures of the README and the store listings, from the release build
+
 # regenerate Dart FFI bindings after editing bindings/aiocad_core.h
 cd app/packages/aiocad_viewport && dart run ffigen --config ../../../bindings/ffigen.yaml
 ```
@@ -68,6 +72,9 @@ cd app/packages/aiocad_viewport && dart run ffigen --config ../../../bindings/ff
 ## Gotchas
 - **Linux uses clang + libc++** for the core *and* OCCT, because Filament's prebuilt libs need libc++. GCC won't configure (`core/CMakeLists.txt` errors out). The Flutter runner/plugin use the system C++ runtime and see only the C ABI. The Linux bundle ships `libc++.so.1`/`libc++abi.so.1`.
 - **The Linux runner must load libc++abi and libc++ first.** Otherwise the runner's libstdc++ (and the GTK embedder's exported unwinder) handle the engine's C++ exceptions: every engine error aborts the app, and `std::current_exception()` returns null. The plugin's `linux/CMakeLists.txt` puts them first in DT_NEEDED; `tools/ci/linux_runtime_check.sh` checks it. Don't move libunwind forward too: Mesa llvmpipe's JIT needs libgcc's `__register_frame`.
+- **Every Linux library must come from the bundle.** The runner is linked with `--disable-new-dtags` (`DT_RPATH`), so that the libraries of our libraries (`libunwind.so.1` for `libc++abi`) are found there, too. `packaging/linux/install.sh` refuses a bundle that takes one from the system.
+- **No `_Unwind_*` calls on Linux:** the process has two unwinders (libgcc's, and the one Flutter's library exports), and mixing them crashes. `backtrace()` is safe.
+- **GTK sets the user's locale for the whole process**, so on Linux the plugin sets `LC_NUMERIC` back to "C" when it is registered. Without it, `strtod` and `snprintf("%f")` in the engine would use a decimal comma on a German desktop. CI runs a flow under `de_DE.UTF-8`.
 - **Filament `matc` (prebuilt) needs glibc 2.43.** Don't use it. Materials come from `core/tools/matgen` via `tools/build_materials.sh`. When bumping `FILAMENT_VERSION`, rebuild materials. The runtime rejects packages from another version.
 - **After editing `core/tools/matgen/matgen.cpp`, run `tools/build_materials.sh`.** The core's CMake configure refuses materials whose stamp doesn't match matgen's sources, because stale ones would silently embed old shaders.
 - **The Android NDK must match Filament's** (`GITHUB_NDK_VERSION` in Filament's `build/common/versions`; ADR-010). With another NDK, linking fails on libc++ symbols such as `__hash_memory`. When bumping `FILAMENT_VERSION`, bump `ANDROID_NDK_VERSION` and both `ndkVersion` lines in the Gradle files.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
@@ -26,7 +27,11 @@ class AiocadCoreException implements Exception {
 
 /// Thin, synchronous wrapper over the engine's C ABI. Only cheap calls belong here (ADR-009).
 class AiocadCore {
-  AiocadCore._(this.library) : raw = AiocadCoreBindings(library);
+  AiocadCore._(this.library) : raw = AiocadCoreBindings(library) {
+    final path = Directory.systemTemp.path.toNativeUtf8();
+    raw.ac_set_scratch_dir(path.cast());
+    calloc.free(path);
+  }
 
   /// The loaded engine library (for native finalizers).
   final DynamicLibrary library;
@@ -69,6 +74,9 @@ class AiocadCore {
   }
 
   String get version => raw.ac_version().cast<Utf8>().toDartString();
+  /// From now on, a crash of the process adds what happened and where to the file at [path]. Nothing is sent.
+  void startCrashLog(String path) => using((arena) => check(raw.ac_crash_log_start(path.toNativeUtf8(allocator: arena).cast())));
+
   String get occtVersion => raw.ac_occt_version().cast<Utf8>().toDartString();
   String get rendererVersion => raw.ac_renderer_version().cast<Utf8>().toDartString();
   String get lastError => raw.ac_last_error().cast<Utf8>().toDartString();
@@ -86,6 +94,14 @@ class AiocadCore {
           check(call(buf, capacity, len));
           if (len.value < capacity) return buf.cast<Utf8>().toDartString(length: len.value);
         }
+      });
+
+  /// The SHA-256 checksum of [bytes], hexadecimal.
+  String checksum(Uint8List bytes) => using((arena) {
+        final data = arena<Uint8>(bytes.isEmpty ? 1 : bytes.length), out = arena<Uint8>(65);
+        data.asTypedList(bytes.length).setAll(0, bytes);
+        check(raw.ac_checksum(data, bytes.length, out.cast(), 65));
+        return out.cast<Utf8>().toDartString();
       });
 
   /// Highest `.aiocad` schema this engine reads, and the one it writes.

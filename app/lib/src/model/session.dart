@@ -4,8 +4,19 @@ import 'dart:async';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/foundation.dart';
 
+import '../services/file_dialogs.dart';
 import '../services/recovery_store.dart';
 import 'units.dart';
+
+/// What to import of a 3D file.
+class ModelChoice {
+  const ModelChoice({this.parts, this.scale = 1, this.centre = false});
+
+  /// Which of [ModelFile.parts]; null: all that can be used.
+  final List<int>? parts;
+  final double scale;
+  final bool centre;
+}
 
 /// Part (3D bodies), Draft (2D drawing) and Plan (walls, openings and rooms, drawn in 2D).
 enum WorkMode { part, draft, plan }
@@ -20,8 +31,13 @@ const draftTypes = [
   'line', 'circle', 'arc', 'ellipse', 'spline', 'polyline', 'point', 'text', 'dimension', 'hatch', 'insert', //
 ];
 
-/// Plan mode objects (ADR-019).
-const planTypes = ['wall', 'opening', 'room', 'column', 'plot', 'north_arrow'];
+/// Plan mode objects (ADR-019, ADR-023).
+const planTypes = [
+  'wall', 'opening', 'room', 'column', 'stair', 'slab', 'beam', 'roof', 'plot', 'north_arrow', //
+];
+
+/// Where drawing tools draw: in the drawing or plan, on a sketch, or on a sheet.
+enum DrawnOn { drawing, sketch, sheet }
 
 /// One open document: the engine document plus what the UI tracks about it (file, title,
 /// selection, autosave state). Every edit method is one undoable transaction.
@@ -72,17 +88,18 @@ class DocumentSession extends ChangeNotifier {
   /// Draft with drawing entities, else Part.
   WorkMode get mode => _mode ??= hasPart
       ? WorkMode.part
-      : planTypes.any((t) => document.list(t).isNotEmpty)
+      : planTypes.any((t) => document.list(t).isNotEmpty) || document.list('level').isNotEmpty
       ? WorkMode.plan
       : draftTypes.any((t) => document.list(t).isNotEmpty)
       ? WorkMode.draft
       : WorkMode.part;
   set mode(WorkMode m) {
-    if (m == _mode && _sketch == 0) return;
+    final elsewhere = _sketch != 0 || _sheet != 0 || _assembly != 0;
+    if (m == _mode && !elsewhere) return;
     // Solids and their steps are on no drawing, and a drawing's objects on no solid.
-    if (_sketch != 0 || m.is2d != mode.is2d) _selection = const [];
+    if (elsewhere || m.is2d != mode.is2d) _selection = const [];
     _mode = m;
-    _sketch = 0;
+    _sketch = _sheet = _assembly = 0;
     _changed();
   }
 
@@ -94,21 +111,93 @@ class DocumentSession extends ChangeNotifier {
   set sketch(int id) {
     if (id == _sketch) return;
     _sketch = id;
+    _sheet = _assembly = 0;
     _selection = const [];
     _changed();
   }
 
-  /// Something is drawn in 2D: Draft, Plan, or a sketch.
-  bool get draws2d => mode.is2d || _sketch != 0;
+  int _sheet = 0;
 
-  /// Entities of a type where the user is drawing: on the sketch, or in the drawing.
-  List<int> here(String type) => document.listIn(type, _sketch);
+  /// The sheet that shows (ADR-022), or 0 for the drawing, plan or part itself.
+  int get sheet => _sheet;
+  set sheet(int id) {
+    if (id == _sheet) return;
+    _sheet = id;
+    _sketch = _assembly = 0;
+    _selection = const [];
+    _changed();
+  }
+
+  int _assembly = 0;
+
+  /// The assembly that shows (ADR-024) instead of the bodies, or 0. It is part of Part mode.
+  int get assembly => _assembly;
+  set assembly(int id) {
+    if (id == _assembly) return;
+    _assembly = id;
+    _sketch = _sheet = 0;
+    if (id != 0) _mode = WorkMode.part;
+    _selection = const [];
+    _changed();
+  }
+
+  int _floor = 0;
+
+  /// The floor that Draft and Plan draw on (ADR-023): a level, or 0 for the ground floor, which is the
+  /// drawing itself. It stays while a sheet shows.
+  int get floor => _floor;
+  set floor(int id) {
+    if (id == _floor) return;
+    _floor = id;
+    if (space == id) _selection = const [];
+    _changed();
+  }
+
+  bool _upToFloor = false;
+
+  /// 3D leaves out the floors above [floor].
+  bool get upToFloor => _upToFloor;
+  set upToFloor(bool on) {
+    if (on == _upToFloor) return;
+    _upToFloor = on;
+    _changed();
+  }
+
+  /// The plan's 3D view: the colours of the layers instead of the materials'.
+  bool planByLayer = false;
+
+  /// The sketch, sheet or level that is drawn on, or 0: what is drawn has it as its owner.
+  int get space => _sketch != 0
+      ? _sketch
+      : _sheet != 0
+      ? _sheet
+      : mode.is2d
+      ? _floor
+      : 0;
+
+  DrawnOn get drawnOn => _sketch != 0
+      ? DrawnOn.sketch
+      : _sheet != 0
+      ? DrawnOn.sheet
+      : DrawnOn.drawing;
+
+  /// The plan itself shows, not a sheet.
+  bool get plans => mode == WorkMode.plan && _sheet == 0;
+
+  /// Something is drawn in 2D: Draft, Plan, a sketch or a sheet.
+  bool get draws2d => mode.is2d || _sketch != 0 || _sheet != 0;
+
+  /// Entities of a type where the user is drawing: on the sketch or sheet, or on the floor.
+  List<int> here(String type) => document.listIn(type, space);
 
   bool _disposed = false;
 
   void _changed() {
     if (_disposed) return;
     if (_sketch != 0 && !document.exists(_sketch)) _sketch = 0;
+    if (_sheet != 0 && !document.exists(_sheet)) _sheet = 0;
+    if (_assembly != 0 && !document.exists(_assembly)) _assembly = 0;
+    if (_floor != 0 && !document.exists(_floor)) _floor = 0;
     notifyListeners();
   }
 
@@ -131,6 +220,92 @@ class DocumentSession extends ChangeNotifier {
     _changed();
   }
 
+  /// Picking an object that is in a group picks the whole group.
+  bool get wholeGroups => _wholeGroups;
+  bool _wholeGroups = true;
+  set wholeGroups(bool v) {
+    if (v == _wholeGroups) return;
+    _wholeGroups = v;
+    _changed();
+  }
+
+  /// The groups that have any of `ids`.
+  List<int> groupsOf(List<int> ids) {
+    final groups = document.list('group');
+    if (groups.isEmpty || ids.isEmpty) return const [];
+    final set = ids.toSet();
+    return [
+      for (final g in groups)
+        if (document.getRefs(g, 'members').any(set.contains)) g,
+    ];
+  }
+
+  /// `ids` with the rest of their groups.
+  List<int> withGroups(List<int> ids) =>
+      wholeGroups ? {...ids, for (final g in groupsOf(ids)) ...document.getRefs(g, 'members')}.toList() : ids;
+
+  /// Constraints and projections come with what they are on.
+  bool get canGroup {
+    final sel = selection;
+    if (sel.length < 2 || sel.any((id) => const {'constraint', 'projection'}.contains(document.entityType(id)))) return false;
+    final groups = groupsOf(sel);
+    return groups.length != 1 || document.getRefs(groups.single, 'members').length != sel.length;
+  }
+
+  /// One group of the selection. What was in another group leaves it.
+  void group(String label) => _edit(label, () {
+    document.setRefs(document.createEntity('group'), 'members', selection);
+  });
+
+  /// The groups of what is selected go; their objects stay.
+  void ungroup(String label) {
+    final groups = groupsOf(selection);
+    _edit(label, () => groups.forEach(document.removeEntity));
+  }
+
+  /// The style new dimensions get: 0 is the document's own.
+  int get dimStyle => _dimStyle != 0 && document.exists(_dimStyle) ? _dimStyle : 0;
+  int _dimStyle = 0;
+  set dimStyle(int id) {
+    if (id == _dimStyle) return;
+    _dimStyle = id;
+    _changed();
+  }
+
+  /// The font new texts get, as a text's `font` names it.
+  String get textFont => _textFont.length != 64 || fontNames.containsKey(_textFont) ? _textFont : 'standard';
+  String _textFont = 'standard';
+
+  /// The document's own fonts, by the checksum texts name them with.
+  Map<String, String> get fontNames => {
+    for (final id in document.list('font')) document.getString(id, 'media'): document.entityName(id),
+  };
+
+  /// Asks for a font file (the workspace knows how).
+  Future<PickedDocument?> Function()? pickFont;
+
+  /// Changes `prop` (`font` or `dim_font`) of [ids]. New texts get the font as well.
+  void setFont(String label, List<int> ids, String font, {String prop = 'font'}) {
+    if (prop == 'font') _textFont = font;
+    edit(label, () {
+      for (final id in ids) {
+        document.setString(id, prop, font);
+      }
+    });
+  }
+
+  /// Adds a font file to the document and changes [ids] to it, in one step.
+  void addFont(String label, List<int> ids, PickedDocument file, {String prop = 'font'}) {
+    final font = edit(label, () {
+      final media = document.getString(document.addFont(file.bytes!, file.name), 'media');
+      for (final id in ids) {
+        document.setString(id, prop, media);
+      }
+      return media;
+    });
+    if (prop == 'font') _textFont = font;
+  }
+
   /// The one selected entity, or null for none or several.
   int? get selected {
     final sel = selection;
@@ -141,18 +316,25 @@ class DocumentSession extends ChangeNotifier {
 
   List<int> get bodies => document.list('body');
 
+  List<int> get assemblies => document.list('assembly');
+
+  /// Meshes from files.
+  List<int> get meshes => document.list('mesh');
+
   /// Whether anything of a part was made.
-  bool get hasPart => bodies.isNotEmpty || document.list('sketch').isNotEmpty;
+  bool get hasPart => bodies.isNotEmpty || meshes.isNotEmpty || document.list('sketch').isNotEmpty;
   List<int> get layers => document.list('layer');
   int get currentLayer => document.getRef(AC_ENTITY_DOCUMENT, 'current_layer').id;
   String get units => document.getString(AC_ENTITY_DOCUMENT, 'units');
 
   String nameOf(int id) => document.entityName(id);
 
-  /// The colour a body is drawn in: its own, or its layer's when it is "by layer".
+  /// The colour a body is drawn in: its own, or its layer's when it is "by layer"; and a part of an
+  /// assembly, if not in its own, as its body.
   RgbaColour displayColour(int body) {
     final own = document.getColour(body, 'colour');
     if (!own.isByLayer) return own;
+    if (document.entityType(body) == 'instance') return displayColour(document.getRef(body, 'body').id);
     final layer = document.getRef(body, 'layer').id;
     return document.exists(layer) ? document.getColour(layer, 'colour') : const RgbaColour(0x808080FF);
   }
@@ -177,6 +359,28 @@ class DocumentSession extends ChangeNotifier {
     final id = _edit(label, () => document.addBox(x: count * 150.0));
     selected = id;
     return id;
+  }
+
+  /// Adds what was chosen of a 3D file, and selects it.
+  void addModel(String label, ModelFile file, ModelChoice choice, String unnamed) {
+    final ids = file.addTo(document,
+        which: choice.parts, scale: choice.scale, centre: choice.centre, unnamed: unnamed, label: label);
+    if (!document.isDisposed && _assembly == 0) mode = WorkMode.part;
+    selection = ids;
+  }
+
+  /// Adds an empty assembly and shows it.
+  int addAssembly(String label, String name) {
+    final id = _edit(label, () => document.createEntity('assembly', name: name));
+    assembly = id;
+    return id;
+  }
+
+  /// Adds parts of the assembly that shows, one of each of these bodies, and selects them.
+  /// [continues]: see [AiocadDocument.edit].
+  void addParts(String label, List<int> bodies, {int continues = 0}) {
+    final ids = _edit(label, () => [for (final b in bodies) document.addInstance(_assembly, b)], continues: continues);
+    selection = ids;
   }
 
   /// Starts a sketch on a base plane (`xy`, `xz` or `yz`), moved off it by `offset` (a length or a
@@ -213,11 +417,18 @@ class DocumentSession extends ChangeNotifier {
   void setLayer(String label, int id, int layer) =>
       _edit(label, () => document.setRef(id, 'layer', EntityRef(layer)));
 
-  /// Deletes a body with everything that made it, or a step with those that need it.
+  /// Deletes a body with everything that made it, a mesh, or a step with those that need it.
   void remove(String label, int id) {
     _edit(label, () {
       final used = _sketchesUsed();
-      document.entityType(id) == 'body' ? document.removeBody(id) : document.removeStep(id);
+      switch (document.entityType(id)) {
+        case 'body':
+          document.removeBody(id);
+        case 'mesh' || 'instance' || 'mate':
+          document.removeEntity(id);
+        default:
+          document.removeStep(id);
+      }
       // Making a feature hid its sketch. Left with none, it shows again.
       for (final sketch in used.difference(_sketchesUsed())) {
         if (document.exists(sketch)) document.setBool(sketch, 'visible', true);
@@ -233,8 +444,7 @@ class DocumentSession extends ChangeNotifier {
 
   /// Sketches that features are made of.
   Set<int> _sketchesUsed() => {
-    for (final step in document.steps)
-      if (const ['extrude', 'revolve'].contains(document.entityType(step))) document.getRef(step, 'sketch').id,
+    for (final step in document.steps) ...document.sketchesOf(step),
   };
 
   /// Erases entities in one transaction. A wall's openings go with it.

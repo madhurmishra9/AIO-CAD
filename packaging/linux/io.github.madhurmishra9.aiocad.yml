@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Flatpak, from the release's Linux archive (tools: flatpak-builder). For a local build, put the archive beside
+# this file as aio-cad-linux-x64.tar.gz. Not for Flathub, which wants everything built from
+# source (docs/RELEASING.md).
+id: io.github.madhurmishra9.aiocad
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: aio_cad
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  # Linked drawings and pictures lie beside the document, and an OBJ is written with a second file beside it.
+  - --filesystem=home
+  # Only for the check for new versions, which is off until the user switches it on.
+  - --share=network
+modules:
+  - name: aio-cad
+    buildsystem: simple
+    build-commands:
+      - packaging/linux/install.sh bundle /app
+    sources:
+      - type: archive
+        path: aio-cad-linux-x64.tar.gz
+        strip-components: 1

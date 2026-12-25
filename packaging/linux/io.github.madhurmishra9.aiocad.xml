@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The type of AIO-CAD's own files. The desktop knows the others (shared-mime-info); the names of STEP and
+     IGES are here for desktops where it doesn't yet. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-aiocad">
+    <comment>AIO-CAD document</comment>
+    <generic-icon name="x-office-drawing"/>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.aiocad" weight="60"/>
+  </mime-type>
+  <mime-type type="model/step">
+    <comment>STEP model</comment>
+    <glob pattern="*.step"/>
+    <glob pattern="*.stp"/>
+  </mime-type>
+  <mime-type type="model/iges">
+    <comment>IGES model</comment>
+    <glob pattern="*.iges"/>
+    <glob pattern="*.igs"/>
+  </mime-type>
+</mime-info>

@@ -16,10 +16,14 @@ void registerNativeLicences() {
     yield LicenseEntryWithLineBreaks(['miniz'], await text('miniz.txt'));
     yield LicenseEntryWithLineBreaks(['Clipper2'], await text('clipper2-bsl-1.0.txt'));
     yield LicenseEntryWithLineBreaks(['earcut.hpp'], await text('earcut-isc.txt'));
+    yield LicenseEntryWithLineBreaks(['stb_image'], await text('stb-image.txt'));
     yield LicenseEntryWithLineBreaks(['nlohmann/json'], await text('nlohmann-json.txt'));
     yield LicenseEntryWithLineBreaks(['libdxfrw'], await text('libdxfrw.txt'));
     yield LicenseEntryWithLineBreaks(['PlaneGCS (FreeCAD)'], await text('planegcs-lgpl-2.1.txt'));
     yield LicenseEntryWithLineBreaks(['Eigen'], await text('eigen-mpl-2.0.txt'));
+    yield LicenseEntryWithLineBreaks(['HarfBuzz'], await text('harfbuzz.txt'));
+    yield LicenseEntryWithLineBreaks(['SheenBidi'], await text('sheenbidi-apache-2.0.txt'));
+    yield LicenseEntryWithLineBreaks(['Noto fonts'], await text('noto-ofl-1.1.txt'));
     yield LicenseEntryWithLineBreaks(['LibreCAD fonts'], await text('librecad-fonts.txt'));
   });
 }

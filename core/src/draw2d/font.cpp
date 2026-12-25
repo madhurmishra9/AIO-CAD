@@ -156,11 +156,28 @@ StrokeFont::StrokeFont(std::string_view lff) {
   }
 }
 
+// The signs of hole notes, which neither font has: depth, counterbore and countersink.
+constexpr std::string_view kHoleSigns = R"(
+[21A7]
+0,9;7,9
+3.5,9;3.5,0
+1.5,3.5;3.5,0;5.5,3.5
+
+[2334]
+0,7;0,1;11,1;11,7
+
+[2335]
+0,7.5;6,1.5;12,7.5
+)";
+constexpr std::string_view kTimes = "\n[00D7]\n0,1.5;6,7.5\n0,7.5;6,1.5\n";  // standard has its own
+
 const StrokeFont& StrokeFont::named(std::string_view name) {
-  static const auto standard = std::make_unique<StrokeFont>(
-      std::string_view(reinterpret_cast<const char*>(embedded::k_standard), embedded::k_standard_size));
-  static const auto simplex = std::make_unique<StrokeFont>(
-      std::string_view(reinterpret_cast<const char*>(embedded::k_simplex), embedded::k_simplex_size));
+  const auto font = [](const unsigned char* data, size_t size, std::string_view more = "") {
+    std::string lff(reinterpret_cast<const char*>(data), size);
+    return std::make_unique<StrokeFont>(lff.append(kHoleSigns).append(more));
+  };
+  static const auto standard = font(embedded::k_standard, embedded::k_standard_size);
+  static const auto simplex = font(embedded::k_simplex, embedded::k_simplex_size, kTimes);
   return name == "simplex" ? *simplex : *standard;
 }
 

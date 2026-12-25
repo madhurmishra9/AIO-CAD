@@ -1,0 +1,314 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Makes the packages. A tag "v1.2.3" makes a *draft* release with them, which a person looks through and
+# publishes. Started by hand, or by a change to the packaging, it makes them for a look and releases nothing.
+# docs/RELEASING.md says how.
+#
+# Signing needs keys that only the owner has. A package without its key is still made, so that this workflow can
+# be tried, but it goes into an artifact named "test-…" and never into a release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    # A change to the packaging is tried at once. Paths don't matter for tags.
+    branches: ["**"]
+    paths: ["packaging/**", ".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.50.3"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: The tag is the version in pubspec.yaml, and CHANGELOG.md tells what is new
+        run: |
+          version=$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but app/pubspec.yaml says $version"; exit 1
+          fi
+          grep -qx "## $version" CHANGELOG.md || { echo "::error::CHANGELOG.md has nothing about $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Source archive
+        run: |
+          mkdir dist
+          tools/make_source_archive.sh "dist/aio-cad-${{ steps.v.outputs.version }}-source.tar.xz"
+      - uses: actions/upload-artifact@v4
+        with: { name: release-source, path: dist, if-no-files-found: error }
+
+  linux:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clang ninja-build pkg-config \
+            libc++-dev libc++abi-dev libgtk-3-dev libvulkan-dev libegl-dev libgles-dev libx11-dev \
+            xvfb mesa-vulkan-drivers x11-apps netpbm squashfs-tools flatpak flatpak-builder desktop-file-utils appstream
+      - uses: ./.github/actions/occt
+        with: { target: linux }
+      - uses: ./.github/actions/engine-deps
+        with: { filament-target: linux }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable }
+      - name: App
+        working-directory: app
+        run: flutter pub get && flutter build linux --release
+      - name: Archive, AppImage and Flatpak
+        run: |
+          desktop-file-validate packaging/linux/*.desktop
+          appstreamcli validate --no-net packaging/linux/*.metainfo.xml
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          dbus-run-session packaging/linux/make_all.sh --flatpak app/build/linux/x64/release/bundle dist ${{ needs.version.outputs.version }}
+      - name: The AppImage starts and shows a document
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1280x720x24" tools/ci/package_check.sh dist/*.AppImage
+      - uses: actions/upload-artifact@v4
+        with: { name: release-linux, path: dist, if-no-files-found: error }
+
+  android:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clang ninja-build libc++-dev libc++abi-dev libx11-dev
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17", cache: gradle }
+      - name: Android NDK
+        run: |
+          ndk=$(grep '^ANDROID_NDK_VERSION=' third_party/versions.env | cut -d= -f2)
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" "cmake;3.22.1" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/occt
+        with: { target: android-arm64 }
+      - uses: ./.github/actions/occt
+        with: { target: android-x86_64 }
+      - uses: ./.github/actions/engine-deps
+        with: { filament-target: android }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable }
+      - name: The key
+        if: env.HAS_KEY == 'true'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          umask 077
+          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/release.jks" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > app/android/key.properties
+      - name: APKs to hand out, and the bundle for Google Play
+        working-directory: app
+        run: |
+          flutter pub get
+          mkdir -p ../dist ../store
+          v=${{ needs.version.outputs.version }}
+          flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../dist/aio-cad-$v-android-arm64.apk
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk ../dist/aio-cad-$v-android-x64.apk
+          flutter build appbundle --release --target-platform android-arm64,android-x64 --dart-define=AIOCAD_UPDATE_CHECK=false
+          cp build/app/outputs/bundle/release/app-release.aab ../store/aio-cad-$v-android.aab
+      - name: Who signed the APKs
+        run: |
+          tool=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for apk in dist/*.apk; do "$tool/apksigner" verify --print-certs "$apk" | head -2; done
+          if [ "$HAS_KEY" != true ]; then
+            echo "::warning::No ANDROID_KEYSTORE secret: these packages have a test signature and are left out of the release"
+          fi
+      - if: always()
+        run: rm -f app/android/key.properties "$RUNNER_TEMP/release.jks"
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ env.HAS_KEY == 'true' && 'release-android' || 'test-android' }}", path: dist, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ env.HAS_KEY == 'true' && 'store-google-play' || 'test-google-play' }}", path: store, if-no-files-found: error }
+
+  windows:
+    needs: version
+    runs-on: windows-2025
+    timeout-minutes: 240
+    defaults:
+      run: { shell: bash }
+    env:
+      HAS_KEY: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ./.github/actions/occt
+        with: { target: windows }
+      - uses: ./.github/actions/engine-deps
+        with: { filament-target: windows }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable }
+      - name: App
+        working-directory: app
+        run: flutter pub get && flutter build windows --release
+      - name: Signature (optional)
+        if: env.HAS_KEY == 'true'
+        shell: pwsh
+        env:
+          CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          [IO.File]::WriteAllBytes("$env:RUNNER_TEMP/key.pfx", [Convert]::FromBase64String($env:CERTIFICATE))
+          packaging/windows/sign.ps1 app/build/windows/x64/runner/Release/aio_cad.exe
+      - name: Installer
+        run: |
+          iscc=$(command -v iscc || ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" 2>/dev/null || true)
+          if [ -z "$iscc" ]; then
+            choco install innosetup -y --no-progress > /dev/null
+            iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          fi
+          ls app/build/windows/x64/runner/Release/vcruntime140.dll app/build/windows/x64/runner/Release/msvcp140.dll
+          MSYS2_ARG_CONV_EXCL='*' "$iscc" /Qp /DVersion=${{ needs.version.outputs.version }} packaging/windows/aio-cad.iss
+      - name: Package for the Microsoft Store
+        shell: pwsh
+        env:
+          MSIX_IDENTITY: ${{ vars.MSIX_IDENTITY }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_NAME: ${{ vars.MSIX_PUBLISHER_NAME }}
+        run: |
+          Push-Location app; flutter build windows --release --dart-define=AIOCAD_UPDATE_CHECK=false; Pop-Location
+          packaging/windows/make_msix.ps1 -Bundle app/build/windows/x64/runner/Release -Out store -Version ${{ needs.version.outputs.version }}
+      - name: The installer installs, the app starts, and it goes away again
+        shell: pwsh
+        run: packaging/windows/check_installer.ps1 (Get-ChildItem dist/*-setup.exe).FullName
+      - name: Signature of the installer (optional)
+        if: env.HAS_KEY == 'true'
+        shell: pwsh
+        env:
+          PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          packaging/windows/sign.ps1 (Get-ChildItem dist/*-setup.exe).FullName
+          Remove-Item "$env:RUNNER_TEMP/key.pfx"
+      - uses: actions/upload-artifact@v4
+        with: { name: release-windows, path: dist, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ vars.MSIX_IDENTITY != '' && 'store-microsoft' || 'test-microsoft-store' }}", path: store, if-no-files-found: error }
+
+  apple:
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 240
+    env:
+      HAS_DEVELOPER_ID: ${{ secrets.MACOS_CERTIFICATE != '' }}
+      HAS_STORE_KEY: ${{ secrets.APP_STORE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ninja
+      - uses: ./.github/actions/occt
+        with: { target: macos }
+      - uses: ./.github/actions/occt
+        with: { target: ios }
+      - uses: ./.github/actions/occt
+        with: { target: iossim }
+      - uses: ./.github/actions/engine-deps
+        with: { filament-target: ios }
+      - name: AIOCADCore.xcframework
+        run: tools/build_apple_framework.sh
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable }
+      - name: Keys
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          STORE_KEY: ${{ secrets.APP_STORE_KEY }}
+        run: |
+          umask 077
+          if [ "$HAS_STORE_KEY" = true ]; then printf '%s' "$STORE_KEY" > "$RUNNER_TEMP/store.p8"; fi
+          if [ "$HAS_DEVELOPER_ID" = true ]; then
+            printf '%s' "$CERTIFICATE" | base64 -d > "$RUNNER_TEMP/id.p12"
+            password=$(openssl rand -hex 16)
+            security create-keychain -p "$password" "$RUNNER_TEMP/build.keychain"
+            security set-keychain-settings -lut 21600 "$RUNNER_TEMP/build.keychain"
+            security unlock-keychain -p "$password" "$RUNNER_TEMP/build.keychain"
+            security import "$RUNNER_TEMP/id.p12" -k "$RUNNER_TEMP/build.keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$RUNNER_TEMP/build.keychain" > /dev/null
+            security list-keychains -d user -s "$RUNNER_TEMP/build.keychain" login.keychain
+            rm "$RUNNER_TEMP/id.p12"
+          fi
+      - name: Disk image for the Mac
+        env:
+          MACOS_IDENTITY: ${{ secrets.MACOS_IDENTITY }}
+          NOTARY_KEY: ${{ runner.temp }}/store.p8
+          NOTARY_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APP_STORE_ISSUER }}
+        run: |
+          (cd app && flutter pub get && flutter build macos --release)
+          mkdir -p dist store
+          packaging/macos/make_dmg.sh "$(ls -d app/build/macos/Build/Products/Release/*.app)" \
+            "dist/aio-cad-${{ needs.version.outputs.version }}-macos-arm64.dmg"
+          if [ "$HAS_DEVELOPER_ID" != true ]; then
+            echo "::warning::No MACOS_CERTIFICATE secret: macOS will refuse this disk image at first, so it is left out of the release"
+          fi
+      - name: IPA for the App Store
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          ISSUER: ${{ secrets.APP_STORE_ISSUER }}
+        run: |
+          v=${{ needs.version.outputs.version }}
+          (cd app && flutter build ios --release --no-codesign --dart-define=AIOCAD_UPDATE_CHECK=false)
+          if [ "$HAS_STORE_KEY" = true ]; then
+            packaging/ios/make_ipa.sh "store/aio-cad-$v-ios.ipa"
+          else
+            echo "::warning::No APP_STORE_KEY secret: the iOS app is built, but not signed. No device installs it as it is"
+            (cd app/build/ios/iphoneos && mkdir -p Payload && cp -R Runner.app Payload/ && zip -qry "$GITHUB_WORKSPACE/store/aio-cad-$v-ios-unsigned.ipa" Payload)
+          fi
+      - if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/store.p8"
+          if [ "$HAS_DEVELOPER_ID" = true ]; then security delete-keychain "$RUNNER_TEMP/build.keychain" || true; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ env.HAS_DEVELOPER_ID == 'true' && 'release-macos' || 'test-macos' }}", path: dist, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ env.HAS_STORE_KEY == 'true' && 'store-apple' || 'test-ios' }}", path: store, if-no-files-found: error }
+
+  draft:
+    # Mac runners can be scarce: what the others made is released without waiting for a job that failed.
+    if: github.ref_type == 'tag' && !cancelled() && needs.version.result == 'success' && needs.linux.result == 'success'
+    needs: [version, linux, android, windows, apple]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: release-*, path: dist, merge-multiple: true }
+      - name: Draft release, for a person to look through and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python3 -I tools/ci/check_speed.py size dist/*
+          (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          awk -v v="## $VERSION" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          # It may be there already, from an earlier try that lacked a package.
+          gh release view "v$VERSION" --json isDraft --jq .isDraft > state 2> /dev/null ||
+            gh release create "v$VERSION" --verify-tag --draft --title "AIO-CAD $VERSION" --notes-file notes.md
+          if grep -q false state; then echo "::error::v$VERSION is published already"; exit 1; fi
+          gh release upload "v$VERSION" --clobber dist/*

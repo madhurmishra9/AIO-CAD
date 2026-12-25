@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
 import 'dart:ffi';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
@@ -82,3 +83,19 @@ class AiocadJob<T> {
     }
   }
 }
+
+/// The bytes a finished job made; empty if there are none.
+Uint8List takeBytes(AiocadCore core, Pointer<ac_job> job) => takeBytesAndToken(core, job).bytes;
+
+({Uint8List bytes, int token}) takeBytesAndToken(AiocadCore core, Pointer<ac_job> job) => using((arena) {
+      final bytes = arena<Pointer<ac_bytes>>();
+      final token = arena<Uint64>();
+      core.check(core.raw.ac_job_take_bytes(job, bytes, token));
+      try {
+        final size = core.raw.ac_bytes_size(bytes.value);
+        final data = size == 0 ? Uint8List(0) : Uint8List.fromList(core.raw.ac_bytes_data(bytes.value).asTypedList(size));
+        return (bytes: data, token: token.value);
+      } finally {
+        core.raw.ac_bytes_destroy(bytes.value);
+      }
+    });

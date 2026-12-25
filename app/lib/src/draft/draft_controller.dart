@@ -7,7 +7,7 @@ import 'dart:ui' show Offset;
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/foundation.dart';
 
-import '../model/session.dart' show WorkMode;
+import '../model/session.dart' show DrawnOn;
 import 'constraint_ui.dart' show isRule;
 import 'coords.dart';
 import 'grips.dart';
@@ -27,6 +27,13 @@ const toolAliases = {
   'rec': DraftToolKind.rectangle,
   'rectang': DraftToolKind.rectangle,
   'rectangle': DraftToolKind.rectangle,
+  'el': DraftToolKind.ellipse,
+  'ellipse': DraftToolKind.ellipse,
+  'spl': DraftToolKind.spline,
+  'spline': DraftToolKind.spline,
+  'pol': DraftToolKind.polygon,
+  'polygon': DraftToolKind.polygon,
+  'slot': DraftToolKind.slot,
   'po': DraftToolKind.point,
   'point': DraftToolKind.point,
   't': DraftToolKind.text,
@@ -122,6 +129,18 @@ const toolAliases = {
   'opening': DraftToolKind.opening,
   'col': DraftToolKind.column,
   'column': DraftToolKind.column,
+  'st': DraftToolKind.stair,
+  'stair': DraftToolKind.stair,
+  'beam': DraftToolKind.beam,
+  'slab': DraftToolKind.slab,
+  'roof': DraftToolKind.roof,
+  'gable': DraftToolKind.gable,
+  'im': DraftToolKind.picture,
+  'xr': DraftToolKind.link,
+  'xref': DraftToolKind.link,
+  'link': DraftToolKind.link,
+  'image': DraftToolKind.picture,
+  'picture': DraftToolKind.picture,
   'rm': DraftToolKind.room,
   'room': DraftToolKind.room,
   'lib': DraftToolKind.library,
@@ -137,6 +156,37 @@ const toolAliases = {
   'ad': DraftToolKind.autoDimensions,
   'project': DraftToolKind.project,
   'prj': DraftToolKind.project,
+  'viewbase': DraftToolKind.partView,
+  'vb': DraftToolKind.partView,
+  'viewproj': DraftToolKind.projectView,
+  'vp': DraftToolKind.projectView,
+  'viewsection': DraftToolKind.sectionView,
+  'vs': DraftToolKind.sectionView,
+  'mview': DraftToolKind.drawingView,
+  'mv': DraftToolKind.drawingView,
+  'dor': DraftToolKind.dimOrdinate,
+  'dimordinate': DraftToolKind.dimOrdinate,
+  'dre': DraftToolKind.dimAgain,
+  'vd': DraftToolKind.viewDimensions,
+  'viewdim': DraftToolKind.viewDimensions,
+  'dimreassociate': DraftToolKind.dimAgain,
+  'le': DraftToolKind.leader,
+  'holenote': DraftToolKind.holeNote,
+  'hn': DraftToolKind.holeNote,
+  'mld': DraftToolKind.leader,
+  'mleader': DraftToolKind.leader,
+  'leader': DraftToolKind.leader,
+  'cm': DraftToolKind.centreMark,
+  'centermark': DraftToolKind.centreMark,
+  'centremark': DraftToolKind.centreMark,
+  'cl': DraftToolKind.centreLine,
+  'centerline': DraftToolKind.centreLine,
+  'centreline': DraftToolKind.centreLine,
+  'tb': DraftToolKind.table,
+  'table': DraftToolKind.table,
+  'att': DraftToolKind.field,
+  'attdef': DraftToolKind.field,
+  'field': DraftToolKind.field,
 };
 
 /// A selection box being dragged (world mm). Left to right selects what is inside (window);
@@ -160,6 +210,9 @@ class DraftController extends ChangeNotifier {
   DraftTool? _tool;
   DraftTool? get tool => _tool;
 
+  /// The tool started last, to start it again.
+  DraftToolKind? last;
+
   /// The raw cursor (world mm) and the point a click would place there.
   Point2 cursor = const Point2(0, 0);
   Snap? snap;
@@ -170,8 +223,12 @@ class DraftController extends ChangeNotifier {
   bool ortho = false;
 
   /// Keep what drawing implies as constraints. In a drawing off unless asked for: most shouldn't
-  /// resist being edited. On in sketches, whose sizes are meant to be changed.
-  bool get auto => host.session.sketch != 0 ? _autoSketch : _autoDrawing;
+  /// resist being edited. On in sketches, whose sizes are meant to be changed. Sheets have none.
+  bool get auto => switch (host.session.drawnOn) {
+    DrawnOn.sketch => _autoSketch,
+    DrawnOn.sheet => false,
+    DrawnOn.drawing => _autoDrawing,
+  };
   set auto(bool on) => host.session.sketch != 0 ? _autoSketch = on : _autoDrawing = on;
   bool _autoDrawing = false, _autoSketch = true;
   bool polar = false;
@@ -218,7 +275,7 @@ class DraftController extends ChangeNotifier {
     final sel = host.session.selection;
     if (sel.isEmpty || sel.length > maxGripEntities) return const [];
     final doc = host.session.document;
-    return [for (final id in sel) ...gripsOf(doc, id)];
+    return [for (final id in sel) ...gripsOf(doc, id, drawn: viewport.drawnPoints)];
   }
 
   /// Whether a click places a point (a drawing tool, or a modify tool's point step).
@@ -235,9 +292,10 @@ class DraftController extends ChangeNotifier {
     final id = viewport.pickAt(screen, radius: aperture / 2);
     final sketch = host.session.sketch;
     if (id != 0 || sketch == 0 || !(_tool?.picksAxes ?? false)) return id;
-    final reach = aperture / 2 * viewport.view2d.value.mmPerLogicalPixel;
-    return cursor.x.abs() <= reach || cursor.y.abs() <= reach ? sketch : 0;
+    return cursor.x.abs() <= _reach || cursor.y.abs() <= _reach ? sketch : 0;
   }
+
+  double get _reach => aperture / 2 * viewport.view2d.value.mmPerLogicalPixel;
 
   /// The face or edge of the part at a point of the screen.
   ShapeRef? _shapeAt(Offset screen) {
@@ -257,13 +315,14 @@ class DraftController extends ChangeNotifier {
   // ------------------------------------------------------------------ tools
 
   void start(DraftToolKind kind) {
+    last = kind;
     _tool?.cancel();
     message = null;
     box = null;
     _dropDrag();
-    if (!worksOn(kind, sketch: host.session.sketch != 0)) {
+    if (!worksOn(kind, host.session.drawnOn)) {
       _tool = null;
-      message = host.session.sketch != 0 ? host.strings.notInSketch : host.strings.onlyInSketch;
+      message = worksElsewhere(host.strings, kind, host.session.drawnOn);
       _hoverShape(null);
       notifyListeners();
       return;
@@ -375,7 +434,7 @@ class DraftController extends ChangeNotifier {
 
   bool _suggest() {
     final sel = host.session.selection;
-    if (_tool != null || sel.isEmpty || sel.length > maxGripEntities) return false;
+    if (_tool != null || sel.isEmpty || sel.length > maxGripEntities || host.session.sheet != 0) return false;
     final doc = host.session.document;
     final key = (doc.revision, sel);
     final last = _suggestedFor;
@@ -455,6 +514,7 @@ class DraftController extends ChangeNotifier {
   }
 
   void _update() {
+    _tool?.reach = _reach;
     if ((!placesPoints || !_tool!.snaps) && hotGrip == null) {
       // Selecting and picking work on the raw cursor.
       snap = null;
@@ -469,7 +529,7 @@ class DraftController extends ChangeNotifier {
         : viewport.snap(cursor, aperture: aperture, kinds: kinds, from: from, gridMm: viewport.view2d.value.gridMinor);
     if (snap?.kind == null) snap = null;
     _tracked = null;
-    if (from != null && snap == null) {
+    if (from != null && snap == null && (hotGrip != null || (_tool?.tracks ?? true))) {
       if (ortho) {
         _tracked = trackPolar(from, cursor, 90);
       } else if (polar) {
@@ -519,7 +579,7 @@ class DraftController extends ChangeNotifier {
         _select([id], remove: shift);
       } else if (t == null && !shift) {
         host.session.selection = const [];
-        if (host.session.mode == WorkMode.plan) _tapDimension();
+        if (host.session.plans) _tapDimension();
       }
     }
     _settle();
@@ -528,7 +588,11 @@ class DraftController extends ChangeNotifier {
 
   /// The plan's automatic dimensions aren't objects: tapping one asks for its length.
   void _tapDimension() {
-    final d = host.session.document.planDimensionAt(cursor, aperture / 2 * host.pixelSize);
+    final d = host.session.document.planDimensionAt(
+      cursor,
+      aperture / 2 * host.pixelSize,
+      floor: host.session.floor,
+    );
     if (d == null) return;
     if (d.from == PlanDimensionEdit.none && d.to == PlanDimensionEdit.none) {
       message = host.strings.planDimensionFixed;
@@ -545,7 +609,8 @@ class DraftController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _select(List<int> ids, {bool remove = false}) {
+  void _select(List<int> picked, {bool remove = false}) {
+    final ids = host.session.withGroups(picked);
     final sel = host.session.selection;
     host.session.selection = remove
         ? [
@@ -553,6 +618,20 @@ class DraftController extends ChangeNotifier {
               if (!ids.contains(s)) s,
           ]
         : [...sel, ...ids];
+  }
+
+  /// Before a menu at `screen`: what is there becomes the selection, unless it is part of it already.
+  /// Where nothing is, the selection stays.
+  void selectForMenu(Offset screen) {
+    final id = _entityAt(screen);
+    if (id != 0 && !host.session.selection.contains(id)) select(host.session.withGroups([id]));
+  }
+
+  /// All that is drawn and can be selected here.
+  void selectAll() {
+    if (_tool?.picksEntity ?? false) return;
+    const most = 1e9; // mm
+    select(viewport.pickBox(const Point2(-most, -most), const Point2(most, most), crossing: false));
   }
 
   /// The grip within reach of `screen`, if grips show.

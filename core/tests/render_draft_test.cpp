@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -95,6 +97,98 @@ class RenderDraft : public ::testing::Test {
 };
 
 }  // namespace
+
+// Pictures lie under what is drawn, the right way up, and fade towards the paper.
+TEST_F(RenderDraft, Pictures) {
+  std::ifstream in(std::string(AIOCAD_FIXTURES_DIR) + "/pictures/turned6.jpg", std::ios::binary);
+  const std::vector<char> bytes{std::istreambuf_iterator<char>(in), {}};
+  char id[65];
+  int32_t w = 0, h = 0;
+  ASSERT_EQ(ac_document_add_picture(doc, reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), id, sizeof id, &w, &h), AC_OK)
+      << ac_last_error();
+  EXPECT_EQ(w, 48);
+  EXPECT_EQ(h, 32);
+  EXPECT_EQ(ac_document_picture_size(doc, id, &w, &h), AC_OK);
+  EXPECT_EQ(ac_document_picture_size(doc, "nothing", &w, &h), AC_ERR_NOT_FOUND);
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  ASSERT_EQ(ac_viewport_set_grid(vp, 0), AC_OK);
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_begin(doc, "picture"), AC_OK);
+  const uint64_t over = line(0, 160, 480, 160);  // drawn first
+  ASSERT_EQ(ac_document_set_colour(doc, over, "colour", 0x000000FF), AC_OK);
+  uint64_t image = 0;
+  ASSERT_EQ(ac_document_create_entity(doc, "image", nullptr, &image), AC_OK);
+  ASSERT_EQ(ac_document_set_string(doc, image, "media", id), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, image, "width", 480), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, image, "height", 320), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, image, "opacity", 1), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  frame("draft_picture");
+  const Rgb r = at(100, 240), g = at(380, 240), b = at(100, 80), y = at(380, 80);
+  EXPECT_NEAR(r.r, 230, 12);
+  EXPECT_NEAR(r.g, 20, 12);
+  EXPECT_NEAR(g.g, 180, 12);
+  EXPECT_NEAR(b.b, 220, 12);
+  EXPECT_NEAR(y.r, 240, 12);
+  EXPECT_NEAR(y.g, 220, 12);
+  EXPECT_GT(around(100, 160, 2, dark), 3);
+  ASSERT_EQ(ac_document_begin(doc, "fade"), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc, image, "opacity", 0.2), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK);
+  frame();
+  EXPECT_GT(at(100, 80).r, 170);
+  ASSERT_EQ(ac_document_undo(doc), AC_OK);
+  ASSERT_EQ(ac_document_undo(doc), AC_OK);  // gone
+  frame();
+  EXPECT_TRUE(paper(at(100, 80)));
+  ASSERT_EQ(ac_document_redo(doc), AC_OK);
+  frame();
+  EXPECT_NEAR(at(100, 80).b, 220, 12);
+}
+
+// A change of zoom redraws curves only; a line drawn at the same moment must not get lost in it.
+TEST_F(RenderDraft, EditsWhileZooming) {
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  ASSERT_EQ(ac_viewport_set_grid(vp, 0), AC_OK);
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_set_view_2d(vp, 0, 0, 1), AC_OK);
+  frame();
+  constexpr int kLines = 60;
+  for (int k = 0; k < kLines; ++k) {
+    ASSERT_EQ(ac_viewport_set_view_2d(vp, 0, 0, k % 2 ? 1 : 0.01), AC_OK);
+    ASSERT_EQ(ac_document_begin(doc, "line"), AC_OK);
+    const uint64_t id = line(-190 + 6 * k, -100, -190 + 6 * k, 100);
+    ASSERT_EQ(ac_document_set_colour(doc, id, "colour", 0x000000FF), AC_OK);
+    ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  }
+  ASSERT_EQ(ac_viewport_set_view_2d(vp, 0, 0, 1), AC_OK);
+  frame();
+  int missing = 0;
+  for (int k = 0; k < kLines; ++k) missing += around(-190 + 6 * k, 20, 2, dark) == 0;
+  EXPECT_EQ(missing, 0);
+}
+
+// A building's dashes, millimetres long, still show when the whole of it is in view.
+TEST_F(RenderDraft, FineDashesAreDrawnCoarser) {
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_begin(doc, "drawing"), AC_OK);
+  const uint64_t dashed = line(0, 4000, 20000, 4000);
+  ASSERT_EQ(ac_document_set_colour(doc, dashed, "colour", 0x000000FF), AC_OK);
+  ASSERT_EQ(ac_document_set_string(doc, dashed, "linetype", "dashed"), AC_OK);
+  const uint64_t solid = line(0, 0, 20000, 0);
+  ASSERT_EQ(ac_document_set_colour(doc, solid, "colour", 0x000000FF), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  frame("draft_fine_dashes");
+  int on = 0, off = 0, gaps = 0;
+  for (double x = 500; x < 19500; x += view.mm_per_pixel) {
+    (paper(at(x, 4000)) ? off : on)++;
+    if (paper(at(x, 0))) ++gaps;
+  }
+  EXPECT_GT(on, 100);
+  EXPECT_GT(off, 50);
+  EXPECT_EQ(gaps, 0);
+}
 
 TEST_F(RenderDraft, LinesLayersPickingAndZoom) {
   ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
@@ -356,6 +450,102 @@ TEST_F(RenderDraft, FiftyThousandEntities) {
   EXPECT_LT(pickMs, 5);
 }
 
+// The same amount in a building of three floors (M6b): each has 300 walls in a grid with a door in
+// every third one, and a third of the 50,000 objects. As above, the bounds are loose.
+TEST_F(RenderDraft, ThreeFloors) {
+  using Clock = std::chrono::steady_clock;
+  auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+  ASSERT_EQ(ac_document_begin(doc, "building"), AC_OK);
+  uint64_t floors[3] = {};
+  for (int f = 1; f < 3; ++f) ASSERT_EQ(ac_plan_add_floor(doc, ("F" + std::to_string(f)).c_str(), floors[f - 1], 1, &floors[f]), AC_OK) << ac_last_error();
+  uint64_t moved = 0;
+  constexpr double kCell = 4000;
+  constexpr int kCells = 12;
+  for (int f = 0; f < 3; ++f) {
+    int made = 0;
+    for (int dir = 0; dir < 2; ++dir) {
+      for (int i = 0; i <= kCells && made < 300; ++i) {
+        for (int j = 0; j < kCells && made < 300; ++j, ++made) {
+          uint64_t wall = 0;
+          ASSERT_EQ(ac_document_create_entity(doc, "wall", nullptr, &wall), AC_OK);
+          ASSERT_EQ(ac_document_set_point(doc, wall, "start", (dir ? i : j) * kCell, (dir ? j : i) * kCell), AC_OK);
+          ASSERT_EQ(ac_document_set_point(doc, wall, "end", (dir ? i : j + 1) * kCell, (dir ? j + 1 : i) * kCell), AC_OK);
+          ASSERT_EQ(ac_document_set_ref(doc, wall, "owner", floors[f]), AC_OK);
+          if (f == 1 && !moved) moved = wall;
+          if (made % 3) continue;
+          uint64_t door = 0;
+          ASSERT_EQ(ac_document_create_entity(doc, "opening", nullptr, &door), AC_OK);
+          ASSERT_EQ(ac_document_set_ref(doc, door, "wall", wall), AC_OK);
+          ASSERT_EQ(ac_document_set_ref(doc, door, "owner", floors[f]), AC_OK);
+          ASSERT_EQ(ac_document_set_number(doc, door, "offset", kCell / 2), AC_OK);
+        }
+      }
+    }
+    for (int i = 0; i < 16667; ++i) {
+      const uint64_t id = line((i % 130) * 360, (i / 130) * 360, (i % 130) * 360 + 250, (i / 130) * 360 + (i % 3) * 100, 0);
+      ASSERT_EQ(ac_document_set_ref(doc, id, "owner", floors[f]), AC_OK);
+    }
+  }
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+
+  // The plan, and a change of floor.
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
+  auto t = Clock::now();
+  ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK);
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 120000), AC_OK) << ac_last_error();
+  const double first = ms(Clock::now() - t);
+  t = Clock::now();
+  ASSERT_EQ(ac_viewport_set_floor(vp, floors[1], 0), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 120000), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK);
+  const double change = ms(Clock::now() - t);
+  frame("floors_50k");
+  constexpr int kFrames = 10;
+  t = Clock::now();
+  for (int k = 0; k < kFrames; ++k) {
+    ASSERT_EQ(ac_viewport_pan(vp, 5, 3), AC_OK);
+    ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK);
+  }
+  const double pan = ms(Clock::now() - t) / kFrames;
+  // One wall is thicker: the plan of its floor alone is worked out again.
+  const auto thicker = [&](double v) {
+    t = Clock::now();
+    ASSERT_EQ(ac_document_begin(doc, "thicker"), AC_OK);
+    ASSERT_EQ(ac_document_set_number(doc, moved, "thickness", v), AC_OK);
+    ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+    ASSERT_EQ(ac_viewport_wait_idle(vp, 60000), AC_OK);
+    ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK);
+  };
+  thicker(300);
+  const double edit = ms(Clock::now() - t);
+  // The whole building in 3D.
+  t = Clock::now();
+  ASSERT_EQ(ac_viewport_set_mode_2d(vp, 0), AC_OK);
+  ASSERT_EQ(ac_viewport_look_from(vp, -60, 35), AC_OK);
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 120000), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK);
+  const double solid = ms(Clock::now() - t);
+  frame("floors_50k_3d");
+  t = Clock::now();
+  for (int k = 0; k < kFrames; ++k) {
+    ASSERT_EQ(ac_viewport_orbit(vp, 5, 1), AC_OK);
+    ASSERT_EQ(ac_viewport_render_sync(vp), AC_OK);
+  }
+  const double orbit = ms(Clock::now() - t) / kFrames;
+  thicker(400);
+  const double edit3d = ms(Clock::now() - t);
+  std::printf("[ benchmark ] three floors, 900 walls, 50,000 lines: first draw %.0f ms, change of floor %.0f ms, pan frame %.1f ms, "
+              "wall edit %.0f ms; in 3D: change of view %.0f ms, orbit frame %.1f ms, wall edit %.0f ms (%u x %u, lavapipe)\n",
+              first, change, pan, edit, solid, orbit, edit3d, W, H);
+  EXPECT_LT(first, 30000);
+  EXPECT_LT(change, 10000);
+  EXPECT_LT(pan, 1000);
+  EXPECT_LT(edit, 5000);
+  EXPECT_LT(solid, 30000);
+  EXPECT_LT(orbit, 1000);
+  EXPECT_LT(edit3d, 5000);
+}
+
 TEST_F(RenderDraft, Dimensions) {
   ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);
   ASSERT_EQ(ac_viewport_set_document(vp, doc), AC_OK) << ac_last_error();
@@ -568,6 +758,54 @@ TEST_F(RenderDraft, PlanIn3D) {
   }
   EXPECT_GT(walls, int(W * H / 20));
   EXPECT_GT(glass, 50);
+  // With the window's layer hidden its hole is left; shown again, so is the glass.
+  uint64_t layer = 0;
+  ASSERT_EQ(ac_document_begin(doc, "layer"), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc, "layer", "Windows", &layer), AC_OK);
+  ASSERT_EQ(ac_document_set_ref(doc, win, "layer", layer), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  const auto pane = [&](Rgb c) { return bluish(c) && c.r > 110; };  // not the edges
+  const auto glassWhen = [&](int32_t visible) {
+    EXPECT_EQ(ac_document_begin(doc, "hide"), AC_OK);
+    EXPECT_EQ(ac_document_set_bool(doc, layer, "visible", visible), AC_OK);
+    EXPECT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+    EXPECT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
+    frame(visible ? "plan_3d_shown" : "plan_3d_hidden");
+    int n = 0;
+    for (uint32_t y = 0; y < H; ++y) {
+      for (uint32_t x = 0; x < W; ++x) n += pane(at2(x, y));
+    }
+    return n;
+  };
+  const int without = glassWhen(0), with = glassWhen(1);
+  EXPECT_GT(with, 200);
+  EXPECT_LT(without, with / 2);
+  // A wall painted green, and all in the colour of their layer.
+  const auto count = [&](const char* name, auto&& is) {
+    EXPECT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
+    frame(name);
+    int n = 0;
+    for (uint32_t y = 0; y < H; ++y) {
+      for (uint32_t x = 0; x < W; ++x) n += is(at2(x, y));
+    }
+    return n;
+  };
+  const auto greenish = [](Rgb c) { return c.g > c.r + 40 && c.g > c.b + 20; };
+  const auto reddish = [](Rgb c) { return c.r > c.g + 60 && c.r > c.b + 60; };
+  EXPECT_EQ(count("plan_3d_shown", greenish), 0);
+  ASSERT_EQ(ac_document_begin(doc, "paint"), AC_OK);
+  ASSERT_EQ(ac_document_set_colour(doc, south, "colour", 0x209050FF), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_set_colour(doc, layer, "colour", 0xD03020FF), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_document_set_ref(doc, west, "layer", layer), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc), AC_OK) << ac_last_error();
+  EXPECT_GT(count("plan_3d_painted", greenish), 1000);
+  EXPECT_EQ(count("plan_3d_painted", reddish), 0);
+  ASSERT_EQ(ac_viewport_set_plan_by_layer(vp, 1), AC_OK);
+  EXPECT_GT(count("plan_3d_by_layer", reddish), 500);
+  EXPECT_GT(count("plan_3d_by_layer", greenish), 1000);
+  ASSERT_EQ(ac_viewport_set_plan_by_layer(vp, 0), AC_OK);
+  EXPECT_EQ(count("plan_3d_painted", reddish), 0);
+  ASSERT_EQ(ac_document_undo(doc), AC_OK);
   // Walking: from the middle of the room, facing +y (the north wall), into it, and turning
   // to face the window.
   ac_walk w{};
@@ -599,6 +837,23 @@ TEST_F(RenderDraft, PlanIn3D) {
   ASSERT_EQ(ac_viewport_walk_end(vp), AC_OK);
   ASSERT_EQ(ac_viewport_get_walk(vp, &w), AC_OK);
   EXPECT_EQ(w.active, 0);
+
+  // Begun right after going to another floor, before that is loaded: the walk is on the floor
+  // that was asked for. Once walking, it stays where it is.
+  uint64_t upstairs = 0;
+  ASSERT_EQ(ac_plan_copy_floor(doc, 0, "First floor", 0, &upstairs), AC_OK) << ac_last_error();
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
+  ASSERT_EQ(ac_viewport_set_floor(vp, upstairs, 0), AC_OK);
+  ASSERT_EQ(ac_viewport_walk_begin(vp), AC_OK);
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
+  ASSERT_EQ(ac_viewport_get_walk(vp, &w), AC_OK);
+  EXPECT_GT(w.z, 1600 + 2000);
+  ASSERT_EQ(ac_viewport_walk(vp, 100, 0, 0, 0), AC_OK);
+  ASSERT_EQ(ac_viewport_set_floor(vp, 0, 0), AC_OK);
+  ASSERT_EQ(ac_viewport_wait_idle(vp, 20000), AC_OK);
+  ASSERT_EQ(ac_viewport_get_walk(vp, &w), AC_OK);
+  EXPECT_GT(w.z, 1600 + 2000);
+  ASSERT_EQ(ac_viewport_walk_end(vp), AC_OK);
 
   // In 2D the solids leave: only the drawing (lines on paper) is there.
   ASSERT_EQ(ac_viewport_set_mode_2d(vp, 1), AC_OK);

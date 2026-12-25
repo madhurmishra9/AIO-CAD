@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<component type="desktop-application">
+  <id>io.github.madhurmishra9.aiocad</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>AIO-CAD</name>
+  <summary>Draw parts, drawings and floor plans, without a network</summary>
+  <developer id="io.github.madhurmishra9">
+    <name>AIO-CAD contributors</name>
+  </developer>
+  <description>
+    <p>AIO-CAD is a CAD program with three modes that share one document: solid parts, flat drawings, and floor plans. It works without a network and without an account.</p>
+    <ul>
+      <li>Parts: sketches with sizes that hold, extrude, revolve, sweep, loft, holes, threads, patterns, shells, and assemblies</li>
+      <li>Drawings: the usual tools and their short names, dimensions, hatches, blocks and layers</li>
+      <li>Floor plans: walls, doors, windows, rooms with their areas, stairs, roofs, several floors, and a walk through in 3D</li>
+      <li>Sheets: views, sections, dimensions, title blocks and parts lists, printed true to scale</li>
+      <li>Files: DXF, DWG, STEP, IGES, STL and OBJ in and out; PDF, SVG, PNG and glTF out</li>
+    </ul>
+  </description>
+  <categories>
+    <category>Graphics</category>
+    <category>Engineering</category>
+  </categories>
+  <launchable type="desktop-id">io.github.madhurmishra9.aiocad.desktop</launchable>
+  <icon type="stock">io.github.madhurmishra9.aiocad</icon>
+  <screenshots>
+    <screenshot type="default">
+      <caption>A floor plan, and the same plan in 3D</caption>
+      <image>https://raw.githubusercontent.com/madhurmishra9/aio-cad/main/docs/images/plan.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A part</caption>
+      <image>https://raw.githubusercontent.com/madhurmishra9/aio-cad/main/docs/images/part.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Views of the part on a sheet</caption>
+      <image>https://raw.githubusercontent.com/madhurmishra9/aio-cad/main/docs/images/sheet.png</image>
+    </screenshot>
+  </screenshots>
+  <url type="homepage">https://github.com/madhurmishra9/aio-cad</url>
+  <url type="bugtracker">https://github.com/madhurmishra9/aio-cad/issues</url>
+  <url type="help">https://github.com/madhurmishra9/aio-cad/blob/main/docs/guide/README.md</url>
+  <url type="vcs-browser">https://github.com/madhurmishra9/aio-cad</url>
+  <provides>
+    <binary>aio_cad</binary>
+    <mediatype>application/x-aiocad</mediatype>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+    <control>tablet</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-24">
+      <description>
+        <p>The first release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

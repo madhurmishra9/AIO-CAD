@@ -13,7 +13,13 @@ import 'document.dart';
 import 'job.dart';
 
 /// Types of steps, in the order they are offered.
-const stepTypes = ['sketch', 'extrude', 'revolve', 'fillet', 'chamfer', 'shell', 'combine'];
+const stepTypes = [
+  'sketch', 'extrude', 'revolve', 'hole', 'sweep', 'loft', 'fillet', 'chamfer', 'shell', 'draft', 'pattern', //
+  'mirror', 'combine', 'imported',
+];
+
+/// Steps whose work a pattern or a mirror can repeat.
+const repeatableTypes = ['extrude', 'revolve', 'hole', 'sweep', 'loft'];
 
 /// A point in space, mm.
 typedef Point3 = ({double x, double y, double z});
@@ -52,9 +58,83 @@ final class PartStep {
   final List<int> bad;
 }
 
+/// Where a part of an assembly is: its origin, and how it is turned (a unit quaternion).
+final class Placement {
+  const Placement([this.at = (x: 0, y: 0, z: 0), this.turn = const (x: 0, y: 0, z: 0, w: 1)]);
+
+  /// From the property `place` of an instance.
+  factory Placement.of(List<double> v) =>
+      Placement((x: v[0], y: v[1], z: v[2]), (x: v[3], y: v[4], z: v[5], w: v[6]));
+
+  /// Turned by angles (degrees) about X, then Y, then Z, all fixed in space.
+  factory Placement.turned(Point3 at, Point3 angles) {
+    ({double x, double y, double z, double w}) half(double degrees, int axis) {
+      final a = degrees * math.pi / 360, s = math.sin(a);
+      return (x: axis == 0 ? s : 0, y: axis == 1 ? s : 0, z: axis == 2 ? s : 0, w: math.cos(a));
+    }
+
+    return Placement(at, _times(half(angles.z, 2), _times(half(angles.y, 1), half(angles.x, 0))));
+  }
+
+  final Point3 at;
+  final ({double x, double y, double z, double w}) turn;
+
+  static ({double x, double y, double z, double w}) _times(
+          ({double x, double y, double z, double w}) a, ({double x, double y, double z, double w}) b) =>
+      (
+        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+      );
+
+  /// The angles that [Placement.turned] takes for this turn, within -180 to 180.
+  Point3 get angles {
+    final (:x, :y, :z, :w) = turn;
+    const degrees = 180 / math.pi;
+    final sinY = (2 * (w * y - z * x)).clamp(-1.0, 1.0);
+    if (sinY.abs() > 1 - 1e-12) {
+      // Looking along X: only the sum or the difference of the other two counts.
+      return (x: 0, y: sinY.sign * 90, z: math.atan2(2 * (w * z - x * y), 1 - 2 * (x * x + z * z)) * degrees);
+    }
+    return (
+      x: math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)) * degrees,
+      y: math.asin(sinY) * degrees,
+      z: math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)) * degrees,
+    );
+  }
+
+  List<double> get numbers => [at.x, at.y, at.z, turn.x, turn.y, turn.z, turn.w];
+}
+
+/// An assembly as last put together.
+final class AssemblyState {
+  const AssemblyState({this.places = const {}, this.freedom = const {}, this.problems = const {}});
+
+  /// Where its parts are, by instance.
+  final Map<int, Placement> places;
+
+  /// In how many ways each of them can still move: 0 to 6.
+  final Map<int, int> freedom;
+
+  /// Why mates that don't hold don't.
+  final Map<int, String> problems;
+}
+
 /// The solids of a document as last built.
 final class PartState {
-  const PartState({this.revision = 0, this.steps = const [], this.bodies = const {}, this.triangles = 0});
+  const PartState({
+    this.revision = 0,
+    this.steps = const [],
+    this.bodies = const {},
+    this.triangles = 0,
+    this.lost = const {},
+    this.viewProblems = const {},
+    this.meshProblems = const {},
+    this.box,
+    this.sectionProblem = '',
+    this.assemblies = const {},
+  });
 
   factory PartState.fromJson(String text) {
     final j = jsonDecode(text) as Map<String, dynamic>;
@@ -74,6 +154,38 @@ final class PartState {
       ],
       bodies: (j['bodies'] as List).cast<int>().toSet(),
       triangles: j['triangles'] as int,
+      lost: (j['lost'] as List).cast<int>().toSet(),
+      meshProblems: {
+        for (final m in (j['meshes'] as List).cast<Map<String, dynamic>>())
+          if (m['message'] != '') m['id'] as int: m['message'] as String,
+      },
+      box: switch ((j['box'] as List).cast<num>()) {
+        [final a, final b, final c, final d, final e, final f] => (
+          (x: a.toDouble(), y: b.toDouble(), z: c.toDouble()),
+          (x: d.toDouble(), y: e.toDouble(), z: f.toDouble()),
+        ),
+        _ => null,
+      },
+      sectionProblem: j['section'] as String,
+      assemblies: {
+        for (final a in (j['assemblies'] as List).cast<Map<String, dynamic>>())
+          a['id'] as int: AssemblyState(
+            places: {
+              for (final p in (a['parts'] as List).cast<Map<String, dynamic>>())
+                p['id'] as int: Placement.of([for (final v in p['place'] as List) (v as num).toDouble()]),
+            },
+            freedom: {
+              for (final p in (a['parts'] as List).cast<Map<String, dynamic>>()) p['id'] as int: p['freedom'] as int,
+            },
+            problems: {
+              for (final m in (a['mates'] as List).cast<Map<String, dynamic>>())
+                if (m['message'] != '') m['id'] as int: m['message'] as String,
+            },
+          ),
+      },
+      viewProblems: {
+        for (final v in (j['views'] as List).cast<Map<String, dynamic>>()) v['id'] as int: v['message'] as String,
+      },
     );
   }
 
@@ -86,8 +198,26 @@ final class PartState {
   /// The bodies that have a solid.
   final Set<int> bodies;
 
+  /// The lowest and the highest corner of all that shows, whole. Null: nothing does.
+  final (Point3, Point3)? box;
+
+  /// Why something isn't cut open although it should be, or ''.
+  final String sectionProblem;
+
+  /// By id. While a part is dragged its places are here, not in the document.
+  final Map<int, AssemblyState> assemblies;
+
   /// How many triangles they are shown with.
   final int triangles;
+
+  /// The dimensions, leaders and centre marks of the shown sheet whose edge is gone.
+  final Set<int> lost;
+
+  /// Why a view of the shown sheet doesn't show everything.
+  final Map<int, String> viewProblems;
+
+  /// Why imported meshes that can't be shown can't.
+  final Map<int, String> meshProblems;
 
   PartStep? step(int id) {
     for (final s in steps) {
@@ -154,6 +284,25 @@ enum StlFineness {
   final double deviation, angle;
 }
 
+/// What solids are written as: STL for printing (mm), STEP and IGES for other CAD (mm, with names and
+/// colours), glTF (one .glb file) and OBJ (a zip archive with its colours) for renderers.
+enum SolidFormat {
+  stl('stl'),
+  step('step'),
+  iges('igs'),
+  gltf('glb'),
+  obj('zip');
+
+  const SolidFormat(this.extension);
+  final String extension;
+
+  /// Triangles: how fine they are matters. The others are exact.
+  bool get meshed => this != step && this != iges;
+
+  /// They also hold a plan as it is in 3D.
+  bool get scene => this == gltf || this == obj;
+}
+
 /// What [DocumentParts.exportStl] and [DocumentParts.exportStep] wrote.
 final class PartExport {
   const PartExport({
@@ -180,7 +329,7 @@ final class PartExport {
   /// The steps that failed, whose work the solids lack.
   final List<int> failed;
 
-  /// STL: its triangles, and whether they leave no gaps, as 3D printing needs.
+  /// STL, glTF and OBJ: the triangles; and STL: whether they leave no gaps, as 3D printing needs.
   final int triangles;
   final bool closed;
 }
@@ -199,6 +348,8 @@ final class PartMeasurement {
     this.to,
     this.angle,
     this.axes,
+    this.mass,
+    this.centre,
   });
 
   static PartMeasurement _parse(String text) {
@@ -216,6 +367,8 @@ final class PartMeasurement {
       to: p('to'),
       angle: n('angle'),
       axes: n('axes'),
+      mass: n('mass'),
+      centre: p('centre'),
     );
   }
 
@@ -234,6 +387,12 @@ final class PartMeasurement {
 
   /// Between two flat faces (inside the solid), or lines (at most 90).
   final double? angle;
+
+  /// Of bodies, in kg, if it is known what all of them are made of.
+  final double? mass;
+
+  /// Of bodies: the centre of their mass, or of their volume if none is known.
+  final Point3? centre;
 
   /// Between the axes or centres of two round ones.
   final double? axes;
@@ -350,15 +509,34 @@ extension DocumentParts on AiocadDocument {
                 PartExport._parse(core.readString((buf, cap, len) => core.raw.ac_job_report(job, buf, cap, len))));
       });
 
-  /// Writes the solids as binary STL in mm to a local path: all bodies that show, or [bodies].
-  AiocadJob<PartExport> exportStl(String path,
-          {StlFineness fineness = StlFineness.normal, List<int> bodies = const []}) =>
-      _export(path,
-          {'format': 'stl', 'deviation': fineness.deviation, 'angle': fineness.angle, 'bodies': bodies});
+  /// Writes the solids: all bodies that show, or [bodies], or the parts of an [assembly]. glTF and OBJ also
+  /// have the plan, unless bodies or an assembly are given.
+  AiocadJob<PartExport> exportSolids(String path, SolidFormat format,
+          {StlFineness fineness = StlFineness.normal, String title = '', List<int> bodies = const [], int assembly = 0}) =>
+      _export(path, {
+        'format': format.name,
+        'title': title,
+        if (format.meshed) 'deviation': fineness.deviation,
+        if (format.meshed) 'angle': fineness.angle,
+        'bodies': bodies,
+        if (assembly != 0) 'assembly': assembly,
+      });
 
-  /// As [exportStl], as STEP with names and colours. [title] goes into the file.
-  AiocadJob<PartExport> exportStep(String path, {String title = '', List<int> bodies = const []}) =>
-      _export(path, {'format': 'step', 'title': title, 'bodies': bodies});
+  /// Writes the solids as binary STL in mm to a local path: all bodies that show, or [bodies], or the
+  /// parts of an [assembly] where they are.
+  AiocadJob<PartExport> exportStl(String path,
+          {StlFineness fineness = StlFineness.normal, List<int> bodies = const [], int assembly = 0}) =>
+      _export(path, {
+        'format': 'stl',
+        'deviation': fineness.deviation,
+        'angle': fineness.angle,
+        'bodies': bodies,
+        if (assembly != 0) 'assembly': assembly,
+      });
+
+  /// As [exportStl], as STEP with names and colours; an [assembly] as one. [title] goes into the file.
+  AiocadJob<PartExport> exportStep(String path, {String title = '', List<int> bodies = const [], int assembly = 0}) =>
+      _export(path, {'format': 'step', 'title': title, 'bodies': bodies, if (assembly != 0) 'assembly': assembly});
 
   /// Measures faces, edges and bodies (kind `body`) of the solids as they are now.
   AiocadJob<PartMeasurement> measure(List<ShapeRef> shapes) => using((arena) {
@@ -430,6 +608,14 @@ extension DocumentParts on AiocadDocument {
         return List<int>.generate(count.value < room ? count.value : room, (i) => ids[i]);
       });
 
+  /// The sketches a step is made of.
+  List<int> sketchesOf(int step) => switch (entityType(step)) {
+        'extrude' || 'revolve' || 'hole' => [getRef(step, 'sketch').id],
+        'sweep' => [getRef(step, 'sketch').id, getRef(step, 'path').id],
+        'loft' => getRefs(step, 'sections'),
+        _ => const [],
+      };
+
   /// What a face or edge of the solids is. Throws if they don't have it.
   ShapeInfo describeShape(ShapeRef ref) => using((arena) {
         final text = jsonEncode(ref).toNativeUtf8(allocator: arena).cast<Char>();
@@ -468,6 +654,45 @@ extension DocumentParts on AiocadDocument {
   /// otherwise. Set it before anything asks for solids.
   void guardBuilds(String path) => using((arena) =>
       core.check(core.raw.ac_part_set_guard(handle, path.toNativeUtf8(allocator: arena).cast())));
+
+  /// Cuts everything open in the 3D view, on screen only: what is on the side of the plane that
+  /// `direction` points to is gone. Null: everything shows whole. It follows a little later.
+  void setSection(({Point3 point, Point3 direction})? plane) => using((arena) {
+        if (plane == null) return core.check(core.raw.ac_part_set_section(handle, nullptr));
+        final (:point, :direction) = plane;
+        final p = arena<Double>(6);
+        for (final (i, v) in [point.x, point.y, point.z, direction.x, direction.y, direction.z].indexed) {
+          p[i] = v;
+        }
+        core.check(core.raw.ac_part_set_section(handle, p));
+      });
+
+  /// Adds a body to an assembly, in the open edit: the first where the body is, and fixed, others
+  /// beside the parts that are there. Returns the instance.
+  int addInstance(int assembly, int body) => using((arena) {
+        final out = arena<Uint64>();
+        core.check(core.raw.ac_part_add_instance(handle, assembly, body, out));
+        return out.value;
+      });
+
+  /// Drags a part of an assembly by [from], a point on it where the document has it, towards [to], as
+  /// far as its mates let it. Only the 3D view and [partState] show it until [dropPart].
+  void dragPart(int instance, Point3 from, Point3 to) => using((arena) {
+        final p = arena<Double>(6);
+        for (final (i, v) in [from.x, from.y, from.z, to.x, to.y, to.z].indexed) {
+          p[i] = v;
+        }
+        core.check(core.raw.ac_part_drag(handle, instance, p, p + 3));
+      });
+
+  /// Ends [dragPart]: the places are stored as one edit called [label], or forgotten (null). Whether
+  /// anything was stored.
+  bool dropPart(String? label) => using((arena) {
+        final moved = arena<Int32>();
+        core.check(core.raw.ac_part_drop(
+            handle, label == null ? nullptr : label.toNativeUtf8(allocator: arena).cast(), moved));
+        return moved.value != 0;
+      });
 
   /// Whether newer solids are on their way.
   bool get partBusy => core.raw.ac_part_busy(handle, nullptr) != 0;

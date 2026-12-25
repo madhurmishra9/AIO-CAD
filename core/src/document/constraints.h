@@ -79,8 +79,9 @@ class RuleSketch {
   const std::map<EntityId, Placed>& placed() const { return placed_; }
 
   // The entities whose geometry `s` changes, from their state in `now`. Values that only differ by
-  // rounding stay as they are. Throws RuleError if it would change a value bound to an expression.
-  std::map<EntityId, Entity> apply(const solver::Solution& s) const;
+  // rounding stay as they are, unless `exact` (what expressions set stays in any case). Throws RuleError if it
+  // would change a value bound to an expression.
+  std::map<EntityId, Entity> apply(const solver::Solution& s, bool exact = false) const;
 
  private:
   struct Source {

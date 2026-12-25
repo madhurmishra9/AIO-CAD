@@ -10,6 +10,7 @@
 #include "document/anchors.h"
 #include "document/attachments.h"
 #include "document/hatching.h"
+#include "document/sheets.h"
 #include "document/geometry.h"
 #include "error.h"
 #include "geom2d/edit.h"
@@ -177,7 +178,35 @@ void transformEntity(Document& d, const Entity& e, const Affine& m) {
     put(d, e.id, e, "position", apply(m, pt("position")));
     return;
   }
-  if (e.type == "text") {
+  if (e.type == "view") {
+    put(d, e.id, e, "position", apply(m, pt("position")));  // its scale is its own
+    return;
+  }
+  if (e.type == "leader" || e.type == "centre_mark") {
+    // An attached one stays where it is attached: only the rest of it moves.
+    Points p = std::get<Points>(e.props.at("points"));
+    const bool attached = !std::get<Shapes>(e.props.at("shapes")).empty();
+    for (size_t i = attached ? 1 : 0; i < p.size(); ++i) {
+      if (attached && e.type == "centre_mark") break;
+      const Vec2 v = m.apply({p[i].x, p[i].y});
+      p[i].x = v.x, p[i].y = v.y;
+    }
+    put(d, e.id, e, "points", p);
+    if (e.type == "leader") put(d, e.id, e, "height", num("height") * s);
+    return;
+  }
+  if (e.type == "table") {
+    // It stays upright and readable.
+    Numbers columns = std::get<Numbers>(e.props.at("columns")), rows = std::get<Numbers>(e.props.at("rows"));
+    for (double& x : columns) x *= s;
+    for (double& x : rows) x *= s;
+    put(d, e.id, e, "position", apply(m, pt("position")));
+    put(d, e.id, e, "columns", columns);
+    put(d, e.id, e, "rows", rows);
+    put(d, e.id, e, "height", num("height") * s);
+    return;
+  }
+  if (e.type == "text" || e.type == "field") {
     // Mirrored text stays readable (AutoCAD's MIRRTEXT = 0): only its position and direction move.
     const double th = num("rotation") * kDegToRad;
     double r = geom2d::angleOf(m.applyVector({std::cos(th), std::sin(th)}));
@@ -190,12 +219,15 @@ void transformEntity(Document& d, const Entity& e, const Affine& m) {
   }
   if (e.type == "dimension") {
     Points p = std::get<Points>(e.props.at("points"));
-    for (auto& q : p) {
-      const Vec2 v = m.apply({q.x, q.y});
-      q.x = v.x;
-      q.y = v.y;
+    // What an attached one on a view of a part measures stays: its dimension line and text move.
+    const size_t fixed = std::get<Shapes>(e.props.at("shapes")).empty() ? 0 : p.size() - 1;
+    for (size_t i = fixed; i < p.size(); ++i) {
+      const Vec2 v = m.apply({p[i].x, p[i].y});
+      p[i].x = v.x;
+      p[i].y = v.y;
     }
     put(d, e.id, e, "points", p);
+    if (fixed) return;
     const double th = num("rotation") * kDegToRad;
     const double r = geom2d::angleOf(m.applyVector({std::cos(th), std::sin(th)}));
     double deg = std::fmod(geom2d::normAngle(r) * kRadToDeg, 180.0);  // a direction
@@ -263,6 +295,53 @@ void transformEntity(Document& d, const Entity& e, const Affine& m) {
     put(d, e.id, e, "setbacks", setbacks);
     return;
   }
+  const auto turned = [&](const char* k) {
+    const double th = num(k) * kDegToRad;
+    return geom2d::normAngle(mirrored ? rot - th : rot + th) * kRadToDeg;
+  };
+  if (e.type == "stair") {
+    put(d, e.id, e, "position", apply(m, pt("position")));
+    put(d, e.id, e, "rotation", turned("rotation"));
+    put(d, e.id, e, "width", num("width") * s);
+    put(d, e.id, e, "going", num("going") * s);
+    put(d, e.id, e, "gap", num("gap") * s);
+    const std::string turn = std::get<std::string>(e.props.at("turn"));
+    if (mirrored) put(d, e.id, e, "turn", std::string(turn == "left" ? "right" : "left"));
+    return;
+  }
+  if (e.type == "beam") {
+    put(d, e.id, e, "start", apply(m, pt("start")));
+    put(d, e.id, e, "end", apply(m, pt("end")));
+    put(d, e.id, e, "width", num("width") * s);
+    return;
+  }
+  if (e.type == "slab" || e.type == "roof") {
+    Points p = std::get<Points>(e.props.at("vertices"));
+    for (auto& q : p) {
+      const Vec2 v = m.apply({q.x, q.y});
+      q.x = v.x, q.y = v.y;
+    }
+    put(d, e.id, e, "vertices", p);
+    if (e.type == "slab") return;
+    put(d, e.id, e, "fall", turned("fall"));
+    put(d, e.id, e, "overhang", num("overhang") * s);
+    return;
+  }
+  if (e.type == "image") {
+    // A mirrored picture stays readable, as text does: what it covers is mirrored.
+    const double w = num("width"), h = num("height"), th = num("rotation") * kDegToRad;
+    const Vec2 u{std::cos(th), std::sin(th)};
+    const Point at = pt("position");
+    const Vec2 middle = m.apply({at.x + u.x * w / 2 - u.y * h / 2, at.y + u.y * w / 2 + u.x * h / 2});
+    double to = geom2d::angleOf(m.applyVector(u));
+    if (mirrored && std::cos(to) < -1e-9) to += geom2d::kPi;
+    const Vec2 t{std::cos(to), std::sin(to)};
+    put(d, e.id, e, "position", Point{middle.x - (t.x * w - t.y * h) * s / 2, middle.y - (t.y * w + t.x * h) * s / 2});
+    put(d, e.id, e, "rotation", geom2d::normAngle(to) * kRadToDeg);
+    put(d, e.id, e, "width", w * s);
+    put(d, e.id, e, "height", h * s);
+    return;
+  }
   if (e.type == "north_arrow") {
     // It points to the document's north, which doesn't turn with it.
     put(d, e.id, e, "position", apply(m, pt("position")));
@@ -295,6 +374,31 @@ bool layerVisible(const Document& d, const Entity& e) {
 void settle(Document& d, const Entity& old, const std::vector<EntityId>& pieces) {
   for (EntityId id : pieces) d.keepExact(id);
   reattach(d, old, pieces);
+  // They stay in its group.
+  if (std::all_of(pieces.begin(), pieces.end(), [&](EntityId id) { return id == old.id; })) return;
+  for (EntityId g : d.list("group")) {
+    const auto e = d.getPending(g);
+    if (!e || e->type != "group") continue;
+    Refs m = std::get<Refs>(e->props.at("members"));
+    if (std::find(m.begin(), m.end(), old.id) == m.end()) continue;
+    for (EntityId id : pieces) {
+      if (id != old.id) m.push_back(id);
+    }
+    d.set(g, "members", std::move(m));
+  }
+}
+
+// A copy of a whole group is a group too.
+void copyGroups(Document& d, const std::map<EntityId, EntityId>& copies) {
+  if (copies.size() < 2) return;
+  for (EntityId g : d.list("group")) {
+    const auto e = d.getPending(g);
+    if (!e || e->type != "group") continue;
+    Refs m = std::get<Refs>(e->props.at("members"));
+    if (!std::all_of(m.begin(), m.end(), [&](EntityId id) { return copies.count(id) > 0; })) continue;
+    for (EntityId& id : m) id = copies.at(id);
+    d.set(d.create("group", e->name), "members", std::move(m));
+  }
 }
 
 // The ends of a and b that are in the same place.
@@ -356,18 +460,20 @@ std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, c
     // A wall takes its openings with it. An opening without its wall stays on its wall: it is
     // moved along it by its offset.
     std::vector<EntityId> order;
+    size_t views = 0;
     std::vector<EntityId> hosted;
     std::set<EntityId> chosen(ids.begin(), ids.end());
     for (EntityId id : ids) {
       const Entity e = current(d, id);
-      if (!isDrawing(e) && !isPlanObject(e)) bad(e.type + " can't be transformed");
+      if (!isDrawing(e) && !isPlanObject(e) && e.type != "view") bad(e.type + " can't be transformed");
       if (e.type == "opening") {
         if (!chosen.count(std::get<Ref>(e.props.at("wall")).id)) {
           bad("an opening moves with its wall: select the wall too, or change the opening's offset");
         }
         continue;  // with its wall, below
       }
-      order.push_back(id);
+      // Views first: what is on them is copied to the copies.
+      e.type == "view" ? void(order.insert(order.begin() + ptrdiff_t(views++), id)) : order.push_back(id);
       if (e.type == "wall") {
         for (EntityId o : openingsOf(d, id)) hosted.push_back(o);
       }
@@ -378,7 +484,27 @@ std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, c
     for (EntityId id : order) {
       const Entity e = current(d, id);
       const EntityId target = copy ? copyEntity(d, e) : id;
-      transformEntity(d, current(d, target), m);
+      const auto view = e.type == "view" ? e.props.end() : e.props.find("view");
+      const EntityId on = view == e.props.end() ? kNoEntity : std::get<Ref>(view->second).id;
+      if (on != kNoEntity && chosen.count(on)) {  // it goes with its view
+        if (copy) d.set(target, "view", Ref{copies.at(on)});
+      } else if (on != kNoEntity) {
+        const ViewMap map = mapOf(current(d, on));
+        const Affine out = Affine::translate(-map.target).then(Affine::scale(1 / map.scale, 1 / map.scale)).then(Affine::translate(map.position));
+        const Affine back = Affine::translate(-map.position).then(Affine::scale(map.scale, map.scale)).then(Affine::translate(map.target));
+        transformEntity(d, current(d, target), out.then(m).then(back));
+        const auto shapes = e.props.find("shapes");
+        if (shapes != e.props.end() && !std::get<Shapes>(shapes->second).empty()) {
+          // What it is on stays: only the text and its line move.
+          Points p = std::get<Points>(current(d, target).props.at("points"));
+          const Points& old = std::get<Points>(e.props.at("points"));
+          const size_t keep = e.type == "leader" ? 1 : e.type == "dimension" ? old.size() - 1 : old.size();
+          if (p.size() == old.size()) std::copy_n(old.begin(), std::min(keep, old.size()), p.begin());
+          d.set(target, "points", std::move(p));
+        }
+      } else {
+        transformEntity(d, current(d, target), m);
+      }
       d.keepExact(target);
       copies[id] = target;
       out.push_back(target);
@@ -389,11 +515,15 @@ std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, c
       if (copy) {
         target = copyEntity(d, e);
         d.set(target, "wall", Ref{copies.at(std::get<Ref>(e.props.at("wall")).id)});
+        copies[id] = target;
       }
       transformEntity(d, current(d, target), m);
       if (chosen.count(id) || copy) out.push_back(target);
     }
-    if (copy) copyAttachments(d, copies, m);
+    if (copy) {
+      copyAttachments(d, copies, m);
+      copyGroups(d, copies);
+    }
     return out;
   });
 }
@@ -478,18 +608,14 @@ EntityId offset(Document& d, EntityId source, double distance, Point side, const
 
 namespace {
 
-// The corner between the two sides of a polyline that were picked.
-void filletPolyline(Document& d, const Entity& e, Point pickA, Point pickB, double r) {
-  const auto pl = toPolyline(e);
-  const size_t sides = pl.closed ? pl.vertices.size() : pl.vertices.size() - 1;
-  auto sideAt = [&](Point p) { return std::min(size_t(geom2d::closestParam(pl, vec(p))), sides - 1); };
-  const auto f = geom2d::filletCorner(pl, sideAt(pickA), sideAt(pickB), r);
-  putAll(d, e.id, propsOf(f.polyline));
+using Now = std::vector<std::optional<size_t>>;
+void putFilleted(Document& d, const Entity& e, const geom2d::Polyline& pl, const Now& vertexNow, const Now& sideNow) {
+  putAll(d, e.id, propsOf(pl));
   d.keepExact(e.id);
   reattach(d, e, [&](const Part& p) -> std::optional<Anchor> {
     Part now = p;
     if (p.kind == PartKind::Vertex || p.kind == PartKind::Segment) {
-      const auto to = p.kind == PartKind::Segment && p.index == f.b ? std::optional(f.bNow) : f.vertexNow.at(p.index);
+      const auto to = (p.kind == PartKind::Segment ? sideNow : vertexNow).at(p.index);
       if (!to) return std::nullopt;
       now.index = *to;
     }
@@ -497,7 +623,29 @@ void filletPolyline(Document& d, const Entity& e, Point pickA, Point pickB, doub
   }, {e.id});
 }
 
+// The corner between the two sides of a polyline that were picked.
+void filletPolyline(Document& d, const Entity& e, Point pickA, Point pickB, double r) {
+  const auto pl = toPolyline(e);
+  const size_t sides = pl.closed ? pl.vertices.size() : pl.vertices.size() - 1;
+  auto sideAt = [&](Point p) { return std::min(size_t(geom2d::closestParam(pl, vec(p))), sides - 1); };
+  const auto f = geom2d::filletCorner(pl, sideAt(pickA), sideAt(pickB), r);
+  auto sideNow = f.vertexNow;
+  sideNow.at(f.b) = f.bNow;
+  putFilleted(d, e, f.polyline, f.vertexNow, sideNow);
+}
+
 }  // namespace
+
+std::pair<size_t, size_t> filletAll(Document& d, EntityId polyline, double r, const std::string& label) {
+  return inTransaction(d, label, [&] {
+    const Entity e = current(d, polyline);
+    if (e.type != "polyline") bad("pick a polyline to round all of its corners");
+    const auto f = geom2d::filletCorners(toPolyline(e), r);
+    if (f.rounded == 0) bad(f.left ? "the radius is too large for these corners" : "this polyline has no sharp corners");
+    putFilleted(d, e, f.polyline, f.vertexNow, f.sideNow);
+    return std::pair{f.rounded, f.left};
+  });
+}
 
 EntityId fillet(Document& d, EntityId a, Point pickA, EntityId b, Point pickB, double r, const std::string& label) {
   if (a == b) {
@@ -618,6 +766,9 @@ std::vector<EntityId> explodeInsert(Document& d, const Entity& e) {
   }
   const EntityId block = std::get<Ref>(e.props.at("block")).id;
   const Entity b = current(d, block);
+  if (std::get<std::string>(b.props.at("source")).starts_with("link:")) {
+    bad("this is another file's drawing: make it part of this one before exploding it");
+  }
   const Affine m = Affine::translate(-vec(std::get<Point>(b.props.at("base"))))
                        .then(Affine::scale(sx, sy))
                        .then(Affine::rotate(num("rotation") * kDegToRad))

@@ -11,7 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
-import 'about_screen.dart' show appVersion;
+import '../version.dart';
 import 'dialogs.dart';
 
 enum _Stage { idle, building, preparing, turning, done }

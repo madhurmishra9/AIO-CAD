@@ -8,10 +8,13 @@
 #include <compare>
 #include <cstdint>
 #include <map>
+#include <optional>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "document/value.h"
+#include "draw2d/dimension.h"
 #include "draw2d/fill.h"
 #include "draw2d/font.h"
 #include "geom2d/geom2d.h"
@@ -57,12 +60,26 @@ struct Part {
   Style style;
   std::vector<Stroke> strokes;  // world mm
   std::vector<Polygon> fills;   // world mm, filled in the style's colour under the strokes
-  bool wide = false;            // the fills are lines with a real width, along the strokes
+  bool wide = false;            // the fills are letters or lines with a real width, along the strokes: printed as lines are
+  bool frame = false;           // around a picture: to see and pick it on the screen, not printed
+};
+
+// A placed picture (doc::Document::picture), under the lines and fills.
+struct Placed {
+  std::string media;
+  EntityId layer = 0;
+  float opacity = 1;
+  geom2d::Vec2 at, along, up;  // its lower left corner, and its bottom and left edges
+  Stroke outline;              // what shows of it: all, or a view's part (convex, anticlockwise or not)
+  // A point's place in the picture: (0, 0) the lower left corner, (1, 1) the upper right.
+  geom2d::Vec2 uv(geom2d::Vec2 p) const;
+  bool operator==(const Placed&) const = default;
 };
 
 struct Item {
   EntityId id = 0;
   std::vector<Part> parts;
+  std::vector<Placed> pictures;
   geom2d::Box2 bounds;
   bool simplified = false;  // a hatch pattern too fine for its area, shown as a tint
 };
@@ -71,6 +88,8 @@ struct DrawOptions {
   double tolerance = 0.01;  // chordal error, mm (the viewport passes ~1/4 pixel)
   double pointSize = 1.0;   // half the size of a point's cross, mm
   double ltscale = 1.0;     // the document's line type scale (the viewport applies it)
+  std::optional<DimStyle> dims;  // instead of the document's
+  const std::map<std::string, std::string>* texts = nullptr;  // for fields: what "{scale}" stands for
 };
 
 // The drawing of one entity: lines, curves, polylines, points, text, dimensions, hatches and
@@ -81,8 +100,8 @@ Item draw(const Scene& scene, const doc::Entity& e, const DrawOptions& opt);
 // block).
 Style styleOf(const Scene& scene, const doc::Entity& e, const Style* byBlock = nullptr);
 
-// Text as strokes in world mm (the `text` entity's properties).
-std::vector<Stroke> textStrokes(const doc::Entity& text, double tolerance);
+// Text in world mm (the `text` entity's properties): strokes, and areas for letters with outlines.
+Marks textMarks(const doc::Entity& text, double tolerance);
 
 // ---------------------------------------------------------------- wide-line meshes
 // Each segment becomes a quad of four vertices sharing its two endpoints; the vertex shader

@@ -9,7 +9,9 @@
 // *Export as drawing* opens the result; DXF and PDF export of a plan go through it.
 #pragma once
 
+#include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "document/document.h"
@@ -21,10 +23,14 @@ struct DrawingExport {
   std::unique_ptr<doc::Document> document;  // not dirty, no history
   size_t planObjects = 0;                    // plan objects converted
   size_t entities = 0;                       // drawing entities made from them
+  std::map<EntityId, geom2d::Vec2> floors;   // how far each floor above or below lies from its place
 };
 
+// Or floors: anything that other programs can't have as it is.
 bool hasPlanObjects(const std::vector<doc::Entity>& entities);
+// Every floor above or below the ground floor becomes a block with its name, placed to the right of
+// what is there. With `only`, that floor alone is the drawing (0: the ground floor), without sheets.
 DrawingExport asDrawing(const doc::Document& d);
-DrawingExport asDrawing(std::vector<doc::Entity> entities, EntityId nextId);
+DrawingExport asDrawing(std::vector<doc::Entity> entities, EntityId nextId, std::optional<EntityId> only = {});
 
 }  // namespace aiocad::plan

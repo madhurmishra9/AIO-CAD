@@ -163,6 +163,12 @@ std::vector<SketchCurve> curvesOf(const std::vector<doc::Entity>& entities) {
   return out;
 }
 
+std::vector<NamedEdge> edgesOf(const std::vector<SketchCurve>& curves, const Frame& frame) {
+  std::vector<NamedEdge> out;
+  for (const auto& c : curves) out.push_back({edgeOf(c.curve, frame), c.name});
+  return out;
+}
+
 Areas areasOf(const std::vector<SketchCurve>& curves, const Frame& frame) {
   Areas out;
   out.frame = frame;

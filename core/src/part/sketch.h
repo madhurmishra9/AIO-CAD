@@ -39,6 +39,9 @@ struct NamedEdge {
   TopoDS_Edge edge;
   std::string curve;  // the SketchCurve's name
 };
+// The curves in space, one edge each.
+std::vector<NamedEdge> edgesOf(const std::vector<SketchCurve>& curves, const Frame& frame);
+
 // The areas that curves enclose, as faces that look along the normal. Curves may cross, touch and
 // overhang.
 struct Areas {

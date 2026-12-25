@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=AIO-CAD
+GenericName=CAD
+Comment=Draw parts, drawings and floor plans, without a network
+Exec=aio_cad %F
+Icon=io.github.madhurmishra9.aiocad
+Terminal=false
+Categories=Graphics;2DGraphics;VectorGraphics;3DGraphics;Engineering;
+Keywords=CAD;DXF;DWG;STEP;IGES;STL;drawing;floor plan;architecture;3D printing;
+MimeType=application/x-aiocad;image/vnd.dxf;image/vnd.dwg;model/step;model/iges;model/stl;model/obj;
+StartupWMClass=io.github.madhurmishra9.aiocad

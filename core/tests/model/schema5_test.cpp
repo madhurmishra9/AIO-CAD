@@ -12,6 +12,7 @@
 #include "document/rule_state.h"
 #include "document/suggest.h"
 #include "document/shapes.h"
+#include "document/sketch_drawing.h"
 #include "error.h"
 #include "io/aiocad_file.h"
 
@@ -229,6 +230,31 @@ TEST(Schema5, ProjectedCurvesStay) {
   p.d.remove(p.sides[2]);
   p.d.commit();
   EXPECT_FALSE(p.d.get(id));  // goes with its curve
+}
+
+TEST(Schema5, ASketchAsADrawing) {
+  Rounded p;
+  p.rule("horizontal", {{p.sides[0], ""}});
+  p.d.begin("more");
+  const EntityId layer = p.d.create("layer", "Cut");
+  p.d.set(p.sides[0], "layer", Ref{layer});
+  const EntityId guide = p.d.create("line"), away = p.d.create("line"), dim = p.d.create("dimension");
+  p.d.set(guide, "owner", Ref{p.sketch});
+  p.d.set(guide, "construction", true);
+  p.d.set(dim, "owner", Ref{p.sketch});
+  p.d.commit();
+  const auto out = sketchAsDrawing(p.d, p.sketch);
+  EXPECT_EQ(out->listIn("line", 0), (std::vector<EntityId>(p.sides, p.sides + 4)));
+  EXPECT_TRUE(out->list("sketch").empty() && out->list("constraint").empty() && out->list("dimension").empty());
+  EXPECT_FALSE(out->get(guide) || out->get(away) || out->get(p.body));
+  EXPECT_TRUE(out->get(p.sides[0])->props.at("layer") == Value(Ref{layer}));
+  EXPECT_FALSE(out->dirty());
+
+  EXPECT_THROW((void)sketchAsDrawing(p.d, p.body), Error);
+  p.d.begin("empty");
+  const EntityId empty = p.d.create("sketch");
+  p.d.commit();
+  EXPECT_THROW((void)sketchAsDrawing(p.d, empty), Error);
 }
 
 TEST(Schema5, ShapesAsText) {

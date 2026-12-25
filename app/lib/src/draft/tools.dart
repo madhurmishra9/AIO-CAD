@@ -9,25 +9,38 @@ import 'package:aiocad_viewport/aiocad_viewport.dart';
 import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
 import '../part/project_tool.dart';
+import '../plan/building_tools.dart';
 import '../plan/furnish_tools.dart';
 import '../plan/plan_tools.dart';
 import '../plan/site.dart';
+import '../sheet/note_tools.dart';
+import '../sheet/sheet_dims.dart';
+import '../sheet/sheet_tools.dart';
 import 'annotate_tools.dart';
 import 'auto_rules.dart';
 import 'hatch_tool.dart';
 import 'modify_tools.dart';
+import 'link_tool.dart';
+import 'picture_tools.dart';
 import 'rule_tools.dart';
+import 'shape_tools.dart';
 
 export 'annotate_tools.dart';
 export 'dim_tools.dart';
 export 'hatch_tool.dart';
+export 'link_tool.dart';
 export 'modify_tools.dart';
+export 'picture_tools.dart';
 export 'rule_tools.dart';
+export 'shape_tools.dart';
 export '../part/project_tool.dart';
+export '../plan/building_tools.dart';
 export '../plan/furnish_tools.dart';
 export '../plan/library.dart';
+export '../plan/outline_tool.dart';
 export '../plan/plan_tools.dart';
 export '../plan/site.dart';
+export '../sheet/sheet_tools.dart';
 
 /// Rubber-band shapes the overlay draws while a tool runs (world mm).
 sealed class Preview {
@@ -106,6 +119,13 @@ abstract interface class ToolHost {
   /// symbols) and the document's own blocks; null if dismissed.
   Future<LibraryPick?> pickLibraryItem({required bool symbols});
 
+  /// Reads another drawing to link to, from [path] or a file the user picks (null: cancelled).
+  /// Throws [StateError] with the reason if it can't be read.
+  Future<LinkedFile?> readLink(String? path);
+
+  /// Asks for a PNG or JPEG file; null if cancelled.
+  Future<PickedPicture?> pickPicture();
+
   /// Finds the constraints that [ids] nearly keep and lists them; the ones to add, or null if
   /// cancelled.
   Future<List<RuleSuggestion>?> reviewRules(List<int> ids);
@@ -118,6 +138,9 @@ abstract interface class ToolHost {
 
   /// The size of a screen pixel in the drawing (mm): how closely curves need following.
   double get pixelSize;
+
+  /// The view it draws in.
+  AiocadViewportController get viewport;
 }
 
 enum DraftToolKind {
@@ -129,6 +152,12 @@ enum DraftToolKind {
   point,
   text,
   hatch,
+  picture,
+  pictureScale,
+  pictureReplace,
+  link,
+  linkUpdate,
+  linkReplace,
   erase,
   move,
   copy,
@@ -144,6 +173,7 @@ enum DraftToolKind {
   dimAngular,
   dimRadius,
   dimDiameter,
+  dimOrdinate,
   measure,
   // Driving dimensions (M4)
   dimSize,
@@ -177,6 +207,11 @@ enum DraftToolKind {
   opening,
   column,
   room,
+  stair,
+  beam,
+  slab,
+  roof,
+  gable,
   library,
   symbols,
   place,
@@ -187,10 +222,34 @@ enum DraftToolKind {
   autoDimensions,
   // Sketches (M5)
   project,
+  // Sheets (M6)
+  partView,
+  projectView,
+  sectionView,
+  drawingView,
+  leader,
+  centreMark,
+  centreLine,
+  table,
+  field,
+  dimAgain,
+  viewDimensions,
+  // More shapes (M7)
+  ellipse,
+  spline,
+  polygon,
+  slot,
+  holeNote,
 }
 
 /// Tools for what a sketch can't hold: it has curves, points, dimensions and constraints.
 const _notInSketches = {
+  DraftToolKind.link,
+  DraftToolKind.linkUpdate,
+  DraftToolKind.linkReplace,
+  DraftToolKind.picture,
+  DraftToolKind.pictureScale,
+  DraftToolKind.pictureReplace,
   DraftToolKind.text,
   DraftToolKind.hatch,
   DraftToolKind.printWindow,
@@ -199,6 +258,11 @@ const _notInSketches = {
   DraftToolKind.window,
   DraftToolKind.opening,
   DraftToolKind.column,
+  DraftToolKind.stair,
+  DraftToolKind.beam,
+  DraftToolKind.slab,
+  DraftToolKind.roof,
+  DraftToolKind.gable,
   DraftToolKind.room,
   DraftToolKind.library,
   DraftToolKind.symbols,
@@ -208,11 +272,75 @@ const _notInSketches = {
   DraftToolKind.setbacks,
   DraftToolKind.north,
   DraftToolKind.autoDimensions,
+  DraftToolKind.dimOrdinate,
+  DraftToolKind.field,
 };
 
-/// Whether a tool works where the user is drawing: on a sketch or not.
-bool worksOn(DraftToolKind kind, {required bool sketch}) =>
-    sketch ? !_notInSketches.contains(kind) : kind != DraftToolKind.project;
+const _onlyOnSheets = {
+  DraftToolKind.partView,
+  DraftToolKind.projectView,
+  DraftToolKind.sectionView,
+  DraftToolKind.drawingView,
+  DraftToolKind.leader,
+  DraftToolKind.holeNote,
+  DraftToolKind.centreMark,
+  DraftToolKind.centreLine,
+  DraftToolKind.table,
+  DraftToolKind.dimAgain,
+  DraftToolKind.viewDimensions,
+};
+
+/// Tools for what a sheet can't hold: it has views, and what is drawn over them. Nothing on it is
+/// held by constraints, and the building is in the plan.
+bool _notOnSheets(DraftToolKind kind) =>
+    ruleOfTool.containsKey(kind) ||
+    const {
+      DraftToolKind.autoConstrain,
+      DraftToolKind.driveLinear,
+      DraftToolKind.driveAligned,
+      DraftToolKind.driveAngular,
+      DraftToolKind.driveRadius,
+      DraftToolKind.driveDiameter,
+      DraftToolKind.printWindow,
+      DraftToolKind.link,
+      DraftToolKind.linkUpdate,
+      DraftToolKind.linkReplace,
+      DraftToolKind.wall,
+      DraftToolKind.door,
+      DraftToolKind.window,
+      DraftToolKind.opening,
+      DraftToolKind.column,
+      DraftToolKind.stair,
+      DraftToolKind.beam,
+      DraftToolKind.slab,
+      DraftToolKind.roof,
+      DraftToolKind.gable,
+      DraftToolKind.room,
+      DraftToolKind.library,
+      DraftToolKind.symbols,
+      DraftToolKind.place,
+      DraftToolKind.makeBlock,
+      DraftToolKind.plot,
+      DraftToolKind.setbacks,
+      DraftToolKind.north,
+      DraftToolKind.autoDimensions,
+      DraftToolKind.project,
+    }.contains(kind);
+
+/// Whether a tool works where the user is drawing.
+bool worksOn(DraftToolKind kind, DrawnOn on) => switch (on) {
+  DrawnOn.sketch => !_notInSketches.contains(kind) && !_onlyOnSheets.contains(kind),
+  DrawnOn.sheet => !_notOnSheets(kind),
+  DrawnOn.drawing => kind != DraftToolKind.project && !_onlyOnSheets.contains(kind),
+};
+
+/// Why it doesn't.
+String worksElsewhere(AppLocalizations l, DraftToolKind kind, DrawnOn on) => switch (on) {
+  _ when _onlyOnSheets.contains(kind) => l.onlyOnSheet,
+  DrawnOn.sketch => l.notInSketch,
+  DrawnOn.sheet => l.notOnSheet,
+  DrawnOn.drawing => l.onlyInSketch,
+};
 
 abstract class DraftTool {
   DraftTool(this.host);
@@ -231,6 +359,12 @@ abstract class DraftTool {
 
   /// The previous point: relative input, tracking, perpendicular and tangent snaps start here.
   Point2? get lastPoint;
+
+  /// Whether ortho and polar tracking place its points; false where it picks what is there.
+  bool get tracks => true;
+
+  /// How far around the pointer it finds things, mm: set by the controller.
+  double reach = 1;
 
   /// Set by the controller: call after an asynchronous step (a dialog) changed the tool, with
   /// the message to show if it failed.
@@ -332,10 +466,12 @@ abstract class DraftTool {
 
   List<Preview> preview(Point2 cursor);
 
-  /// In a transaction: a new entity where the user is drawing, on the sketch if there is one.
+  /// In a transaction: a new entity where the user is drawing, on the sketch or sheet if there is one.
   int newEntity(String type) {
     final id = doc.createEntity(type);
-    if (host.session.sketch case final sketch when sketch != 0) doc.setRef(id, 'owner', EntityRef(sketch));
+    if (host.session.space case final space when space != 0) doc.setRef(id, 'owner', EntityRef(space));
+    if (type == 'dimension' && host.session.dimStyle != 0) doc.setRef(id, 'style', EntityRef(host.session.dimStyle));
+    if (const ['text', 'field', 'leader', 'table'].contains(type)) doc.setString(id, 'font', host.session.textFont);
     return id;
   }
 
@@ -347,15 +483,45 @@ abstract class DraftTool {
   });
 }
 
+/// How tall a new text is, mm: as the dimensions here.
+double newTextHeight(DocumentSession s) => s.sheet == 0
+    ? s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height')
+    : s.document.getNumber(s.sheet, 'text_height');
+
 DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
+  // On a sheet, one tool for them all: it measures parts, drawings and what is on the paper.
+  DraftToolKind.dimLinear ||
+  DraftToolKind.dimAligned ||
+  DraftToolKind.dimAngular ||
+  DraftToolKind.dimRadius ||
+  DraftToolKind.dimDiameter when host.session.sheet != 0 => SheetDimTool(host, kind),
+  DraftToolKind.dimOrdinate => SheetDimTool(host, kind),
+  DraftToolKind.dimAgain => SheetDimTool.again(host, _selectedDimension(host)),
+  DraftToolKind.leader => LeaderTool(host),
+  DraftToolKind.holeNote => HoleNoteTool(host),
+  DraftToolKind.centreMark => CentreMarkTool(host),
+  DraftToolKind.centreLine => CentreLineTool(host),
+  DraftToolKind.table => TableTool(host),
+  DraftToolKind.field => FieldTool(host),
+  DraftToolKind.viewDimensions => ViewDimensionsTool(host),
   DraftToolKind.line => LineTool(host),
   DraftToolKind.polyline => PolylineTool(host),
   DraftToolKind.circle => CircleTool(host),
   DraftToolKind.arc => ArcTool(host),
   DraftToolKind.rectangle => RectangleTool(host),
+  DraftToolKind.ellipse => EllipseTool(host),
+  DraftToolKind.spline => SplineTool(host),
+  DraftToolKind.polygon => PolygonTool(host),
+  DraftToolKind.slot => SlotTool(host),
   DraftToolKind.point => PointTool(host),
   DraftToolKind.text => TextTool(host),
   DraftToolKind.hatch => HatchTool(host),
+  DraftToolKind.picture => PictureTool(host),
+  DraftToolKind.pictureScale => PictureScaleTool(host),
+  DraftToolKind.pictureReplace => PictureTool(host, replace: true),
+  DraftToolKind.link => LinkTool(host, LinkMode.place),
+  DraftToolKind.linkUpdate => LinkTool(host, LinkMode.update),
+  DraftToolKind.linkReplace => LinkTool(host, LinkMode.replace),
   DraftToolKind.erase => EraseTool(host),
   DraftToolKind.move => TransformTool(host, TransformKind.move),
   DraftToolKind.copy => TransformTool(host, TransformKind.copy),
@@ -398,6 +564,11 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.wall => WallTool(host),
   DraftToolKind.door || DraftToolKind.window || DraftToolKind.opening => OpeningTool(host, kind),
   DraftToolKind.column => ColumnTool(host),
+  DraftToolKind.stair => StairTool(host),
+  DraftToolKind.beam => BeamTool(host),
+  DraftToolKind.slab => SlabTool(host),
+  DraftToolKind.roof => RoofTool(host),
+  DraftToolKind.gable => GableTool(host),
   DraftToolKind.room => RoomTool(host),
   DraftToolKind.library => PickItemTool(host, symbols: false),
   DraftToolKind.symbols => PickItemTool(host, symbols: true),
@@ -408,7 +579,17 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.north => NorthTool(host),
   DraftToolKind.autoDimensions => AutoDimensionsTool(host),
   DraftToolKind.project => ProjectTool(host),
+  DraftToolKind.partView => PartViewTool(host),
+  DraftToolKind.projectView => ProjectViewTool(host),
+  DraftToolKind.sectionView => SectionViewTool(host),
+  DraftToolKind.drawingView => DrawingViewTool(host),
 };
+
+int _selectedDimension(ToolHost host) {
+  final sel = host.session.selection;
+  if (sel.length == 1 && host.session.document.entityType(sel.single) == 'dimension') return sel.single;
+  throw StateError(host.strings.dimAgainSelect);
+}
 
 /// Consecutive lines, each its own entity and transaction (as AutoCAD's LINE).
 class LineTool extends DraftTool {
@@ -652,24 +833,78 @@ RuleSuggestion? _through(PlacedPoint? p, int id) => switch (p) {
   return (centre: o, radius: circle.radius, start: a0, sweep: viaB ? sweepCcw : sweepCcw - 2 * math.pi);
 }
 
-/// Start point, a point on the arc, end point.
+/// The arc of radius [r] from [a] to [b], counter-clockwise: the shorter one, or, for a radius below
+/// zero, the longer one. Null if they are too far apart.
+({Point2 centre, double radius, double start, double sweep})? arcOfRadius(Point2 a, Point2 b, double r) {
+  final d = b - a, half = math.sqrt(d.x * d.x + d.y * d.y) / 2, r2 = r * r;
+  if (half == 0 || r.abs() < half * (1 - 1e-12)) return null;
+  final h = math.sqrt(math.max(0, r2 - half * half)) * (r < 0 ? -1 : 1);
+  final centre = (a + b) * 0.5 + Point2(-d.y, d.x) * (h / (2 * half));
+  final start = math.atan2(a.y - centre.y, a.x - centre.x);
+  var sweep = math.atan2(b.y - centre.y, b.x - centre.x) - start;
+  while (sweep <= 0) {
+    sweep += 2 * math.pi;
+  }
+  return (centre: centre, radius: r.abs(), start: start, sweep: sweep);
+}
+
+/// Start point, a point on the arc, end point; or, by its options, centre, start and end, or start,
+/// end and radius.
 class ArcTool extends DraftTool {
   ArcTool(super.host);
 
   final _points = <PlacedPoint>[];
+  _ArcBy _by = _ArcBy.points;
 
   @override
   DraftToolKind get kind => DraftToolKind.arc;
   @override
   String get name => l.toolArc;
   @override
-  String get prompt => switch (_points.length) {
-    0 => l.promptArcStart,
-    1 => l.promptArcSecond,
+  String get prompt => switch ((_by, _points.length)) {
+    (_ArcBy.centre, 0) => l.promptCentre,
+    (_ArcBy.centre, 1) || (_, 0) => l.promptArcStart,
+    (_ArcBy.points, 1) => l.promptArcSecond,
+    (_ArcBy.radius, 2) => l.promptArcRadius,
     _ => l.promptArcEnd,
   };
   @override
-  Point2? get lastPoint => _points.isEmpty ? null : _points.last.at;
+  List<ToolOption> get options => [
+    if (_by == _ArcBy.points && _points.isEmpty) ToolOption('Centre', l.optionCentre),
+    if (_by == _ArcBy.points && _points.length == 1) ToolOption('Radius', l.optionRadius),
+  ];
+  @override
+  Point2? get lastPoint => _points.isEmpty ? null : (_by == _ArcBy.centre ? _points.first : _points.last).at;
+
+  @override
+  bool option(String text) {
+    final o = options.where((o) => o.matches(text)).firstOrNull;
+    if (o == null) return false;
+    _by = o.keyword == 'Centre' ? _ArcBy.centre : _ArcBy.radius;
+    return true;
+  }
+
+  /// The arc if [p] is its third point.
+  ({Point2 centre, double radius, double start, double sweep})? _arc(Point2 p) {
+    final a = _points[0].at, b = _points[1].at;
+    switch (_by) {
+      case _ArcBy.points:
+        return arcThrough(a, b, p);
+      case _ArcBy.radius:
+        return arcThrough(a, p, b);
+      case _ArcBy.centre:
+        final from = b - a, to = p - a;
+        if (p == a) return null;
+        final start = math.atan2(from.y, from.x);
+        var sweep = math.atan2(to.y, to.x) - start;
+        while (sweep <= 1e-12) {
+          sweep += 2 * math.pi;
+        }
+        return sweep > 2 * math.pi - 1e-9
+            ? null
+            : (centre: a, radius: math.sqrt(from.x * from.x + from.y * from.y), start: start, sweep: sweep);
+    }
+  }
 
   @override
   void point(Point2 p) {
@@ -678,8 +913,34 @@ class ArcTool extends DraftTool {
       _points.add(placed(p));
       return;
     }
-    final arc = arcThrough(_points[0].at, _points[1].at, p);
+    final arc = _arc(p);
     if (arc == null) throw StateError(l.draftPointsInLine);
+    final here = placed(p);
+    switch (_by) {
+      case _ArcBy.points:
+        _create(arc, first: _points[0], last: here, through: _points[1]);
+      case _ArcBy.radius:
+        _create(arc, first: _points[0], last: _points[1], through: here);
+      case _ArcBy.centre:
+        _create(arc, centre: _points[0], first: _points[1]);
+    }
+  }
+
+  @override
+  void value(double v, Point2 cursor) {
+    if (_by != _ArcBy.radius || _points.length < 2) return super.value(v, cursor);
+    final arc = arcOfRadius(_points[0].at, _points[1].at, v);
+    if (arc == null) throw StateError(l.draftRadiusShort);
+    _create(arc, first: _points[0], last: _points[1]);
+  }
+
+  void _create(
+    ({Point2 centre, double radius, double start, double sweep}) arc, {
+    PlacedPoint? centre,
+    PlacedPoint? first,
+    PlacedPoint? last,
+    PlacedPoint? through,
+  }) {
     // The entity's arc runs counter-clockwise from start_angle to end_angle (degrees).
     final s = arc.sweep >= 0 ? arc.start : arc.start + arc.sweep;
     final e = s + arc.sweep.abs();
@@ -688,11 +949,12 @@ class ArcTool extends DraftTool {
       doc.setNumber(id, 'radius', arc.radius);
       doc.setNumber(id, 'start_angle', s * 180 / math.pi);
       doc.setNumber(id, 'end_angle', e * 180 / math.pi);
-      final (first, last) = arc.sweep >= 0 ? ('start', 'end') : ('end', 'start');
+      final (a, b) = arc.sweep >= 0 ? ('start', 'end') : ('end', 'start');
       keep([
-        _points[0].join(Anchor(id, first)),
-        placed(p).join(Anchor(id, last)),
-        _through(_points[1], id),
+        centre?.join(Anchor(id, 'centre')),
+        first?.join(Anchor(id, a)),
+        last?.join(Anchor(id, b)),
+        _through(through, id),
       ]);
     });
     finish();
@@ -702,17 +964,21 @@ class ArcTool extends DraftTool {
   List<Preview> preview(Point2 cursor) {
     if (_points.isEmpty) return const [];
     if (_points.length == 1) return [PreviewLine(_points[0].at, cursor)];
-    final arc = arcThrough(_points[0].at, _points[1].at, cursor);
+    final arc = _arc(cursor);
     if (arc == null) {
       return [
         PreviewPolyline([_points[0].at, _points[1].at, cursor]),
       ];
     }
-    return [PreviewArc(arc.centre, arc.radius, arc.start, arc.sweep)];
+    return [
+      PreviewArc(arc.centre, arc.radius, arc.start, arc.sweep),
+      if (_by == _ArcBy.centre) PreviewLine(arc.centre, cursor),
+    ];
   }
 }
 
-/// Two opposite corners: a closed four-vertex polyline.
+enum _ArcBy { points, centre, radius }
+
 /// Two corners of the part of the drawing to print; nothing is drawn.
 class PrintWindowTool extends DraftTool {
   PrintWindowTool(super.host);
@@ -762,6 +1028,7 @@ class PrintWindowTool extends DraftTool {
   }
 }
 
+/// Two opposite corners: a closed four-vertex polyline.
 class RectangleTool extends DraftTool {
   RectangleTool(super.host);
 
@@ -862,8 +1129,7 @@ class TextTool extends DraftTool {
     if (_asking) return;
     _asking = true;
     _at = p;
-    final height = doc.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height');
-    pending = host.askText(height).then((r) {
+    pending = host.askText(newTextHeight(host.session)).then((r) {
       _asking = false;
       if (r != null && r.text.trim().isNotEmpty) {
         create('text', (id) {

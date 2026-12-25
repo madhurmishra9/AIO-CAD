@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -42,6 +43,21 @@ class DocumentView {
   // bodies as the sketch finds them behind it. 0: the drawing. Other sketches' shapes don't show.
   void setSketch(doc::EntityId sketch);
 
+  // Shows a sheet in the 2D view instead: x and y are mm of its paper from the lower left corner.
+  // 0: the drawing. One of a sketch and a sheet can be shown.
+  void setSheet(doc::EntityId sheet);
+
+  // The assembly whose parts 3D shows instead of the bodies; 0: the bodies.
+  void setAssembly(doc::EntityId assembly);
+
+  // The floor (ADR-023) that the drawing shows: a level, or 0 for the ground floor. `upTo`: 3D leaves
+  // out the floors above it.
+  void setFloor(doc::EntityId level, bool upTo);
+
+  // The plan in 3D: each object in the colour it is drawn in (its layer's, if it has none), instead of
+  // the colours of what things are made of.
+  void setPlanByLayer(bool on);
+
   // --- 3D, and what is behind a sketch (pixels from the top left of the frame).
   struct Hit {
     doc::ShapeRef ref;  // a face or edge of a body, or an area or curve of a sketch
@@ -68,14 +84,29 @@ class DocumentView {
   void visit(const geom2d::Box2& box, const std::function<void(doc::EntityId, const draw2d::Item&)>& f) const;
   size_t drawnCount() const;
   // The object snap at the cursor (draw2d::snap over the entities drawn near it).
+  // On a sheet, what is shown in a view of the drawing is snapped to there, with its own id.
   draw2d::SnapResult snap(const draw2d::SnapQuery& q) const;
+
+  // --- on a sheet (mm of paper)
+  // The view at a point, the smallest if they overlap; 0: none.
+  doc::EntityId viewAt(double x, double y) const;
+  // The edge, corner or round face of a part that is drawn nearest to a point, and its view.
+  struct SheetHit {
+    doc::EntityId view = 0;
+    doc::ShapeRef ref;
+    double distance = 0;
+    std::optional<sheet::Target> target;
+  };
+  std::optional<SheetHit> shapeAt(double x, double y, double tolerance) const;
+  // The points of a dimension, leader or centre mark on the sheet, where it is drawn now.
+  std::vector<geom2d::Vec2> drawnPoints(doc::EntityId id) const;
 
   // --- Walking through the plan's 3D preview (eye in mm, yaw from +X anticlockwise, degrees).
   struct Walk {
     bool active = false;
     double x = 0, y = 0, z = 0, yaw = 90, pitch = 0;
   };
-  // Starts at plan::walkStart, at eye height, facing +y.
+  // Starts at plan::walkStart of the floor that shows, at eye height, facing +y.
   void walkBegin();
   // Moves `forward` and `right` (mm, relative to the way the walker faces), sliding along walls,
   // then turns by `turnDeg` (anticlockwise) and looks up by `lookDeg` (pitch within ±80°).

@@ -24,3 +24,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
+
+# DT_RPATH, not DT_RUNPATH: it holds for the libraries' own dependencies, too. Ubuntu's libc++abi has no path of
+# its own, and would look for libunwind only in the system, where most computers don't have it.
+target_link_options(${BINARY_NAME} PRIVATE "-Wl,--disable-new-dtags")

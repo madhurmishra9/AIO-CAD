@@ -3,6 +3,7 @@
 //   AIOCAD_CORE_LIB=$PWD/../build/core/libaiocad_core.so flutter test
 // There is no native viewport under `flutter test`; the viewport shows its "not available" state.
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:aio_cad/main.dart';
 import 'package:aio_cad/src/draft/draft_view.dart';
@@ -268,7 +269,8 @@ void main() {
     await tester.tap(find.byKey(const Key('menu-close')));
     await settle(tester);
     expect(app.workspace.sessions, isEmpty);
-    expect(find.text('Recent files'), findsOneWidget);
+    // The list is written after the file is.
+    await settleUntil(tester, () => find.text('Recent files').evaluate().isNotEmpty, 'the recent file');
     // The recent file shows the thumbnail saved in it.
     await settleUntil(tester, () => find.byType(Image).evaluate().isNotEmpty, 'the thumbnail');
 
@@ -309,6 +311,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('menu')));
     await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export')));
+    await settle(tester);
     await tester.tap(find.byKey(const Key('menu-export-dxf')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('dxf-version-AC1009')));
@@ -344,6 +348,8 @@ void main() {
     expect(s.document.list('dimension'), hasLength(7));
 
     await tester.tap(find.byKey(const Key('menu')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('menu-export-dwg')));
     await settle(tester);
@@ -694,6 +700,271 @@ void main() {
     await settle(tester);
     expect(doc.getNumber(bottom, 'thickness'), 300);
   }, skip: engineSkip);
+
+  testWidgets('Plan mode: floors are added, copied, named, moved and deleted', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    Future<void> tap(String key) async {
+      await tester.ensureVisible(find.byKey(Key(key)));
+      await tester.tap(find.byKey(Key(key)));
+      await settle(tester);
+    }
+
+    s.edit('house', () {
+      const v = [Point2(0, 0), Point2(8000, 0), Point2(8000, 6000), Point2(0, 6000)];
+      for (var i = 0; i < 4; i++) {
+        final w = doc.createEntity('wall');
+        doc.setPoint(w, 'start', v[i]);
+        doc.setPoint(w, 'end', v[(i + 1) % 4]);
+      }
+      doc.createEntity('stair');
+      doc.createEntity('roof');
+    });
+    await settle(tester);
+    expect(find.text('Ground floor'), findsOneWidget);
+    expect(find.byKey(const Key('floorUp')), findsNothing, reason: 'there is only one');
+
+    await tap('floorSwitcher');
+    await tap('floorCopy');
+    await tester.enterText(find.byKey(const Key('floorCopyName')), 'Upstairs');
+    await tap('floorCopyOk');
+    expect([for (final f in doc.floors) f.name], ['Ground floor', 'Upstairs']);
+    final up = doc.floors.last.id;
+    expect(s.floor, up);
+    expect(doc.listIn('wall', up), hasLength(4));
+    expect(doc.listIn('roof', up), hasLength(1), reason: 'the roof moves up');
+    expect(doc.listIn('roof', 0), isEmpty);
+
+    await tap('floorAddAbove');
+    await tap('askTextOk');
+    expect(doc.floors, hasLength(3));
+    final top = s.floor;
+    expect(top, doc.floors.last.id);
+    await tap('floorMoveDown');
+    expect([for (final f in doc.floors) f.id], [0, top, up]);
+    await tap('floorDelete');
+    expect([for (final f in doc.floors) f.id], [0, up]);
+    await tap('floorsClose');
+    expect(find.byKey(const Key('floorsPanel')), findsNothing);
+    s.undo();
+    await settle(tester);
+    expect(doc.floors, hasLength(3));
+    s.redo();
+    await settle(tester);
+
+    s.floor = up;
+    await settle(tester);
+    expect(find.text('Upstairs'), findsOneWidget);
+    await tap('floorDown');
+    expect(s.floor, 0);
+    expect(find.text('Ground floor'), findsOneWidget);
+  });
+
+  testWidgets('a picture: placed from Draft, its properties, missing and chosen again, in a DXF', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final app = await start(tester, dialogs: dialogs);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    final bytes = File('../tests/fixtures/pictures/corners.png').readAsBytesSync(); // 48 x 32
+    late int id;
+    s.edit('picture', () {
+      id = doc.createEntity('image');
+      doc
+        ..setString(id, 'media', doc.addPicture(bytes).id)
+        ..setNumber(id, 'width', 4800)
+        ..setNumber(id, 'height', 3200);
+    });
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    s.selection = [id];
+    await settle(tester);
+    expect(find.text('48 × 32 pixels'), findsOneWidget);
+    Future<void> commit(String key, String text) async {
+      final field = find.descendant(of: find.byKey(Key(key)), matching: find.byType(EditableText));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+
+    await commit('prop-width-$id', '2400*2.5');
+    expect(doc.getNumber(id, 'width'), 6000);
+    expect(doc.getNumber(id, 'height'), closeTo(4000, 1e-9), reason: 'it keeps its proportions');
+    await commit('prop-opacity-$id', '80 %');
+    expect(doc.getNumber(id, 'opacity'), closeTo(0.8, 1e-12));
+    await commit('prop-opacity-$id', '101');
+    expect(doc.getNumber(id, 'opacity'), closeTo(0.8, 1e-12));
+
+    // In a DXF, beside the drawing.
+    await tester.tap(find.byKey(const Key('menu')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export-dxf')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('dxf-version-AC1027')));
+    await settleUntil(tester, () => dialogs.exported.length > 1, 'the export');
+    final written = dialogs.exported.entries.singleWhere((e) => e.key.startsWith('picture-'));
+    expect(written.key, endsWith('.png'));
+    expect(written.value, bytes);
+    await settleUntil(tester, () => find.textContaining('keep them together').evaluate().isNotEmpty, 'the report');
+    await tester.tap(find.text('OK'));
+    await settle(tester);
+
+    // One whose picture isn't in the file.
+    s.edit('lost', () => doc.setString(id, 'media', 'a' * 64));
+    await settle(tester);
+    expect(find.byKey(Key('pictureMissing-$id')), findsOneWidget);
+    expect(find.byKey(Key('pictureScale-$id')), findsNothing);
+    dialogs.nextPicture = PickedDocument(
+      name: 'corners.webp',
+      bytes: File('../tests/fixtures/pictures/corners.webp').readAsBytesSync(),
+    );
+    await tester.ensureVisible(find.byKey(Key('pictureReplace-$id')));
+    await tester.tap(find.byKey(Key('pictureReplace-$id')));
+    await settleUntil(tester, () => doc.getString(id, 'media') != 'a' * 64, 'the picture');
+    expect(doc.pictureSize(doc.getString(id, 'media')), (width: 48, height: 32));
+  }, skip: engineSkip);
+
+  testWidgets('a linked drawing: read from its file, updated, found beside this one, and in the properties', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final app = await start(tester, dialogs: dialogs);
+    final ws = app.workspace;
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = ws.active!;
+    final doc = s.document;
+    final l = lookupAppLocalizations(const Locale('en'));
+    final dir = Directory.systemTemp.createTempSync('aiocad_link');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/other.aiocad');
+    Future<void> write(double length) => tester.runAsync(() async {
+      final other = AiocadDocument.create(ws.core);
+      other.edit('l', () => other.setPoint(other.createEntity('line'), 'end', Point2(length, 0)));
+      await other.save(file.path).result;
+      other.dispose();
+    });
+
+    await write(1000);
+    dialogs.nextPick = PickedDocument(name: 'other.aiocad', path: file.path);
+    final read = (await tester.runAsync(() => ws.readLink(s, null, l)))!;
+    expect((read.name, read.path, read.partial), ('other', file.path, false));
+    expect(read.stamp, hasLength(64));
+    late int id, block;
+    s.edit('link', () {
+      block = doc.link(0, read.name, read.path, read.stamp, read.document);
+      id = doc.createEntity('insert');
+      doc.setRef(id, 'block', EntityRef(block));
+    });
+    read.document.dispose();
+
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    s.selection = [id];
+    await settle(tester);
+    expect(find.textContaining('Linked: '), findsOneWidget);
+    await write(3000);
+    await tester.tap(find.byKey(Key('linkUpdate-$id')));
+    await settleUntil(tester, () => doc.getPoint(doc.listIn('line', block).single, 'end').x == 3000, 'the update');
+    await tester.tap(find.byKey(Key('linkUpdate-$id')));
+    await settleUntil(tester, () => find.textContaining('up to date').evaluate().isNotEmpty, 'the answer');
+
+    // A DXF, with what can't be shown; the file gone; and found beside this drawing.
+    final dxf = File('${dir.path}/full.dxf')..writeAsBytesSync(File('../tests/fixtures/dxf/full_r2013.dxf').readAsBytesSync());
+    final other = (await tester.runAsync(() => ws.readLink(s, dxf.path, l)))!;
+    expect(other.partial, isTrue);
+    expect(other.document.list('circle'), isNotEmpty);
+    other.document.dispose();
+    Future<String?> failure(String path) => tester.runAsync<String?>(() async {
+      try {
+        await ws.readLink(s, path, l);
+        return null;
+      } on StateError catch (e) {
+        return e.message;
+      }
+    });
+    expect(await failure('/nowhere/other.aiocad'), contains("Can't find"));
+    await tester.runAsync(() => ws.save(s, '', path: '${dir.path}/this.aiocad'));
+    final found = (await tester.runAsync(() => ws.readLink(s, '/nowhere/other.aiocad', l)))!;
+    expect(found.path, file.path);
+    found.document.dispose();
+    expect(await failure('${dir.path}/this.aiocad'), contains('itself'));
+
+    await tester.ensureVisible(find.byKey(Key('linkOwn-$id')));
+    await tester.tap(find.byKey(Key('linkOwn-$id')));
+    await settle(tester);
+    expect(doc.getString(block, 'source'), '');
+    expect(find.byKey(Key('linkOwn-$id')), findsNothing);
+  }, skip: engineSkip);
+
+  testWidgets('Plan mode: properties of stairs, beams, slabs and roofs', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    late int stair, beam, slab, roof;
+    s.edit('building', () {
+      stair = doc.createEntity('stair');
+      beam = doc.createEntity('beam');
+      doc.setPoint(beam, 'end', const Point2(4000, 0));
+      const v = [PointW(0, 0, 0), PointW(8000, 0, 0), PointW(8000, 6000, 0), PointW(0, 6000, 0)];
+      slab = doc.createEntity('slab');
+      doc.setPoints(slab, 'vertices', v);
+      roof = doc.createEntity('roof');
+      doc.setPoints(roof, 'vertices', v);
+    });
+    Future<void> commit(String key, String text) async {
+      final field = find.descendant(of: find.byKey(Key(key)), matching: find.byType(EditableText));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+
+    s.selection = [stair];
+    await settle(tester);
+    expect(find.textContaining('18 steps'), findsOneWidget);
+    expect(find.textContaining('steep'), findsNothing);
+    await commit('prop-steps-$stair', '10');
+    expect(doc.getInt(stair, 'steps'), 10);
+    expect(find.textContaining('steep'), findsOneWidget);
+    await commit('prop-steps-$stair', '3.5');
+    expect(doc.getInt(stair, 'steps'), 10, reason: 'only whole numbers');
+
+    s.selection = [beam];
+    await settle(tester);
+    await commit('prop-depth-$beam', '500');
+    expect(doc.getNumber(beam, 'depth'), 500);
+
+    s.selection = [slab];
+    await settle(tester);
+    expect(find.byKey(Key('prop-thickness-$slab')), findsOneWidget);
+    await tester.tap(find.byKey(Key('prop-opening-$slab')));
+    await settle(tester);
+    expect(doc.getBool(slab, 'opening'), isTrue);
+    expect(find.byKey(Key('prop-thickness-$slab')), findsNothing);
+
+    s.selection = [roof];
+    await settle(tester);
+    expect(find.textContaining('Highest point'), findsOneWidget);
+    await commit('prop-pitch-$roof', '20');
+    expect(doc.getNumber(roof, 'pitch'), 20);
+    await tester.ensureVisible(find.byKey(Key('roofWalls-$roof')));
+    await tester.tap(find.byKey(Key('roofWalls-$roof')));
+    await settle(tester);
+    expect(doc.getPoints(roof, 'vertices'), isEmpty);
+    expect(find.byKey(Key('roofProblem-$roof')), findsOneWidget, reason: 'there are no walls');
+  });
 
   testWidgets('Draft mode: tools from the rail and the command line, keys, mode memory', (tester) async {
     final app = await start(tester);
@@ -1209,8 +1480,9 @@ void main() {
     final s = app.workspace.active!;
     await tester.tap(find.text('Draft'));
     await settle(tester);
-    expect(find.byKey(const Key('tool-dimLinear')), findsOneWidget);
-    expect(find.byKey(const Key('tool-measure')), findsOneWidget);
+    final rail = find.ancestor(of: find.byKey(const Key('tool-line')), matching: find.byType(Scrollable));
+    await tester.scrollUntilVisible(find.byKey(const Key('tool-dimLinear')), 100, scrollable: rail.first);
+    await tester.scrollUntilVisible(find.byKey(const Key('tool-measure')), 100, scrollable: rail.first);
     await tester.tap(find.byIcon(Icons.more_vert));
     await settle(tester);
     await tester.tap(find.byKey(const Key('menu-dimstyle')));
@@ -1229,6 +1501,224 @@ void main() {
     expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height'), 300);
     s.undo();
     expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height'), 250);
+  }, skip: engineSkip);
+
+  testWidgets('Fonts: the app\'s own, and a file kept in the document', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final app = await start(tester, dialogs: dialogs);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    int newText(String says) {
+      final id = s.document.createEntity('text');
+      s.document.setString(id, 'text', says);
+      return id;
+    }
+
+    final [text, other] = s.edit('texts', () => [newText('Room 1'), newText('Room 2')]);
+    s.selection = [text, other];
+    await settle(tester);
+    Future<void> choose(String name) async {
+      final field = find.byKey(Key('prop-font-$text'));
+      await tester.ensureVisible(field);
+      await tester.tap(field);
+      await settle(tester);
+      await tester.tap(find.text(name).last);
+      await settle(tester);
+    }
+
+    await choose('Noto Sans');
+    expect(s.document.getString(other, 'font'), 'sans');
+    expect(s.textFont, 'sans');
+
+    s.selection = [text];
+    await settle(tester);
+    // Cancelled, then a file that is no font, then one that is.
+    await choose('Add font file…');
+    expect(s.document.getString(text, 'font'), 'sans');
+    dialogs.nextFont = PickedDocument(name: 'x.ttf', bytes: Uint8List.fromList(List.filled(64, 65)));
+    await choose('Add font file…');
+    expect(find.textContaining('TrueType'), findsOneWidget);
+    dialogs.nextFont = PickedDocument(
+      name: 'bold.ttf',
+      bytes: await tester.runAsync(() => File('../third_party/fonts/noto/NotoSans-Bold.ttf').readAsBytes()),
+    );
+    await choose('Add font file…');
+    final font = s.document.getString(text, 'font');
+    expect(font, hasLength(64));
+    expect(s.fontNames, {font: 'Noto Sans Bold'});
+    expect(s.document.getString(other, 'font'), 'sans');
+    expect(find.byKey(Key('prop-font-$text')), findsOneWidget);
+    expect(s.textFont, font);
+    s.undo();
+    await settle(tester);
+    expect(s.document.getString(text, 'font'), 'sans');
+    expect(s.textFont, 'standard');
+  });
+
+  testWidgets('Named dimension styles, for new dimensions and for those that are there', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-dimstyle')));
+    await tabs(tester);
+    await tester.tap(find.byKey(const Key('addDimStyle')));
+    await settle(tester);
+    final style = s.dimStyle;
+    expect(s.document.entityName(style), 'Style 1');
+    Future<void> type(Key key, String text) async {
+      final field = find.descendant(of: find.byKey(key), matching: find.byType(EditableText));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+    }
+
+    await type(Key('dimStyleName-$style'), 'Architect');
+    await type(Key('prop-dim_text_height-$style'), '5');
+    await type(Key('dim_suffix-$style'), ' ca.');
+    final tip = find.byKey(Key('dim_tip-$style'));
+    await tester.ensureVisible(tip);
+    await tester.tap(tip);
+    await settle(tester);
+    await tester.tap(find.text('Slanted ticks').last);
+    await settle(tester);
+    expect(s.document.getString(style, 'dim_tip'), 'tick');
+    expect(s.document.getNumber(style, 'dim_text_height'), 5);
+    expect(s.document.getNumber(AC_ENTITY_DOCUMENT, 'dim_text_height'), 2.5);
+    await tester.tap(find.text('Close'));
+    await settle(tester);
+
+    final dim = s.edit('dim', () {
+      final id = s.document.createEntity('dimension');
+      s.document.setPoints(id, 'points', const [PointW(0, 0), PointW(100, 0), PointW(0, 20)]);
+      return id;
+    });
+    s.selection = [dim];
+    await settle(tester);
+    expect(s.document.dimensionText(dim).text, '100');
+    await tester.tap(find.byKey(Key('prop-style-$dim-0')));
+    await settle(tester);
+    await tester.tap(find.text('Architect').last);
+    await settle(tester);
+    expect(s.document.getRef(dim, 'style').id, style);
+    expect(s.document.dimensionText(dim).text, '100 ca.');
+
+    // Without its style it looks as the document says.
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-dimstyle')));
+    await tabs(tester);
+    await tester.tap(find.byKey(const Key('deleteDimStyle')));
+    await settle(tester);
+    expect(s.dimStyle, 0);
+    expect(s.document.dimensionText(dim).text, '100');
+  }, skip: engineSkip);
+
+  testWidgets('Clear out unused items: what is chosen goes, in one undo step', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!, doc = s.document;
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    Future<void> open() async {
+      await tester.tap(find.byKey(const Key('menu')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('menu-purge')));
+      await settle(tester);
+    }
+
+    await open();
+    expect(find.text('Everything in this document is used'), findsOneWidget);
+    tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).clearSnackBars();
+    late int idle, inBlock, block, style;
+    s.edit('content', () {
+      idle = doc.createEntity('layer', name: 'Idle');
+      inBlock = doc.createEntity('layer', name: 'In the block');
+      block = doc.createEntity('block', name: 'Old');
+      style = doc.createEntity('dim_style', name: 'Small');
+      final line = doc.createEntity('line');
+      doc.setRef(line, 'owner', EntityRef(block));
+      doc.setRef(line, 'layer', EntityRef(inBlock));
+    });
+    await settle(tester);
+    await open();
+    expect(find.text('Remove 4'), findsOneWidget);
+    await tester.tap(find.byKey(Key('purge-$block')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('purge-remove')));
+    await settle(tester);
+    expect(find.textContaining('1 stays, as a block you kept uses it'), findsOneWidget);
+    expect([doc.exists(idle), doc.exists(style), doc.exists(inBlock), doc.exists(block)], [false, false, true, true]);
+    expect(doc.undoLabel, 'Clear out unused items');
+    s.undo();
+    expect(doc.exists(idle), isTrue);
+  }, skip: engineSkip);
+
+  testWidgets('A floor finish from the list', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    await tester.tap(find.text('Plan'));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final room = s.edit('room', () => s.document.createEntity('room', name: 'Study'));
+    s.selection = [room];
+    await settle(tester);
+    await tester.ensureVisible(find.byKey(Key('finishes-$room')));
+    await tester.tap(find.byKey(Key('finishes-$room')));
+    await settle(tester);
+    await tester.tap(find.text('Marble'));
+    await settle(tester);
+    expect(s.document.getString(room, 'finish'), 'Marble');
+    expect(find.widgetWithText(TextField, 'Marble'), findsOneWidget);
+  }, skip: engineSkip);
+
+  testWidgets('Group and ungroup', (tester) async {
+    final app = await start(tester);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    final ids = s.edit('circles', () => [for (var i = 0; i < 3; ++i) s.document.createEntity('circle')]);
+    s.selection = ids.sublist(0, 2);
+    await settle(tester);
+    expect(find.byKey(const Key('ungroup')), findsNothing);
+    await tester.tap(find.byKey(const Key('group')));
+    await settle(tester);
+    final group = s.document.list('group').single;
+    expect(s.document.getRefs(group, 'members'), ids.sublist(0, 2));
+    expect(find.byKey(const Key('group')), findsNothing); // it is one already
+    expect(s.withGroups([ids[0], ids[2]]), [ids[0], ids[2], ids[1]]);
+    final name = find.descendant(of: find.byKey(Key('groupName-$group')), matching: find.byType(EditableText));
+    await tester.enterText(name, 'Pair');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(s.document.entityName(group), 'Pair');
+    await tester.tap(find.byKey(const Key('wholeGroups')));
+    await settle(tester);
+    expect(s.withGroups([ids[0]]), [ids[0]]);
+    await tester.tap(find.byKey(const Key('ungroup')));
+    await settle(tester);
+    expect(s.document.list('group'), isEmpty);
+    expect(s.document.list('circle'), ids);
+    // By keys.
+    s.selection = ids;
+    await settle(tester);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+    expect(s.document.getRefs(s.document.list('group').single, 'members'), ids);
   }, skip: engineSkip);
 
   testWidgets('Plan mode: Export as drawing opens the plan as lines, hatches and text', (tester) async {
@@ -1291,6 +1781,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const Key('menu')));
     await settle(tester);
+    await tester.tap(find.byKey(const Key('menu-export')));
+    await settle(tester);
     await tester.tap(find.byKey(const Key('menu-export-pdf')));
     await settleUntil(tester, () => find.byKey(const Key('pdf-preview')).evaluate().isNotEmpty, 'the preview');
     final state = tester.state<PdfExportDialogState>(find.byType(PdfExportDialog));
@@ -1311,6 +1803,73 @@ void main() {
     expect(find.text('PDF exported at 1:50'), findsOneWidget);
   }, skip: engineSkip);
 
+  testWidgets('Export a drawing over several pages, as SVG and as PNG', (tester) async {
+    final dialogs = FakeFileDialogs();
+    final app = await start(tester, dialogs: dialogs);
+    await tester.tap(find.byKey(const Key('newDocument')));
+    await settle(tester);
+    final s = app.workspace.active!;
+    final doc = s.document;
+    s.edit('line', () => doc.setPoint(doc.createEntity('line'), 'end', const Point2(300, 20)));
+    s.mode = WorkMode.draft;
+    await settle(tester);
+    Future<PdfExportDialogState> open(String format) async {
+      await tester.tap(find.byKey(const Key('menu')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('menu-export')));
+      await settle(tester);
+      await tester.tap(find.byKey(Key('menu-export-$format')));
+      await settleUntil(tester, () => find.byKey(const Key('pdf-preview')).evaluate().isNotEmpty, 'the preview');
+      return tester.state<PdfExportDialogState>(find.byType(PdfExportDialog));
+    }
+
+    Future<void> choose(PdfExportDialogState state, String field, String value) async {
+      await tester.ensureVisible(find.byKey(Key(field)));
+      await tester.tap(find.byKey(Key(field)));
+      await settle(tester);
+      await tester.tap(find.text(value).last);
+      await settle(tester);
+      await settleUntil(tester, () => !state.loading, value);
+    }
+
+    Future<List<int>> export(String name) async {
+      await tester.tap(find.byKey(const Key('pdf-export')));
+      await settleUntil(tester, () => dialogs.exported.containsKey(name), name);
+      await settle(tester);
+      return dialogs.exported[name]!;
+    }
+
+    // Fitted, it is one page. At 1:1 on A4 the line needs two.
+    var state = await open('pdf');
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('pdf-tiles'))).onChanged, isNull);
+    await choose(state, 'pdf-paper', 'A4');
+    await choose(state, 'pdf-scale', '1:1');
+    await tester.ensureVisible(find.byKey(const Key('pdf-tiles')));
+    await tester.tap(find.byKey(const Key('pdf-tiles')));
+    await settleUntil(tester, () => find.text('Page 1 of 2').evaluate().isNotEmpty, 'two pages');
+    await tester.tap(find.byKey(const Key('pdf-next')));
+    await settleUntil(tester, () => find.text('Page 2 of 2').evaluate().isNotEmpty, 'the second');
+    expect(String.fromCharCodes(await export('${s.title}.pdf')), contains('/Count 2'));
+    expect(find.text('PDF of 2 pages exported at 1:1'), findsOneWidget);
+
+    // SVG: cut to the drawing at first.
+    state = await open('svg');
+    expect(state.options.paper, paperOfDrawing);
+    expect(state.options.scale, 1);
+    expect(find.text('310 × 30 mm · 1:1'), findsOneWidget);
+    expect(find.byKey(const Key('pdf-tiles')), findsNothing);
+    expect(String.fromCharCodes(await export('${s.title}.svg')), contains('width="310mm" height="30mm"'));
+
+    state = await open('png');
+    await choose(state, 'pdf-dpi', '150');
+    await choose(state, 'pdf-paper', 'A4');
+    expect(state.options.scale, 0); // fits the page again
+    final png = await export('${s.title}.png');
+    expect(png.sublist(1, 4), 'PNG'.codeUnits);
+    expect(png[18] * 256 + png[19], (297 / 25.4 * 150).round());
+    expect(tester.takeException(), isNull);
+  }, skip: engineSkip);
+
   testWidgets('Export as PDF: pick a window in the drawing', (tester) async {
     final app = await start(tester);
     await tester.tap(find.byKey(const Key('newDocument')));
@@ -1327,6 +1886,8 @@ void main() {
 
     Future<void> open() async {
       await tester.tap(find.byKey(const Key('menu')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('menu-export')));
       await settle(tester);
       await tester.tap(find.byKey(const Key('menu-export-pdf')));
       await dialog();
@@ -1388,6 +1949,10 @@ void main() {
     expect(find.byKey(const Key('preview-fit')), findsOneWidget);
     expect(find.text('Orbit'), findsOneWidget);
     expect(find.text('Walk'), findsOneWidget);
+    expect(find.byTooltip('Colours of the layers'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('preview-colours')));
+    await settle(tester);
+    expect(tester.state<PlanPreviewState>(find.byType(PlanPreview)).viewport.planByLayer, isTrue);
     // Without a native viewport (widget tests) walking can't start: Orbit stays selected.
     await tester.tap(find.text('Walk'));
     await settle(tester);

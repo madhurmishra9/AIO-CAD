@@ -58,7 +58,7 @@ for attempt in 1 2; do
 done
 
 # The plan flow holds the screen at its 2D plan and its 3D preview (the constraint flow at its
-# constrained box and the part flow at its finished enclosure), with the view's name in a file
+# constrained box, the part flow at its finished enclosure, the sheet flow at its steps), with the view's name in a file
 # `aiocad_shot` in its test folder, until that file is gone. The watcher takes the screenshot, then
 # deletes the file. (`flutter test` relays the device's printed output only when the test ends.) The
 # test's folder is under the app's own storage, readable with run-as since this build is debuggable,
@@ -77,7 +77,7 @@ shot_watch() {  # shot_watch PREFIX LOG
     sleep 0.5
   done
 }
-rm -f "$OUT"/plan-*.png "$OUT/constraints.png" "$OUT/part.png"
+rm -f "$OUT"/plan-*.png "$OUT"/sheet-*.png "$OUT"/building-*.png "$OUT/constraints.png" "$OUT/part.png"
 : > "$OUT/emulator-plan-test.log"
 shot_watch plan- "$OUT/emulator-plan-test.log" &
 shot_watcher=$!
@@ -116,6 +116,62 @@ for attempt in 1 2; do
     --dart-define=AIOCAD_SCREENSHOTS=true 2>&1 | tee -a "$OUT/emulator-part-test.log"
   part_rc=${PIPESTATUS[0]}
   [[ "$part_rc" == 0 ]] && break
+  adb -s "$DEV" shell am force-stop "$APP_ID" || true
+done
+kill "$shot_watcher" 2>/dev/null || true
+
+: > "$OUT/emulator-sheet-test.log"
+shot_watch sheet- "$OUT/emulator-sheet-test.log" &
+shot_watcher=$!
+sheet_rc=1
+for attempt in 1 2; do
+  echo "== sheet flow test, attempt $attempt" | tee -a "$OUT/emulator-sheet-test.log"
+  timeout -k 30 900 flutter test integration_test/sheet_flow_test.dart -d "$DEV" --timeout 10m \
+    --dart-define=AIOCAD_SCREENSHOTS=true 2>&1 | tee -a "$OUT/emulator-sheet-test.log"
+  sheet_rc=${PIPESTATUS[0]}
+  [[ "$sheet_rc" == 0 ]] && break
+  adb -s "$DEV" shell am force-stop "$APP_ID" || true
+done
+kill "$shot_watcher" 2>/dev/null || true
+
+: > "$OUT/emulator-building-test.log"
+shot_watch building- "$OUT/emulator-building-test.log" &
+shot_watcher=$!
+building_rc=1
+for attempt in 1 2; do
+  echo "== building flow test, attempt $attempt" | tee -a "$OUT/emulator-building-test.log"
+  timeout -k 30 900 flutter test integration_test/building_flow_test.dart -d "$DEV" --timeout 10m \
+    --dart-define=AIOCAD_SCREENSHOTS=true 2>&1 | tee -a "$OUT/emulator-building-test.log"
+  building_rc=${PIPESTATUS[0]}
+  [[ "$building_rc" == 0 ]] && break
+  adb -s "$DEV" shell am force-stop "$APP_ID" || true
+done
+kill "$shot_watcher" 2>/dev/null || true
+
+: > "$OUT/emulator-advanced-test.log"
+shot_watch advanced- "$OUT/emulator-advanced-test.log" &
+shot_watcher=$!
+advanced_rc=1
+for attempt in 1 2; do
+  echo "== advanced flow test, attempt $attempt" | tee -a "$OUT/emulator-advanced-test.log"
+  timeout -k 30 900 flutter test integration_test/advanced_flow_test.dart -d "$DEV" --timeout 10m \
+    --dart-define=AIOCAD_SCREENSHOTS=true 2>&1 | tee -a "$OUT/emulator-advanced-test.log"
+  advanced_rc=${PIPESTATUS[0]}
+  [[ "$advanced_rc" == 0 ]] && break
+  adb -s "$DEV" shell am force-stop "$APP_ID" || true
+done
+kill "$shot_watcher" 2>/dev/null || true
+
+: > "$OUT/emulator-release-test.log"
+shot_watch release- "$OUT/emulator-release-test.log" &
+shot_watcher=$!
+release_rc=1
+for attempt in 1 2; do
+  echo "== release flow test, attempt $attempt" | tee -a "$OUT/emulator-release-test.log"
+  timeout -k 30 900 flutter test integration_test/release_flow_test.dart -d "$DEV" --timeout 10m \
+    --dart-define=AIOCAD_SCREENSHOTS=true 2>&1 | tee -a "$OUT/emulator-release-test.log"
+  release_rc=${PIPESTATUS[0]}
+  [[ "$release_rc" == 0 ]] && break
   adb -s "$DEV" shell am force-stop "$APP_ID" || true
 done
 kill "$shot_watcher" 2>/dev/null || true
@@ -163,6 +219,8 @@ shot() {  # shot NAME POSTPROCESS COLORGRADING LIT BACKEND  (debug.aiocad.* valu
   done
   adb -s "$DEV" logcat -c || true
   adb -s "$DEV" shell am start -W -n "$APP_ID/.MainActivity" > "$OUT/start-$name.log" 2>&1 || true
+  # Only noted: an emulator without a GPU says little about a phone (the brief wants 2.5 s there).
+  echo "$name: the start took $(sed -n 's/^TotalTime: *//p' "$OUT/start-$name.log" | tr -d '\r') ms" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
   sleep 10
   new_box "$name" || true
   sleep 10
@@ -224,6 +282,10 @@ kill_rc=$?
   echo "plan-3d: exit $rc3"
   echo "constraint flow test exit code: $rules_rc"
   echo "part flow test exit code: $part_rc"
+  echo "sheet flow test exit code: $sheet_rc"
+  echo "building flow test exit code: $building_rc"
+  echo "advanced flow test exit code: $advanced_rc"
+  echo "release flow test exit code: $release_rc"
   # The constrained box, in the colour of what can't move.
   python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/constraints.png" \
     --region 0.05,0.15,0.95,0.8 --colour 1F9D55 --min-fraction 0.001 --min-columns 0.3
@@ -246,5 +308,5 @@ constraints_rc=$(sed -n 's/^constraints: exit //p' "$OUT/summary.txt")
 partshot_rc=$(sed -n 's/^part: exit //p' "$OUT/summary.txt")
 
 [[ "$test_rc" == 0 && "$flow_rc" == 0 && "$draft_rc" == 0 && "$plan_rc" == 0 && "$kill_rc" == 0 && "$default_rc" == 0 \
-   && "$plan2d_rc" == 0 && "$plan3d_rc" == 0 && "$rules_rc" == 0 && "$part_rc" == 0 \
+   && "$plan2d_rc" == 0 && "$plan3d_rc" == 0 && "$rules_rc" == 0 && "$part_rc" == 0 && "$sheet_rc" == 0 && "$building_rc" == 0 && "$advanced_rc" == 0 && "$release_rc" == 0 \
    && "$constraints_rc" == 0 && "$partshot_rc" == 0 ]]

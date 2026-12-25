@@ -172,6 +172,31 @@ void main() {
       doc.dispose();
     });
 
+    test('floors: added, copied, moved, with their own rooms', () {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      expect(doc.floors.single.id, 0);
+      expect(doc.floors.single.name, 'Ground floor');
+      doc.edit('walls', () {
+        const c = [Point2(0, 0), Point2(5000, 0), Point2(5000, 4000), Point2(0, 4000)];
+        for (var i = 0; i < 4; ++i) {
+          final w = doc.createEntity('wall');
+          doc.setPoint(w, 'start', c[i]);
+          doc.setPoint(w, 'end', c[(i + 1) % 4]);
+        }
+        doc.setPoint(doc.createEntity('room', name: 'Hall'), 'label', const Point2(2500, 2000));
+      });
+      final first = doc.edit('copy', () => doc.copyFloor(0, 'First', rooms: true));
+      expect(doc.listIn('wall', first), hasLength(4));
+      expect(doc.planInfo(floor: first).rows.single.name, 'Hall');
+      final cellar = doc.edit('add', () => doc.addFloor('Cellar', above: false));
+      expect([for (final f in doc.floors) (f.id, f.order, f.floor)], [(cellar, -1, -3150), (0, 0, 0), (first, 1, 3150)]);
+      doc.edit('move', () => doc.moveFloor(cellar, 2));
+      expect([for (final f in doc.floors) f.id], [0, first, cellar]);
+      expect(doc.planInfo(floor: cellar).rows, isEmpty);
+      expect(() => doc.planInfo(floor: 9999), throwsA(isA<AiocadCoreException>()));
+    });
+
     test('job errors are exceptions with the engine message', () async {
       await expectLater(
         AiocadDocument.load(core, '${tmp.path}/missing.aiocad').result,
@@ -190,7 +215,7 @@ void main() {
         throwsA(isA<AiocadCoreException>()
             .having((e) => e.status, 'status', anyOf(AC_ERR_CANCELLED, AC_ERR_FORMAT))),
       );
-      expect(core.fileSchemaVersion, 5);
+      expect(core.fileSchemaVersion, 9);
     });
 
     test('drawing values, variables and expressions', () {
@@ -437,6 +462,30 @@ void main() {
       expect(doc.getShapes(fillet, 'edges'), [edge]);
     });
 
+    test('sheets, views and tables', () {
+      final doc = AiocadDocument.create(core);
+      addTearDown(doc.dispose);
+      late int view, table, body;
+      doc.edit('sheet', () {
+        final sheet = doc.createEntity('sheet');
+        body = doc.createEntity('body');
+        view = doc.createEntity('view');
+        table = doc.createEntity('table');
+        doc
+          ..setRef(view, 'owner', EntityRef(sheet))
+          ..setValue(view, 'hidden', [body])
+          ..setRef(table, 'owner', EntityRef(sheet))
+          ..setValue(table, 'cells', ['No.', 'Größe', '1', '"Lid"']);
+      });
+      expect(doc.kindOf(view, 'hidden'), ValueKind.refs);
+      expect(doc.getValue(view, 'hidden'), [body]);
+      expect(doc.kindOf(table, 'cells'), ValueKind.strings);
+      expect(doc.getValue(table, 'cells'), ['No.', 'Größe', '1', '"Lid"']);
+      doc.edit('delete', () => doc.removeEntity(body));
+      expect(doc.getRefs(view, 'hidden'), isEmpty);
+      expect(() => doc.edit('bad', () => doc.setStrings(table, 'cells', ['one'])), throwsA(isA<AiocadCoreException>()));
+    });
+
     test('2D edits', () {
       final doc = AiocadDocument.create(core);
       late int h, v;
@@ -526,6 +575,29 @@ void main() {
       await empty.save(path).result;
       expect(await AiocadDocument.readThumbnail(core, path).result, isEmpty);
       empty.dispose();
+    });
+
+    test('pictures', () async {
+      final doc = AiocadDocument.create(core);
+      final bytes = File('../../../tests/fixtures/pictures/corners.png').readAsBytesSync();
+      final p = doc.addPicture(bytes);
+      expect(p.id, hasLength(64));
+      expect((p.width, p.height), (48, 32));
+      expect(doc.addPicture(bytes).id, p.id);
+      expect(doc.pictureSize(p.id), (width: 48, height: 32));
+      expect(doc.pictureSize('0' * 64), isNull);
+      expect(
+        () => doc.addPicture(Uint8List(0)),
+        throwsA(isA<AiocadCoreException>()),
+      );
+      doc.edit('picture', () => doc.setString(doc.createEntity('image'), 'media', p.id));
+      final alone = await doc.exportDxf('${tmp.path}/alone.dxf').result;
+      expect(alone.leftOut, {'image': 1});
+      final both = await doc.exportDxf('${tmp.path}/both.dxf', pictures: true).result;
+      expect(both.leftOut, isEmpty);
+      final files = tmp.listSync().whereType<File>().where((f) => f.path.contains('picture-'));
+      expect(files.single.readAsBytesSync(), bytes);
+      doc.dispose();
     });
 
     test('DXF report JSON', () {

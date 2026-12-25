@@ -70,7 +70,7 @@ TEST(Draw2d, TextLayout) {
   d.set(t, "height", 9.0);  // 1 font unit = 1 mm
   d.set(t, "position", doc::Point{100, 50});
   d.commit();
-  auto b = boxOf(textStrokes(*d.get(t), 0.01));
+  auto b = boxOf(textMarks(*d.get(t), 0.01).strokes);
   EXPECT_NEAR(b.min.x, 100, 1e-9);
   EXPECT_NEAR(b.max.x, 115, 1e-9);
   EXPECT_NEAR(b.min.y, 50, 1e-9);
@@ -80,7 +80,7 @@ TEST(Draw2d, TextLayout) {
   d.set(t, "valign", std::string("top"));
   d.set(t, "rotation", 90.0);
   d.commit();
-  b = boxOf(textStrokes(*d.get(t), 0.01));
+  b = boxOf(textMarks(*d.get(t), 0.01).strokes);
   // Rotated 90°: x' = -y, y' = x. Top-centre at the insertion point.
   EXPECT_NEAR(b.min.x, 100, 1e-9);
   EXPECT_NEAR(b.max.x, 109, 1e-9);
@@ -93,7 +93,7 @@ TEST(Draw2d, TextLayout) {
   d.set(t, "text", std::string("A\\PA"));
   d.set(t, "multiline", true);
   d.commit();
-  b = boxOf(textStrokes(*d.get(t), 0.01));
+  b = boxOf(textMarks(*d.get(t), 0.01).strokes);
   EXPECT_NEAR(b.min.y, 50 - 15, 1e-9);  // the second line, 5/3 × 9 below
 }
 
@@ -502,7 +502,7 @@ TEST(Draw2d, DimensionValuesAndText) {
 
   // Geometry: the linear dimension line sits at y = 60 from x = 0 to 30; extension lines start
   // the offset away from the measured points and run the overshoot past the line.
-  const auto ls = dimensionStrokes(e(lin), DimStyle{}, 0.01);
+  const auto ls = dimensionMarks(e(lin), DimStyle{}, 0.01).strokes;
   ASSERT_FALSE(ls.empty());
   const auto has = [&](geom2d::Vec2 a, geom2d::Vec2 b) {
     return std::any_of(ls.begin(), ls.end(), [&](const Stroke& s) {
@@ -522,19 +522,19 @@ TEST(Draw2d, DimensionValuesAndText) {
   const auto shortDim = [&] {
     doc::Entity x = e(lin);
     x.props["points"] = doc::Points{{0, 0, 0}, {4, 0, 0}, {0, 10, 0}};
-    return dimensionStrokes(x, DimStyle{}, 0.01);
+    return dimensionMarks(x, DimStyle{}, 0.01).strokes;
   }();
   EXPECT_LT(boxOf(shortDim).min.x, -4);
 
   // Angular: the arc's radius is |p3|; the reflex one goes round the other way.
-  const auto as = dimensionStrokes(e(ang), DimStyle{}, 0.001);
-  const auto rb = boxOf(dimensionStrokes(e(reflex), DimStyle{}, 0.001));
+  const auto as = dimensionMarks(e(ang), DimStyle{}, 0.001).strokes;
+  const auto rb = boxOf(dimensionMarks(e(reflex), DimStyle{}, 0.001).strokes);
   EXPECT_NEAR(boxOf(as).min.x, 0, 0.5);  // only the first quadrant (and the arrows)
   EXPECT_LT(rb.min.x, -9.8);
   EXPECT_LT(rb.min.y, -9.8);
 
   // Radial with the text outside: the leader runs from the circle out to it.
-  const auto rs = dimensionStrokes(e(rad), DimStyle{}, 0.01);
+  const auto rs = dimensionMarks(e(rad), DimStyle{}, 0.01).strokes;
   EXPECT_TRUE(std::any_of(rs.begin(), rs.end(), [](const Stroke& s) {
     return s.size() == 2 && geom2d::dist(s[0], {0, 0}) < 1e-9 &&
            geom2d::dist(s[1], geom2d::Vec2{25, 25} / std::sqrt(2.0)) < 1e-9;

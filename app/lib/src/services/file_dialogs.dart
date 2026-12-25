@@ -20,8 +20,17 @@ abstract class FileDialogs {
   /// and exported as copies (docs/KNOWN_GAPS.md G20). Desktops save anywhere.
   bool get savesInAppStorage;
 
-  /// Picks an AIO-CAD document, or a DXF or DWG file to open.
+  /// Picks an AIO-CAD document, or a DXF, DWG or 3D file to open.
   Future<PickedDocument?> pickDocument();
+
+  /// Picks a 3D file to import: STEP, IGES, STL or OBJ.
+  Future<PickedDocument?> pickModel();
+
+  /// Picks a picture.
+  Future<PickedDocument?> pickPicture();
+
+  /// Picks a TrueType or OpenType font, with its bytes.
+  Future<PickedDocument?> pickFont();
 
   /// Desktop "Save as": asks where to save, writes [bytes] there and returns the path.
   Future<String?> saveAs(String suggestedName, Uint8List bytes);
@@ -30,8 +39,12 @@ abstract class FileDialogs {
   Future<bool> exportCopy(String suggestedName, Uint8List bytes);
 
   /// "Export as DXF" (and later formats): hands [bytes] to the system's save dialog with
-  /// [fileName] (extension included) suggested. False if cancelled.
-  Future<bool> exportFile(String fileName, Uint8List bytes);
+  /// [fileName] (extension included) suggested. False if cancelled. [beside]: files it needs,
+  /// written into the same folder; only where [exportsBeside].
+  Future<bool> exportFile(String fileName, Uint8List bytes, {Map<String, Uint8List> beside = const {}});
+
+  /// Whether the app may write more than the file the user chose: not on phones and tablets.
+  bool get exportsBeside;
 }
 
 const aiocadExtension = 'aiocad';
@@ -39,6 +52,9 @@ const aiocadExtension = 'aiocad';
 const dxfExtension = 'dxf';
 
 const dwgExtension = 'dwg';
+
+/// 3D files of other programs, whose parts are imported ([ModelFile.formatOf]).
+const modelExtensions = ['step', 'stp', 'iges', 'igs', 'stl', 'obj'];
 
 bool isDxfName(String name) => p.extension(name).toLowerCase() == '.$dxfExtension';
 
@@ -68,17 +84,46 @@ class PlatformFileDialogs implements FileDialogs {
   bool get savesInAppStorage => _mobile;
 
   @override
-  Future<PickedDocument?> pickDocument() async {
-    // Android and iOS don't know the .aiocad type, so filter after picking there.
+  Future<PickedDocument?> pickDocument() => _pick(const [aiocadExtension, dxfExtension, dwgExtension, ...modelExtensions]);
+
+  @override
+  Future<PickedDocument?> pickModel() => _pick(const [...modelExtensions, aiocadExtension]);
+
+  Future<PickedDocument?> _pick(List<String> extensions) async {
+    // Android and iOS don't know the .aiocad type and others, so filter after picking there.
     final files = await FilePicker.pickFiles(
       type: _mobile ? FileType.any : FileType.custom,
-      allowedExtensions: _mobile ? null : const [aiocadExtension, dxfExtension, dwgExtension],
+      allowedExtensions: _mobile ? null : extensions,
     );
     if (files.isEmpty) return null;
     final file = files.single;
     final path = file.path;
     if (!_mobile && path != null) return PickedDocument(name: file.name, path: path);
     return PickedDocument(name: file.name, bytes: await file.readAsBytes());
+  }
+
+  @override
+  bool get exportsBeside => !_mobile;
+
+  @override
+  Future<PickedDocument?> pickPicture() async {
+    // On a phone, from its photos.
+    final files = await FilePicker.pickFiles(
+      type: _mobile ? FileType.image : FileType.custom,
+      allowedExtensions: _mobile ? null : const ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'],
+    );
+    if (files.isEmpty) return null;
+    return PickedDocument(name: files.single.name, bytes: await files.single.readAsBytes());
+  }
+
+  @override
+  Future<PickedDocument?> pickFont() async {
+    final files = await FilePicker.pickFiles(
+      type: _mobile ? FileType.any : FileType.custom,
+      allowedExtensions: _mobile ? null : const ['ttf', 'otf', 'ttc'],
+    );
+    if (files.isEmpty) return null;
+    return PickedDocument(name: files.single.name, bytes: await files.single.readAsBytes());
   }
 
   @override
@@ -95,8 +140,14 @@ class PlatformFileDialogs implements FileDialogs {
   }
 
   @override
-  Future<bool> exportFile(String fileName, Uint8List bytes) async {
+  Future<bool> exportFile(String fileName, Uint8List bytes, {Map<String, Uint8List> beside = const {}}) async {
     final uri = await FilePicker.saveFile(fileName: fileName, bytes: bytes);
+    if (uri != null && uri.scheme == 'file') {
+      final dir = p.dirname(uri.toFilePath());
+      for (final f in beside.entries) {
+        await File(p.join(dir, f.key)).writeAsBytes(f.value, flush: true);
+      }
+    }
     return uri != null;
   }
 }

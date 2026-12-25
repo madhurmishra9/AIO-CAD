@@ -17,6 +17,7 @@
 
 #include "draw2d/drawing.h"
 #include "geom/mesh.h"
+#include "media/picture.h"
 #include "part/camera.h"
 
 namespace aiocad::render {
@@ -42,8 +43,10 @@ struct ItemStyle {
 struct LineStyle {
   float rgba[4] = {0, 0, 0, 1};  // sRGB, straight alpha. Pure white shows as the foreground colour.
   float widthPx = 1;             // logical pixels; the viewport multiplies by the pixel ratio
+  float widthMm = 0;             // > 0: this wide in the world instead, but never too thin to see
   float pattern[6] = {};         // world mm: dash > 0, gap < 0, dot 0
   int patternCount = 0;          // 0: continuous
+  float minRepeatPx = 0;         // logical pixels: finer patterns are drawn coarser, to this at least
   bool visible = true;
   uint8_t priority = 4;  // draw order, 0 first .. 7 last (highlights under lines: 3)
   bool operator==(const LineStyle&) const = default;
@@ -55,6 +58,21 @@ struct FillStyle {
   bool visible = true;
   uint8_t priority = 2;  // under highlights (3) and lines (4)
   bool operator==(const FillStyle&) const = default;
+};
+
+// Part of a picture, as triangles: x, y (mm from the origin) and its place in the picture, from the
+// left and from the top (0-1), for each corner.
+struct PictureMesh {
+  geom2d::Vec2 origin;
+  std::vector<float> corners;
+  std::vector<uint32_t> indices;
+  geom2d::Box2 bounds;  // world
+};
+struct PictureStyle {
+  float opacity = 1;
+  bool visible = true;
+  uint16_t order = 0;  // among pictures: later ones cover earlier ones
+  bool operator==(const PictureStyle&) const = default;
 };
 
 // The plan view (Draft mode): world point (cx, cy) at the centre of the frame.
@@ -104,6 +122,13 @@ class Viewport {
   void setFills(uint64_t key, draw2d::FillMesh mesh, const FillStyle& style);
   void setFillStyle(uint64_t key, const FillStyle& style);
   void removeFills(uint64_t key);
+  // Pictures lie under the fills and lines. Their pixels are given once, by name, with the colours
+  // multiplied by alpha (in linear light); clearItems() leaves those.
+  void setPixels(const std::string& name, media::Pixels pixels);
+  void removePixels(const std::string& name);  // after the pictures that show them
+  void setPicture(uint64_t key, PictureMesh mesh, const std::string& pixels, const PictureStyle& style);
+  void setPictureStyle(uint64_t key, const PictureStyle& style);
+  void removePicture(uint64_t key);
 
   // Where the 2D view's sheet lies in space, for sketches: origin, X and Y (unit, square to each
   // other). Solids then show behind the drawing, faded, and camera() is square to the sheet. None:
@@ -144,6 +169,10 @@ class Viewport {
   void flush();  // blocking: runs the tasks posted so far
   void renderSync();  // blocking: renders one frame and waits until it is available
 
+  // Blocking: the view as it is now, on a surface of its own, so also where frames go straight to a window.
+  // RGBA8, top row first, opaque.
+  std::vector<uint8_t> picture(uint32_t* w, uint32_t* h);
+
   uint64_t frameCount() const { return frames_.load(); }
   // Offscreen mode: copies the latest frame (RGBA8, top row first). Returns false if none yet.
   bool copyRgba(uint8_t* dst, size_t dstSize, uint32_t* w, uint32_t* h);
@@ -157,6 +186,7 @@ class Viewport {
   void postAndWait(std::function<void(Impl&)> task);
   void threadMain(ViewportDesc desc, std::promise<void>* ready);
   void publish(Impl& i, Frame& f);  // render thread only
+  void topRowFirst(Impl& i, Frame& f);
   void land(Impl& i);               // waits until the GPU is done with all frames, and publishes them
   void publishView(Impl& i);  // render thread only
   void publishCamera(Impl& i, const double (&eye)[3], double yaw, double pitch, double fov);

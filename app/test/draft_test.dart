@@ -4,6 +4,7 @@
 //   AIOCAD_CORE_LIB=$PWD/../build/core/libaiocad_core.so flutter test test/draft_test.dart
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:aio_cad/l10n/app_localizations.dart';
 import 'package:aio_cad/src/draft/auto_rules.dart';
@@ -45,6 +46,17 @@ class _Host implements ToolHost {
 
   LibraryPick? nextPick;
 
+  PickedPicture? nextPicture;
+
+  /// What to link to next, by path ('' for the one the user picks).
+  LinkedFile? Function(String? path) nextLink = (_) => null;
+
+  @override
+  Future<LinkedFile?> readLink(String? path) async => nextLink(path);
+
+  @override
+  Future<PickedPicture?> pickPicture() async => nextPicture;
+
   @override
   Future<LibraryPick?> pickLibraryItem({required bool symbols}) async => nextPick;
 
@@ -64,6 +76,9 @@ class _Host implements ToolHost {
     tapped = dimension;
     if (nextLength case final v?) session.edit('len', () => session.document.setPlanDimension(dimension, v));
   }
+
+  @override
+  final AiocadViewportController viewport = AiocadViewportController();
 
   int? askedLost;
   bool loseRules = true;
@@ -293,6 +308,126 @@ void main() {
       final t = all('text').single;
       expect(s.document.getString(t, 'text'), 'Hello');
       expect(s.document.getNumber(t, 'height'), 3.5);
+    });
+
+    test('ELLIPSE, SPLINE, POLYGON, SLOT, and ARC by its centre or its radius', () {
+      double number(int id, String p) => s.document.getNumber(id, p);
+      void near(Point2 a, double x, double y) {
+        expect(a.x, closeTo(x, 1e-9));
+        expect(a.y, closeTo(y, 1e-9));
+      }
+
+      d.submit('el');
+      d.submit('10,0');
+      d.submit('@20,0');
+      expect(d.submit('0'), isFalse); // flat
+      expect(d.submit('5'), isTrue);
+      var e = all('ellipse').single;
+      expect(pt(e, 'major'), const Point2(20, 0));
+      expect(number(e, 'ratio'), 0.25);
+      d.submit('el'); // the other way round: the second axis is the longer one
+      d.submit('0,0');
+      d.submit('@4,0');
+      d.submit('3,8');
+      e = all('ellipse')[1];
+      near(pt(e, 'major'), 0, 8);
+      expect(number(e, 'ratio'), 0.5);
+
+      // Through its points, evenly bent; Undo takes the last one back.
+      d.submit('spl');
+      for (final p in ['0,0', '10,10', '99,99']) {
+        d.submit(p);
+      }
+      d.submit('u');
+      d.submit('20,0');
+      expect(d.tool!.preview(const Point2(30, 5)), isNotEmpty);
+      d.enter();
+      var c = all('spline').single;
+      var poles = s.document.getPoints(c, 'poles');
+      expect(poles, hasLength(6));
+      near(Point2(poles[2].x, poles[2].y), 10 - 10 / 3, 10); // level at its top
+      near(Point2(poles[5].x, poles[5].y), 20, 0);
+      expect(s.document.getBool(c, 'closed'), isFalse);
+
+      // Closed: smooth all round, so a square's points give a curve with four equal quarters.
+      d.submit('spline');
+      for (final p in ['10,0', '0,10', '-10,0', '0,-10']) {
+        d.submit(p);
+      }
+      d.submit('c');
+      c = all('spline')[1];
+      poles = s.document.getPoints(c, 'poles');
+      expect(s.document.getBool(c, 'closed'), isTrue);
+      expect(poles, hasLength(10));
+      near(Point2(poles[0].x, poles[0].y), 10, 0);
+      near(Point2(poles[9].x, poles[9].y), 10, 0);
+      expect(poles[1].x, closeTo(10, 1e-9));
+      expect(poles[1].y, closeTo(5, 1e-9)); // tangent 3/2 of the chord's rise over a third
+      expect(poles[8].y, closeTo(-5, 1e-9));
+
+      d.submit('spline'); // near its points
+      d.submit('n');
+      for (final p in ['0,0', '10,10', '20,0', '30,10', '40,0']) {
+        d.submit(p);
+      }
+      d.enter();
+      c = all('spline')[2];
+      expect(s.document.getPoints(c, 'poles'), hasLength(5));
+      expect(s.document.getNumbers(c, 'knots'), [0, 0, 0, 0, 1, 2, 2, 2, 2]);
+
+      d.submit('pol');
+      expect(d.submit('2'), isFalse);
+      expect(d.submit('4'), isTrue);
+      d.submit('0,0');
+      d.submit('10,0');
+      var v = s.document.getPoints(all('polyline').single, 'vertices');
+      expect(v, hasLength(4));
+      near(Point2(v[1].x, v[1].y), 0, 10);
+      d.submit('pol'); // as many sides as before
+      d.enter();
+      d.submit('0,0');
+      d.submit('s');
+      d.submit('10,0');
+      v = s.document.getPoints(all('polyline')[1], 'vertices');
+      near(Point2(v[0].x, v[0].y), 10, -10);
+      near(Point2(v[2].x, v[2].y), -10, 10);
+
+      d.submit('slot');
+      d.submit('0,0');
+      d.submit('30,0');
+      expect(d.tool!.preview(const Point2(40, 0)), hasLength(4));
+      d.submit('5');
+      final slot = all('polyline')[2];
+      expect(s.document.getBool(slot, 'closed'), isTrue);
+      expect(s.document.getPoints(slot, 'vertices'), const [
+        PointW(0, -5), PointW(30, -5, 1), PointW(30, 5), PointW(0, 5, 1), //
+      ]);
+
+      d.submit('a');
+      d.submit('c');
+      d.submit('0,0');
+      d.submit('10,0');
+      d.submit('0,-3'); // three quarters, counter-clockwise
+      var arc = all('arc').single;
+      expect(number(arc, 'radius'), 10);
+      expect(number(arc, 'end_angle') - number(arc, 'start_angle'), closeTo(270, 1e-9));
+      d.submit('a');
+      d.submit('10,0');
+      d.submit('r');
+      d.submit('0,10');
+      expect(d.submit('5'), isFalse); // too far apart for it
+      d.submit('10');
+      arc = all('arc')[1];
+      near(pt(arc, 'centre'), 0, 0);
+      expect(number(arc, 'end_angle') - number(arc, 'start_angle'), closeTo(90, 1e-9));
+      d.submit('a');
+      d.submit('10,0');
+      d.submit('r');
+      d.submit('0,10');
+      d.submit('-10'); // the long way round
+      arc = all('arc')[2];
+      near(pt(arc, 'centre'), 10, 10);
+      expect(number(arc, 'end_angle') - number(arc, 'start_angle'), closeTo(270, 1e-9));
     });
 
     test('ortho constrains the cursor; typed coordinates ignore it', () {
@@ -748,6 +883,22 @@ void main() {
       f.pickEntity(id, const Point2(0, 25));
       expect(doc.getPoints(id, 'vertices'), hasLength(13));
       expect(doc.list('arc'), isEmpty);
+
+      // The other corners at once: the ones without room for it stay, and it says so.
+      FilletTool.radius = 12;
+      d.start(DraftToolKind.fillet);
+      expect(d.tool!.option('all'), isTrue);
+      expect(d.tool!.prompt, contains('all of its corners (radius 12)'));
+      (d.tool! as FilletTool).pickEntity(id, const Point2(25, 0));
+      expect(d.message, contains('too large for 4 corners'));
+      expect(d.tool, isNull);
+      expect(doc.getPoints(id, 'vertices'), hasLength(20));
+      s.undo();
+      expect(doc.getPoints(id, 'vertices'), hasLength(13));
+      FilletTool.radius = 0;
+      d.start(DraftToolKind.fillet);
+      d.tool!.option('all');
+      expect(d.tool!.prompt, contains('radius:'));
       FilletTool.radius = 0;
     });
 
@@ -1381,6 +1532,254 @@ void main() {
       expect(() => SetbacksTool(host), returnsNormally);
       s.undo();
       expect(() => SetbacksTool(host), throwsA(isA<StateError>()));
+    });
+
+    test('pictures: placed by two corners, made true to scale, moved, turned, replaced', () async {
+      final doc = s.document;
+      PickedPicture file(String name) =>
+          (name: name, bytes: File('../tests/fixtures/pictures/$name').readAsBytesSync());
+      // Cancelled: nothing happens.
+      d.submit('im');
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool, isNull);
+      expect(d.message, isNull);
+      // Not a picture: it says so.
+      host.nextPicture = (name: 'x', bytes: Uint8List.fromList('nonsense'.codeUnits));
+      d.submit('im');
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool, isNull);
+      expect(d.message, isNotNull);
+
+      host.nextPicture = file('corners.png'); // 48 x 32
+      d.submit('im');
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool, isA<PictureTool>());
+      // The first corner may be any of them: here the upper right one.
+      d.submit('4800,3200');
+      d.submit('0,1000');
+      final id = all('image').single;
+      expect(pt(id, 'position'), const Point2(0, 0));
+      expect(doc.getNumber(id, 'width'), 4800);
+      expect(doc.getNumber(id, 'height'), 3200);
+      expect(doc.getNumber(id, 'opacity'), 0.5);
+      expect(doc.entityName(doc.getRef(id, 'layer').id), 'Pictures');
+      expect(s.selection, [id]);
+
+      // Then its scale: 2400 on it are 12 m.
+      expect(d.tool, isA<PictureScaleTool>());
+      d.submit('1000,1000');
+      d.submit('3400,1000');
+      expect(d.tool!.prompt, contains('real distance'));
+      d.submit('12000');
+      expect(d.tool, isNull);
+      expect(doc.getNumber(id, 'width'), closeTo(24000, 1e-6));
+      expect(doc.getNumber(id, 'height'), closeTo(16000, 1e-6));
+      expect(pt(id, 'position').x, closeTo(-4000, 1e-6)); // about the first point
+
+      // Its grips: middle moves, the far corner scales, the near one turns.
+      s.edit('m', () => gripsOf(doc, id)[0].apply(doc, Point2.zero));
+      s.edit('s', () => gripsOf(doc, id)[2].apply(doc, const Point2(12000, 8000)));
+      expect(doc.getNumber(id, 'width'), closeTo(12000, 1e-6));
+      expect(doc.getNumber(id, 'height'), closeTo(8000, 1e-6));
+      s.edit('t', () => gripsOf(doc, id)[3].apply(doc, const Point2(0, 5)));
+      expect(doc.getNumber(id, 'rotation'), closeTo(90, 1e-9));
+      final corners = pictureCorners(doc, id);
+      expect(corners[2].x, closeTo(-8000, 1e-6));
+      expect(corners[2].y, closeTo(12000, 1e-6));
+
+      // Another file in its place keeps its width.
+      final before = doc.getString(id, 'media');
+      s.selection = [id];
+      host.nextPicture = file('grey.jpg'); // 16 x 16
+      d.start(DraftToolKind.pictureReplace);
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool, isNull);
+      expect(doc.getString(id, 'media'), isNot(before));
+      expect(doc.getNumber(id, 'height'), closeTo(12000, 1e-6));
+      s.undo();
+      expect(doc.getString(id, 'media'), before);
+
+      // By its lower left corner and width; Enter skips the scale.
+      d.submit('im');
+      await Future<void>.delayed(Duration.zero);
+      d.submit('100,200');
+      d.submit('500');
+      d.enter();
+      expect(d.tool, isNull);
+      expect(pt(all('image').last, 'position'), const Point2(100, 200));
+      expect(doc.getNumber(all('image').last, 'width'), 500);
+    });
+
+    test('linked drawings: placed, updated, another file, made our own', () async {
+      final doc = s.document;
+      var length = 1000.0, stamp = 'a', partial = false;
+      LinkedFile read(String path) {
+        final other = AiocadDocument.create(AiocadCore.instance!);
+        other.edit('l', () => other.setPoint(other.createEntity('line'), 'end', Point2(length, 0)));
+        return LinkedFile(name: 'Steel', path: path, stamp: stamp, document: other, partial: partial);
+      }
+
+      // Cancelled; then a file that can't be read.
+      d.submit('xr');
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool, isNull);
+      host.nextLink = (_) => throw StateError('no such file');
+      d.submit('xr');
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool, isNull);
+      expect(d.message, 'no such file');
+
+      host.nextLink = (path) => read(path ?? '/jobs/steel.aiocad');
+      d.submit('xr');
+      await Future<void>.delayed(Duration.zero);
+      expect(d.tool!.preview(const Point2(5, 5)), hasLength(1));
+      d.enter(); // where it is there
+      expect(d.tool, isNull);
+      final id = all('insert').single, block = doc.getRef(id, 'block').id;
+      expect(s.selection, [id]);
+      expect(pt(id, 'position'), Point2.zero);
+      expect(doc.entityName(block), 'Steel');
+      expect(linkedPath(doc, block), '/jobs/steel.aiocad');
+      d.start(DraftToolKind.explode);
+      expect(d.message, contains("another file's drawing"));
+      expect(all('insert'), [id]);
+      d.escape();
+
+      // Nothing new there; then something is.
+      s.selection = [id];
+      d.start(DraftToolKind.linkUpdate);
+      await Future<void>.delayed(Duration.zero);
+      expect(d.message, contains('up to date'));
+      length = 7000;
+      stamp = 'b';
+      partial = true;
+      s.selection = [id];
+      d.start(DraftToolKind.linkUpdate);
+      await Future<void>.delayed(Duration.zero);
+      expect(d.message, contains('Not everything'));
+      expect(doc.getPoint(doc.listIn('line', block).single, 'end').x, 7000);
+
+      // Placed a second time from the library, it is the same one.
+      expect(userBlocks(doc), [block]);
+      s.edit('own', () => doc.unlink(block));
+      expect(linkedPath(doc, block), isNull);
+      s.selection = [id];
+      d.start(DraftToolKind.linkUpdate);
+      expect(d.message, contains('Select a linked drawing'));
+    });
+
+    test('stairs: shape, turn, width, place and way; grips move and turn them', () {
+      final doc = s.document;
+      d.submit('st');
+      d.submit('s'); // L
+      d.submit('t'); // turning right
+      d.submit('1100');
+      d.submit('1000,2000');
+      d.submit('90');
+      final stair = all('stair').single;
+      expect(doc.getString(stair, 'kind'), 'l');
+      expect(doc.getString(stair, 'turn'), 'right');
+      expect(doc.getNumber(stair, 'width'), 1100);
+      expect(pt(stair, 'position'), const Point2(1000, 2000));
+      expect(doc.getNumber(stair, 'rotation'), 90);
+      final info = doc.stairInfo(id: stair);
+      expect(info.rises * info.rise, closeTo(info.height, 1e-6));
+      // The next one keeps the shape; back to straight, with two clicks.
+      d.submit('s');
+      d.submit('s');
+      expect(d.tool!.options.map((o) => o.keyword), ['Shape']);
+      d.submit('5000,0');
+      d.submit('5000,-10');
+      final second = all('stair').last;
+      expect(doc.getString(second, 'kind'), 'straight');
+      expect(doc.getNumber(second, 'rotation'), 270);
+      d.escape();
+      final grips = gripsOf(doc, second);
+      s.edit('grip', () => grips[0].apply(doc, const Point2(6000, 0)));
+      expect(pt(second, 'position'), const Point2(6000, 0));
+      s.edit('grip', () => gripsOf(doc, second)[1].apply(doc, const Point2(9000, 0)));
+      expect(doc.getNumber(second, 'rotation'), 0);
+    });
+
+    test('beams and slabs, an opening, a roof over the walls', () {
+      final doc = s.document;
+      d.submit('beam');
+      d.submit('d');
+      d.submit('600');
+      d.submit('0,0');
+      d.submit('4000,0');
+      d.escape();
+      final beam = all('beam').single;
+      expect(doc.getNumber(beam, 'depth'), 600);
+      expect(doc.getNumber(beam, 'width'), 230);
+
+      d.submit('slab');
+      d.submit('0,0');
+      d.submit('2000,-1000');
+      d.submit('o');
+      d.submit('500,500');
+      d.submit('900,900');
+      d.escape();
+      expect([for (final id in all('slab')) doc.getBool(id, 'opening')], [false, true]);
+
+      // No walls yet: Enter has nothing to cover.
+      d.submit('roof');
+      d.submit('');
+      expect(d.message, contains('no walls'));
+      d.submit('100'); // no such pitch
+      expect(all('roof'), isEmpty);
+      d.escape();
+      s.edit('walls', () {
+        const v = [Point2(0, 0), Point2(8000, 0), Point2(8000, 6000), Point2(0, 6000)];
+        for (var i = 0; i < 4; i++) {
+          final w = doc.createEntity('wall');
+          doc.setPoint(w, 'start', v[i]);
+          doc.setPoint(w, 'end', v[(i + 1) % 4]);
+        }
+      });
+      d.submit('roof');
+      d.submit('35');
+      d.submit('');
+      final roof = all('roof').single;
+      expect(doc.getNumber(roof, 'pitch'), 35);
+      expect(doc.getPoints(roof, 'vertices'), isEmpty);
+      expect(s.selected, roof);
+      final hip = doc.roofInfo(roof);
+      expect(hip.problem, isEmpty);
+      expect(hip.walls, hasLength(1));
+      expect(hip.top, greaterThan(hip.base + 1500));
+    });
+
+    test('gables are chosen by their edges', () {
+      final doc = s.document;
+      expect(() => GableTool(host), throwsA(isA<StateError>()));
+      d.submit('roof');
+      d.submit('0,0');
+      d.submit('8000,6000');
+      final roof = all('roof').single;
+      d.submit('gable');
+      d.submit('8100,3000');
+      d.submit('-100,3000');
+      expect(doc.getString(roof, 'kind'), 'gable');
+      expect(doc.getNumbers(roof, 'gables'), [1, 3]);
+      expect(doc.roofInfo(roof).problem, isEmpty);
+      d.submit('8100,3000');
+      d.submit('-100,3000');
+      expect(doc.getString(roof, 'kind'), 'hip');
+      expect(doc.getNumbers(roof, 'gables'), isEmpty);
+    });
+
+    test('building tools draw on the floor that shows', () {
+      final doc = s.document;
+      late int first;
+      s.edit('floor', () => first = doc.addFloor('First floor'));
+      s.floor = first;
+      d.submit('beam');
+      d.submit('0,0');
+      d.submit('3000,0');
+      d.escape();
+      expect(doc.listIn('beam', first), hasLength(1));
+      expect(doc.listIn('beam', 0), isEmpty);
     });
 
     test('auto dimensions switch on and off, one undo step', () {

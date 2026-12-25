@@ -29,7 +29,8 @@ void checkShapes(const PropSpec& prop, const Shapes& shapes, const std::function
       bad("'" + prop.name + "' can't refer to " + (plain(s.kind) ? "'" + s.kind + "'" : "that"));
     }
     const Entity* of = find(s.of);
-    if (!of || of->type != (s.kind == "area" ? "sketch" : "body")) {
+    // Schema 8: a mate's faces, and what is measured on a view of an assembly, are those of a part in it.
+    if (!of || (s.kind == "area" ? of->type != "sketch" : of->type != (prop.name == "shapes" && of->type == "instance" ? "instance" : "body"))) {
       bad("'" + prop.name + "' points to a missing " + (s.kind == "area" ? "sketch" : "body"));
     }
     if (s.name.empty() || !plain(s.name) || !plain(s.around)) bad("'" + prop.name + "' holds an invalid name");
@@ -57,6 +58,64 @@ std::vector<EntityId> stepsNamedIn(std::string_view name) {
     i = k;
   }
   return {out.begin(), out.end()};
+}
+
+const Entity* holeOf(const Entity& leader, const std::function<const Entity*(EntityId)>& find) {
+  if (leader.type != "leader" || std::get<std::string>(leader.props.at("note")) != "hole") return nullptr;
+  const Entity* hole = nullptr;
+  for (const ShapeRef& r : std::get<Shapes>(leader.props.at("shapes"))) {
+    for (EntityId id : stepsNamedIn(r.name)) {
+      if (const Entity* e = find(id); e && e->type == "hole") hole = e;
+    }
+  }
+  return hole;
+}
+
+namespace {
+
+std::string sorted(std::vector<std::string> parts, char between) {
+  std::sort(parts.begin(), parts.end());
+  std::string out;
+  for (const auto& p : parts) out += (out.empty() ? "" : std::string(1, between)) + p;
+  return out;
+}
+
+std::string renamedParts(std::string_view name, char between, const std::function<EntityId(EntityId)>& to) {
+  std::vector<std::string> parts(1);
+  size_t depth = 0, inner = 0;
+  bool id = true;  // digits here are one
+  for (size_t i = 0; i < name.size(); ++i) {
+    const char c = name[i];
+    if (c == '>' && depth > 0 && --depth == 0) {
+      parts.back() += renamedParts(name.substr(inner, i - inner), between, to) + ">";
+      id = false;
+    } else if (c == '<' && depth++ == 0) {
+      parts.back() += c;
+      inner = i + 1;
+    } else if (depth > 0) {
+      continue;
+    } else if (c == between) {
+      parts.emplace_back();
+      id = true;
+    } else if (id && c >= '0' && c <= '9') {
+      EntityId n = 0;
+      size_t k = i;
+      while (k < name.size() && name[k] >= '0' && name[k] <= '9' && k - i < 18) n = n * 10 + EntityId(name[k++] - '0');
+      parts.back() += std::to_string(to(n));
+      i = k - 1, id = false;
+    } else {
+      parts.back() += c;
+      id = c == '/' || c == '@';
+    }
+  }
+  if (depth > 0) parts.back() += name.substr(inner);  // broken: as it is
+  return sorted(std::move(parts), between);
+}
+
+}  // namespace
+
+std::string renamed(std::string_view kind, std::string_view name, const std::function<EntityId(EntityId)>& to) {
+  return renamedParts(name, kind == "area" ? ' ' : '&', to);
 }
 
 std::string shapesText(const Shapes& shapes) {

@@ -113,10 +113,19 @@ std::string ruleTitle(const Entity& e) {
   return kind + " (on " + on + ")";
 }
 
-bool ruleHolds(const RuleView& view, EntityId rule) {
-  const RuleSketch sk({rule}, view);
-  return solver::holds(sk.sketch());
+// The rules' geometry can stop suiting them: a curved segment that was solved so flat that it is a line has no centre.
+static bool allHold(const std::vector<EntityId>& rules, const RuleView& view) {
+  try {
+    const RuleSketch sk(rules, view);
+    solver::validate(sk.sketch());
+    return solver::holds(sk.sketch());
+  } catch (const Error& e) {
+    if (e.kind() != ErrorKind::InvalidArgument) throw;
+    return false;
+  }
 }
+
+bool ruleHolds(const RuleView& view, EntityId rule) { return allHold({rule}, view); }
 
 std::vector<EntityId> connectedRules(const RuleView& view, EntityId seed, size_t limit) {
   std::set<EntityId> rules, seen;
@@ -531,20 +540,24 @@ size_t RuleSketch::valueCount() const {
 
 // ---------------------------------------------------------------- sketch -> document
 
-std::map<EntityId, Entity> RuleSketch::apply(const solver::Solution& s) const {
+std::map<EntityId, Entity> RuleSketch::apply(const solver::Solution& s, bool exact) const {
   std::map<EntityId, Entity> out;
   const auto at = [&](int p) { return s.points[size_t(p)]; };
   for (const auto& [id, p] : placed_) {
     const Entity& now = *sources_.at(id).now;
     if (sources_.at(id).fixed) continue;
     Entity e = now;
+    // What an expression sets is not for the solver to change, so there only rounding can differ.
+    const auto settled = [&](const char* prop, double v, double was) {
+      return exact && !now.exprs.count(prop) ? v : settle(v, was);
+    };
     const auto put = [&](const char* prop, Vec2 v) {
       Point& q = std::get<Point>(e.props.at(prop));
-      q = {settle(v.x, q.x), settle(v.y, q.y)};
+      q = {settled(prop, v.x, q.x), settled(prop, v.y, q.y)};
     };
     const auto number = [&](const char* prop, double v, bool angle = false) {
       double& x = std::get<double>(e.props.at(prop));
-      x = angle ? settleAngle(v, x) : settle(v, x);
+      x = angle ? settleAngle(v, x) : settled(prop, v, x);
     };
     if (now.type == "point") {
       put("position", at(p.a));
@@ -579,14 +592,16 @@ std::map<EntityId, Entity> RuleSketch::apply(const solver::Solution& s) const {
       Points& poles = std::get<Points>(e.props.at("poles"));
       const Points was = poles;
       const auto move = [&](PointW& q, int k) {
-        if (k >= 0) q.x = settle(at(k).x, q.x), q.y = settle(at(k).y, q.y);
+        if (k >= 0) q.x = settled("poles", at(k).x, q.x), q.y = settled("poles", at(k).y, q.y);
       };
       move(poles.front(), p.a);
       move(poles.back(), p.b);
       if (poles != was) e.props["fit"] = Points{};  // it no longer goes through them
     } else if (now.type == "polyline") {
       Points& v = std::get<Points>(e.props.at("vertices"));
-      for (const auto& [i, k] : p.vertices) v[i].x = settle(at(k).x, v[i].x), v[i].y = settle(at(k).y, v[i].y);
+      for (const auto& [i, k] : p.vertices) {
+        v[i].x = settled("vertices", at(k).x, v[i].x), v[i].y = settled("vertices", at(k).y, v[i].y);
+      }
       for (const auto& [i, seg] : p.segments) {
         if (seg.centre < 0) continue;
         const SketchCurve& c = sketch_.curves[size_t(seg.curve)];
@@ -739,6 +754,16 @@ std::map<EntityId, Entity> solveRules(const RuleView& before, const RuleView& no
         refuse(ErrorKind::Conflict, "These constraints can't be kept together", rules, now);
       }
       result = sk.apply(s);
+      // Leaving values that differ by rounding as they were can be too much for the direction of a short line.
+      const RuleView solved{[&](EntityId id) -> const Entity* {
+                              auto it = result.find(id);
+                              return it != result.end() ? &it->second : now.find(id);
+                            },
+                            now.holders};
+      if (!std::all_of(group.begin(), group.end(), [&](EntityId r) { return ruleHolds(solved, r); })) {
+        result = sk.apply(s, true);
+        if (result.empty()) refuse(ErrorKind::Conflict, "These constraints can't be kept together", touchedRules, now);
+      }
     }
 
     // New rules that say nothing new.
@@ -749,10 +774,10 @@ std::map<EntityId, Entity> solveRules(const RuleView& before, const RuleView& no
                               return it != result.end() ? &it->second : now.find(id);
                             },
                             now.holders};
-      const RuleSketch sk(group, solved, nullptr, created);
-      if (!result.empty() && !solver::holds(sk.sketch())) {
+      if (!result.empty() && !allHold(group, solved)) {
         refuse(ErrorKind::Conflict, "These constraints can't be kept together", touchedRules, now);
       }
+      const RuleSketch sk(group, solved, nullptr, created);
       if (strict && anyNew && !oversized(sk)) {
         const solver::Analysis a = solver::analyse(sk.sketch(), cancelled);
         std::map<EntityId, size_t> parts, idle;

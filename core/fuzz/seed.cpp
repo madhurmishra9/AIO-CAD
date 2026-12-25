@@ -133,7 +133,70 @@ int main(int argc, char** argv) {
   double order = 0;
   for (EntityId id : {sk, ex, fi, on}) part.set(id, "order", ++order);
   part.set(kDocumentEntity, "rollback", Ref{on});
+  // Schema 6: a sheet with a view of the part, one beside it, a section, and what goes on them.
+  const EntityId sheet = part.create("sheet"), front = part.create("view"), beside = part.create("view"),
+                 cut = part.create("view"), plan = part.create("view");
+  for (EntityId v : {front, beside, cut, plan}) {
+    part.set(v, "owner", Ref{sheet});
+  }
+  for (EntityId v : {beside, cut}) part.set(v, "parent", Ref{front});
+  part.set(beside, "align", std::string("horizontal"));
+  part.set(beside, "axes", Numbers{0, -1, 0, 0, 0, 1});
+  part.set(cut, "cut", Points{{20, 0, 0}, {20, 10, 0}});
+  part.set(cut, "letter", std::string("A"));
+  part.set(plan, "kind", std::string("model"));
+  part.set(plan, "width", 100.0);
+  part.set(plan, "height", 80.0);
+  part.set(plan, "hidden", Refs{kDefaultLayer, body});
+  const Shapes edge{{"edge", body, "6/4:s0&6/end", "", {}}};
+  for (const char* t : {"dimension", "leader", "centre_mark"}) {
+    const EntityId id = part.create(t);
+    part.set(id, "owner", Ref{sheet});
+    part.set(id, "view", Ref{front});
+    part.set(id, "shapes", edge);
+  }
+  const EntityId table = part.create("table"), title = part.create("block", "title"), field = part.create("field"),
+                 filled = part.create("insert");
+  part.set(table, "owner", Ref{sheet});
+  part.set(table, "cells", Strings{"No.", "Part", "1", "Lid"});
+  part.set(field, "owner", Ref{title});
+  part.set(filled, "owner", Ref{sheet});
+  part.set(filled, "block", Ref{title});
+  part.set(filled, "fields", Strings{"FIELD", "Lid"});
+  // Schema 8: one of each new step, a mesh and an assembly on a sheet.
+  const EntityId more = part.create("sketch"), hole = part.create("hole"), row = part.create("pattern"), twin = part.create("mirror"),
+                 slant = part.create("draft"), swept = part.create("body"), sweep = part.create("sweep"), lofted = part.create("body"),
+                 loft = part.create("loft"), given = part.create("body"), import = part.create("imported"), mesh = part.create("mesh");
+  const std::string file = part.addFile(aiocad::media::keepFile("ISO-10303-21;"));
+  part.set(kDocumentEntity, "rollback", Ref{});
+  for (EntityId id : {hole, row, twin, slant}) part.set(id, "body", Ref{body});
+  part.set(hole, "sketch", Ref{more});
+  part.set(row, "steps", Refs{hole});
+  part.set(twin, "steps", Refs{hole, row});
+  part.set(slant, "faces", Shapes{{"face", body, "6/4:s0", "", {}}});
+  part.set(sweep, "sketch", Ref{sk}), part.set(sweep, "path", Ref{more}), part.set(sweep, "body", Ref{swept});
+  part.set(loft, "sections", Refs{sk, more}), part.set(loft, "body", Ref{lofted});
+  part.set(import, "body", Ref{given});
+  for (EntityId id : {import, mesh}) part.set(id, "media", file);
+  const EntityId all = part.create("assembly"), a = part.create("instance"), b = part.create("instance"), mate = part.create("mate"),
+                 shown = part.create("view"), list = part.create("table");
+  for (EntityId id : {a, b, mate}) part.set(id, "owner", Ref{all});
+  part.set(a, "body", Ref{body}), part.set(b, "body", Ref{given});
+  part.set(mate, "shapes", Shapes{{"face", a, "6/end", "", {}}, {"face", b, "20/1", "", {}}});
+  for (EntityId id : {shown, list}) part.set(id, "owner", Ref{sheet});
+  part.set(shown, "kind", std::string("assembly")), part.set(shown, "assembly", Ref{all});
+  part.set(list, "source", std::string("assembly")), part.set(list, "of", Ref{all});
   part.commit();
+  // Schema 9: a group, a dimension style and a font.
+  rules.begin("schema 9");
+  const EntityId style = rules.create("dim_style", "Architect"), font = rules.create("font", "Mine");
+  rules.set(style, "dim_tip", std::string("tick"));
+  const std::string fontFile = rules.addFile(aiocad::media::keepFile(std::string("\0\1\0\0", 4)));
+  rules.set(style, "dim_font", fontFile);
+  rules.set(font, "media", fontFile);
+  rules.set(dia, "style", Ref{style});
+  rules.set(rules.create("group", "Pair"), "members", Refs{line, ring, dia});
+  rules.commit();
   int n = 0;
   for (const Document* d : {&empty, &full, &drawing, &planDoc, &rules, &part}) {
     const auto snap = d->snapshotForSave();

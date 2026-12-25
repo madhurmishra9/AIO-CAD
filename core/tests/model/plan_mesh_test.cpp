@@ -3,8 +3,14 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <fstream>
+#include <set>
+#include <string>
+
+#include <nlohmann/json.hpp>
 
 #include "document/geometry.h"
+#include "plan/furniture.h"
 #include "plan/mesh.h"
 #include "plan/walk.h"
 
@@ -163,6 +169,41 @@ TEST(PlanMesh, FurnitureFromLibraryBlocks) {
   EXPECT_NEAR(bed.boundsMin[1], 250, 1e-3);
   EXPECT_NEAR(bed.boundsMax[1], 1750, 1e-3);
   EXPECT_TRUE(m[Surface::Slab].indices.empty());  // no walls, no slab
+}
+
+// Every piece of furniture in the app's library has a look here, as large as its drawing.
+TEST(PlanMesh, TheLibrarysFurniture) {
+  std::ifstream in(AIOCAD_LIBRARY_JSON);
+  const nlohmann::json library = nlohmann::json::parse(in);
+  std::set<std::string> known;
+  for (std::string_view id : furnitureModels()) known.emplace(id);
+  for (const auto& item : library.at("items")) {
+    const std::string id = item.at("id");
+    SCOPED_TRACE(id);
+    const double w = item.at("width"), d = item.at("depth"), h = item.at("height");
+    if (h == 0) continue;  // a symbol
+    EXPECT_EQ(known.erase(id), 1u);
+    geom2d::Box2 box;
+    box.add(Vec2{-w / 2, 0});
+    box.add(Vec2{w / 2, d});
+    const std::vector<Solid> solids = furnitureSolids("library:" + id, box, h);
+    ASSERT_GE(solids.size(), 3u);
+    geom2d::Box2 all;
+    for (const Solid& s : solids) {
+      EXPECT_GT(area(s.ring), 0);
+      if (!s.hole.empty()) EXPECT_LT(area(s.hole), 0);
+      EXPECT_GE(s.bottom, 0);
+      EXPECT_GT(s.top, s.bottom);
+      for (Vec2 p : s.ring) all.add(p);
+    }
+    EXPECT_NEAR(all.min.x, box.min.x, 12);
+    EXPECT_NEAR(all.max.x, box.max.x, 12);
+    EXPECT_NEAR(all.min.y, 0, 12);
+    EXPECT_NEAR(all.max.y, d, 12);
+  }
+  EXPECT_TRUE(known.empty());
+  EXPECT_TRUE(furnitureSolids("library:nothing", {}, 500).empty());
+  EXPECT_TRUE(furnitureSolids("", {}, 500).empty());
 }
 
 TEST(PlanWalk, SlidesAlongWallsAndPassesDoorways) {

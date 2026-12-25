@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "part/describe.h"
 
+#include <algorithm>
+#include <optional>
+
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepGProp.hxx>
@@ -18,6 +21,7 @@
 #include <gp_Sphere.hxx>
 #include <gp_Torus.hxx>
 
+#include "document/shapes.h"
 #include "error.h"
 
 namespace aiocad::part {
@@ -80,6 +84,50 @@ gp_Vec outwards(const TopoDS_Face& face, const gp_Pnt& at) {
 
 using HandleInfo = part::Handle;
 
+// Where a pattern goes: a base axis, or that of an edge or a face (as part/build.cpp has it).
+std::optional<gp_Ax1> directionOf(const PartState& state, const StepState& on, const std::string& axis, const doc::Shapes& along) {
+  if (axis != "shape") return gp_Ax1(gp_Pnt(0, 0, 0), axis == "x" ? gp_Dir(1, 0, 0) : axis == "y" ? gp_Dir(0, 1, 0) : gp_Dir(0, 0, 1));
+  if (along.empty()) return {};
+  const auto other = state.bodies.find(along[0].of);
+  const Solid* solid = along[0].of == on.body ? on.before.get() : other == state.bodies.end() ? nullptr : other->second.get();
+  if (!solid) return {};
+  const auto found = solid->find(along[0]);
+  if (found.shapes.empty() || found.unsure) return {};
+  const ShapeInfo i = describe(found.shapes[0]);
+  if (i.type == "other" || i.type == "sphere") return {};
+  return gp_Ax1(i.point, i.direction);
+}
+
+// The faces that some steps made, or all.
+std::vector<TopoDS_Face> facesOf(const Solid& solid, const doc::Refs& steps) {
+  std::vector<TopoDS_Face> out;
+  for (int i = 1; i <= solid.faces().Extent(); ++i) {
+    const TopoDS_Shape& f = solid.faces()(i);
+    const std::string& name = solid.namesOf(f).front();
+    if (steps.empty() || std::any_of(steps.begin(), steps.end(), [&](EntityId id) { return name.starts_with(std::to_string(id) + "/"); })) {
+      out.push_back(TopoDS::Face(f));
+    }
+  }
+  return out;
+}
+
+HandleInfo ofPattern(const PartState& state, const StepState& on, const doc::Entity& step) {
+  const auto text = [&](const char* p) { return std::get<std::string>(step.props.at(p)); };
+  const bool circular = text("kind") == "circular";
+  const auto axis = directionOf(state, on, text("axis"), std::get<doc::Shapes>(step.props.at("along")));
+  const auto faces = facesOf(*on.before, std::get<doc::Refs>(step.props.at("steps")));
+  if (!axis || faces.empty() || std::get<int64_t>(step.props.at("count")) < 2) return {};
+  HandleInfo h;
+  h.point = middleOf(faces), h.direction = axis->Direction();
+  if (circular) {
+    if (std::get<double>(step.props.at("angle")) >= 360 - 1e-9 || gp_Lin(*axis).Distance(h.point) < 1e-6) return {};
+    h.axis = axis->Location();
+  }
+  h.kind = circular ? "angle" : "length", h.property = circular ? "angle" : "distance";
+  if (std::get<bool>(step.props.at("reverse"))) h.direction.Reverse();
+  return h;
+}
+
 HandleInfo alongEdge(const Solid& solid, const doc::Shapes& refs, const char* property) {
   for (const auto& ref : refs) {
     const auto found = solid.find(ref);
@@ -129,6 +177,19 @@ HandleInfo find(const PartState& state, const doc::Entity& step) {
   if (!st || !st->before) return {};
   if (step.type == "fillet") return alongEdge(*st->before, shapes("edges"), "radius");
   if (step.type == "chamfer") return alongEdge(*st->before, shapes("edges"), "distance");
+  if (step.type == "pattern") return ofPattern(state, *st, step);
+  if (step.type == "hole" && text("extent") == "depth") {
+    const StepState* on = state.step(std::get<doc::Ref>(step.props.at("sketch")).id);
+    if (!on || !on->sketch) return {};
+    for (const auto& [id, e] : on->sketch->entities) {
+      if ((e.type != "point" && e.type != "circle") || std::get<bool>(e.props.at("construction"))) continue;
+      const auto p = std::get<doc::Point>(e.props.at(e.type == "point" ? "position" : "centre"));
+      h.kind = "length", h.property = "depth", h.point = on->sketch->frame.at({p.x, p.y});
+      h.direction = on->sketch->frame.axes.Direction();
+      if (!flag("reverse")) h.direction.Reverse();
+      return h;
+    }
+  }
   if (step.type == "shell") {
     for (const auto& ref : shapes("faces")) {
       const auto found = st->before->find(ref);
@@ -145,6 +206,32 @@ HandleInfo find(const PartState& state, const doc::Entity& step) {
 
 }  // namespace
 
+int holesLike(const Solid& solid, const ShapeRef& ref, EntityId hole, double diameter) {
+  try {
+    const auto found = solid.find(ref);
+    if (found.shapes.empty()) return 0;
+    const ShapeInfo own = describe(found.shapes[0]);
+    if (own.type == "other" || own.type == "sphere") return 0;
+    std::vector<gp_Lin> axes;
+    for (int i = 1; i <= solid.faces().Extent(); ++i) {
+      const TopoDS_Shape& f = solid.faces()(i);
+      const Names& names = solid.namesOf(f);
+      const bool made = std::any_of(names.begin(), names.end(), [&](const std::string& n) {
+        const auto by = doc::stepsNamedIn(n);
+        return std::find(by.begin(), by.end(), hole) != by.end();
+      });
+      if (!made) continue;
+      const ShapeInfo info = describe(f);
+      if (info.type != "cylinder" || std::abs(info.radius - diameter / 2) > 1e-6 * diameter) continue;
+      if (!info.direction.IsParallel(own.direction, 1e-6)) continue;
+      if (std::none_of(axes.begin(), axes.end(), [&](const gp_Lin& a) { return a.Distance(info.point) < 1e-5; })) axes.emplace_back(info.point, info.direction);
+    }
+    return int(axes.size());
+  } catch (const Standard_Failure&) {
+    return 0;
+  }
+}
+
 part::Handle handleOf(const PartState& state, const doc::Entity& step) {
   try {
     return find(state, step);
@@ -154,13 +241,17 @@ part::Handle handleOf(const PartState& state, const doc::Entity& step) {
   return {};
 }
 
+ShapeInfo describe(const TopoDS_Shape& s) {
+  return s.ShapeType() == TopAbs_FACE ? ofFace(TopoDS::Face(s)) : ofEdge(TopoDS::Edge(s));
+}
+
 ShapeInfo describe(const PartState& state, const ShapeRef& ref) {
   if (ref.kind != "face" && ref.kind != "edge") throw Error(ErrorKind::InvalidArgument, "only faces and edges are described");
-  const auto body = state.bodies.find(ref.of);
-  if (body == state.bodies.end()) throw Error(ErrorKind::NotFound, "that body has no solid");
-  const auto found = body->second->find(ref);
+  const SolidPtr body = solidOf(state, ref);
+  if (!body) throw Error(ErrorKind::NotFound, "that body has no solid");
+  const auto found = body->find(ref);
   if (found.shapes.empty() || found.unsure) throw Error(ErrorKind::NotFound, "that " + ref.kind + " no longer exists");
-  return ref.kind == "face" ? ofFace(TopoDS::Face(found.shapes[0])) : ofEdge(TopoDS::Edge(found.shapes[0]));
+  return describe(found.shapes[0]);
 }
 
 }  // namespace aiocad::part

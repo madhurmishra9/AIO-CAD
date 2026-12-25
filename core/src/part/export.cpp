@@ -15,6 +15,11 @@
 #include <APIHeaderSection_MakeHeader.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <DESTEP_Parameters.hxx>
+#include <IGESCAFControl_Writer.hxx>
+#include <IGESControl_Controller.hxx>
+#include <IGESData_GlobalSection.hxx>
+#include <IGESData_IGESModel.hxx>
+#include <Interface_Static.hxx>
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
 #include <Quantity_Color.hxx>
@@ -26,8 +31,10 @@
 #include <XCAFDoc_ColorTool.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
+#include <XSControl_WorkSession.hxx>
 
 #include "error.h"
+#include "geom/exchange.h"
 #include "geom/mesh.h"
 
 namespace aiocad::part {
@@ -115,9 +122,12 @@ std::vector<ExportBody> exportBodies(const std::vector<doc::Entity>& entities, c
   }
   std::vector<ExportBody> out;
   for (const auto& e : entities) {
-    if (e.type != "body") continue;
     const auto solid = state.bodies.find(e.id);
-    if (solid == state.bodies.end() || !solid->second) continue;
+    const auto mesh = state.files.find(e.id);
+    if (e.type == "body" ? solid == state.bodies.end() || !solid->second
+                         : e.type != "mesh" || mesh == state.files.end() || !mesh->second->shown) {
+      continue;
+    }
     const auto on = layers.find(prop(e, "layer", doc::Ref{}).id);
     const doc::Entity* layer = on == layers.end() ? nullptr : on->second;
     if (only.empty() ? !prop(e, "visible", true) || (layer && !prop(*layer, "visible", true))
@@ -126,15 +136,48 @@ std::vector<ExportBody> exportBodies(const std::vector<doc::Entity>& entities, c
     }
     uint32_t rgba = prop(e, "colour", doc::Colour{}).rgba;
     if (rgba == 0 && layer) rgba = prop(*layer, "colour", doc::Colour{}).rgba;
-    out.push_back({e.id, e.name, rgba == 0 ? 0x808080FFu : rgba, solid->second});
+    out.push_back({e.id, e.name, rgba == 0 ? 0x808080FFu : rgba, e.type == "body" ? solid->second : nullptr,
+                   e.type == "mesh" ? mesh->second : nullptr});
+  }
+  return out;
+}
+
+std::vector<ExportBody> exportAssembly(const std::vector<doc::Entity>& entities, const PartState& state, EntityId assembly) {
+  const auto a = state.assemblies.find(assembly);
+  if (a == state.assemblies.end()) throw Error(ErrorKind::NotFound, "that assembly isn't there");
+  std::map<EntityId, const doc::Entity*> all;
+  std::vector<EntityId> bodies;
+  for (const auto& e : entities) all[e.id] = &e;
+  for (const auto& [_, i] : a->second->instances) bodies.push_back(i.body);
+  std::map<EntityId, ExportBody> shown;
+  if (!bodies.empty()) {
+    for (auto& b : exportBodies(entities, state, bodies)) shown[b.id] = std::move(b);
+  }
+  std::vector<ExportBody> out;
+  for (const auto& [id, i] : a->second->instances) {
+    const auto e = all.find(id);
+    const auto body = shown.find(i.body);
+    if (e == all.end() || body == shown.end() || !prop(*e->second, "visible", true)) continue;
+    ExportBody b = body->second;
+    b.body = b.id, b.bodyName = b.name, b.id = id, b.place = i.place;
+    if (!e->second->name.empty()) b.name = e->second->name;
+    if (const uint32_t own = prop(*e->second, "colour", doc::Colour{}).rgba) b.rgba = own;
+    out.push_back(std::move(b));
   }
   return out;
 }
 
 std::vector<ExportBody> copies(std::vector<ExportBody> bodies) {
+  std::map<EntityId, SolidPtr> made;  // of an assembly: each body once
   try {
     for (auto& b : bodies) {
-      b.solid = std::make_shared<Solid>(BRepBuilderAPI_Copy(b.solid->shape(), Standard_True, Standard_False).Shape(),
+      if (!b.solid) continue;
+      SolidPtr& once = made[b.body ? b.body : b.id];
+      if (once) {
+        b.solid = once;
+        continue;
+      }
+      b.solid = once = std::make_shared<Solid>(BRepBuilderAPI_Copy(b.solid->shape(), Standard_True, Standard_False).Shape(),
                                         NamedFaces{});
     }
   } catch (const Standard_Failure& e) {
@@ -155,7 +198,9 @@ StlResult toStl(const std::vector<ExportBody>& bodies, double deviation, double 
   put32(out.bytes, 0);
   for (const auto& b : bodies) {
     checkCancel(progress);
-    const geom::Mesh m = geom::meshShape(b.solid->shape(), {deviation, angle}, progress);
+    geom::Mesh made;
+    if (b.solid) made = geom::meshShape(placed(b.solid, b.place)->shape(), {deviation, angle}, progress);
+    const geom::Mesh& m = b.solid ? made : b.mesh->shown->mesh;
     double size = 0;
     for (int k = 0; k < 3; ++k) size = std::max({size, std::abs(double(m.boundsMin[k])), std::abs(double(m.boundsMax[k]))});
     // A few steps of the numbers in the file.
@@ -191,22 +236,110 @@ StlResult toStl(const std::vector<ExportBody>& bodies, double deviation, double 
   return out;
 }
 
+void addTo(geom::SceneFile& scene, const std::vector<ExportBody>& bodies, double deviation, double angle, Progress* progress) {
+  std::map<EntityId, std::shared_ptr<const geom::Mesh>> meshes;
+  std::map<std::pair<const geom::Mesh*, uint32_t>, int> shapes;
+  int group = -1;
+  for (const ExportBody& b : bodies) {
+    checkCancel(progress);
+    auto& mesh = meshes[b.body ? b.body : b.id];
+    if (!mesh) {
+      mesh = b.solid ? std::make_shared<geom::Mesh>(geom::meshShape(b.solid->shape(), {deviation, angle}, progress))
+                     : std::shared_ptr<const geom::Mesh>(b.mesh, &b.mesh->shown->mesh);
+    }
+    const auto [shape, fresh] = shapes.emplace(std::pair{mesh.get(), b.rgba}, int(scene.shapes.size()));
+    if (fresh) scene.shapes.push_back({mesh, b.rgba, !b.solid && !b.mesh->closed});
+    if (b.body && group < 0) group = int(scene.groups.size()), scene.groups.push_back(scene.title.empty() ? "Assembly" : scene.title);
+    scene.objects.push_back({b.name, shape->second, b.body ? group : -1, {b.place.at[0], b.place.at[1], b.place.at[2]}, b.place.turn});
+  }
+}
+
+std::string toIges(const std::vector<ExportBody>& bodies, Progress* progress) {
+  std::lock_guard lock(geom::exchangeMutex());
+  Message::DefaultMessenger()->ChangePrinters().Clear();  // it prints statistics
+  // IGES files hold ASCII only.
+  const auto plain = [](const std::string& utf8) {
+    std::string out;
+    for (const char c : utf8) {
+      const auto u = static_cast<unsigned char>(c);
+      if (u >= 0x20 && u < 0x7F) out += c;
+      else if ((u & 0xC0) != 0x80) out += '_';  // once for each character
+    }
+    return out;
+  };
+  try {
+    Handle(TDocStd_Document) d = new TDocStd_Document("BinXCAF");
+    XCAFDoc_DocumentTool::SetLengthUnit(d, 0.001);
+    const Handle(XCAFDoc_ShapeTool) shapes = XCAFDoc_DocumentTool::ShapeTool(d->Main());
+    const Handle(XCAFDoc_ColorTool) colours = XCAFDoc_DocumentTool::ColorTool(d->Main());
+    for (const auto& b : bodies) {
+      if (!b.solid) continue;
+      const TDF_Label at = shapes->AddShape(b.body ? placed(b.solid, b.place)->shape() : b.solid->shape(), Standard_False);
+      TDataStd_Name::Set(at, TCollection_ExtendedString(plain(b.name).c_str()));
+      const auto part = [&](int shift) { return double((b.rgba >> shift) & 0xFF) / 255; };
+      colours->SetColor(at, Quantity_Color(part(24), part(16), part(8), Quantity_TOC_sRGB), XCAFDoc_ColorSurf);
+    }
+    checkCancel(progress);
+    IGESControl_Controller::Init();  // its settings are there from here on
+    Interface_Static::SetIVal("write.iges.brep.mode", 0);  // faces: what every program reads
+    Handle(XSControl_WorkSession) session = new XSControl_WorkSession;
+    session->SelectNorm("IGES");
+    IGESCAFControl_Writer out(session, "MM");
+    out.SetColorMode(Standard_True);
+    out.SetNameMode(Standard_True);
+    if (!out.Transfer(d)) throw Error(ErrorKind::Geometry, "the solids can't be written as IGES");
+    checkCancel(progress);
+    report(progress, 0.6);
+    IGESData_GlobalSection head = out.Model()->GlobalSection();
+    const auto text = [](const char* s) { return new TCollection_HAsciiString(s); };
+    head.SetAuthorName(text("")), head.SetCompanyName(text("")), head.SetFileName(text("")), head.SetSystemId(text("AIO-CAD"));
+    head.SetSendName(text("")), head.SetReceiveName(text(""));
+    out.Model()->SetGlobalSection(head);
+    std::ostringstream s;
+    if (!out.Write(s)) throw Error(ErrorKind::Geometry, "writing IGES failed");
+    report(progress, 0.95);
+    return s.str();
+  } catch (const Standard_Failure& e) {
+    throw Error(ErrorKind::Geometry, std::string("OCCT IGES write: ") + e.GetMessageString());
+  }
+}
+
 std::string toStep(const std::vector<ExportBody>& bodies, const std::string& title, Progress* progress) {
   // OCCT keeps STEP's settings and names in one place for the whole program.
-  static std::mutex one;
-  std::lock_guard lock(one);
+  std::lock_guard lock(geom::exchangeMutex());
   Message::DefaultMessenger()->ChangePrinters().Clear();  // it prints statistics
   try {
     Handle(TDocStd_Document) d = new TDocStd_Document("BinXCAF");
     XCAFDoc_DocumentTool::SetLengthUnit(d, 0.001);  // the numbers are in mm
     const Handle(XCAFDoc_ShapeTool) shapes = XCAFDoc_DocumentTool::ShapeTool(d->Main());
     const Handle(XCAFDoc_ColorTool) colours = XCAFDoc_DocumentTool::ColorTool(d->Main());
-    for (const auto& b : bodies) {
-      const TDF_Label at = shapes->AddShape(b.solid->shape(), Standard_False);
-      TDataStd_Name::Set(at, TCollection_ExtendedString(b.name.c_str(), Standard_True));
-      const auto part = [&](int shift) { return double((b.rgba >> shift) & 0xFF) / 255; };
+    const auto call = [](const TDF_Label& at, const std::string& name) {
+      TDataStd_Name::Set(at, TCollection_ExtendedString(name.c_str(), Standard_True));
+    };
+    const auto paint = [&](const TDF_Label& at, uint32_t rgba) {
+      const auto part = [&](int shift) { return double((rgba >> shift) & 0xFF) / 255; };
       colours->SetColor(at, Quantity_Color(part(24), part(16), part(8), Quantity_TOC_sRGB), XCAFDoc_ColorSurf);
+    };
+    TDF_Label whole;  // of an assembly
+    std::map<EntityId, std::pair<TDF_Label, uint32_t>> parts;
+    for (const auto& b : bodies) {
+      if (!b.solid) continue;
+      if (!b.body) {
+        const TDF_Label at = shapes->AddShape(b.solid->shape(), Standard_False);
+        call(at, b.name), paint(at, b.rgba);
+        continue;
+      }
+      if (whole.IsNull()) whole = shapes->NewShape(), call(whole, title);
+      auto& [part, rgba] = parts[b.body];
+      if (part.IsNull()) {
+        part = shapes->AddShape(b.solid->shape(), Standard_False), rgba = b.rgba;
+        call(part, b.bodyName), paint(part, b.rgba);
+      }
+      const TDF_Label at = shapes->AddComponent(whole, part, TopLoc_Location(transformOf(b.place)));
+      call(at, b.name);
+      if (b.rgba != rgba) paint(at, b.rgba);
     }
+    if (!whole.IsNull()) shapes->UpdateAssemblies();
     checkCancel(progress);
     STEPCAFControl_Writer writer;
     writer.SetColorMode(Standard_True);

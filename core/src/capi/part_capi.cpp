@@ -20,12 +20,14 @@
 #include "part/engine.h"
 #include "part/export.h"
 #include "part/project.h"
+#include "sheet/attach.h"
 
 using aiocad::capi::copyOut;
 using aiocad::capi::fail;
 using aiocad::capi::guarded;
 namespace doc = aiocad::doc;
 namespace part = aiocad::part;
+namespace sheet = aiocad::sheet;
 
 namespace {
 
@@ -46,6 +48,26 @@ void guardBuild(const std::string& path, const doc::Document& d, part::Engine::M
   }
 }
 
+// What on the shown sheet no longer has what it was on.
+std::vector<uint64_t> lostOn(const doc::Document& d, const part::PartState& p) {
+  std::vector<uint64_t> out;
+  if (!p.views) return out;
+  for (const auto& [id, on] : p.views->targets) {
+    const auto e = d.get(id);
+    if (e && !std::get<doc::Shapes>(e->props.at("shapes")).empty() && !sheet::attachedPoints(*e, on)) out.push_back(id);
+  }
+  return out;
+}
+
+nlohmann::json problemsOn(const part::PartState& p) {
+  auto out = nlohmann::json::array();
+  if (!p.views) return out;
+  for (const auto& [id, v] : p.views->views) {
+    if (v && !v->message.empty()) out.push_back({{"id", id}, {"message", v->message}});
+  }
+  return out;
+}
+
 }  // namespace
 
 const std::shared_ptr<part::Engine>& ac_document::parts() const {
@@ -64,7 +86,7 @@ void ac_document::setGuardFile(std::string path) {
 }
 
 std::shared_ptr<part::Engine> ac_document::partsIfAny() const {
-  return impl->list("body").empty() ? nullptr : parts();
+  return impl->list("body").empty() && impl->list("mesh").empty() ? nullptr : parts();
 }
 
 std::vector<aiocad::io::ShadedBody> thumbnailSolids(const std::shared_ptr<part::Engine>& parts,
@@ -157,10 +179,39 @@ int32_t ac_part_state(const ac_document* d, char* buf, size_t capacity, size_t* 
                        {"message", s.message}, {"property", s.property}, {"bad", s.bad}});
     }
     for (const auto& [id, _] : p->bodies) bodies.push_back(id);
+    json files = json::array();
+    for (const auto& [id, f] : p->files) files.push_back({{"id", id}, {"message", f->message}});
     size_t triangles = 0;
-    for (const auto& [_, m] : p->meshes) triangles += m ? m->mesh.triangleCount() : 0;
-    const json j = {{"revision", p->revision}, {"steps", std::move(steps)}, {"bodies", std::move(bodies)},
-                    {"triangles", triangles}};
+    std::vector<float> box;
+    for (const auto& [id, m] : p->meshes) {
+      if (!m) continue;
+      triangles += m->mesh.triangleCount();
+      const auto e = d->impl->get(id);
+      if (!e || !std::get<bool>(e->props.at("visible")) || m->mesh.positions.empty()) continue;
+      if (box.empty()) box.insert(box.end(), m->mesh.boundsMin, m->mesh.boundsMin + 3), box.insert(box.end(), m->mesh.boundsMax, m->mesh.boundsMax + 3);
+      for (size_t k = 0; k < 3; ++k) box[k] = std::min(box[k], m->mesh.boundsMin[k]), box[k + 3] = std::max(box[k + 3], m->mesh.boundsMax[k]);
+    }
+    json assemblies = json::array();
+    for (const auto& [id, a] : p->assemblies) {
+      json in = json::array(), mates = json::array();
+      for (const auto& [i, s] : a->instances) in.push_back({{"id", i}, {"place", part::toNumbers(s.place)}, {"freedom", s.freedom}});
+      for (const auto& [m, message] : a->mates) mates.push_back({{"id", m}, {"message", message}});
+      assemblies.push_back({{"id", id}, {"parts", std::move(in)}, {"mates", std::move(mates)}});
+    }
+    if (p->assembly) {
+      const auto shows = [&](doc::EntityId id) {
+        const auto e = d->impl->get(id);
+        return e && std::get<bool>(e->props.at("visible"));
+      };
+      box.clear();
+      if (const auto b = part::boxOf(*p, p->assembly, shows)) {
+        for (const auto* v : {&b->min, &b->max}) {
+          for (const double x : *v) box.push_back(float(x));
+        }
+      }
+    }
+    const json j = {{"assemblies", std::move(assemblies)}, {"revision", p->revision}, {"steps", std::move(steps)}, {"bodies", std::move(bodies)}, {"meshes", std::move(files)},
+                    {"box", box}, {"section", p->section ? p->section->message : ""}, {"triangles", triangles}, {"lost", lostOn(*d->impl, *p)}, {"views", problemsOn(*p)}};
     copyOut(j.dump(-1, ' ', false, json::error_handler_t::replace), buf, capacity, out_len);
   });
 }
@@ -193,6 +244,60 @@ int32_t ac_part_handle(const ac_document* d, uint64_t step, char* buf, size_t ca
 
 int32_t ac_part_set_guard(ac_document* d, const char* path) {
   return withDoc(d, [&] { d->setGuardFile(path ? path : ""); });
+}
+
+int32_t ac_part_set_section(ac_document* d, const double* plane) {
+  return withDoc(d, [&] {
+    std::optional<part::SectionPlane> at;
+    if (plane) at = part::SectionPlane{{plane[0], plane[1], plane[2]}, {plane[3], plane[4], plane[5]}};
+    d->parts()->setSection(at);
+  });
+}
+
+int32_t ac_part_add_instance(ac_document* d, uint64_t assembly, uint64_t body, uint64_t* out) {
+  if (!out) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] { *out = part::addPart(*d->impl, *d->parts()->state(), assembly, body); });
+}
+
+int32_t ac_part_drag(ac_document* d, uint64_t instance, const double* from, const double* to) {
+  if (!from || !to) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] {
+    d->parts()->setPull(part::PartPull{instance, {from[0], from[1], from[2]}, {to[0], to[1], to[2]}});
+  });
+}
+
+int32_t ac_part_drop(ac_document* d, const char* label, int32_t* out_moved) {
+  if (out_moved) *out_moved = 0;
+  return withDoc(d, [&] {
+    const auto& parts = d->parts();
+    try {
+      // The last step may still be on its way; if that takes long, what shows now is what is kept.
+      if (label) parts->waitIdle(std::chrono::milliseconds(3000));
+      const part::PartPtr p = parts->state();
+      std::map<doc::EntityId, doc::Numbers> moved;
+      for (const auto& [_, a] : p->assemblies) {
+        for (const auto& [id, i] : a->instances) {
+          const auto e = label ? d->impl->get(id) : std::nullopt;
+          if (e && !(part::placeIn(*e) == i.place)) moved[id] = part::toNumbers(i.place);
+        }
+      }
+      if (!moved.empty()) {
+        d->impl->begin(label);
+        try {
+          for (auto& [id, place] : moved) d->impl->set(id, "place", std::move(place));
+          d->impl->commit();
+        } catch (...) {
+          if (d->impl->inTransaction()) d->impl->abort();
+          throw;
+        }
+        if (out_moved) *out_moved = 1;
+      }
+    } catch (...) {
+      parts->setPull(std::nullopt);
+      throw;
+    }
+    parts->setPull(std::nullopt);
+  });
 }
 
 int32_t ac_part_busy(const ac_document* d, double* out_progress) {

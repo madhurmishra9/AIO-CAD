@@ -11,7 +11,10 @@ using namespace aiocad::part;
 
 namespace {
 constexpr double kPi = geom2d::kPi;
-const ProfileOn kSquare = outlineOf(rect(0, 0, 20, 10));
+const ProfileOn& square() {  // on first use: where OCCT is linked statically, its globals may come after ours
+  static const ProfileOn s = outlineOf(rect(0, 0, 20, 10));
+  return s;
+}
 double vol(const Solid& s) { return volumeOf(s.shape()); }
 std::vector<std::string> names(const Solid& s) {
   std::vector<std::string> out;
@@ -25,15 +28,15 @@ Solid boxAt(double x0, double y0, double z0, double x1, double y1, double z1, En
 }  // namespace
 
 TEST(Extrude, LengthsAndDirections) {
-  const Solid up = extrude(kSquare, level(5), {Extent::Length, 30}, nullptr, 7);
+  const Solid up = extrude(square(), level(5), {Extent::Length, 30}, nullptr, 7);
   EXPECT_NEAR(vol(up), 6000, 1e-6);
   EXPECT_EQ(names(up), (std::vector<std::string>{"7/1", "7/2", "7/3", "7/4", "7/end", "7/start"}));
   EXPECT_EQ(up.name(through(up, TopAbs_FACE, {{5, 5, 35}}).at(0)), "7/end");
   EXPECT_EQ(up.name(through(up, TopAbs_EDGE, {{0, 0, 10}}).at(0)), "7/1&7/4");
-  const Solid down = extrude(kSquare, level(5), {Extent::Length, 30, true}, nullptr, 7);
+  const Solid down = extrude(square(), level(5), {Extent::Length, 30, true}, nullptr, 7);
   EXPECT_NEAR(vol(down), 6000, 1e-6);  // not inside out
   EXPECT_EQ(down.name(through(down, TopAbs_FACE, {{5, 5, -25}}).at(0)), "7/end");
-  const Solid both = extrude(kSquare, level(5), {Extent::Symmetric, 30}, nullptr, 7);
+  const Solid both = extrude(square(), level(5), {Extent::Symmetric, 30}, nullptr, 7);
   EXPECT_NEAR(vol(both), 6000, 1e-6);
   EXPECT_EQ(through(both, TopAbs_FACE, {{5, 5, 20}, {5, 5, -10}}).size(), 2u);
 }
@@ -51,17 +54,17 @@ TEST(Extrude, SeveralOutlinesWithHoles) {
 
 TEST(Extrude, ThroughAndUpToAFace) {
   const Solid body = boxAt(-10, -10, 0, 50, 50, 40, 1);
-  const Solid cut = combine(body, extrude(kSquare, level(40), {Extent::Through, 0, true}, &body, 2), Result::Cut, 2);
+  const Solid cut = combine(body, extrude(square(), level(40), {Extent::Through, 0, true}, &body, 2), Result::Cut, 2);
   EXPECT_NEAR(vol(cut), 60 * 60 * 40 - 200 * 40, 1e-5);
   EXPECT_EQ(cut.unnamed(), 0u);
-  EXPECT_EQ(failure([&] { extrude(kSquare, level(40), {Extent::Through}, &body, 2); }), "the body is on the other side of the sketch");
-  EXPECT_EQ(failure([&] { extrude(kSquare, level(40), {Extent::Through}, nullptr, 2); }), "there is no body to go through");
+  EXPECT_EQ(failure([&] { extrude(square(), level(40), {Extent::Through}, &body, 2); }), "the body is on the other side of the sketch");
+  EXPECT_EQ(failure([&] { extrude(square(), level(40), {Extent::Through}, nullptr, 2); }), "there is no body to go through");
 
   // Up to a parallel face, a slanted one and a round one.
   const auto to = [&](const Solid& s, gp_Pnt p, double z = 0, bool reverse = false) {
     Extent e{Extent::ToFace, 0, reverse};
     e.target = TopoDS::Face(through(s, TopAbs_FACE, {p}).at(0));
-    return extrude(kSquare, level(z), e, nullptr, 2);
+    return extrude(square(), level(z), e, nullptr, 2);
   };
   EXPECT_NEAR(vol(to(body, {5, 5, 40})), 8000, 1e-6);
   const Solid wedge = extrude(outlineOf({line("1", -5, 20, 45, 20), line("2", 45, 20, 45, 70), line("3", 45, 70, -5, 20)}),

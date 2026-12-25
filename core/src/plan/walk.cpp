@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "document/geometry.h"
+
 namespace aiocad::plan {
 
 namespace {
@@ -126,6 +128,76 @@ Vec2 walkStart(const Plan& plan) {
   }
   if (!box.empty()) return {(box.min.x + box.max.x) / 2, box.min.y - 3000};
   return {0, 0};
+}
+
+namespace {
+
+bool within(const std::vector<Region>& all, Vec2 p) {
+  return std::any_of(all.begin(), all.end(), [&](const Region& r) {
+    return contains(r.outer, p) && std::none_of(r.holes.begin(), r.holes.end(), [&](const Ring& h) { return contains(h, p); });
+  });
+}
+bool within(const std::vector<Ring>& all, Vec2 p) {
+  return std::any_of(all.begin(), all.end(), [&](const Ring& r) { return contains(r, p); });
+}
+
+// Where the feet are at p, coming from `feet`; NaN if one can't go there.
+double groundAt(const Walkway& way, Vec2 p, double feet) {
+  double best = NAN;
+  const auto offer = [&](double z) {
+    if (z <= feet + kStepUp && !(z <= best)) best = z;
+  };
+  for (const WalkFloor& w : way) {
+    if (w.ground ? !within(w.of->wells, p) : within(w.of->slab, p)) offer(w.floor);
+    for (const Slab& s : w.of->in.slabs) {
+      if (!s.opening && contains(s.outline, p) && !within(w.of->wells, p)) offer(w.floor + s.top);
+    }
+    for (const StairGeometry& g : w.of->stairs) {
+      for (const Step& s : g.steps) {
+        if (!contains(s.ring, p)) continue;
+        const double top = w.floor + s.top;
+        // Smoothly up a step, as if on a ramp.
+        const double along = s.landing ? 1 : std::clamp(dot(p - s.ring.front(), s.ahead) / std::max(g.going, 1.0), 0.0, 1.0);
+        offer(top - g.rise * (1 - along));
+        if (top > feet + kStepUp && top - 2 * g.rise < feet + kEyeHeight) return NAN;  // no room under it
+      }
+    }
+  }
+  return feet - best > kDropDown ? NAN : best;
+}
+
+}  // namespace
+
+Walkway walkwayOf(const std::vector<FloorPtr>& floors) {
+  Walkway out;
+  for (const FloorPtr& f : floors) out.push_back({f->storey.floor, f->in.ceiling, f->in.floor == 0, obstaclesOf(f->in, f->plan), f});
+  return out;
+}
+
+Walker walkStep(const Walkway& way, Walker from, Vec2 move) {
+  const double len = std::sqrt(dot(move, move));
+  if (!(len > 0)) return from;
+  const int steps = std::clamp(int(std::ceil(len / (kWalkRadius / 2))), 1, 10000);
+  const Vec2 one = move * (1.0 / steps);
+  for (int i = 0; i < steps; ++i) {
+    bool moved = false;
+    // Straight on, or else along what holds one back.
+    for (double turn : {0.0, 20.0, -20.0, 45.0, -45.0, 70.0, -70.0}) {
+      const double a = turn * doc::kDegToRad;
+      Vec2 p = from.at + geom2d::Affine::rotate(a).applyVector(one) * std::cos(a);
+      for (const WalkFloor& w : way) {
+        if (from.feet + kEyeHeight < w.floor || from.feet + kStepUp > w.floor + w.ceiling) continue;
+        p = walkStep(w.obstacles, from.at, p - from.at);
+      }
+      const double z = groundAt(way, p, from.feet);
+      if (std::isnan(z)) continue;
+      moved = !(p == from.at);
+      from = {p, z};
+      break;
+    }
+    if (!moved) break;
+  }
+  return from;
 }
 
 }  // namespace aiocad::plan

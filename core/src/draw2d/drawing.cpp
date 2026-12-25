@@ -6,9 +6,10 @@
 
 #include "document/document.h"
 #include "document/geometry.h"
-#include "draw2d/dimension.h"
+#include "draw2d/annotate.h"
 #include "draw2d/linetypes.h"
 #include "draw2d/patterns.h"
+#include "draw2d/text.h"
 #include "error.h"
 
 namespace aiocad::draw2d {
@@ -72,7 +73,7 @@ void transformStrokes(std::vector<Stroke>& strokes, const Affine& m) {
 }
 
 void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, const Affine& m, double scale,
-              const Style* byBlock, EntityId insertLayer, int depth, Item& out);
+              const Style* byBlock, EntityId insertLayer, int depth, Item& out, const doc::Strings* fields = nullptr);
 void addPart(Item& out, EntityId layer, const Style& style, std::vector<Stroke> strokes, std::vector<Polygon> fills,
              bool wide = false);
 
@@ -197,13 +198,13 @@ Style styleOf(const Scene& scene, const doc::Entity& e, const Style* byBlock) {
 
 // ------------------------------------------------------------------ text
 
-std::vector<Stroke> textStrokes(const doc::Entity& e, double tol) {
-  std::vector<Stroke> out;
+Marks textMarks(const doc::Entity& e, double tol) {
+  Marks out;
   const std::string* text = prop<std::string>(e, "text");
   const double height = num(e, "height");
   if (!text || text->empty() || !(height > 0)) return out;
   const std::string* fontName = prop<std::string>(e, "font");
-  const StrokeFont& font = StrokeFont::named(fontName ? *fontName : "standard");
+  const std::string font = fontName ? *fontName : "standard";
   const double scale = height / StrokeFont::kCapHeight;
   const double ftol = std::max(tol / scale, 1e-3);
 
@@ -233,7 +234,7 @@ std::vector<Stroke> textStrokes(const doc::Entity& e, double tol) {
         if (sp == std::u32string::npos) sp = line.size();
         const std::u32string word = line.substr(start, sp - start);
         const std::u32string tryLine = cur.empty() ? word : cur + U' ' + word;
-        if (!cur.empty() && font.lineWidth(tryLine) > wrap) {
+        if (!cur.empty() && lineWidth(font, tryLine) > wrap) {
           wrapped.push_back(cur);
           cur = word;
         } else {
@@ -248,7 +249,7 @@ std::vector<Stroke> textStrokes(const doc::Entity& e, double tol) {
 
   const std::string* ha = prop<std::string>(e, "halign");
   const std::string* va = prop<std::string>(e, "valign");
-  const double spacing = font.lineSpacing();
+  const double spacing = lineSpacing(font, lines);
   const double n = static_cast<double>(lines.size());
   double dy = 0;  // shift of the whole block, font units
   if (va) {
@@ -264,16 +265,21 @@ std::vector<Stroke> textStrokes(const doc::Entity& e, double tol) {
   const Vec2 at = doc::vec(*prop<doc::Point>(e, "position"));
   const Affine m = Affine::scale(scale, scale).then(Affine::rotate(rot)).then(Affine::translate(at));
   for (size_t i = 0; i < lines.size(); ++i) {
-    std::vector<Stroke> ls;
-    const double w = font.layoutLine(lines[i], ftol, &ls);
+    Marks ls;
+    const double w = layoutLine(font, lines[i], ftol, &ls);
     double dx = 0;
     if (ha && *ha == "center") dx = -w / 2;
     if (ha && *ha == "right") dx = -w;
     const Vec2 off{dx, dy - static_cast<double>(i) * spacing};
-    for (auto& s : ls) {
+    for (auto& s : ls.strokes) {
       for (auto& p : s) p = m.apply(p + off);
-      out.push_back(std::move(s));
     }
+    for (auto& f : ls.fills) {
+      for (auto& r : f) {
+        for (auto& p : r) p = m.apply(p + off);
+      }
+    }
+    out.append(std::move(ls));
   }
   return out;
 }
@@ -283,8 +289,8 @@ std::vector<Stroke> textStrokes(const doc::Entity& e, double tol) {
 namespace {
 
 void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, const Affine& m, double scale,
-              const Style* byBlock, EntityId insertLayer, int depth, Item& out) {
-  const Style style = styleOf(scene, e, byBlock);
+              const Style* byBlock, EntityId insertLayer, int depth, Item& out, const doc::Strings* fields) {
+  Style style = styleOf(scene, e, byBlock);
   const doc::Ref* lref = prop<doc::Ref>(e, "layer");
   EntityId layer = lref ? lref->id : doc::kDefaultLayer;
   if (byBlock && layer == doc::kDefaultLayer) layer = insertLayer;
@@ -292,6 +298,14 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
   const double tol = opt.tolerance / std::max(scale, 1e-12);
 
   std::vector<Stroke> strokes;
+  const auto marks = [&](Marks made) {
+    strokes = std::move(made.strokes);
+    for (auto& f : made.fills) {
+      transformStrokes(f, m);
+      for (Vec2 q : f[0]) out.bounds.add(q);
+    }
+    if (!made.fills.empty()) addPart(out, layer, style, {}, std::move(made.fills), true);
+  };
   if (doc::isCurveType(e.type)) {
     strokes = curveStrokes(e, tol);
   } else if (e.type == "point") {
@@ -299,7 +313,7 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
     const double r = opt.pointSize / std::max(scale, 1e-12);
     strokes = {{p - Vec2{r, 0}, p + Vec2{r, 0}}, {p - Vec2{0, r}, p + Vec2{0, r}}};
   } else if (e.type == "text") {
-    strokes = textStrokes(e, tol);
+    marks(textMarks(e, tol));
   } else if (e.type == "insert") {
     if (depth >= kMaxBlockDepth) return;
     const doc::Ref* bref = prop<doc::Ref>(e, "block");
@@ -315,12 +329,44 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
     const double s = scale * std::max(std::abs(sx), std::abs(sy));
     for (EntityId id : scene.members(block->id)) {
       if (const doc::Entity* member = scene.find(id)) {
-        drawInto(scene, *member, opt, total, s, &style, layer, depth + 1, out);
+        drawInto(scene, *member, opt, total, s, &style, layer, depth + 1, out, prop<doc::Strings>(e, "fields"));
       }
     }
     return;
   } else if (e.type == "dimension") {
-    strokes = dimensionStrokes(e, DimStyle::of(scene.find(doc::kDocumentEntity)), tol);
+    const DimStyle usual = opt.dims ? *opt.dims : DimStyle::of(scene.find(doc::kDocumentEntity));
+    marks(dimensionMarks(e, dimStyleOf(e, usual, [&](EntityId id) { return scene.find(id); }), tol));
+  } else if (e.type == "field") {
+    marks(fieldMarks(e, fields, opt.texts, tol));
+  } else if (e.type == "table") {
+    marks(tableMarks(e, tol));
+  } else if (e.type == "centre_mark") {
+    const DimStyle dims = opt.dims ? *opt.dims : DimStyle::of(scene.find(doc::kDocumentEntity));
+    strokes = centreStrokes(e, dims.textHeight);
+    const std::string* lt = prop<std::string>(e, "linetype");
+    if (*prop<std::string>(e, "kind") == "line" && (!lt || lt->empty())) {
+      style.lineType = lineTypeIndex("center");
+    }
+  } else if (e.type == "leader") {
+    marks(leaderMarks(e, tol));
+  } else if (e.type == "image") {
+    const Affine own = Affine::rotate(num(e, "rotation") * doc::kDegToRad).then(Affine::translate(doc::vec(*prop<doc::Point>(e, "position")))).then(m);
+    const double w = num(e, "width"), h = num(e, "height");
+    Placed p;
+    p.media = *prop<std::string>(e, "media");
+    p.layer = layer;
+    p.opacity = float(num(e, "opacity"));
+    p.at = own.apply({0, 0});
+    p.along = own.applyVector({w, 0});
+    p.up = own.applyVector({0, h});
+    p.outline = {p.at, p.at + p.along, p.at + p.along + p.up, p.at + p.up};
+    for (Vec2 q : p.outline) out.bounds.add(q);
+    Part frame{layer, style, {p.outline}, {}, false, true};
+    frame.strokes[0].push_back(p.at);
+    frame.style.weight = 0;
+    out.parts.push_back(std::move(frame));
+    if (!p.media.empty()) out.pictures.push_back(std::move(p));
+    return;
   } else if (e.type == "hatch") {
     std::vector<Stroke> loops = hatchLoops(e, tol);
     transformStrokes(loops, m);
@@ -408,7 +454,7 @@ void drawInto(const Scene& scene, const doc::Entity& e, const DrawOptions& opt, 
 void addPart(Item& out, EntityId layer, const Style& style, std::vector<Stroke> strokes, std::vector<Polygon> fills,
              bool wide) {
   for (auto& part : out.parts) {
-    if (part.layer == layer && part.style == style && part.wide == wide) {
+    if (part.layer == layer && part.style == style && part.wide == wide && !part.frame) {
       for (auto& st : strokes) part.strokes.push_back(std::move(st));
       for (auto& f : fills) part.fills.push_back(std::move(f));
       return;
@@ -418,6 +464,13 @@ void addPart(Item& out, EntityId layer, const Style& style, std::vector<Stroke> 
 }
 
 }  // namespace
+
+Vec2 Placed::uv(Vec2 p) const {
+  const Vec2 d = p - at;
+  const double det = geom2d::cross(along, up);
+  if (det == 0) return {};
+  return {geom2d::cross(d, up) / det, geom2d::cross(along, d) / det};
+}
 
 Item draw(const Scene& scene, const doc::Entity& e, const DrawOptions& opt) {
   Item out;

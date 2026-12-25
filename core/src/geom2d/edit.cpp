@@ -1356,4 +1356,38 @@ CornerFillet filletCorner(const Polyline& pl, size_t a, size_t b, double r) {
   return out;
 }
 
+AllCorners filletCorners(const Polyline& pl, double r) {
+  if (!std::isfinite(r) || !(r > 0)) bad("the fillet radius must be > 0");
+  const size_t size = pl.vertices.size(), sides = segmentCount(pl);
+  if (size > 10000) bad("this polyline has too many corners to round at once");
+  AllCorners out{pl, {}, {}};
+  for (size_t i = 0; i < size; ++i) {
+    out.vertexNow.push_back(i);
+    out.sideNow.push_back(i);
+  }
+  // From the last corner back, so that going on finds the ones before where they were.
+  for (size_t b = sides; b-- > (pl.closed ? 0 : 1);) {
+    const size_t before = b == 0 ? sides - 1 : b - 1;
+    if (before == b) break;
+    const auto a1 = out.sideNow[before], b1 = out.sideNow[b];
+    if (!a1 || !b1) continue;
+    const auto sa = segmentOf(out.polyline, *a1), sb = segmentOf(out.polyline, *b1);
+    if (!sa || !sb) continue;
+    const Vec2 u = directionAt(*sa, 1), v = directionAt(*sb, 0);
+    if (dot(u, v) > 0 && std::abs(cross(u, v)) < 1e-6 * norm(u) * norm(v)) continue;  // smooth
+    CornerFillet f;
+    try {
+      f = filletCorner(out.polyline, *a1, *b1, r);
+    } catch (const Error&) {
+      ++out.left;
+      continue;
+    }
+    for (auto& now : out.vertexNow) now = now ? f.vertexNow[*now] : now;
+    for (auto& now : out.sideNow) now = !now ? now : *now == f.b ? std::optional(f.bNow) : f.vertexNow[*now];
+    out.polyline = std::move(f.polyline);
+    ++out.rounded;
+  }
+  return out;
+}
+
 }  // namespace aiocad::geom2d

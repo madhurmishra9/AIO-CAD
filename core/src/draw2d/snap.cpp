@@ -36,7 +36,21 @@ void collect(const Scene& scene, const doc::Entity& e, const geom2d::Affine& m, 
     if (const auto* p = pointProp(e, "position")) out.points.push_back({m.apply(doc::vec(*p)), kSnapNode});
     return;
   }
-  if (e.type == "text") {
+  if (e.type == "leader" || e.type == "centre_mark") {
+    const doc::Points& p = std::get<doc::Points>(e.props.at("points"));
+    const size_t count = e.type == "leader" ? p.size() : 1;
+    for (size_t i = 0; i < count; ++i) out.points.push_back({m.apply({p[i].x, p[i].y}), e.type == "leader" ? kSnapEndpoint : kSnapCentre});
+    return;
+  }
+  if (e.type == "table") {
+    const Vec2 at = doc::vec(*pointProp(e, "position"));
+    double w = 0, h = 0;
+    for (const double c : std::get<doc::Numbers>(e.props.at("columns"))) w += c;
+    for (const double r : std::get<doc::Numbers>(e.props.at("rows"))) h += r;
+    for (const Vec2 q : {at, at + Vec2{w, 0}, at - Vec2{0, h}, at + Vec2{w, -h}}) out.points.push_back({m.apply(q), kSnapEndpoint});
+    return;
+  }
+  if (e.type == "text" || e.type == "field") {
     if (const auto* p = pointProp(e, "position")) out.points.push_back({m.apply(doc::vec(*p)), kSnapInsertion});
     return;
   }

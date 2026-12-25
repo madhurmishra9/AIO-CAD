@@ -117,6 +117,45 @@ class AiocadCoreBindings {
   late final _ac_bytes_size = _ac_bytes_sizePtr
       .asFunction<int Function(ffi.Pointer<ac_bytes>)>();
 
+  /// The SHA-256 checksum of `bytes`: 64 characters and a null into `buf`.
+  int ac_checksum(
+    ffi.Pointer<ffi.Uint8> bytes,
+    int size,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+  ) {
+    return _ac_checksum(bytes, size, buf, capacity);
+  }
+
+  late final _ac_checksumPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Size,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+          )
+        >
+      >('ac_checksum');
+  late final _ac_checksum = _ac_checksumPtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Char>, int)
+      >();
+
+  /// From now on, a crash of this process adds some lines to the file at path (UTF-8): what happened and where.
+  /// The system's own handling follows. "" stops it. Nothing is sent anywhere. [any thread]
+  int ac_crash_log_start(ffi.Pointer<ffi.Char> path) {
+    return _ac_crash_log_start(path);
+  }
+
+  late final _ac_crash_log_startPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ffi.Char>)>>(
+        'ac_crash_log_start',
+      );
+  late final _ac_crash_log_start = _ac_crash_log_startPtr
+      .asFunction<int Function(ffi.Pointer<ffi.Char>)>();
+
   /// A dimension's text as drawn (the measured value in the document's units and precision, or its
   /// override), and what it measures: mm, or degrees for an angular dimension (NaN if degenerate).
   /// out_value may be null.
@@ -254,6 +293,42 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Fonts (M8, ADR-026). Checks a TrueType or OpenType font (AC_ERR_FORMAT; at most 32 MB), keeps it in
+  /// the document and gives the `font` entity it has: one there already, or a new one, for which a
+  /// transaction must be open. A text's `font` is that entity's `media`. `file_name` may be NULL.
+  int ac_document_add_font(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint8> bytes,
+    int size,
+    ffi.Pointer<ffi.Char> file_name,
+    ffi.Pointer<ffi.Uint64> out_id,
+  ) {
+    return _ac_document_add_font(doc, bytes, size, file_name, out_id);
+  }
+
+  late final _ac_document_add_fontPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Size,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_document_add_font');
+  late final _ac_document_add_font = _ac_document_add_fontPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint8>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
   int ac_document_add_listener(
     ffi.Pointer<ac_document> doc,
     ac_document_callback cb,
@@ -281,6 +356,108 @@ class AiocadCoreBindings {
           ac_document_callback,
           ffi.Pointer<ffi.Void>,
           ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// Adds parts of a model as one edit: a body with an `imported` step for each solid, or a `mesh`. The
+  /// file goes into the document. `options` is JSON, all optional: {"parts": [which, from 0; default: all
+  /// that can be used], "scale": 1, "centre": over the origin, standing on the ground, "unnamed": "Part",
+  /// to name parts without a name}. Parts of another document come with all their steps, as they are. min(count, capacity) ids of the bodies or the mesh.
+  int ac_document_add_model(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ac_model> model,
+    ffi.Pointer<ffi.Char> options,
+    ffi.Pointer<ffi.Char> label,
+    ffi.Pointer<ffi.Uint64> ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_add_model(
+      doc,
+      model,
+      options,
+      label,
+      ids,
+      capacity,
+      out_count,
+    );
+  }
+
+  late final _ac_document_add_modelPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ac_model>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_add_model');
+  late final _ac_document_add_model = _ac_document_add_modelPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ac_model>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// Pictures (M6b). An `image` entity shows the picture its `media` names. Adding one is no edit and
+  /// needs no transaction; a picture that no image shows is left out when saving. PNG or JPEG, at
+  /// most 32 MB and 40 million pixels (AC_ERR_FORMAT). `id_buf` gets its name, 64 characters and a
+  /// null. The size is that of the picture the right way up (photos say how they are turned).
+  int ac_document_add_picture(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint8> bytes,
+    int size,
+    ffi.Pointer<ffi.Char> id_buf,
+    int capacity,
+    ffi.Pointer<ffi.Int32> out_width,
+    ffi.Pointer<ffi.Int32> out_height,
+  ) {
+    return _ac_document_add_picture(
+      doc,
+      bytes,
+      size,
+      id_buf,
+      capacity,
+      out_width,
+      out_height,
+    );
+  }
+
+  late final _ac_document_add_picturePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Size,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Int32>,
+            ffi.Pointer<ffi.Int32>,
+          )
+        >
+      >('ac_document_add_picture');
+  late final _ac_document_add_picture = _ac_document_add_picturePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint8>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Int32>,
+          ffi.Pointer<ffi.Int32>,
         )
       >();
 
@@ -976,6 +1153,43 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Writes min(count, capacity) ids (may be NULL); *out_count = how many there are.
+  int ac_document_get_refs(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Uint64> ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_get_refs(doc, id, prop, ids, capacity, out_count);
+  }
+
+  late final _ac_document_get_refsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_get_refs');
+  late final _ac_document_get_refs = _ac_document_get_refsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   int ac_document_get_shapes(
     ffi.Pointer<ac_document> doc,
     int id,
@@ -1037,6 +1251,42 @@ class AiocadCoreBindings {
         >
       >('ac_document_get_string');
   late final _ac_document_get_string = _ac_document_get_stringPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  int ac_document_get_strings(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_document_get_strings(doc, id, prop, buf, capacity, out_len);
+  }
+
+  late final _ac_document_get_stringsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_get_strings');
+  late final _ac_document_get_strings = _ac_document_get_stringsPtr
       .asFunction<
         int Function(
           ffi.Pointer<ac_document>,
@@ -1327,6 +1577,37 @@ class AiocadCoreBindings {
           ffi.Pointer<ffi.Char>,
           int,
           ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// AC_ERR_NOT_FOUND if the document doesn't have it: it was missing or damaged in the file.
+  int ac_document_picture_size(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> id,
+    ffi.Pointer<ffi.Int32> out_width,
+    ffi.Pointer<ffi.Int32> out_height,
+  ) {
+    return _ac_document_picture_size(doc, id, out_width, out_height);
+  }
+
+  late final _ac_document_picture_sizePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Int32>,
+            ffi.Pointer<ffi.Int32>,
+          )
+        >
+      >('ac_document_picture_size');
+  late final _ac_document_picture_size = _ac_document_picture_sizePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Int32>,
+          ffi.Pointer<ffi.Int32>,
         )
       >();
 
@@ -1876,8 +2157,41 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Char>, int)
       >();
 
+  int ac_document_set_refs(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+  ) {
+    return _ac_document_set_refs(doc, id, prop, ids, count);
+  }
+
+  late final _ac_document_set_refsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+          )
+        >
+      >('ac_document_set_refs');
+  late final _ac_document_set_refs = _ac_document_set_refsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+        )
+      >();
+
   /// References to faces, edges and sketch areas (ADR-012), as a JSON list of
-  /// {"kind": "face" | "edge" | "area", "of": <body or sketch id>, "name", "around", "hint": [numbers]}.
+  /// {"kind": "face" | "edge" | "vertex" | "area", "of": <body or sketch id>, "name", "around", "hint": [numbers]}.
   /// The texts and numbers come from the engine: store them as they are.
   int ac_document_set_shapes(
     ffi.Pointer<ac_document> doc,
@@ -1930,6 +2244,37 @@ class AiocadCoreBindings {
         >
       >('ac_document_set_string');
   late final _ac_document_set_string = _ac_document_set_stringPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+        )
+      >();
+
+  /// A list of texts, as JSON: ["a", "b"].
+  int ac_document_set_strings(
+    ffi.Pointer<ac_document> doc,
+    int id,
+    ffi.Pointer<ffi.Char> prop,
+    ffi.Pointer<ffi.Char> json,
+  ) {
+    return _ac_document_set_strings(doc, id, prop, json);
+  }
+
+  late final _ac_document_set_stringsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('ac_document_set_strings');
+  late final _ac_document_set_strings = _ac_document_set_stringsPtr
       .asFunction<
         int Function(
           ffi.Pointer<ac_document>,
@@ -2093,6 +2438,37 @@ class AiocadCoreBindings {
         int Function(
           ffi.Pointer<ac_document>,
           ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// Layers, blocks, dimension styles and fonts that nothing uses: min(*out_count, capacity) ids, ascending.
+  int ac_document_unused(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> out_ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_unused(doc, out_ids, capacity, out_count);
+  }
+
+  late final _ac_document_unusedPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_unused');
+  late final _ac_document_unused = _ac_document_unusedPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
           int,
           ffi.Pointer<ffi.Size>,
         )
@@ -2390,6 +2766,41 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Rounds all sharp corners of a polyline (radius > 0). *out_rounded: how many; *out_left: how many
+  /// it is too large for, which stay. Fails if it fits nowhere.
+  int ac_edit_fillet_all(
+    ffi.Pointer<ac_document> doc,
+    int polyline,
+    double radius,
+    ffi.Pointer<ffi.Size> out_rounded,
+    ffi.Pointer<ffi.Size> out_left,
+  ) {
+    return _ac_edit_fillet_all(doc, polyline, radius, out_rounded, out_left);
+  }
+
+  late final _ac_edit_fillet_allPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Pointer<ffi.Size>,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_edit_fillet_all');
+  late final _ac_edit_fillet_all = _ac_edit_fillet_allPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// A hatch on the current layer filling the closed region around (x, y), bounded by the given
   /// entities (count 0: every drawing in model space on a visible layer), with the shapes inside it as
   /// islands. *out_id = 0 if no closed region surrounds the point.
@@ -2583,11 +2994,12 @@ class AiocadCoreBindings {
   /// reason if that can't be done.
   int ac_edit_plan_dimension(
     ffi.Pointer<ac_document> doc,
+    int floor,
     int index,
     double value,
     int move_from,
   ) {
-    return _ac_edit_plan_dimension(doc, index, value, move_from);
+    return _ac_edit_plan_dimension(doc, floor, index, value, move_from);
   }
 
   late final _ac_edit_plan_dimensionPtr =
@@ -2595,6 +3007,7 @@ class AiocadCoreBindings {
         ffi.NativeFunction<
           ffi.Int32 Function(
             ffi.Pointer<ac_document>,
+            ffi.Uint64,
             ffi.Int32,
             ffi.Double,
             ffi.Int32,
@@ -2602,7 +3015,41 @@ class AiocadCoreBindings {
         >
       >('ac_edit_plan_dimension');
   late final _ac_edit_plan_dimension = _ac_edit_plan_dimensionPtr
-      .asFunction<int Function(ffi.Pointer<ac_document>, int, double, int)>();
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, int, double, int)
+      >();
+
+  /// Remove those of them that are unused, blocks with what is in them. *out_count: how many went. What an
+  /// unused block needs stays if the block does.
+  int ac_edit_purge(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_edit_purge(doc, ids, count, out_count);
+  }
+
+  late final _ac_edit_purgePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_edit_purge');
+  late final _ac_edit_purge = _ac_edit_purgePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
 
   /// Join the neighbours of a vertex with a straight segment.
   int ac_edit_remove_vertex(
@@ -2917,6 +3364,44 @@ class AiocadCoreBindings {
   late final _ac_job_destroy = _ac_job_destroyPtr
       .asFunction<void Function(ffi.Pointer<ac_job>)>();
 
+  /// Pixels (RGBA8, top row first), which it takes out of `rgba`, as a PNG file: take that with
+  /// ac_job_take_bytes.
+  int ac_job_encode_png(
+    ffi.Pointer<ac_bytes> rgba,
+    int width,
+    int height,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_encode_png(rgba, width, height, cb, user_data, out);
+  }
+
+  late final _ac_job_encode_pngPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_bytes>,
+            ffi.Uint32,
+            ffi.Uint32,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_encode_png');
+  late final _ac_job_encode_png = _ac_job_encode_pngPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_bytes>,
+          int,
+          int,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
   /// The final error message ("" on success), per the string-out convention.
   int ac_job_error(
     ffi.Pointer<ac_job> job,
@@ -2950,7 +3435,8 @@ class AiocadCoreBindings {
 
   /// Experimental: writes the committed state as DWG through libdxfrw's DWG writer, replacing
   /// `path` atomically. `version` is "AC1032" (R2018), "AC1027" (R2013; NULL or "" means this),
-  /// "AC1024", "AC1021", "AC1018" or "AC1015" (R2000). The report is as for ac_job_export_dxf.
+  /// "AC1024", "AC1021", "AC1018" or "AC1015" (R2000). The report is as for ac_job_export_dxf;
+  /// sheets are left out.
   int ac_job_export_dwg(
     ffi.Pointer<ac_document> doc,
     ffi.Pointer<ffi.Char> path,
@@ -2990,15 +3476,29 @@ class AiocadCoreBindings {
   /// Writes the committed state as DXF, replacing `path` atomically. `version` is "AC1032"
   /// (R2018), "AC1027" (R2013; NULL or "" means this), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
   /// Doesn't change the dirty state. The report (ac_job_report) says what was written and left out.
+  /// Sheets become layouts (R2000 or later). `title` is what "{document}" in a title block stands
+  /// for; NULL: "". With `pictures`, those the drawing shows are written beside `path` as files
+  /// named picture-<...>.png or .jpg; else they are left out.
   int ac_job_export_dxf(
     ffi.Pointer<ac_document> doc,
     ffi.Pointer<ffi.Char> path,
     ffi.Pointer<ffi.Char> version,
+    ffi.Pointer<ffi.Char> title,
+    int pictures,
     ac_job_callback cb,
     ffi.Pointer<ffi.Void> user_data,
     ffi.Pointer<ffi.Pointer<ac_job>> out,
   ) {
-    return _ac_job_export_dxf(doc, path, version, cb, user_data, out);
+    return _ac_job_export_dxf(
+      doc,
+      path,
+      version,
+      title,
+      pictures,
+      cb,
+      user_data,
+      out,
+    );
   }
 
   late final _ac_job_export_dxfPtr =
@@ -3008,6 +3508,8 @@ class AiocadCoreBindings {
             ffi.Pointer<ac_document>,
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Int32,
             ac_job_callback,
             ffi.Pointer<ffi.Void>,
             ffi.Pointer<ffi.Pointer<ac_job>>,
@@ -3020,6 +3522,8 @@ class AiocadCoreBindings {
           ffi.Pointer<ac_document>,
           ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
           ac_job_callback,
           ffi.Pointer<ffi.Void>,
           ffi.Pointer<ffi.Pointer<ac_job>>,
@@ -3027,11 +3531,14 @@ class AiocadCoreBindings {
       >();
 
   /// Writes the solids to `path` (replaced atomically), once they are up to date. `options` is JSON:
-  /// "format": "stl" (binary, mm) or "step" (AP214, with names and colours); "bodies": ids, or left
-  /// out for all that show; "title": of a STEP file; for STL "deviation": the furthest a triangle is
+  /// "format": "stl" (binary, mm), "step" (AP214, with names and colours), "iges" (mm, the same),
+  /// "gltf" (one .glb file: metres, y up, names and colours) or "obj" (a zip archive of an OBJ and its
+  /// MTL: mm, z up); "bodies": ids, or left out for all that show; "assembly": the one to write instead
+  /// (STEP and glTF keep its structure); "title": of the file. Without "bodies" and "assembly", glTF and
+  /// OBJ also have the plan's floors as they are in 3D. For STL, glTF and OBJ "deviation": the furthest a triangle is
   /// from the surface in mm (0.05), and "angle": the largest turn between neighbours in degrees (15).
   /// The report (ac_job_report): {"bodies": n, "bytes": n, "failed": [ids of steps that failed],
-  /// and for STL "triangles": n, "closed": whether it has no gaps}.
+  /// for STL, glTF and OBJ "triangles": n, and for STL "closed": whether it has no gaps}.
   int ac_job_export_part(
     ffi.Pointer<ac_document> doc,
     ffi.Pointer<ffi.Char> path,
@@ -3068,7 +3575,7 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// Writes a one-page PDF of the committed state, replacing `path` atomically. The report
+  /// Writes the committed state as a PDF, SVG or PNG file, replacing `path` atomically. The report
   /// (ac_job_report) is the layout.
   int ac_job_export_pdf(
     ffi.Pointer<ac_document> doc,
@@ -3095,6 +3602,45 @@ class AiocadCoreBindings {
         >
       >('ac_job_export_pdf');
   late final _ac_job_export_pdf = _ac_job_export_pdfPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
+  /// Writes a PDF of sheets (ADR-022), a page each at true size. `options`: {"sheets":[ids] (none: all),
+  /// "monochrome":false, "title":"", "format":"pdf" ("svg" or "png": of one sheet), "dpi":300}. Waits for the solids. The report: {"pages":[{"sheet","name",
+  /// "width","height"}]}.
+  int ac_job_export_sheets_pdf(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> path,
+    ffi.Pointer<ffi.Char> options,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_export_sheets_pdf(doc, path, options, cb, user_data, out);
+  }
+
+  late final _ac_job_export_sheets_pdfPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_export_sheets_pdf');
+  late final _ac_job_export_sheets_pdf = _ac_job_export_sheets_pdfPtr
       .asFunction<
         int Function(
           ffi.Pointer<ac_document>,
@@ -3497,6 +4043,62 @@ class AiocadCoreBindings {
   late final _ac_job_progress = _ac_job_progressPtr
       .asFunction<double Function(ffi.Pointer<ac_job>)>();
 
+  /// Reads a STEP, IGES, STL or OBJ file, or the parts of another document; `format` is "step", "iges",
+  /// "stl", "obj" or "aiocad". Give its `path`,
+  /// or a NULL path and its bytes (copied). `name` is the file's name, kept to show. Take the result
+  /// with ac_job_take_model; the report is ac_model_info's. AC_ERR_FORMAT, with a message to show, for a
+  /// file that is damaged, too large or has nothing in it.
+  int ac_job_read_model(
+    ffi.Pointer<ffi.Char> path,
+    ffi.Pointer<ffi.Uint8> data,
+    int size,
+    ffi.Pointer<ffi.Char> format,
+    ffi.Pointer<ffi.Char> name,
+    ac_job_callback cb,
+    ffi.Pointer<ffi.Void> user_data,
+    ffi.Pointer<ffi.Pointer<ac_job>> out,
+  ) {
+    return _ac_job_read_model(
+      path,
+      data,
+      size,
+      format,
+      name,
+      cb,
+      user_data,
+      out,
+    );
+  }
+
+  late final _ac_job_read_modelPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Size,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ac_job_callback,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.Pointer<ac_job>>,
+          )
+        >
+      >('ac_job_read_model');
+  late final _ac_job_read_model = _ac_job_read_modelPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint8>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ac_job_callback,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Pointer<ac_job>>,
+        )
+      >();
+
   /// A finished DXF, DWG or PDF job's report as JSON (see ac_job_import_dxf and ac_pdf_layout), per
   /// the string-out convention. AC_ERR_STATE while running or for other jobs; "" if the job failed.
   int ac_job_report(
@@ -3701,6 +4303,28 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ac_job>, ffi.Pointer<ffi.Pointer<ac_document>>)
       >();
 
+  /// A finished read job's model; ownership passes to the caller. Once only.
+  int ac_job_take_model(
+    ffi.Pointer<ac_job> job,
+    ffi.Pointer<ffi.Pointer<ac_model>> out,
+  ) {
+    return _ac_job_take_model(job, out);
+  }
+
+  late final _ac_job_take_modelPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_job>,
+            ffi.Pointer<ffi.Pointer<ac_model>>,
+          )
+        >
+      >('ac_job_take_model');
+  late final _ac_job_take_model = _ac_job_take_modelPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_job>, ffi.Pointer<ffi.Pointer<ac_model>>)
+      >();
+
   /// The 256 px PNG thumbnail saved in a .aiocad file, reading only that member (for file lists).
   /// Take it with ac_job_take_bytes (the save token is 0); it is empty if the file has none.
   int ac_job_thumbnail(
@@ -3757,6 +4381,51 @@ class AiocadCoreBindings {
   late final _ac_last_error = _ac_last_errorPtr
       .asFunction<ffi.Pointer<ffi.Char> Function()>();
 
+  void ac_model_destroy(ffi.Pointer<ac_model> model) {
+    return _ac_model_destroy(model);
+  }
+
+  late final _ac_model_destroyPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ac_model>)>>(
+        'ac_model_destroy',
+      );
+  late final _ac_model_destroy = _ac_model_destroyPtr
+      .asFunction<void Function(ffi.Pointer<ac_model>)>();
+
+  /// As JSON: {"format", "mesh": it is one, not solids, "closed", "loose": surfaces left out because they
+  /// enclose nothing, "parts": [{"name", "colour": RRGGBBAA or 0, "damaged": it can't be used, "size":
+  /// [x, y, z], "volume", "faces": of a mesh its triangles}]}, in mm as the file or, for a mesh, in its
+  /// own unit.
+  int ac_model_info(
+    ffi.Pointer<ac_model> model,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_model_info(model, buf, capacity, out_len);
+  }
+
+  late final _ac_model_infoPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_model>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_model_info');
+  late final _ac_model_info = _ac_model_infoPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_model>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// OCCT version string, e.g. "7.9.3". Static storage. [any thread]
   ffi.Pointer<ffi.Char> ac_occt_version() {
     return _ac_occt_version();
@@ -3768,6 +4437,38 @@ class AiocadCoreBindings {
       );
   late final _ac_occt_version = _ac_occt_versionPtr
       .asFunction<ffi.Pointer<ffi.Char> Function()>();
+
+  /// Adds a body to an assembly as an `instance`, in the open transaction: the first where the body is, and
+  /// fixed, others beside the parts that are there (as last built). It is named after the body.
+  int ac_part_add_instance(
+    ffi.Pointer<ac_document> doc,
+    int assembly,
+    int body,
+    ffi.Pointer<ffi.Uint64> out,
+  ) {
+    return _ac_part_add_instance(doc, assembly, body, out);
+  }
+
+  late final _ac_part_add_instancePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_part_add_instance');
+  late final _ac_part_add_instance = _ac_part_add_instancePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          int,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
 
   /// Called after every finished build, on the engine's thread, with the document's revision then.
   int ac_part_add_listener(
@@ -3857,6 +4558,67 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// Drags a part of an assembly: `from`, a point on it (x, y, z) where the document has it, goes to
+  /// `to` as far as the part's mates let it, and what it is joined to comes along. Only the state and
+  /// the 3D view show it. ac_part_drop ends that: with a label the places are stored as one edit, with
+  /// NULL all goes back. *out_moved (may be NULL): whether anything was stored.
+  int ac_part_drag(
+    ffi.Pointer<ac_document> doc,
+    int instance,
+    ffi.Pointer<ffi.Double> from,
+    ffi.Pointer<ffi.Double> to,
+  ) {
+    return _ac_part_drag(doc, instance, from, to);
+  }
+
+  late final _ac_part_dragPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Double>,
+            ffi.Pointer<ffi.Double>,
+          )
+        >
+      >('ac_part_drag');
+  late final _ac_part_drag = _ac_part_dragPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Double>,
+          ffi.Pointer<ffi.Double>,
+        )
+      >();
+
+  int ac_part_drop(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> label,
+    ffi.Pointer<ffi.Int32> out_moved,
+  ) {
+    return _ac_part_drop(doc, label, out_moved);
+  }
+
+  late final _ac_part_dropPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Int32>,
+          )
+        >
+      >('ac_part_drop');
+  late final _ac_part_drop = _ac_part_dropPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Int32>,
+        )
+      >();
+
   /// Where a handle for a step's main size goes, from the last build, as JSON:
   /// {"kind": "length" | "angle" | "", "property", "point": [x, y, z], "direction": [x, y, z],
   /// "axis": [x, y, z], "scale"}. For a length the handle is `value * scale` from the point along the
@@ -3931,10 +4693,36 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ac_document>, ffi.Pointer<ffi.Char>)
       >();
 
+  /// Cuts everything open in the 3D view, on screen only. `plane` is a point and the direction towards
+  /// what is taken away (x, y, z each), or NULL to show everything whole. The faces where a body is cut
+  /// can be picked and measured; their names contain "0/cut", which no step can use.
+  int ac_part_set_section(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Double> plane,
+  ) {
+    return _ac_part_set_section(doc, plane);
+  }
+
+  late final _ac_part_set_sectionPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Pointer<ffi.Double>)
+        >
+      >('ac_part_set_section');
+  late final _ac_part_set_section = _ac_part_set_sectionPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, ffi.Pointer<ffi.Double>)
+      >();
+
   /// The last finished build, as JSON: {"revision": of the document, "steps": [{"id", "type", "body",
   /// "status": "built" | "failed" | "suppressed" | "waiting" (after the rollback bar), "message",
   /// "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid],
-  /// "triangles": how many they are shown with}.
+  /// "meshes": [{"id", "message": why it can't be shown, or ""}], "box": [the least x, y, z and the greatest, of all that shows; or empty],
+  /// "assemblies": [{"id", "parts": [{"id", "place": as the property, "freedom": in how many ways it can still move, or -1}],
+  /// "mates": [{"id", "message": why it doesn't hold, or ""}]}],
+  /// "section": why something isn't cut open although it should be, or "", "triangles": how many they are shown with, "lost": [the dimensions, leaders and centre marks of the
+  /// shown sheet whose edge is gone, or can't be measured any more], "views": [{"id",
+  /// "message"} for its views that don't show everything]}.
   int ac_part_state(
     ffi.Pointer<ac_document> doc,
     ffi.Pointer<ffi.Char> buf,
@@ -4013,6 +4801,40 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// A new level right above (above != 0) or right below floor `beside`, as high as that one.
+  int ac_plan_add_floor(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> name,
+    int beside,
+    int above,
+    ffi.Pointer<ffi.Uint64> out_level,
+  ) {
+    return _ac_plan_add_floor(doc, name, beside, above, out_level);
+  }
+
+  late final _ac_plan_add_floorPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Uint64,
+            ffi.Int32,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_plan_add_floor');
+  late final _ac_plan_add_floor = _ac_plan_add_floorPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          int,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
   /// Plan to Draft: a new document with the committed state's plan objects as ordinary drawing
   /// entities (lines, arcs, hatches, text, dimensions) on the A-WALL, A-DOOR, A-GLAZ... layers,
   /// and everything else copied. It isn't dirty and has no history. *out_plan_objects (if not
@@ -4044,6 +4866,41 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// A new level right above `floor` with its walls, their openings, columns, beams and slabs, and what
+  /// `with` (AC_FLOOR_* bits) adds. Constraints go with what they join.
+  int ac_plan_copy_floor(
+    ffi.Pointer<ac_document> doc,
+    int floor,
+    ffi.Pointer<ffi.Char> name,
+    int with$,
+    ffi.Pointer<ffi.Uint64> out_level,
+  ) {
+    return _ac_plan_copy_floor(doc, floor, name, with$, out_level);
+  }
+
+  late final _ac_plan_copy_floorPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Uint32,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_plan_copy_floor');
+  late final _ac_plan_copy_floor = _ac_plan_copy_floorPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
   /// The automatic dimension drawn at (x, y), within `tolerance` mm of its line or text, as JSON;
   /// empty text if there is none:
   /// {"index":i,"value":mm,"text":s,"rotation":deg,"from":k,"to":k}
@@ -4051,6 +4908,7 @@ class AiocadCoreBindings {
   /// door or window moves, 3: its width, 4: a wall's thickness. Built from the committed state.
   int ac_plan_dimension_at(
     ffi.Pointer<ac_document> doc,
+    int floor,
     double x,
     double y,
     double tolerance,
@@ -4058,7 +4916,16 @@ class AiocadCoreBindings {
     int capacity,
     ffi.Pointer<ffi.Size> out_len,
   ) {
-    return _ac_plan_dimension_at(doc, x, y, tolerance, buf, capacity, out_len);
+    return _ac_plan_dimension_at(
+      doc,
+      floor,
+      x,
+      y,
+      tolerance,
+      buf,
+      capacity,
+      out_len,
+    );
   }
 
   late final _ac_plan_dimension_atPtr =
@@ -4066,6 +4933,7 @@ class AiocadCoreBindings {
         ffi.NativeFunction<
           ffi.Int32 Function(
             ffi.Pointer<ac_document>,
+            ffi.Uint64,
             ffi.Double,
             ffi.Double,
             ffi.Double,
@@ -4079,6 +4947,7 @@ class AiocadCoreBindings {
       .asFunction<
         int Function(
           ffi.Pointer<ac_document>,
+          int,
           double,
           double,
           double,
@@ -4088,7 +4957,42 @@ class AiocadCoreBindings {
         )
       >();
 
-  /// The plan built from the committed state (not an open transaction), as JSON (areas in mm², lengths in mm):
+  /// The floors of the building (ADR-023) from the lowest to the highest, with the open transaction, as
+  /// JSON: [{"id": the level, or 0 for the ground floor, "name", "order": 0 for the ground floor,
+  /// "floor": mm above the ground floor, "height": mm to the floor above, "slab": mm, "below": whether
+  /// the plan shows the floor below it}]. Per the string-out convention.
+  int ac_plan_floors(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_plan_floors(doc, buf, capacity, out_len);
+  }
+
+  late final _ac_plan_floorsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_plan_floors');
+  late final _ac_plan_floors = _ac_plan_floorsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// One floor of the plan (a level, or 0 for the ground floor), built from the committed state (not
+  /// an open transaction), as JSON (areas in mm², lengths in mm):
   /// {"rows":[{"room":id,"name":s,"carpet":a,"built_up":a,"perimeter":l}], "carpet":a,
   /// "built_up":a, "floor_built_up":a, "rooms":[{"id":id,"space":i,"problem":s}],
   /// "spaces":[{"enclosed":b,"room":id,"carpet":a,"ring":[x0,y0,x1,y1,...]}]}
@@ -4098,11 +5002,12 @@ class AiocadCoreBindings {
   /// Per the string-out convention.
   int ac_plan_info(
     ffi.Pointer<ac_document> doc,
+    int floor,
     ffi.Pointer<ffi.Char> buf,
     int capacity,
     ffi.Pointer<ffi.Size> out_len,
   ) {
-    return _ac_plan_info(doc, buf, capacity, out_len);
+    return _ac_plan_info(doc, floor, buf, capacity, out_len);
   }
 
   late final _ac_plan_infoPtr =
@@ -4110,6 +5015,7 @@ class AiocadCoreBindings {
         ffi.NativeFunction<
           ffi.Int32 Function(
             ffi.Pointer<ac_document>,
+            ffi.Uint64,
             ffi.Pointer<ffi.Char>,
             ffi.Size,
             ffi.Pointer<ffi.Size>,
@@ -4120,11 +5026,162 @@ class AiocadCoreBindings {
       .asFunction<
         int Function(
           ffi.Pointer<ac_document>,
+          int,
           ffi.Pointer<ffi.Char>,
           int,
           ffi.Pointer<ffi.Size>,
         )
       >();
+
+  /// Linked drawings (M6b), in the open transaction. ac_plan_link makes `block` (0: a new one called
+  /// `name`) show what `from`, a document loaded from `path`, draws: its drawing and the ground floor
+  /// of its plan. The block's `source` is then "link:<path>" and its `stamp` the given checksum of the
+  /// file (ac_checksum). Every insert of the block shows the new content, and it can't be exploded.
+  /// AC_ERR_INVALID_ARGUMENT if nothing is drawn in `from`. ac_plan_unlink makes it a block like any
+  /// other.
+  int ac_plan_link(
+    ffi.Pointer<ac_document> doc,
+    int block,
+    ffi.Pointer<ffi.Char> name,
+    ffi.Pointer<ffi.Char> path,
+    ffi.Pointer<ffi.Char> stamp,
+    ffi.Pointer<ac_document> from,
+    ffi.Pointer<ffi.Uint64> out_block,
+  ) {
+    return _ac_plan_link(doc, block, name, path, stamp, from, out_block);
+  }
+
+  late final _ac_plan_linkPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_plan_link');
+  late final _ac_plan_link = _ac_plan_linkPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// Move a level `steps` up, or down if negative, among the floors. The ground floor can be passed.
+  int ac_plan_move_floor(ffi.Pointer<ac_document> doc, int level, int steps) {
+    return _ac_plan_move_floor(doc, level, steps);
+  }
+
+  late final _ac_plan_move_floorPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64, ffi.Int32)
+        >
+      >('ac_plan_move_floor');
+  late final _ac_plan_move_floor = _ac_plan_move_floorPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int, int)>();
+
+  /// A roof worked out from the committed state, as JSON: {"problem": why it is shown flat, or "",
+  /// "base": mm above its floor, "top": mm, "walls": [ring...], "eaves": [ring...], "folds": [[x0, y0,
+  /// x1, y1]...]}. walls: the outlines it stands on, whose edges `gables` counts if it has an outline of
+  /// its own. Per the string-out convention.
+  int ac_plan_roof(
+    ffi.Pointer<ac_document> doc,
+    int roof,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_plan_roof(doc, roof, buf, capacity, out_len);
+  }
+
+  late final _ac_plan_roofPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_plan_roof');
+  late final _ac_plan_roof = _ac_plan_roofPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// A stair on `floor` worked out, as JSON: {"rises", "rise": mm, "height": mm, "warning": why it isn't
+  /// comfortable, or "", "steps": [{"ring": [x0, y0, ...], "top": mm, "landing"}], "path": [x0, y0, ...]}.
+  /// options: {"id": a stair there} (its committed state), or a stair that isn't there yet by its
+  /// properties: {"kind", "position": [x, y], "rotation", "width", "going", "steps", "first", "turn",
+  /// "gap", "height"}, of which any can be left out. Per the string-out convention.
+  int ac_plan_stair(
+    ffi.Pointer<ac_document> doc,
+    int floor,
+    ffi.Pointer<ffi.Char> options,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_plan_stair(doc, floor, options, buf, capacity, out_len);
+  }
+
+  late final _ac_plan_stairPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_plan_stair');
+  late final _ac_plan_stair = _ac_plan_stairPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  int ac_plan_unlink(ffi.Pointer<ac_document> doc, int block) {
+    return _ac_plan_unlink(doc, block);
+  }
+
+  late final _ac_plan_unlinkPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64)
+        >
+      >('ac_plan_unlink');
+  late final _ac_plan_unlink = _ac_plan_unlinkPtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int)>();
 
   /// Filament version string, e.g. "1.82.0" (or "none" if built without rendering). [any thread]
   ffi.Pointer<ffi.Char> ac_renderer_version() {
@@ -4138,7 +5195,484 @@ class AiocadCoreBindings {
   late final _ac_renderer_version = _ac_renderer_versionPtr
       .asFunction<ffi.Pointer<ffi.Char> Function()>();
 
-  /// Engine version string, e.g. "0.0.1". Static storage. [any thread]
+  /// A folder this process may write to, for files that exist only for a moment. Set it once, first.
+  int ac_set_scratch_dir(ffi.Pointer<ffi.Char> path) {
+    return _ac_set_scratch_dir(path);
+  }
+
+  late final _ac_set_scratch_dirPtr =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ffi.Char>)>>(
+        'ac_set_scratch_dir',
+      );
+  late final _ac_set_scratch_dir = _ac_set_scratch_dirPtr
+      .asFunction<int Function(ffi.Pointer<ffi.Char>)>();
+
+  /// A new sheet, behind the others. `options`, JSON: {"name", "paper": "A3", "landscape": true,
+  /// "projection": "first" | "third", "title": one of ac_sheet_info's title_blocks, "#<id>" for any
+  /// block, or "" for none, "content": "part" (front, side, top and 3D view) | "model" (all of the
+  /// drawing or plan) | "", "scale": 1:scale, 0: the largest standard one that fits, "floors":
+  /// [levels, 0 for the ground floor] shown side by side for "model", "assembly": the one "part" shows
+  /// instead of the bodies}. NULL: {}.
+  int ac_sheet_add(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> options,
+    ffi.Pointer<ffi.Uint64> out_sheet,
+  ) {
+    return _ac_sheet_add(doc, options, out_sheet);
+  }
+
+  late final _ac_sheet_addPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_sheet_add');
+  late final _ac_sheet_add = _ac_sheet_addPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// A view of a floor of the drawing or plan (a level, or 0 for the ground floor) between these corners (mm in the drawing), or of all of it if they
+  /// hold nothing. scale 0: one that fits.
+  int ac_sheet_add_drawing_view(
+    ffi.Pointer<ac_document> doc,
+    int sheet,
+    double min_x,
+    double min_y,
+    double max_x,
+    double max_y,
+    double x,
+    double y,
+    double scale,
+    int floor,
+    ffi.Pointer<ffi.Uint64> out_view,
+  ) {
+    return _ac_sheet_add_drawing_view(
+      doc,
+      sheet,
+      min_x,
+      min_y,
+      max_x,
+      max_y,
+      x,
+      y,
+      scale,
+      floor,
+      out_view,
+    );
+  }
+
+  late final _ac_sheet_add_drawing_viewPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_sheet_add_drawing_view');
+  late final _ac_sheet_add_drawing_view = _ac_sheet_add_drawing_viewPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          double,
+          double,
+          double,
+          double,
+          double,
+          int,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// A view of the bodies, or of an assembly's parts (0: none): "front", "back", "left", "right", "top",
+  /// "bottom" or "iso", with its middle at (x, y). scale 0: that of the sheet's other views, or one that fits.
+  int ac_sheet_add_view(
+    ffi.Pointer<ac_document> doc,
+    int sheet,
+    int assembly,
+    ffi.Pointer<ffi.Char> direction,
+    double x,
+    double y,
+    double scale,
+    ffi.Pointer<ffi.Uint64> out_view,
+  ) {
+    return _ac_sheet_add_view(
+      doc,
+      sheet,
+      assembly,
+      direction,
+      x,
+      y,
+      scale,
+      out_view,
+    );
+  }
+
+  late final _ac_sheet_add_viewPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_sheet_add_view');
+  late final _ac_sheet_add_view = _ac_sheet_add_viewPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          int,
+          ffi.Pointer<ffi.Char>,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// Put the usual dimensions on a view of the part: its overall size, and its holes with diameters,
+  /// places and centre marks; what is there already is left alone. The view must be committed.
+  /// *out_count (may be NULL): how many dimensions and marks were made.
+  int ac_sheet_auto_dimensions(
+    ffi.Pointer<ac_document> doc,
+    int view,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_sheet_auto_dimensions(doc, view, out_count);
+  }
+
+  late final _ac_sheet_auto_dimensionsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_sheet_auto_dimensions');
+  late final _ac_sheet_auto_dimensions = _ac_sheet_auto_dimensionsPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Size>)
+      >();
+
+  int ac_sheet_copy(
+    ffi.Pointer<ac_document> doc,
+    int sheet,
+    ffi.Pointer<ffi.Uint64> out_sheet,
+  ) {
+    return _ac_sheet_copy(doc, sheet, out_sheet);
+  }
+
+  late final _ac_sheet_copyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_sheet_copy');
+  late final _ac_sheet_copy = _ac_sheet_copyPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Uint64>)
+      >();
+
+  /// What can be filled in on an insert, as JSON: [{"tag", "prompt", "default", "text"}]. Its property
+  /// "fields" has the texts that aren't the default: [tag, text, tag, text...].
+  int ac_sheet_fields(
+    ffi.Pointer<ac_document> doc,
+    int insert,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_sheet_fields(doc, insert, buf, capacity, out_len);
+  }
+
+  late final _ac_sheet_fieldsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_sheet_fields');
+  late final _ac_sheet_fields = _ac_sheet_fieldsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// The committed sheets in their order, and what there is to choose from, as JSON: {"sheets": [{"id",
+  /// "name", "width", "height", "frame": [x0, y0, x1, y1], "title": the title block's insert or 0,
+  /// "texts": what "{scale}" and the like stand for}], "title_blocks", "papers", "scales"}.
+  int ac_sheet_info(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_sheet_info(doc, buf, capacity, out_len);
+  }
+
+  late final _ac_sheet_infoPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_sheet_info');
+  late final _ac_sheet_info = _ac_sheet_infoPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// Move a sheet before another one; 0: to the end.
+  int ac_sheet_move(ffi.Pointer<ac_document> doc, int sheet, int before) {
+    return _ac_sheet_move(doc, sheet, before);
+  }
+
+  late final _ac_sheet_movePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_document>, ffi.Uint64, ffi.Uint64)
+        >
+      >('ac_sheet_move');
+  late final _ac_sheet_move = _ac_sheet_movePtr
+      .asFunction<int Function(ffi.Pointer<ac_document>, int, int)>();
+
+  /// The part from the side of `view` that (x, y) lies on, in line with it.
+  int ac_sheet_project_view(
+    ffi.Pointer<ac_document> doc,
+    int view,
+    double x,
+    double y,
+    ffi.Pointer<ffi.Uint64> out_view,
+  ) {
+    return _ac_sheet_project_view(doc, view, x, y, out_view);
+  }
+
+  late final _ac_sheet_project_viewPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_sheet_project_view');
+  late final _ac_sheet_project_view = _ac_sheet_project_viewPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// The part cut along a line over `view`, placed at (x, y): that side also decides which way it looks.
+  int ac_sheet_section_view(
+    ffi.Pointer<ac_document> doc,
+    int view,
+    double ax,
+    double ay,
+    double bx,
+    double by,
+    double x,
+    double y,
+    ffi.Pointer<ffi.Uint64> out_view,
+  ) {
+    return _ac_sheet_section_view(doc, view, ax, ay, bx, by, x, y, out_view);
+  }
+
+  late final _ac_sheet_section_viewPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_sheet_section_view');
+  late final _ac_sheet_section_view = _ac_sheet_section_viewPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          double,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// Another paper size; the title block stays in its corner.
+  int ac_sheet_set_paper(
+    ffi.Pointer<ac_document> doc,
+    int sheet,
+    ffi.Pointer<ffi.Char> paper,
+    int landscape,
+  ) {
+    return _ac_sheet_set_paper(doc, sheet, paper, landscape);
+  }
+
+  late final _ac_sheet_set_paperPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+            ffi.Int32,
+          )
+        >
+      >('ac_sheet_set_paper');
+  late final _ac_sheet_set_paper = _ac_sheet_set_paperPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Char>, int)
+      >();
+
+  /// Replace the title block (as in ac_sheet_add); fields of the same name keep their text.
+  int ac_sheet_set_title_block(
+    ffi.Pointer<ac_document> doc,
+    int sheet,
+    ffi.Pointer<ffi.Char> title,
+  ) {
+    return _ac_sheet_set_title_block(doc, sheet, title);
+  }
+
+  late final _ac_sheet_set_title_blockPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('ac_sheet_set_title_block');
+  late final _ac_sheet_set_title_block = _ac_sheet_set_title_blockPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Char>)
+      >();
+
+  /// What a view takes up of its sheet: min x, min y, max x, max y in mm of paper.
+  int ac_sheet_view_area(
+    ffi.Pointer<ac_document> doc,
+    int view,
+    ffi.Pointer<ffi.Double> out4,
+  ) {
+    return _ac_sheet_view_area(doc, view, out4);
+  }
+
+  late final _ac_sheet_view_areaPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Double>,
+          )
+        >
+      >('ac_sheet_view_area');
+  late final _ac_sheet_view_area = _ac_sheet_view_areaPtr
+      .asFunction<
+        int Function(ffi.Pointer<ac_document>, int, ffi.Pointer<ffi.Double>)
+      >();
+
+  /// A sketch as a new document, e.g. to export its outline as DXF: what is on it in its own coordinates,
+  /// without construction lines, dimensions and constraints. Fails if nothing is left. [any thread]
+  int ac_sketch_as_drawing(
+    ffi.Pointer<ac_document> doc,
+    int sketch,
+    ffi.Pointer<ffi.Pointer<ac_document>> out,
+  ) {
+    return _ac_sketch_as_drawing(doc, sketch, out);
+  }
+
+  late final _ac_sketch_as_drawingPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Pointer<ac_document>>,
+          )
+        >
+      >('ac_sketch_as_drawing');
+  late final _ac_sketch_as_drawing = _ac_sketch_as_drawingPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Pointer<ac_document>>,
+        )
+      >();
+
+  /// Engine version string, e.g. "1.0.0". Static storage. [any thread]
   ffi.Pointer<ffi.Char> ac_version() {
     return _ac_version();
   }
@@ -4233,6 +5767,42 @@ class AiocadCoreBindings {
       );
   late final _ac_viewport_destroy = _ac_viewport_destroyPtr
       .asFunction<void Function(ffi.Pointer<ac_viewport>)>();
+
+  /// Where the points of a dimension, leader or centre mark of the shown sheet are drawn now, on paper:
+  /// what is attached to a part follows it. x and y of up to `capacity` points; *out_count = how many
+  /// there are (0: it isn't drawn).
+  int ac_viewport_drawn_points(
+    ffi.Pointer<ac_viewport> vp,
+    int entity,
+    ffi.Pointer<ffi.Double> xy,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_viewport_drawn_points(vp, entity, xy, capacity, out_count);
+  }
+
+  late final _ac_viewport_drawn_pointsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Double>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_viewport_drawn_points');
+  late final _ac_viewport_drawn_points = _ac_viewport_drawn_pointsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_viewport>,
+          int,
+          ffi.Pointer<ffi.Double>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
 
   /// Frame all visible items ("zoom to fit").
   int ac_viewport_fit_all(ffi.Pointer<ac_viewport> vp) {
@@ -4528,6 +6098,38 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// The view as it is now, tightly packed RGBA8, top row first, opaque. Blocks until it is rendered; works
+  /// in every mode. Destroy *out with ac_bytes_destroy. [any thread]
+  int ac_viewport_picture(
+    ffi.Pointer<ac_viewport> vp,
+    ffi.Pointer<ffi.Pointer<ac_bytes>> out,
+    ffi.Pointer<ffi.Uint32> out_w,
+    ffi.Pointer<ffi.Uint32> out_h,
+  ) {
+    return _ac_viewport_picture(vp, out, out_w, out_h);
+  }
+
+  late final _ac_viewport_picturePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Pointer<ffi.Pointer<ac_bytes>>,
+            ffi.Pointer<ffi.Uint32>,
+            ffi.Pointer<ffi.Uint32>,
+          )
+        >
+      >('ac_viewport_picture');
+  late final _ac_viewport_picture = _ac_viewport_picturePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_viewport>,
+          ffi.Pointer<ffi.Pointer<ac_bytes>>,
+          ffi.Pointer<ffi.Uint32>,
+          ffi.Pointer<ffi.Uint32>,
+        )
+      >();
+
   /// Render one frame and wait until it is available. For tests and first frames. [any thread]
   int ac_viewport_render_sync(ffi.Pointer<ac_viewport> vp) {
     return _ac_viewport_render_sync(vp);
@@ -4565,6 +6167,21 @@ class AiocadCoreBindings {
       >('ac_viewport_resize');
   late final _ac_viewport_resize = _ac_viewport_resizePtr
       .asFunction<int Function(ffi.Pointer<ac_viewport>, int, int)>();
+
+  /// Show an assembly's parts in 3D instead of the bodies (0: the bodies). Faces that are picked are
+  /// then of its instances.
+  int ac_viewport_set_assembly(ffi.Pointer<ac_viewport> vp, int assembly) {
+    return _ac_viewport_set_assembly(vp, assembly);
+  }
+
+  late final _ac_viewport_set_assemblyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Uint64)
+        >
+      >('ac_viewport_set_assembly');
+  late final _ac_viewport_set_assembly = _ac_viewport_set_assemblyPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>, int)>();
 
   /// Replace the scene with one box of the given size in mm (test scene; detaches any document).
   int ac_viewport_set_box(
@@ -4627,6 +6244,21 @@ class AiocadCoreBindings {
       .asFunction<
         int Function(ffi.Pointer<ac_viewport>, ffi.Pointer<ac_document>)
       >();
+
+  /// The floor (ADR-023) that the 2D view shows when it shows the drawing: a level, or 0 for the ground
+  /// floor. up_to != 0: the 3D view leaves out the floors above it. A walk starts on it.
+  int ac_viewport_set_floor(ffi.Pointer<ac_viewport> vp, int level, int up_to) {
+    return _ac_viewport_set_floor(vp, level, up_to);
+  }
+
+  late final _ac_viewport_set_floorPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Uint64, ffi.Int32)
+        >
+      >('ac_viewport_set_floor');
+  late final _ac_viewport_set_floor = _ac_viewport_set_floorPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>, int, int)>();
 
   int ac_viewport_set_grid(ffi.Pointer<ac_viewport> vp, int on) {
     return _ac_viewport_set_grid(vp, on);
@@ -4723,6 +6355,22 @@ class AiocadCoreBindings {
   late final _ac_viewport_set_pixel_ratio = _ac_viewport_set_pixel_ratioPtr
       .asFunction<int Function(ffi.Pointer<ac_viewport>, double)>();
 
+  /// on != 0: the plan in 3D has each object in the colour it is drawn in, which is its layer's if it
+  /// has none itself. 0: in the colours of what things are made of; those with a colour of their own have
+  /// that, and a room's floor that of its finish.
+  int ac_viewport_set_plan_by_layer(ffi.Pointer<ac_viewport> vp, int on) {
+    return _ac_viewport_set_plan_by_layer(vp, on);
+  }
+
+  late final _ac_viewport_set_plan_by_layerPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Int32)
+        >
+      >('ac_viewport_set_plan_by_layer');
+  late final _ac_viewport_set_plan_by_layer = _ac_viewport_set_plan_by_layerPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>, int)>();
+
   /// Highlight entities as selected (replaces the previous selection; count 0 clears).
   int ac_viewport_set_selection(
     ffi.Pointer<ac_viewport> vp,
@@ -4776,6 +6424,22 @@ class AiocadCoreBindings {
           ffi.Pointer<ffi.Char>,
         )
       >();
+
+  /// Show a sheet (ADR-022) in the 2D view instead of the drawing: x and y are then mm of its paper,
+  /// from the lower left corner, and lines are as wide as they are printed. Snapping to what a view of
+  /// the drawing shows gives that object's id. 0: the drawing. It ends a sketch, and a sketch ends it.
+  int ac_viewport_set_sheet(ffi.Pointer<ac_viewport> vp, int sheet) {
+    return _ac_viewport_set_sheet(vp, sheet);
+  }
+
+  late final _ac_viewport_set_sheetPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(ffi.Pointer<ac_viewport>, ffi.Uint64)
+        >
+      >('ac_viewport_set_sheet');
+  late final _ac_viewport_set_sheet = _ac_viewport_set_sheetPtr
+      .asFunction<int Function(ffi.Pointer<ac_viewport>, int)>();
 
   /// Show what is drawn on a sketch in the 2D view instead of the drawing, with the solids as the
   /// sketch finds them (without what comes after it) faded behind. ac_viewport_get_camera and
@@ -4850,6 +6514,50 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ac_viewport>, double, double, double)
       >();
 
+  /// The corner, edge or round face of a part that is drawn nearest to a point of the sheet, within
+  /// `tolerance` mm of paper, as JSON: {"view": id, "ref": as an item of ac_document_set_shapes,
+  /// "distance": mm of paper, "target": what can be measured of it, or null: {"kind": "point" | "line" |
+  /// "circle", "a": the point, start or centre, "b": the end, "radius": of a circle, or of the round face
+  /// the line is the axis of}, in the view's coordinates}; "null" if there is none.
+  int ac_viewport_shape_at(
+    ffi.Pointer<ac_viewport> vp,
+    double x,
+    double y,
+    double tolerance,
+    ffi.Pointer<ffi.Char> buf,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_len,
+  ) {
+    return _ac_viewport_shape_at(vp, x, y, tolerance, buf, capacity, out_len);
+  }
+
+  late final _ac_viewport_shape_atPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Char>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_viewport_shape_at');
+  late final _ac_viewport_shape_at = _ac_viewport_shape_atPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_viewport>,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Char>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// The object snap at cursor (x, y) within aperture (world mm) among the enabled kinds: the
   /// closest specific snap (a centre also while the cursor is on its circle or arc), else the
   /// nearest point on a curve, else the grid point (spacing `grid` mm). Perpendicular and tangent
@@ -4912,6 +6620,37 @@ class AiocadCoreBindings {
           double,
           double,
           ffi.Pointer<ac_snap>,
+        )
+      >();
+
+  /// The view at a point of the sheet, the smallest where they overlap; *out = 0: none.
+  int ac_viewport_view_at(
+    ffi.Pointer<ac_viewport> vp,
+    double x,
+    double y,
+    ffi.Pointer<ffi.Uint64> out,
+  ) {
+    return _ac_viewport_view_at(vp, x, y, out);
+  }
+
+  late final _ac_viewport_view_atPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_viewport>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_viewport_view_at');
+  late final _ac_viewport_view_at = _ac_viewport_view_atPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_viewport>,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
         )
       >();
 
@@ -5067,6 +6806,14 @@ const int AC_EXPECT_LENGTH = 2;
 
 const int AC_EXPECT_NUMBER = 1;
 
+const int AC_FLOOR_DRAWING = 4;
+
+const int AC_FLOOR_ROOFS_UP = 8;
+
+const int AC_FLOOR_ROOMS = 1;
+
+const int AC_FLOOR_STAIRS = 2;
+
 const int AC_OK = 0;
 
 const int AC_SWAPCHAIN_APPLE_CVPIXELBUFFER = 1;
@@ -5089,9 +6836,13 @@ const int AC_VALUE_POINTS = 7;
 
 const int AC_VALUE_REF = 5;
 
+const int AC_VALUE_REFS = 12;
+
 const int AC_VALUE_SHAPES = 10;
 
 const int AC_VALUE_STRING = 3;
+
+const int AC_VALUE_STRINGS = 11;
 
 /// An immutable byte buffer owned by the core.
 final class ac_bytes extends ffi.Opaque {}
@@ -5184,6 +6935,8 @@ typedef Dartac_job_callbackFunction = void Function(
   ffi.Pointer<ffi.Void> user_data,
   int status,
 );
+
+final class ac_model extends ffi.Opaque {}
 
 final class ac_snap extends ffi.Struct {
   @ffi.Double()

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // C ABI: documents (bindings/aiocad_core.h, "document").
+#include <nlohmann/json.hpp>
+
 #include <string>
 
 #include "aiocad_core.h"
@@ -9,9 +11,13 @@
 #include "document/infer.h"
 #include "document/shapes.h"
 #include "document/suggest.h"
+#include "draw2d/text.h"
 #include "draw2d/dimension.h"
 #include "expr/expr.h"
 #include "io/aiocad_file.h"
+#include "media/picture.h"
+#include "part/engine.h"
+#include "sheet/attach.h"
 
 using aiocad::Error;
 using aiocad::ErrorKind;
@@ -178,6 +184,36 @@ int32_t ac_document_create_entity(ac_document* d, const char* type, const char* 
   return withDoc(d, [&] { *out_id = d->impl->create(type, str(name)); });
 }
 
+int32_t ac_document_add_picture(ac_document* d, const uint8_t* bytes, size_t size, char* id_buf, size_t capacity, int32_t* out_width,
+                                int32_t* out_height) {
+  if (!bytes || !id_buf || capacity < 65) return fail(AC_ERR_INVALID_ARGUMENT, "null argument, or no room for the name");
+  return withDoc(d, [&] {
+    if (size > aiocad::media::kMaxPictureBytes) throw aiocad::Error(aiocad::ErrorKind::Format, "the picture is too large: at most 32 MB");
+    const auto p = aiocad::media::readPicture({bytes, bytes + size});
+    copyOut(d->impl->addPicture(p), id_buf, capacity, nullptr);
+    if (out_width) *out_width = p->width;
+    if (out_height) *out_height = p->height;
+  });
+}
+
+int32_t ac_document_add_font(ac_document* d, const uint8_t* bytes, size_t size, const char* file_name, uint64_t* out_id) {
+  if (!bytes || !out_id) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] {
+    if (size > aiocad::draw2d::kMaxFontBytes) throw aiocad::Error(aiocad::ErrorKind::Format, "the font is too large: at most 32 MB");
+    *out_id = aiocad::draw2d::addFont(*d->impl, {reinterpret_cast<const char*>(bytes), size}, file_name ? file_name : "");
+  });
+}
+
+int32_t ac_document_picture_size(const ac_document* d, const char* id, int32_t* out_width, int32_t* out_height) {
+  if (!d || !id) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return guarded([&] {
+    const auto p = d->impl->picture(id);
+    if (!p) throw aiocad::Error(aiocad::ErrorKind::NotFound, "the picture isn't in this file");
+    if (out_width) *out_width = p->width;
+    if (out_height) *out_height = p->height;
+  });
+}
+
 int32_t ac_document_remove_entity(ac_document* d, uint64_t id) {
   return withDoc(d, [&] { d->impl->remove(id); });
 }
@@ -240,10 +276,19 @@ int32_t ac_document_entity_name(const ac_document* d, uint64_t id, char* buf, si
 int32_t ac_dimension_text(const ac_document* d, uint64_t id, char* buf, size_t capacity, size_t* out_len,
                           double* out_value) {
   return withDoc(d, [&] {
-    const doc::Entity e = entity(d, id);
+    doc::Entity e = entity(d, id);
     if (e.type != "dimension") throw Error(ErrorKind::InvalidArgument, "not a dimension");
+    if (!std::get<doc::Shapes>(e.props.at("shapes")).empty()) {  // on a part: as that is now
+      const auto part = d->parts()->state();
+      const auto on = part->views ? part->views->targets.find(id) : decltype(part->views->targets.end()){};
+      if (part->views && on != part->views->targets.end()) {
+        if (auto p = aiocad::sheet::attachedPoints(e, on->second)) e.props["points"] = std::move(*p);
+      }
+    }
     const std::optional<doc::Entity> settings = d->impl->get(doc::kDocumentEntity);
-    const aiocad::draw2d::DimStyle style = aiocad::draw2d::DimStyle::of(settings ? &*settings : nullptr);
+    const std::optional<doc::Entity> own = d->impl->get(std::get<doc::Ref>(e.props.at("style")).id);
+    const aiocad::draw2d::DimStyle style = aiocad::draw2d::dimStyleOf(
+        e, aiocad::draw2d::DimStyle::of(settings ? &*settings : nullptr), [&](uint64_t) { return own ? &*own : nullptr; });
     copyOut(aiocad::draw2d::dimensionText(e, style), buf, capacity, out_len);
     if (out_value) *out_value = aiocad::draw2d::dimensionValue(e);
   });
@@ -356,6 +401,43 @@ int32_t ac_document_get_shapes(const ac_document* d, uint64_t id, const char* pr
   return withDoc(d, [&] {
     const doc::Entity e = entity(d, id);
     copyOut(doc::shapesText(std::get<doc::Shapes>(value(e, prop, doc::ValueKind::Shapes))), buf, capacity, out_len);
+  });
+}
+
+int32_t ac_document_set_strings(ac_document* d, uint64_t id, const char* prop, const char* json) {
+  if (!prop || !json) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  return withDoc(d, [&] {
+    const auto j = nlohmann::json::parse(json, nullptr, false);
+    if (!j.is_array()) throw Error(ErrorKind::InvalidArgument, "texts must be a JSON list");
+    doc::Strings out;
+    for (const auto& s : j) {
+      if (!s.is_string()) throw Error(ErrorKind::InvalidArgument, "texts must be a JSON list of strings");
+      out.push_back(s.get<std::string>());
+    }
+    d->impl->set(id, prop, std::move(out));
+  });
+}
+int32_t ac_document_get_strings(const ac_document* d, uint64_t id, const char* prop, char* buf, size_t capacity,
+                                size_t* out_len) {
+  return withDoc(d, [&] {
+    const doc::Entity e = entity(d, id);
+    const nlohmann::json j = std::get<doc::Strings>(value(e, prop, doc::ValueKind::Strings));
+    copyOut(j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), buf, capacity, out_len);
+  });
+}
+int32_t ac_document_set_refs(ac_document* d, uint64_t id, const char* prop, const uint64_t* ids, size_t count) {
+  if (!ids && count) return fail(AC_ERR_INVALID_ARGUMENT, "ids is null");
+  if (count > doc::kMaxListItems) return fail(AC_ERR_INVALID_ARGUMENT, "too many ids");
+  return setValue(d, id, prop, doc::Refs(ids, ids + count));
+}
+int32_t ac_document_get_refs(const ac_document* d, uint64_t id, const char* prop, uint64_t* ids, size_t capacity,
+                             size_t* out_count) {
+  if (!out_count) return fail(AC_ERR_INVALID_ARGUMENT, "out_count is null");
+  return withDoc(d, [&] {
+    const doc::Entity e = entity(d, id);
+    const auto& r = std::get<doc::Refs>(value(e, prop, doc::ValueKind::Refs));
+    *out_count = r.size();
+    for (size_t i = 0; ids && i < r.size() && i < capacity; ++i) ids[i] = r[i];
   });
 }
 

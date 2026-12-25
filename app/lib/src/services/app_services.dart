@@ -6,9 +6,12 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../version.dart';
+import 'app_log.dart';
 import 'file_dialogs.dart';
 import 'recent_files.dart';
 import 'recovery_store.dart';
+import 'updates.dart';
 
 /// Everything the app gets from the platform, built once at start-up. Tests build their own
 /// (temporary folders, fake dialogs, short autosave interval).
@@ -19,6 +22,8 @@ class AppServices {
     required this.recovery,
     required this.dialogs,
     required this.documentsDir,
+    required this.log,
+    required this.updates,
     this.autosaveInterval = const Duration(seconds: 30),
   });
 
@@ -26,12 +31,19 @@ class AppServices {
     final prefs = await SharedPreferences.getInstance();
     final support = await getApplicationSupportDirectory();
     const dialogs = PlatformFileDialogs();
+    final documents = await _documentsDir(dialogs.savesInAppStorage, support);
+    final home = Platform.environment[Platform.isWindows ? 'USERPROFILE' : 'HOME'];
     return AppServices(
       core: AiocadCore.instance,
       recent: RecentFiles(prefs),
       recovery: RecoveryStore(Directory(p.join(support.path, 'recovery'))),
       dialogs: dialogs,
-      documentsDir: await _documentsDir(dialogs.savesInAppStorage, support),
+      documentsDir: documents,
+      log: AppLog(
+        Directory(p.join(support.path, 'log')),
+        hidden: {documents.path: '<documents>', support.path: '<app>', ?home: '~'},
+      ),
+      updates: UpdateChecker(prefs, version: appVersion),
     );
   }
 
@@ -54,6 +66,8 @@ class AppServices {
   final RecentFiles recent;
   final RecoveryStore recovery;
   final FileDialogs dialogs;
+  final AppLog log;
+  final UpdateChecker updates;
 
   /// Where phones and tablets keep documents ([FileDialogs.savesInAppStorage]). On iOS this is
   /// the app's Documents folder, which the Files app shows.

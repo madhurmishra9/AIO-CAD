@@ -129,6 +129,10 @@ final class ShapeRef {
   final String around;
   final List<double> hint;
 
+  /// Where the 3D view is cut open ([DocumentParts.setSection]): it can be measured, but it isn't
+  /// part of the solid.
+  bool get isCut => name.contains('0/cut');
+
   Map<String, Object?> toJson() => {'kind': kind, 'of': of, 'name': name, 'around': around, 'hint': hint};
 
   @override
@@ -146,7 +150,7 @@ final class ShapeRef {
 }
 
 /// Kinds of property values (`AC_VALUE_*`).
-enum ValueKind { number, integer, boolean, string, colour, ref, point, points, numbers, anchors, shapes }
+enum ValueKind { number, integer, boolean, string, colour, ref, point, points, numbers, anchors, shapes, strings, refs }
 
 /// The result of [AiocadDocument.serialize]: the file bytes and the token that marks the
 /// document saved once they are safely written ([AiocadDocument.markSaved]).
@@ -154,6 +158,9 @@ enum ValueKind { number, integer, boolean, string, colour, ref, point, points, n
 typedef DxfImport = ({AiocadDocument document, DxfReport report});
 
 typedef SerializedDocument = ({Uint8List bytes, int saveToken});
+
+/// A picture in the document, by its checksum, and its size in pixels.
+typedef AddedPicture = ({String id, int width, int height});
 
 /// A document in the engine (ADR-013). All calls are cheap and synchronous except [save],
 /// [load], [loadBytes] and [serialize], which run as [AiocadJob]s.
@@ -183,6 +190,38 @@ class AiocadDocument implements Finalizable {
       return AiocadDocument._(_core, out.value);
     });
   }
+
+  /// [sketch] as a new document: what is on it, without construction lines, dimensions and constraints.
+  AiocadDocument sketchAsDrawing(int sketch) => using((arena) {
+        final out = arena<Pointer<ac_document>>();
+        _core.check(_core.raw.ac_sketch_as_drawing(_p, sketch, out));
+        return AiocadDocument._(_core, out.value);
+      });
+
+  /// Layers, blocks, dimension styles and fonts that nothing uses.
+  List<int> get unused => _ids((out, capacity, count) => _raw.ac_document_unused(_p, out, capacity, count));
+
+  /// Removes those of [ids] that are unused, blocks with what is in them. How many went.
+  int purge(List<int> ids) => using((arena) {
+        final list = arena<Uint64>(ids.length + 1), n = arena<Size>();
+        for (var i = 0; i < ids.length; i++) {
+          list[i] = ids[i];
+        }
+        _core.check(_raw.ac_edit_purge(_p, list, ids.length, n));
+        return n.value;
+      });
+
+  /// Inside an edit: makes [block] (0: a new one called [name]) show what [from], read from the file
+  /// [path], draws; [stamp] is the file's [AiocadCore.checksum]. The block.
+  int link(int block, String name, String path, String stamp, AiocadDocument from) => using((arena) {
+        final out = arena<Uint64>();
+        Pointer<Char> text(String s) => s.toNativeUtf8(allocator: arena).cast();
+        _core.check(_raw.ac_plan_link(_p, block, text(name), text(path), text(stamp), from._p, out));
+        return out.value;
+      });
+
+  /// Inside an edit: linked drawing [block] no longer follows its file.
+  void unlink(int block) => _core.check(_raw.ac_plan_unlink(_p, block));
 
   /// Loads a `.aiocad` file on the worker pool.
   static AiocadJob<AiocadDocument> load(AiocadCore core, String path) {
@@ -234,19 +273,7 @@ class AiocadDocument implements Finalizable {
   static AiocadJob<Uint8List> readThumbnail(AiocadCore core, String path) {
     final cPath = path.toNativeUtf8();
     try {
-      return AiocadJob.start(core, (cb, out) => core.raw.ac_job_thumbnail(cPath.cast(), cb, nullptr, out), (core, job) {
-        return using((arena) {
-          final bytes = arena<Pointer<ac_bytes>>();
-          final token = arena<Uint64>();
-          core.check(core.raw.ac_job_take_bytes(job, bytes, token));
-          try {
-            final size = core.raw.ac_bytes_size(bytes.value);
-            return size == 0 ? Uint8List(0) : Uint8List.fromList(core.raw.ac_bytes_data(bytes.value).asTypedList(size));
-          } finally {
-            core.raw.ac_bytes_destroy(bytes.value);
-          }
-        });
-      });
+      return AiocadJob.start(core, (cb, out) => core.raw.ac_job_thumbnail(cPath.cast(), cb, nullptr, out), takeBytes);
     } finally {
       calloc.free(cPath);
     }
@@ -357,21 +384,26 @@ class AiocadDocument implements Finalizable {
     }
   }
 
-  /// The document as `.aiocad` bytes, for destinations that aren't paths. Call [markSaved]
-  /// with the token once the bytes are safely stored.
   /// Writes the committed state as DXF to a local path (replaced atomically). [version] is a
   /// key of [dxfVersions]. Doesn't change the dirty state: a DXF isn't the document's file.
-  AiocadJob<DxfReport> exportDxf(String path, {String version = 'AC1027'}) {
+  /// Sheets become layouts; [title] is what `{document}` in a title block stands for.
+  AiocadJob<DxfReport> exportDxf(String path, {String version = 'AC1027', String title = '', bool pictures = false}) {
     final cPath = path.toNativeUtf8();
     final cVersion = version.toNativeUtf8();
+    final cTitle = title.toNativeUtf8();
     try {
       return AiocadJob.start(
-          core, (cb, out) => _raw.ac_job_export_dxf(_p, cPath.cast(), cVersion.cast(), cb, nullptr, out), _report);
+          core,
+          (cb, out) => _raw.ac_job_export_dxf(
+              _p, cPath.cast(), cVersion.cast(), cTitle.cast(), pictures ? 1 : 0, cb, nullptr, out),
+          _report);
     } finally {
       calloc.free(cPath);
       calloc.free(cVersion);
+      calloc.free(cTitle);
     }
   }
+
   /// Experimental: writes the committed state as DWG (libdxfrw's DWG writer). [version] is a
   /// key of [dwgVersions]. As [exportDxf], except that data kept from a DXF file isn't written.
   AiocadJob<DxfReport> exportDwg(String path, {String version = 'AC1027'}) {
@@ -386,20 +418,12 @@ class AiocadDocument implements Finalizable {
     }
   }
 
+  /// The document as `.aiocad` bytes, for destinations that aren't paths. Call [markSaved]
+  /// with the token once the bytes are safely stored.
   AiocadJob<SerializedDocument> serialize() {
     return AiocadJob.start(core, (cb, out) => _raw.ac_job_serialize(_p, cb, nullptr, out), (core, job) {
-      return using((arena) {
-        final bytes = arena<Pointer<ac_bytes>>();
-        final token = arena<Uint64>();
-        core.check(core.raw.ac_job_take_bytes(job, bytes, token));
-        try {
-          final data = core.raw.ac_bytes_data(bytes.value);
-          final size = core.raw.ac_bytes_size(bytes.value);
-          return (bytes: Uint8List.fromList(data.asTypedList(size)), saveToken: token.value);
-        } finally {
-          core.raw.ac_bytes_destroy(bytes.value);
-        }
-      });
+      final r = takeBytesAndToken(core, job);
+      return (bytes: r.bytes, saveToken: r.token);
     });
   }
 
@@ -506,6 +530,36 @@ class AiocadDocument implements Finalizable {
     });
   }
 
+  /// Adds a PNG or JPEG file's picture, for an `image` entity's `media`. It is no edit. Throws
+  /// [AiocadCoreException] if it can't be read or is too large (32 MB, 40 million pixels).
+  AddedPicture addPicture(Uint8List bytes) => using((arena) {
+        final data = arena<Uint8>(bytes.isEmpty ? 1 : bytes.length);
+        data.asTypedList(bytes.length).setAll(0, bytes);
+        final id = arena<Uint8>(65), w = arena<Int32>(), h = arena<Int32>();
+        _core.check(_raw.ac_document_add_picture(_p, data, bytes.length, id.cast(), 65, w, h));
+        return (id: id.cast<Utf8>().toDartString(), width: w.value, height: h.value);
+      });
+
+  /// Keeps a TrueType or OpenType font in the document and returns its `font` entity; a text's
+  /// `font` is that entity's `media`. In a transaction. Throws [AiocadCoreException] if it can't be
+  /// read or is larger than 32 MB.
+  int addFont(Uint8List bytes, String fileName) => using((arena) {
+        final data = arena<Uint8>(bytes.isEmpty ? 1 : bytes.length);
+        data.asTypedList(bytes.length).setAll(0, bytes);
+        final id = arena<Uint64>();
+        _core.check(_raw.ac_document_add_font(_p, data, bytes.length, fileName.toNativeUtf8(allocator: arena).cast(), id));
+        return id.value;
+      });
+
+  /// The size of a picture in pixels, or null if the document doesn't have it.
+  ({int width, int height})? pictureSize(String id) => using((arena) {
+        final w = arena<Int32>(), h = arena<Int32>();
+        final rc = _raw.ac_document_picture_size(_p, id.toNativeUtf8(allocator: arena).cast(), w, h);
+        if (rc == AC_ERR_NOT_FOUND) return null;
+        _core.check(rc);
+        return (width: w.value, height: h.value);
+      });
+
   void removeEntity(int id) => _core.check(_raw.ac_document_remove_entity(_p, id));
   void renameEntity(int id, String name) =>
       _withString(name, (s) => _core.check(_raw.ac_document_rename_entity(_p, id, s)));
@@ -558,6 +612,21 @@ class AiocadDocument implements Finalizable {
         _core.check(_raw.ac_document_set_shapes(_p, id, p, t));
       });
 
+  void setStrings(int id, String prop, List<String> v) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final t = jsonEncode(v).toNativeUtf8(allocator: arena).cast<Char>();
+        _core.check(_raw.ac_document_set_strings(_p, id, p, t));
+      });
+
+  void setRefs(int id, String prop, List<int> v) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final buf = arena<Uint64>(v.isEmpty ? 1 : v.length);
+        for (var i = 0; i < v.length; i++) {
+          buf[i] = v[i];
+        }
+        _core.check(_raw.ac_document_set_refs(_p, id, p, buf, v.length));
+      });
+
   /// Binds a number property to an expression such as `wall_t / 2` (ADR-018), or unbinds it
   /// with `''`. The value is computed on commit. Throws [AiocadCoreException] on a syntax error.
   void setExpression(int id, String prop, String text) => using((arena) {
@@ -599,6 +668,10 @@ class AiocadDocument implements Finalizable {
         setShapes(id, prop, v);
       case List<double> v:
         setNumbers(id, prop, v);
+      case List<String> v:
+        setStrings(id, prop, v);
+      case List<int> v:
+        setRefs(id, prop, v);
       default:
         throw ArgumentError.value(value, 'value', 'unsupported property value type');
     }
@@ -718,8 +791,25 @@ class AiocadDocument implements Finalizable {
         return [for (final s in jsonDecode(t) as List) ShapeRef.fromJson(s as Map<String, Object?>)];
       });
 
+  List<String> getStrings(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final t = _core.readString((b, c, l) => _raw.ac_document_get_strings(_p, id, p, b, c, l));
+        return (jsonDecode(t) as List).cast<String>();
+      });
+
+  List<int> getRefs(int id, String prop) => using((arena) {
+        final p = prop.toNativeUtf8(allocator: arena).cast<Char>();
+        final count = arena<Size>();
+        _core.check(_raw.ac_document_get_refs(_p, id, p, nullptr, 0, count));
+        final n = count.value;
+        final buf = arena<Uint64>(n == 0 ? 1 : n);
+        _core.check(_raw.ac_document_get_refs(_p, id, p, buf, n, count));
+        return List<int>.generate(count.value < n ? count.value : n, (i) => buf[i]);
+      });
+
   /// The value of any property as double, int, bool, String, [RgbaColour], [EntityRef],
-  /// [Point2], `List<PointW>`, `List<double>`, `List<Anchor>` or `List<ShapeRef>`.
+  /// [Point2], `List<PointW>`, `List<double>`, `List<Anchor>`, `List<ShapeRef>`, `List<String>`
+  /// or `List<int>` (refs).
   Object getValue(int id, String prop) => switch (kindOf(id, prop)) {
         ValueKind.number => getNumber(id, prop),
         ValueKind.integer => getInt(id, prop),
@@ -732,6 +822,8 @@ class AiocadDocument implements Finalizable {
         ValueKind.numbers => getNumbers(id, prop),
         ValueKind.anchors => getAnchors(id, prop),
         ValueKind.shapes => getShapes(id, prop),
+        ValueKind.strings => getStrings(id, prop),
+        ValueKind.refs => getRefs(id, prop),
       };
 
   // ------------------------------------------------------------------ undo

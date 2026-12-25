@@ -28,7 +28,7 @@ struct Converted {
 
 struct DrawOptions {
   double tolerance = 0.01;   // chordal error, mm
-  double textHeight = 250;   // room labels, mm (2.5 mm at 1:100)
+  double scale = 100;        // drawn at 1:scale: labels are 2.5 mm high there
   std::vector<Converted>* entities = nullptr;  // if set, every element is added here too
 };
 

@@ -4,10 +4,12 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:aio_cad/src/services/app_log.dart';
 import 'package:aio_cad/src/services/app_services.dart';
 import 'package:aio_cad/src/services/file_dialogs.dart';
 import 'package:aio_cad/src/services/recent_files.dart';
 import 'package:aio_cad/src/services/recovery_store.dart';
+import 'package:aio_cad/src/services/updates.dart';
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,6 +32,27 @@ class FakeFileDialogs implements FileDialogs {
   @override
   Future<PickedDocument?> pickDocument() async => nextPick;
 
+  /// The 3D file picked next (null: cancelled).
+  PickedDocument? nextModel;
+
+  @override
+  Future<PickedDocument?> pickModel() async => nextModel;
+
+  /// The picture picked next (null: cancelled).
+  PickedDocument? nextPicture;
+
+  @override
+  Future<PickedDocument?> pickPicture() async => nextPicture;
+
+  /// The font picked next (null: cancelled).
+  PickedDocument? nextFont;
+
+  @override
+  Future<PickedDocument?> pickFont() async => nextFont;
+
+  @override
+  bool exportsBeside = true;
+
   @override
   Future<String?> saveAs(String suggestedName, Uint8List bytes) async {
     final path = nextSavePath;
@@ -45,8 +68,10 @@ class FakeFileDialogs implements FileDialogs {
   }
 
   @override
-  Future<bool> exportFile(String fileName, Uint8List bytes) async {
-    exported[fileName] = bytes;
+  Future<bool> exportFile(String fileName, Uint8List bytes, {Map<String, Uint8List> beside = const {}}) async {
+    exported
+      ..[fileName] = bytes
+      ..addAll(beside);
     return true;
   }
 }
@@ -74,6 +99,7 @@ Future<AppServices> testServices({
   FakeFileDialogs? dialogs,
   Duration autosaveInterval = const Duration(seconds: 30),
   bool resetPreferences = true,
+  Future<String> Function(Uri)? fetch,
 }) async {
   if (resetPreferences) SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
@@ -84,5 +110,7 @@ Future<AppServices> testServices({
     dialogs: dialogs ?? FakeFileDialogs(),
     documentsDir: Directory(p.join(root.path, 'documents')),
     autosaveInterval: autosaveInterval,
+    log: AppLog(Directory(p.join(root.path, 'log')))..start('test', null),
+    updates: UpdateChecker(prefs, version: '1.0.0', fetch: fetch ?? (_) async => throw const SocketException('none')),
   );
 }

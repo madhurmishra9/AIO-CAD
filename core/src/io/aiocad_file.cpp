@@ -9,6 +9,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <iterator>
+#include <set>
 #include <string_view>
 
 #include <miniz.h>
@@ -29,6 +30,7 @@ namespace {
 constexpr const char* kManifest = "manifest.json";
 constexpr const char* kDocument = "document.json";
 constexpr const char* kThumbnail = "thumb.png";
+const std::string kMedia = "media/";
 constexpr const char* kFormatName = "aiocad";
 // Fixed member timestamps keep saved files byte-identical for identical documents.
 constexpr MZ_TIME_T kMemberTime = 1577836800;  // 2020-01-01
@@ -141,7 +143,37 @@ void upgrade4to5(json& d) {
   d["next_id"] = next;
 }
 
-constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5};
+// 5 → 6 (M6, ADR-022): dimensions can be on a view, inserts can fill in fields; old ones aren't
+// and don't.
+void upgrade5to6(json& d) { addDefaults(d, {"dimension", "insert"}); }
+
+// 6 → 7 (M6b, ADR-023): the drawing became the ground floor. A floor above it would lie on its walls.
+void upgrade6to7(json& d) {
+  addDefaults(d, {"block", "view", "wall", "opening", "room", "column", "plot", "north_arrow"});
+  if (d.is_object() && d.contains("entities") && d["entities"].is_array()) {
+    for (json& e : d["entities"]) {
+      if (!e.is_object() || !e.contains("type") || e["type"] != "document" || !e.contains("props") || !e["props"].is_object()) continue;
+      json& p = e["props"];
+      double height = 0;
+      for (const char* part : {"wall_height", "slab_thickness"}) {
+        if (p.contains(part) && p[part].is_object() && p[part].contains("number") && p[part]["number"].is_number()) {
+          height += p[part]["number"].get<double>();
+        }
+      }
+      if (height > 0 && height <= doc::kMaxLength && !p.contains("storey_height")) p["storey_height"] = encodeValue(height);
+    }
+  }
+  addDefaults(d, {"document"});
+}
+
+// 7 → 8 (M7, ADR-024): bodies have a material, views may show an assembly.
+void upgrade7to8(json& d) { addDefaults(d, {"body", "view", "leader", "table"}); }
+
+// 8 → 9 (M8, ADR-025): dimension styles, fonts in leaders and tables.
+void upgrade8to9(json& d) { addDefaults(d, {"document", "dimension", "leader", "table"}); }
+
+constexpr Upgrade kUpgrades[] = {upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5, upgrade5to6,
+                                  upgrade6to7, upgrade7to8, upgrade8to9};
 static_assert(std::size(kUpgrades) == kSchemaVersion - 1);
 
 json encodeValue(const doc::Value& v) {
@@ -176,6 +208,8 @@ json encodeValue(const doc::Value& v) {
       for (const auto& s : std::get<doc::Shapes>(v)) a.push_back({s.kind, s.of, s.name, s.around, s.hint});
       return {{"shapes", std::move(a)}};
     }
+    case doc::ValueKind::Strings: return {{"strings", std::get<doc::Strings>(v)}};
+    case doc::ValueKind::Refs: return {{"refs", std::get<doc::Refs>(v)}};
   }
   return nullptr;
 }
@@ -279,6 +313,28 @@ doc::Value decodeValue(const json& j, const std::string& where) {
     }
     return out;
   }
+  if (kind == "strings") {
+    if (!v.is_array()) bad(where + ": 'strings' must be an array");
+    if (v.size() > doc::kMaxListItems) bad(where + ": too many strings");
+    doc::Strings out;
+    out.reserve(v.size());
+    for (const json& x : v) {
+      if (!x.is_string()) bad(where + ": 'strings' must hold strings");
+      out.push_back(x.get<std::string>());
+    }
+    return out;
+  }
+  if (kind == "refs") {
+    if (!v.is_array()) bad(where + ": 'refs' must be an array");
+    if (v.size() > doc::kMaxListItems) bad(where + ": too many refs");
+    doc::Refs out;
+    out.reserve(v.size());
+    for (const json& x : v) {
+      if (!x.is_number_unsigned()) bad(where + ": 'refs' must hold entity ids");
+      out.push_back(x.get<uint64_t>());
+    }
+    return out;
+  }
   bad(where + ": unknown value kind '" + kind + "'");
 }
 
@@ -340,12 +396,43 @@ struct ZipReader {
   }
 };
 
-void addMember(mz_zip_archive& zip, const char* name, const std::string& data) {
+void addMember(mz_zip_archive& zip, const char* name, const void* data, size_t size, mz_uint level = MZ_DEFAULT_LEVEL) {
   MZ_TIME_T t = kMemberTime;
-  if (!mz_zip_writer_add_mem_ex_v2(&zip, name, data.data(), data.size(), nullptr, 0, MZ_DEFAULT_LEVEL, 0, 0, &t,
+  if (!mz_zip_writer_add_mem_ex_v2(&zip, name, data, size, nullptr, 0, level, 0, 0, &t,
                                    nullptr, 0, nullptr, 0)) {
     throw Error(ErrorKind::Internal, std::string("zip: can't add ") + name);
   }
+}
+
+void addMember(mz_zip_archive& zip, const char* name, const std::string& data) { addMember(zip, name, data.data(), data.size()); }
+
+// The pictures and imported files that its entities name. One that is missing or damaged doesn't keep
+// the drawing from opening.
+void readMedia(ZipReader& zip, doc::Document& d, const LoadLimits& limits) {
+  const auto each = [&](std::initializer_list<const char*> types, size_t most, size_t together, auto&& keep) {
+    std::set<std::string> wanted;
+    for (const char* type : types) {
+      for (const doc::EntityId id : d.list(type)) {
+        if (const auto e = d.get(id)) wanted.insert(std::get<std::string>(e->props.at("media")));
+      }
+    }
+    size_t total = 0;
+    for (const std::string& id : wanted) {
+      if (id.empty()) continue;
+      try {
+        std::string bytes = zip.read((kMedia + id).c_str(), std::min(most, together - total), true);
+        total += bytes.size();
+        keep(id, std::move(bytes));
+      } catch (const Error&) {
+      }
+    }
+  };
+  each({"image"}, media::kMaxPictureBytes, limits.maxPictureBytes, [&](const std::string& id, std::string bytes) {
+    if (auto p = media::readPicture({bytes.begin(), bytes.end()}); p->id == id) d.addPicture(std::move(p));
+  });
+  each({"imported", "mesh", "font"}, media::kMaxFileBytes, limits.maxImportedBytes, [&](const std::string& id, std::string bytes) {
+    if (auto f = media::keepFile(std::move(bytes)); f->id == id) d.addFile(std::move(f));
+  });
 }
 
 }  // namespace
@@ -442,6 +529,16 @@ std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress
   try {
     addMember(zip, kManifest, manifest);
     addMember(zip, kDocument, document);
+    for (const auto& p : snap.pictures) {  // compressed as they are
+      addMember(zip, (kMedia + p->id).c_str(), p->bytes.data(), p->bytes.size(), MZ_NO_COMPRESSION);
+      checkCancel(progress);
+    }
+    std::set<std::string> there;
+    for (const auto& p : snap.pictures) there.insert(p->id);
+    for (const auto& f : snap.files) {
+      if (there.insert(f->id).second) addMember(zip, (kMedia + f->id).c_str(), f->bytes);
+      checkCancel(progress);
+    }
     checkCancel(progress);
     // The thumbnail is a convenience: a drawing it can't render still saves.
     std::vector<uint8_t> thumb;
@@ -460,6 +557,24 @@ std::vector<uint8_t> serialize(const doc::SaveSnapshot& snap, Progress* progress
   mz_free(buf);
   mz_zip_writer_end(&zip);
   report(progress, 0.8);
+  return out;
+}
+
+std::vector<uint8_t> zipOf(const std::vector<std::pair<std::string, std::string>>& files) {
+  mz_zip_archive zip{};
+  if (!mz_zip_writer_init_heap(&zip, 0, 0)) throw Error(ErrorKind::Internal, "zip: init failed");
+  void* buf = nullptr;
+  size_t size = 0;
+  try {
+    for (const auto& [name, bytes] : files) addMember(zip, name.c_str(), bytes);
+    if (!mz_zip_writer_finalize_heap_archive(&zip, &buf, &size)) throw Error(ErrorKind::Internal, "zip: finalize failed");
+  } catch (...) {
+    mz_zip_writer_end(&zip);
+    throw;
+  }
+  std::vector<uint8_t> out(static_cast<uint8_t*>(buf), static_cast<uint8_t*>(buf) + size);
+  mz_free(buf);
+  mz_zip_writer_end(&zip);
   return out;
 }
 
@@ -485,7 +600,9 @@ std::unique_ptr<doc::Document> deserialize(const uint8_t* data, size_t size, con
   const std::string document = zip.read(kDocument, limits.maxEntryBytes, true);
   checkCancel(progress);
   report(progress, 0.3);
-  return documentFromJson(document, int(schema), limits, progress);
+  auto out = documentFromJson(document, int(schema), limits, progress);
+  readMedia(zip, *out, limits);
+  return out;
 }
 
 void saveFile(doc::Document& d, const std::string& path, Progress* progress,

@@ -1,37 +1,51 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
+import 'dart:io';
 
 import 'package:aiocad_viewport/aiocad_viewport.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 import '../../l10n/app_localizations.dart';
 import '../draft/constraint_ui.dart';
 import '../draft/draft_controller.dart';
+import '../draft/draft_menu.dart';
 import '../draft/draft_view.dart';
 import '../draft/rule_monitor.dart';
 import '../draft/tools.dart';
 import '../model/session.dart';
 import '../model/units.dart';
 import '../model/workspace.dart';
+import '../part/assembly_ui.dart';
 import '../part/feature_ui.dart';
 import '../part/measure_ui.dart';
 import '../part/part_controller.dart';
+import '../part/import_ui.dart';
 import '../part/part_export_ui.dart';
 import '../part/part_tree.dart';
+import '../part/section_ui.dart';
 import '../part/sketch_ui.dart';
 import '../plan/preview_3d.dart';
 import '../plan/library_sheet.dart';
+import '../services/pictures.dart';
+import '../sheet/sheet_tabs.dart';
 import 'about_screen.dart';
 import 'dialogs.dart';
+import 'dim_style_ui.dart';
 import 'dialogs.dart' as dialogs show askText;
 import 'dxf_ui.dart';
+import 'export_ui.dart';
 import 'draft_panels.dart';
+import 'gestures.dart';
+import 'guide_ui.dart';
+import 'keys_ui.dart';
 import 'panels.dart';
 import 'pdf_ui.dart';
 import 'plan_dimension_dialog.dart';
+import 'purge_ui.dart';
 import 'rules_dialog.dart';
 import 'start_screen.dart';
 
@@ -73,7 +87,9 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
 
   /// The tool groups of the current mode.
   List<(String, List<ToolEntry>)> _groups(AppLocalizations l) =>
-      s.mode == WorkMode.plan
+      s.sheet != 0
+      ? sheetToolGroups(l)
+      : s.mode == WorkMode.plan
       ? planToolGroups(l)
       : s.sketch != 0
       ? sketchToolGroups(l)
@@ -111,6 +127,16 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   }
 
   @override
+  Future<LinkedFile?> readLink(String? path) => ws.readLink(s, path, strings);
+
+  @override
+  Future<PickedPicture?> pickPicture() async {
+    final f = await widget.workspace.services.dialogs.pickPicture();
+    final bytes = f == null ? null : f.bytes ?? await File(f.path!).readAsBytes();
+    return bytes == null ? null : (name: p.basenameWithoutExtension(f!.name), bytes: await pngOrJpeg(bytes));
+  }
+
+  @override
   Future<String?> askName(String title, String initial) =>
       dialogs.askText(context, title: title, initial: initial, action: AppLocalizations.of(context).ok);
 
@@ -118,10 +144,17 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   double get pixelSize => _viewport.view2d.value.mmPerLogicalPixel;
 
   @override
+  AiocadViewportController get viewport => _viewport;
+
+  @override
   void initState() {
     super.initState();
     _viewport.document = s.document;
-    _viewport.sketch = _shownSketch = s.sketch;
+    _viewport.sketch = s.sketch;
+    _viewport.sheet = s.sheet;
+    _viewport.assembly = s.assembly;
+    _showFloor();
+    _shownSpace = s.space;
     _viewport.mode2d = _drafting;
     _rules = RuleMonitor(s, viewport: _viewport);
     _part = PartController(s, viewport: _viewport);
@@ -136,8 +169,15 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       _draft.escape();
       s.addListener(_rebuild);
       _viewport.sketch = 0; // the other document's
+      _viewport.sheet = 0;
+      _viewport.assembly = 0;
+      _viewport.setFloor(0, upTo: false);
       _viewport.document = s.document;
-      _viewport.sketch = _shownSketch = s.sketch;
+      _viewport.sketch = s.sketch;
+      _viewport.sheet = s.sheet;
+      _viewport.assembly = s.assembly;
+      _showFloor();
+      _shownSpace = s.space;
       _viewport.mode2d = _drafting;
       _rules.session = s;
       _part.session = s;
@@ -157,13 +197,24 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   }
 
   List<int> _shownSelection = const [];
-  int _shownSketch = 0;
+  int _shownSpace = 0;
+
+  void _showFloor() => _viewport.setFloor(s.floor, upTo: s.upToFloor);
 
   void _rebuild() {
     if (!mounted) return;
-    if (s.sketch != _shownSketch) {
-      // Started, finished, or undone: what a tool had begun belongs to where it was.
-      _viewport.sketch = _shownSketch = s.sketch;
+    _showFloor();
+    if (_viewport.assembly != s.assembly) {
+      _part.editor.done();
+      _part.section.close();
+      _viewport.assembly = s.assembly;
+    }
+    if (s.space != _shownSpace) {
+      // Another sheet or floor, or a sketch started, finished or undone: what a tool had begun belongs to
+      // where it was.
+      _shownSpace = s.space;
+      _viewport.sketch = s.sketch;
+      _viewport.sheet = s.sheet;
       final selection = s.selection;
       _draft.escape();
       s.selection = selection;
@@ -196,12 +247,14 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   }
 
   void _setMode(WorkMode m) {
+    ws.services.log.add('mode ${m.name}');
     if (m != s.mode) _draft.escape();
     s.mode = m;
     _focusCommandLine();
   }
 
   void _startTool(DraftToolKind kind) {
+    ws.services.log.add('tool ${kind.name}');
     _draft.start(kind);
     _focusCommandLine();
   }
@@ -298,6 +351,10 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
 
   // ------------------------------------------------------------------ commands
 
+  Widget _properties([VoidCallback? onEdit]) => s.assembly != 0
+      ? AssemblyProperties(session: s, part: _part, onEdit: onEdit)
+      : PropertiesPanel(session: s, part: _part);
+
   void _addBox() {
     final l = AppLocalizations.of(context);
     _part.editor.done();
@@ -308,6 +365,14 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     }
   }
 
+  /// A sketch on a face for the points of holes.
+  void _startHoles(ShapeRef face) {
+    final l = AppLocalizations.of(context);
+    s.addSketch(l.opAddSketch, face: face);
+    _startTool(DraftToolKind.point);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.holePointsHint)));
+  }
+
   void _startSketch() {
     _part.editor.done();
     unawaited(startSketch(context, s, _part));
@@ -316,10 +381,33 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
   /// The step that failed, with what is wrong and its sizes.
   void _showProblem(int step) {
     s.selected = step;
-    if (_phone) _showSheet((_) => PropertiesPanel(session: s, part: _part));
+    if (_phone) _showSheet((_) => _properties());
   }
 
-  void _escapePart() => _part.editor.active ? _part.editor.cancel() : _part.clear();
+  /// Phones: the properties, over the view.
+  void _showProperties() => _showSheet(
+    (context) => _drafting
+        ? DraftPropertiesPanel(
+            session: s,
+            part: _part,
+            onTool: (kind) {
+              Navigator.of(context).pop(); // the drawing is behind it
+              _startTool(kind);
+            },
+          )
+        : _properties(() => Navigator.of(context).pop()),
+  );
+
+  void _escapePart() => _part.editor.active
+      ? _part.editor.cancel()
+      : _part.assembly.active
+      ? _part.assembly.cancel()
+      : _part.clear();
+
+  void _addPart() {
+    _part.assembly.done();
+    unawaited(addParts(context, ws, s));
+  }
 
   void _deleteSelected() {
     if (_drafting) {
@@ -370,6 +458,64 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       } on Object catch (e) {
         showError(context, e);
       }
+    }
+  }
+
+  Future<void> _importModel() async {
+    final before = s.document.revision;
+    await importModel(context, ws, s);
+    if (mounted && !s.document.isDisposed && s.document.revision != before) _viewport.fitAll();
+  }
+
+  Future<void> _exportAs() async {
+    final shows3d = _viewport.isReady && (!s.mode.is2d || _preview);
+    final format = await pickExportFormat(context, s, shows3d: shows3d);
+    if (format == null || !mounted) return;
+    if (!s.mode.is2d) _part.editor.done();
+    // The drawing, if that is what shows; else the sheets.
+    Future<void> page(PageFormat f) => s.mode.is2d && s.sheet == 0
+        ? exportPage(context, ws, s, _viewport, f, pickWindow: _pickPrintWindow)
+        : exportSheets(context, ws, s, f);
+    switch (format) {
+      case ExportFormat.pdf:
+        await page(PageFormat.pdf);
+      case ExportFormat.svg:
+        await page(PageFormat.svg);
+      case ExportFormat.png:
+        await page(PageFormat.png);
+      case ExportFormat.picture:
+        await exportPicture(context, ws, s, _viewport);
+      case ExportFormat.dxf:
+        await exportDxf(context, ws, s);
+      case ExportFormat.dwg:
+        await exportDwg(context, ws, s);
+      case ExportFormat.step:
+        await exportSolids(context, ws, s, SolidFormat.step);
+      case ExportFormat.iges:
+        await exportSolids(context, ws, s, SolidFormat.iges);
+      case ExportFormat.stl:
+        await exportSolids(context, ws, s, SolidFormat.stl);
+      case ExportFormat.gltf:
+        await exportSolids(context, ws, s, SolidFormat.gltf);
+      case ExportFormat.obj:
+        await exportSolids(context, ws, s, SolidFormat.obj);
+    }
+  }
+
+  /// Straight to the PDF of what shows.
+  Future<void> _print() async {
+    if (!s.mode.is2d) _part.editor.done();
+    await (s.mode.is2d && s.sheet == 0
+        ? exportPage(context, ws, s, _viewport, PageFormat.pdf, pickWindow: _pickPrintWindow)
+        : exportSheets(context, ws, s, PageFormat.pdf));
+  }
+
+  void _showKeys() =>
+      unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const KeysScreen())));
+
+  Future<void> _closeOthers(DocumentSession keep) async {
+    for (final o in List.of(ws.sessions)) {
+      if (o != keep && (!mounted || !await closeSession(context, ws, o))) return;
     }
   }
 
@@ -424,6 +570,14 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     SingleActivator key(LogicalKeyboardKey k, {bool shift = false}) =>
         SingleActivator(k, control: !_apple, meta: _apple, shift: shift);
     return {
+      key(LogicalKeyboardKey.keyE): _Command(() => unawaited(_exportAs())),
+      key(LogicalKeyboardKey.keyP): _Command(() => unawaited(_print())),
+      key(LogicalKeyboardKey.digit1): _Command(() => _setMode(WorkMode.part)),
+      key(LogicalKeyboardKey.digit2): _Command(() => _setMode(WorkMode.draft)),
+      key(LogicalKeyboardKey.digit3): _Command(() => _setMode(WorkMode.plan)),
+      key(LogicalKeyboardKey.digit0): _Command(_viewport.fitAll),
+      const SingleActivator(LogicalKeyboardKey.f1): _Command(_showKeys),
+      if (_drafting) key(LogicalKeyboardKey.keyA): _Command(_draft.selectAll, yieldsToText: true),
       key(LogicalKeyboardKey.keyZ): _Command(s.undo, yieldsToText: true),
       key(LogicalKeyboardKey.keyZ, shift: true): _Command(s.redo, yieldsToText: true),
       if (!_apple) key(LogicalKeyboardKey.keyY): _Command(s.redo, yieldsToText: true),
@@ -432,6 +586,12 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       key(LogicalKeyboardKey.keyO): _Command(() => unawaited(openDocument(context, ws))),
       key(LogicalKeyboardKey.keyN): _Command(_newDocument),
       key(LogicalKeyboardKey.keyW): _Command(() => unawaited(_close())),
+      if (_drafting) ...{
+        key(LogicalKeyboardKey.keyG): _Command(() => s.canGroup ? s.group(AppLocalizations.of(context).opGroup) : null),
+        key(LogicalKeyboardKey.keyG, shift: true): _Command(
+          () => s.groupsOf(s.selection).isEmpty ? null : s.ungroup(AppLocalizations.of(context).opUngroup),
+        ),
+      },
       const SingleActivator(LogicalKeyboardKey.delete): _Command(_deleteSelected, yieldsToText: true),
       const SingleActivator(LogicalKeyboardKey.backspace): _Command(_deleteSelected, yieldsToText: true),
       if (!_drafting) const SingleActivator(LogicalKeyboardKey.escape): _Command(_escapePart, yieldsToText: true),
@@ -440,7 +600,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
 
   /// Plan mode's 3D preview is open (beside the drawing, or in its place on phones).
   bool _show3d = false;
-  bool get _preview => _show3d && s.mode == WorkMode.plan;
+  bool get _preview => _show3d && s.plans;
 
   Widget _draftColumn(bool phone) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -454,6 +614,17 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
           session: s,
           offsetCursor: _offsetCursor,
           onPointerDown: _focusCommandLine,
+          onMenu: (at, global) => unawaited(
+            showDraftMenu(
+              context,
+              _draft,
+              at,
+              global,
+              onTool: _startTool,
+              onDelete: _deleteSelected,
+              onProperties: _phone ? _showProperties : null,
+            ),
+          ),
         ),
       ),
       CommandBar(
@@ -481,12 +652,18 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
         final body = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (!phone) _DocumentTabs(workspace: ws, onNew: _newDocument, onClose: (o) => closeSession(context, ws, o)),
+            if (!phone)
+              _DocumentTabs(
+                workspace: ws,
+                onNew: _newDocument,
+                onClose: (o) => unawaited(closeSession(context, ws, o)),
+                onCloseOthers: _closeOthers,
+              ),
             if (phone)
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
                 child: Center(
-                  child: ModeSwitcher(compact: true, mode: s.mode, onChanged: _setMode),
+                  child: ModeSwitcher(mode: s.mode, onChanged: _setMode),
                 ),
               ),
             if (s.importReport != null) DxfImportBanner(session: s),
@@ -497,39 +674,58 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                   if (!phone)
                     _drafting
                         ? _DraftRail(draft: _draft, groups: _groups(l), onTool: _startTool)
-                        : _ToolRail(onSketch: _startSketch, onBox: _addBox),
+                        : _ToolRail(
+                            assembly: s.assembly != 0,
+                            onSketch: _startSketch,
+                            onBox: _addBox,
+                            onAddPart: _addPart,
+                            onMate: () => startMate(context, _part),
+                          ),
                   Expanded(
-                    child: !_drafting
-                        ? LayoutBuilder(
-                            builder: (context, space) => Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Expanded(
-                                  child: _PartPane(controller: _viewport, session: s, part: _part, onProblem: _showProblem),
-                                ),
-                                // A keyboard may leave little: some of it stays for the part.
-                                FeatureBar(part: _part, maxHeight: space.maxHeight * 0.65),
-                              ],
-                            ),
-                          )
-                        : _preview && phone
-                        ? PlanPreview(
-                            key: const Key('planPreview'),
-                            session: s,
-                            onClose: () => setState(() => _show3d = false),
-                          )
-                        : _preview
-                        ? Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(child: _draftColumn(phone)),
-                              const VerticalDivider(width: 1),
-                              Expanded(
-                                child: PlanPreview(key: const Key('planPreview'), session: s),
-                              ),
-                            ],
-                          )
-                        : _draftColumn(phone),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: ThreeFingerUndo(
+                          onUndo: s.document.canUndo ? s.undo : null,
+                          onRedo: s.document.canRedo ? s.redo : null,
+                          child: !_drafting
+                              ? LayoutBuilder(
+                                  builder: (context, space) => Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      Expanded(
+                                        child: _PartPane(controller: _viewport, session: s, part: _part, onProblem: _showProblem, onHolePoints: _startHoles),
+                                      ),
+                                      // A keyboard may leave little: some of it stays for the part.
+                                      FeatureBar(part: _part, maxHeight: space.maxHeight * 0.65),
+                                      MateBar(part: _part),
+                                    ],
+                                  ),
+                                )
+                              : _preview && phone
+                              ? PlanPreview(
+                                  key: const Key('planPreview'),
+                                  session: s,
+                                  onClose: () => setState(() => _show3d = false),
+                                )
+                              : _preview
+                              ? Row(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(child: _draftColumn(phone)),
+                                    const VerticalDivider(width: 1),
+                                    Expanded(
+                                      child: PlanPreview(key: const Key('planPreview'), session: s),
+                                    ),
+                                  ],
+                                )
+                              : _draftColumn(phone),
+                          ),
+                        ),
+                        SheetTabs(session: s, phone: phone),
+                      ],
+                    ),
                   ),
                   if (!phone)
                     SizedBox(
@@ -540,8 +736,9 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           session: s,
                           workspace: ws,
                           drafting: _drafting,
-                          planning: s.mode == WorkMode.plan,
+                          planning: s.plans,
                           part: _part,
+                          onTool: _startTool,
                         ),
                       ),
                     ),
@@ -554,7 +751,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
         return Shortcuts(
           shortcuts: _shortcuts(),
           child: Actions(
-            actions: {_Command: _CommandAction()},
+            actions: {_Command: _CommandAction(() => _commandFocus.hasFocus && _commandText.text.isEmpty)},
             child: Focus(
               onKeyEvent: _draftKey,
               skipTraversal: true,
@@ -575,7 +772,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           child: ModeSwitcher(mode: s.mode, onChanged: _setMode),
                         ),
-                      if (s.mode == WorkMode.plan)
+                      if (s.plans)
                         IconButton(
                           key: const Key('toggle3d'),
                           tooltip: _show3d ? l.previewHide : l.previewShow,
@@ -615,30 +812,36 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               unawaited(_save(saveAs: true));
                             case 'export':
                               unawaited(_exportCopy());
-                            case 'exportDxf':
-                              unawaited(exportDxf(context, ws, s));
-                            case 'exportDwg':
-                              unawaited(exportDwg(context, ws, s));
-                            case 'exportPdf':
-                              unawaited(exportPdf(context, ws, s, _viewport, pickWindow: _pickPrintWindow));
-                            case 'exportStl':
+                            case 'exportAs':
+                              unawaited(_exportAs());
+                            case 'importModel':
                               _part.editor.done();
-                              unawaited(exportStl(context, ws, s));
-                            case 'exportStep':
-                              _part.editor.done();
-                              unawaited(exportStep(context, ws, s));
+                              unawaited(s.assembly == 0 ? _importModel() : addPartsFromFile(context, ws, s));
                             case 'exportDrawing':
                               ws.exportAsDrawing(s, l.drawingTitle(s.title));
+                            case 'newAssembly':
+                              _part.editor.done();
+                              unawaited(newAssembly(context, s));
+                            case 'newSheet':
+                              unawaited(newSheet(context, s));
                             case 'documents':
                               unawaited(_switchDocument());
                             case 'units':
                               unawaited(_units());
                             case 'dimstyle':
                               unawaited(dimensionStyleDialog(context, s));
+                            case 'purge':
+                              unawaited(purgeDialog(context, s));
                             case 'fit':
                               _viewport.fitAll();
                             case 'close':
                               unawaited(_close());
+                            case 'guide':
+                              unawaited(
+                                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const GuideScreen())),
+                              );
+                            case 'keys':
+                              _showKeys();
                             case 'about':
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
@@ -650,37 +853,16 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                         itemBuilder: (context) => [
                           PopupMenuItem(value: 'new', child: Text(l.newDocument)),
                           PopupMenuItem(value: 'open', child: Text(mobileStorage ? l.importDocument : l.openDocument)),
+                          if (!s.mode.is2d)
+                            PopupMenuItem(
+                              key: const Key('menu-import-model'),
+                              value: 'importModel',
+                              child: Text(l.importModel),
+                            ),
                           PopupMenuItem(value: 'saveAs', child: Text(l.saveAs)),
                           if (mobileStorage) PopupMenuItem(value: 'export', child: Text(l.exportCopy)),
-                          PopupMenuItem(
-                            key: const Key('menu-export-dxf'),
-                            value: 'exportDxf',
-                            child: Text(l.exportDxf),
-                          ),
-                          PopupMenuItem(
-                            key: const Key('menu-export-dwg'),
-                            value: 'exportDwg',
-                            child: Text(l.exportDwg),
-                          ),
-                          if (s.mode == WorkMode.part && s.bodies.isNotEmpty) ...[
-                            PopupMenuItem(
-                              key: const Key('menu-export-stl'),
-                              value: 'exportStl',
-                              child: Text(l.exportStl),
-                            ),
-                            PopupMenuItem(
-                              key: const Key('menu-export-step'),
-                              value: 'exportStep',
-                              child: Text(l.exportStep),
-                            ),
-                          ],
-                          if (s.mode.is2d) // a sketch isn't a drawing
-                            PopupMenuItem(
-                              key: const Key('menu-export-pdf'),
-                              value: 'exportPdf',
-                              child: Text(l.exportPdf),
-                            ),
-                          if (s.mode == WorkMode.plan)
+                          PopupMenuItem(key: const Key('menu-export'), value: 'exportAs', child: Text(l.exportMenu)),
+                          if (s.plans)
                             PopupMenuItem(
                               key: const Key('menu-export-drawing'),
                               value: 'exportDrawing',
@@ -688,6 +870,9 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                             ),
                           if (phone && ws.sessions.length > 1)
                             PopupMenuItem(value: 'documents', child: Text(l.switchDocument)),
+                          if (s.mode == WorkMode.part)
+                            PopupMenuItem(key: const Key('menu-new-assembly'), value: 'newAssembly', child: Text(l.newAssemblyMenu)),
+                          PopupMenuItem(key: const Key('menu-new-sheet'), value: 'newSheet', child: Text(l.newSheetMenu)),
                           PopupMenuItem(
                             key: const Key('menu-units'),
                             value: 'units',
@@ -699,9 +884,12 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                               value: 'dimstyle',
                               child: Text(l.dimStyleMenu),
                             ),
+                          if (_drafting) PopupMenuItem(key: const Key('menu-purge'), value: 'purge', child: Text(l.purgeMenu)),
                           PopupMenuItem(value: 'fit', child: Text(l.fitView)),
                           PopupMenuItem(key: const Key('menu-close'), value: 'close', child: Text(l.closeDocument)),
-                          PopupMenuItem(value: 'about', child: Text(l.about)),
+                          PopupMenuItem(key: const Key('menu-guide'), value: 'guide', child: Text(l.guide)),
+                          PopupMenuItem(key: const Key('menu-keys'), value: 'keys', child: Text(l.keysTitle)),
+                          PopupMenuItem(key: const Key('menu-about'), value: 'about', child: Text(l.about)),
                         ],
                       ),
                     ],
@@ -713,17 +901,20 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           onDraw: () => unawaited(_drawSheet()),
                           offsetCursor: _offsetCursor,
                           onOffsetCursor: () => setState(() => _offsetCursor = !_offsetCursor),
+                          assembly: s.assembly != 0,
                           onSketch: _startSketch,
                           onBox: _addBox,
+                          onAddPart: _addPart,
+                          onMate: () => startMate(context, _part),
                           onObjects: () =>
                               _showSheet((context) => _drafting
                                   ? DraftObjectsPanel(session: s, onPicked: () => Navigator.of(context).pop())
-                                  : PartTree(session: s, part: _part, onEdit: () => Navigator.of(context).pop())),
-                          onProperties: () => _showSheet(
-                            (_) => _drafting ? DraftPropertiesPanel(session: s, part: _part) : PropertiesPanel(session: s, part: _part),
-                          ),
+                                  : s.assembly != 0
+                                  ? AssemblyTree(session: s, part: _part, workspace: ws, onEdit: () => Navigator.of(context).pop())
+                                  : PartTree(session: s, part: _part, workspace: ws, onEdit: () => Navigator.of(context).pop())),
+                          onProperties: _showProperties,
                           onLayers: () => _showSheet(
-                            (_) => LayersAndVariables(session: s, planning: s.mode == WorkMode.plan),
+                            (_) => LayersAndVariables(session: s, planning: s.plans),
                           ),
                         )
                       : null,
@@ -747,8 +938,13 @@ class _Command extends Intent {
 /// Disabled (so the key goes on to the text field) when [_Command.yieldsToText] and a text field
 /// has focus.
 class _CommandAction extends Action<_Command> {
+  _CommandAction(this.idle);
+
+  /// The field with focus is the command line, with nothing typed: it needs no keys of its own.
+  final bool Function() idle;
+
   @override
-  bool isEnabled(_Command intent) => !(intent.yieldsToText && _editingText());
+  bool isEnabled(_Command intent) => !(intent.yieldsToText && _editingText() && !idle());
 
   @override
   Object? invoke(_Command intent) {
@@ -765,9 +961,8 @@ class _CommandAction extends Action<_Command> {
 
 /// Part / Draft / Plan.
 class ModeSwitcher extends StatelessWidget {
-  const ModeSwitcher({super.key, this.compact = false, required this.mode, required this.onChanged});
+  const ModeSwitcher({super.key, required this.mode, required this.onChanged});
 
-  final bool compact;
   final WorkMode mode;
   final ValueChanged<WorkMode> onChanged;
 
@@ -777,7 +972,6 @@ class ModeSwitcher extends StatelessWidget {
     return SegmentedButton<String>(
       key: const Key('modes'),
       showSelectedIcon: false,
-      style: compact ? const ButtonStyle(visualDensity: VisualDensity.compact) : null,
       segments: [
         ButtonSegment(value: 'part', icon: const Icon(Icons.view_in_ar_outlined), label: Text(l.modePart)),
         ButtonSegment(value: 'draft', icon: const Icon(Icons.architecture), label: Text(l.modeDraft)),
@@ -790,11 +984,11 @@ class ModeSwitcher extends StatelessWidget {
 }
 
 class _DocumentTabs extends StatelessWidget {
-  const _DocumentTabs({required this.workspace, required this.onNew, required this.onClose});
+  const _DocumentTabs({required this.workspace, required this.onNew, required this.onClose, required this.onCloseOthers});
 
   final Workspace workspace;
   final VoidCallback onNew;
-  final void Function(DocumentSession) onClose;
+  final void Function(DocumentSession) onClose, onCloseOthers;
 
   @override
   Widget build(BuildContext context) {
@@ -803,7 +997,7 @@ class _DocumentTabs extends StatelessWidget {
     return Material(
       color: scheme.surfaceContainer,
       child: SizedBox(
-        height: 40,
+        height: tapSize(context) + 2, // the line below the one that shows
         child: Row(
           children: [
             Expanded(
@@ -816,6 +1010,15 @@ class _DocumentTabs extends StatelessWidget {
                       button: true,
                       child: InkWell(
                         onTap: () => workspace.activate(o),
+                        onSecondaryTapUp: (d) => unawaited(
+                          showMenuAt(context, d.globalPosition, [
+                            [
+                              (key: 'close', icon: Icons.close, text: l.closeWhat(o.title), keys: null, run: () => onClose(o)),
+                              if (workspace.sessions.length > 1)
+                                (key: 'closeOthers', icon: null, text: l.closeOthers, keys: null, run: () => onCloseOthers(o)),
+                            ],
+                          ]),
+                        ),
                         child: Container(
                           padding: const EdgeInsets.only(left: 12),
                           decoration: BoxDecoration(
@@ -831,7 +1034,6 @@ class _DocumentTabs extends StatelessWidget {
                             children: [
                               Text(o.isDirty ? '${o.title} •' : o.title),
                               IconButton(
-                                visualDensity: VisualDensity.compact,
                                 iconSize: 16,
                                 tooltip: l.closeWhat(o.title),
                                 icon: const Icon(Icons.close),
@@ -854,7 +1056,17 @@ class _DocumentTabs extends StatelessWidget {
 }
 
 class _ToolRail extends StatelessWidget {
-  const _ToolRail({required this.onSketch, required this.onBox});
+  const _ToolRail({
+    required this.assembly,
+    required this.onSketch,
+    required this.onBox,
+    required this.onAddPart,
+    required this.onMate,
+  });
+
+  /// An assembly shows, which is made of parts and mates.
+  final bool assembly;
+  final VoidCallback onAddPart, onMate;
 
   final VoidCallback onSketch;
   final VoidCallback onBox;
@@ -867,28 +1079,50 @@ class _ToolRail extends StatelessWidget {
       child: SizedBox(
         width: 72,
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const SizedBox(height: 8),
-            _ToolButton(
-              key: const Key('newSketch'),
-              icon: const Icon(Icons.draw_outlined),
-              label: l.toolSketch,
-              tooltip: l.toolSketchTip,
-              onPressed: onSketch,
-            ),
-            _ToolButton(
-              key: const Key('addBox'),
-              icon: const Icon(Icons.check_box_outline_blank),
-              label: l.toolBox,
-              tooltip: l.toolBoxTip,
-              onPressed: onBox,
-            ),
+            if (assembly)
+              ..._assemblyTools(l, onAddPart, onMate)
+            else ...[
+              _ToolButton(
+                key: const Key('newSketch'),
+                icon: const Icon(Icons.draw_outlined),
+                label: l.toolSketch,
+                tooltip: l.toolSketchTip,
+                onPressed: onSketch,
+              ),
+              _ToolButton(
+                key: const Key('addBox'),
+                icon: const Icon(Icons.check_box_outline_blank),
+                label: l.toolBox,
+                tooltip: l.toolBoxTip,
+                onPressed: onBox,
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 }
+
+List<Widget> _assemblyTools(AppLocalizations l, VoidCallback onAddPart, VoidCallback onMate) => [
+  _ToolButton(
+    key: const Key('addPart'),
+    icon: const Icon(Icons.add_box_outlined),
+    label: l.addPart,
+    tooltip: l.addPartTip,
+    onPressed: onAddPart,
+  ),
+  _ToolButton(
+    key: const Key('addMate'),
+    icon: const Icon(Icons.link),
+    label: l.mate,
+    tooltip: l.mateTip,
+    onPressed: onMate,
+  ),
+];
 
 class _ToolButton extends StatelessWidget {
   const _ToolButton({
@@ -917,7 +1151,11 @@ class _ToolButton extends StatelessWidget {
             children: [
               icon,
               const SizedBox(height: 4),
-              Text(label, style: Theme.of(context).textTheme.labelSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+              // Whole words, smaller where there is no room for large ones.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label, style: Theme.of(context).textTheme.labelSmall, maxLines: 1),
+              ),
             ],
           ),
         ),
@@ -932,8 +1170,11 @@ class _PhoneBar extends StatelessWidget {
     required this.onDraw,
     required this.offsetCursor,
     required this.onOffsetCursor,
+    required this.assembly,
     required this.onSketch,
     required this.onBox,
+    required this.onAddPart,
+    required this.onMate,
     required this.onObjects,
     required this.onProperties,
     required this.onLayers,
@@ -943,6 +1184,8 @@ class _PhoneBar extends StatelessWidget {
   final VoidCallback onDraw;
   final bool offsetCursor;
   final VoidCallback onOffsetCursor;
+  final bool assembly;
+  final VoidCallback onAddPart, onMate;
   final VoidCallback onSketch;
   final VoidCallback onBox;
   final VoidCallback onObjects;
@@ -953,7 +1196,7 @@ class _PhoneBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return BottomAppBar(
-      height: 72,
+      height: 56 + MediaQuery.textScalerOf(context).scale(16),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -974,7 +1217,9 @@ class _PhoneBar extends StatelessWidget {
                 tooltip: l.offsetCursor,
                 onPressed: onOffsetCursor,
               ),
-            ] else ...[
+            ] else if (assembly)
+              ..._assemblyTools(l, onAddPart, onMate)
+            else ...[
               _ToolButton(
                 key: const Key('newSketch'),
                 icon: const Icon(Icons.draw_outlined),
@@ -1021,12 +1266,13 @@ class _PhoneBar extends StatelessWidget {
 
 /// The 3D view of Part mode: tap to select, and a bar while the part is being rebuilt.
 class _PartPane extends StatelessWidget {
-  const _PartPane({required this.controller, required this.session, required this.part, required this.onProblem});
+  const _PartPane({required this.controller, required this.session, required this.part, required this.onProblem, required this.onHolePoints});
 
   final AiocadViewportController controller;
   final DocumentSession session;
   final PartController part;
   final ValueChanged<int> onProblem;
+  final ValueChanged<ShapeRef> onHolePoints;
 
   /// The directions of the view menu: yaw and pitch.
   static const _views = {
@@ -1057,7 +1303,8 @@ class _PartPane extends StatelessWidget {
         ClipRect(
           child: MouseRegion(
             onHover: (e) {
-              if (e.kind == PointerDeviceKind.mouse) part.hoverAt(e.localPosition);
+              // A mouse, or a pen held just above the screen.
+              if (e.kind != PointerDeviceKind.touch) part.hoverAt(e.localPosition);
             },
             onExit: (_) => part.hoverAt(null),
             child: GestureDetector(
@@ -1072,18 +1319,24 @@ class _PartPane extends StatelessWidget {
               },
               onLongPressStart: (d) => unawaited(selectFromList(context, part, d.localPosition, d.globalPosition, 14)),
               onSecondaryTapUp: (d) => unawaited(selectFromList(context, part, d.localPosition, d.globalPosition, 6)),
-              child: AiocadViewport(key: const Key('viewport'), controller: controller),
+              child: AiocadViewport(
+                key: const Key('viewport'),
+                controller: controller,
+                onGrab: part.assembly.beginDrag,
+                onDrag: part.assembly.dragTo,
+                onDrop: ({required kept}) => kept ? part.assembly.drop(l.opMovePart) : part.assembly.dropped(),
+              ),
             ),
           ),
         ),
         MeasureLine(part: part),
-        if (!session.hasPart)
+        if (session.assembly != 0 ? session.document.listIn('instance', session.assembly).isEmpty : !session.hasPart)
           IgnorePointer(
             child: Center(
               child: Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Text(l.emptyHint, textAlign: TextAlign.center),
+                  child: Text(session.assembly != 0 ? l.assemblyEmpty : l.emptyHint, textAlign: TextAlign.center),
                 ),
               ),
             ),
@@ -1101,6 +1354,7 @@ class _PartPane extends StatelessWidget {
                   ),
                 ),
         ),
+        SectionHandle(part: part),
         FeatureHandle(part: part),
         Positioned(left: 12, right: 12, top: 12, child: PartNotices(part: part, onStep: onProblem)),
         Positioned(
@@ -1111,18 +1365,43 @@ class _PartPane extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              SectionBar(part: part),
               MeasureReadout(part: part),
-              FeatureOffers(part: part),
+              if (session.assembly != 0) AssemblyOffers(part: part) else FeatureOffers(part: part, onHolePoints: onHolePoints),
             ],
           ),
         ),
         Positioned(
           right: 12,
+          top: 12,
           bottom: 12,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          // From the corner up, and in a second column where the view is too short for one.
+          child: Wrap(
+            direction: Axis.vertical,
+            verticalDirection: VerticalDirection.up,
+            textDirection: TextDirection.rtl,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              if (session.bodies.isNotEmpty) ...[
+              FloatingActionButton.small(
+                heroTag: null,
+                tooltip: l.fitView,
+                onPressed: controller.fitAll,
+                child: const Icon(Icons.fit_screen),
+              ),
+              PopupMenuButton<String>(
+                key: const Key('viewFrom'),
+                tooltip: l.viewFrom,
+                icon: const Icon(Icons.threed_rotation),
+                onSelected: (v) => controller.lookFrom(_views[v]!.$1, _views[v]!.$2),
+                itemBuilder: (context) => [
+                  for (final v in _views.keys)
+                    PopupMenuItem(key: Key('view-$v'), value: v, child: Text(name(v))),
+                ],
+              ),
+              if (session.bodies.isNotEmpty || session.meshes.isNotEmpty) ...[
+                SectionButton(part: part),
                 ListenableBuilder(
                   listenable: part,
                   builder: (context, _) => IconButton(
@@ -1136,25 +1415,7 @@ class _PartPane extends StatelessWidget {
                     onPressed: () => part.several = !part.several,
                   ),
                 ),
-                const SizedBox(height: 8),
               ],
-              PopupMenuButton<String>(
-                key: const Key('viewFrom'),
-                tooltip: l.viewFrom,
-                icon: const Icon(Icons.threed_rotation),
-                onSelected: (v) => controller.lookFrom(_views[v]!.$1, _views[v]!.$2),
-                itemBuilder: (context) => [
-                  for (final v in _views.keys)
-                    PopupMenuItem(key: Key('view-$v'), value: v, child: Text(name(v))),
-                ],
-              ),
-              const SizedBox(height: 8),
-              FloatingActionButton.small(
-                heroTag: null,
-                tooltip: l.fitView,
-                onPressed: controller.fitAll,
-                child: const Icon(Icons.fit_screen),
-              ),
             ],
           ),
         ),
@@ -1209,7 +1470,6 @@ class _DraftRail extends StatelessWidget {
                                 margin: const EdgeInsets.all(1),
                                 child: IconButton(
                                   key: Key('tool-${t.kind.name}'),
-                                  visualDensity: VisualDensity.compact,
                                   tooltip: t.tip,
                                   icon: toolIcon(t),
                                   onPressed: () => onTool(t.kind),
@@ -1250,9 +1510,11 @@ class _DraftPane extends StatelessWidget {
     required this.session,
     required this.offsetCursor,
     required this.onPointerDown,
+    required this.onMenu,
   });
 
   final VoidCallback onPointerDown;
+  final void Function(Offset at, Offset global) onMenu;
   final DraftController draft;
   final RuleMonitor rules;
   final AiocadViewportController controller;
@@ -1262,8 +1524,10 @@ class _DraftPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final plan = session.mode == WorkMode.plan;
-    final empty = [...draftTypes, ...planTypes].every((t) => session.here(t).isEmpty);
+    final plan = session.plans, sheet = session.sheet != 0;
+    final empty = sheet
+        ? session.here('view').isEmpty
+        : [...draftTypes, ...planTypes].every((t) => session.here(t).isEmpty);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -1273,6 +1537,7 @@ class _DraftPane extends StatelessWidget {
             viewport: controller,
             offsetCursor: offsetCursor,
             onPointerDown: onPointerDown,
+            onMenu: onMenu,
           ),
         ),
         // Over the drawing, so that a tap on a glyph isn't also a click in it.
@@ -1302,7 +1567,9 @@ class _DraftPane extends StatelessWidget {
                         child: Padding(
                           padding: const EdgeInsets.all(16),
                           child: Text(
-                            plan
+                            sheet
+                                ? l.sheetEmptyHint
+                                : plan
                                 ? l.planEmptyHint
                                 : session.sketch != 0
                                 ? l.sketchEmptyHint

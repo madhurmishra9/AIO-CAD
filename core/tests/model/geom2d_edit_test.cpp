@@ -419,6 +419,41 @@ TEST(Geom2dEdit, FilletPolylineCorners) {
   EXPECT_THROW(filletCorner(straight, 0, 1, 1), Error);
 }
 
+TEST(Geom2dEdit, FilletAllCorners) {
+  const Polyline sq{{{{0, 0}}, {{100, 0}}, {{100, 100}}, {{0, 100}}}, true};
+  auto all = filletCorners(sq, 10);
+  EXPECT_EQ(all.rounded, 4u);
+  EXPECT_EQ(all.left, 0u);
+  ASSERT_EQ(all.polyline.vertices.size(), 8u);
+  double around = 0;
+  for (const auto& x : segments(all.polyline)) around += length(x.curve);
+  EXPECT_NEAR(around, 4 * 80 + 2 * kPi * 10, 1e-9);
+  EXPECT_EQ(all.vertexNow, (std::vector<std::optional<size_t>>(4)));
+  // Each side is the straight one it was.
+  for (size_t i = 0; i < 4; ++i) {
+    ASSERT_TRUE(all.sideNow[i]);
+    const Curve now = segments(all.polyline)[*all.sideNow[i]].curve, was = segments(sq)[i].curve;
+    ASSERT_TRUE(std::holds_alternative<Line>(now));
+    EXPECT_NEAR(length(now), 80, 1e-9);
+    expectNear(pointAt(now, 0.5), pointAt(was, 0.5));
+  }
+  // What is round already isn't a corner; an open one keeps its ends.
+  EXPECT_EQ(filletCorners(all.polyline, 5).rounded, 0u);
+  EXPECT_EQ(filletCorners(all.polyline, 5).left, 0u);
+  const Polyline open{{{{0, 0}}, {{100, 0}}, {{100, 5}}, {{0, 5}}, {{0, 50}}}, false};
+  all = filletCorners(open, 4);  // two of its corners share a side of 5
+  EXPECT_EQ(all.rounded, 2u);
+  EXPECT_EQ(all.left, 1u);
+  EXPECT_EQ(all.vertexNow.front(), 0u);
+  EXPECT_EQ(all.vertexNow.back(), all.polyline.vertices.size() - 1);
+  EXPECT_EQ(filletCorners(open, 400).rounded, 0u);
+  EXPECT_THROW(filletCorners(sq, 0), Error);
+  // Two sides only, and a side without length.
+  EXPECT_EQ(filletCorners({{{{0, 0}}, {{10, 0}}, {{10, 0}}, {{10, 10}}}, false}, 1).rounded, 0u);
+  EXPECT_EQ(filletCorners({{{{0, 0}}, {{10, 0}}}, false}, 1).rounded, 0u);
+  EXPECT_EQ(filletCorners({{{{0, 0}, 1}, {{10, 0}, 1}}, true}, 1).rounded, 0u);  // a circle
+}
+
 TEST(Geom2dEdit, FilletLines) {
   // An L corner at the origin, legs along +X and +Y.
   const Line a{{0, 0}, {100, 0}}, b{{0, 0}, {0, 100}};

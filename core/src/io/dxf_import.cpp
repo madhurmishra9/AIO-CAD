@@ -6,6 +6,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <map>
 #include <set>
 #include <unordered_map>
@@ -19,6 +21,7 @@
 #include "io/dxf_colours.h"
 #include "io/dxf_common.h"
 #include "io/dxf_tokens.h"
+#include "media/picture.h"
 #include "libdwgr.h"
 #include "libdxfrw.h"
 
@@ -32,6 +35,11 @@ using doc::Ref;
 using doc::Value;
 
 namespace {
+
+std::string upper(std::string s) {
+  for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  return s;
+}
 
 constexpr double kRadToDeg = 180.0 / geom2d::kPi;
 
@@ -272,14 +280,63 @@ std::string groupValue(const dxf::Record& r, int code) {
 
 // ------------------------------------------------------------------ the libdxfrw adapter
 
+// An insert's attribute: a text of its own, and the name of the field of the block it fills in.
+struct Attribute {
+  std::string tag, layer;
+  Entity text;
+};
+
+struct DimStyleDef {
+  std::string name;
+  std::map<std::string, doc::Value> props;
+};
+
+// A slanted stroke's length, for the size DXF gives it.
+constexpr double kTickSize = 2.8284271247461903;
+
 struct Pending {
   Entity e;
+  std::vector<Attribute> attributes;  // of an insert
   std::string layer;  // DXF layer name
   std::string block;  // owner block name; "" model space
+  std::string style;  // of a dimension: the name of its style
   uint32_t handle = 0;
   size_t order = 0;  // file order (record index), for draw order
   size_t seq = 0;
 };
+
+// Sets an insert's fields from its attributes, as far as they are where the block has them, and
+// takes those off the list. A field without one shows nothing, as in other programs.
+void fillFields(Entity& insert, Point base, const std::vector<Entity>& fields, std::vector<Attribute>& attributes) {
+  const auto number = [](const Entity& e, const char* k) { return std::get<double>(e.props.at(k)); };
+  const auto text = [](const Entity& e, const char* k) { return std::get<std::string>(e.props.at(k)); };
+  const auto at = [](const Entity& e) { return doc::vec(std::get<Point>(e.props.at("position"))); };
+  const double turn = number(insert, "rotation"), sx = number(insert, "scale_x"), sy = number(insert, "scale_y");
+  const auto m = geom2d::Affine::translate(-doc::vec(base))
+                     .then(geom2d::Affine::scale(sx, sy))
+                     .then(geom2d::Affine::rotate(turn / kRadToDeg))
+                     .then(geom2d::Affine::translate(at(insert)));
+  doc::Strings out;
+  for (const Entity& f : fields) {
+    const std::string tag = text(f, "tag");
+    if (std::count_if(fields.begin(), fields.end(), [&](const Entity& o) { return text(o, "tag") == tag; }) > 1) {
+      if (std::find(out.begin(), out.end(), tag) == out.end()) out.insert(out.end(), {tag, ""});
+      continue;
+    }
+    const double height = number(f, "height") * std::fabs(sy);
+    const geom2d::Vec2 where = m.apply(at(f));
+    const auto a = std::find_if(attributes.begin(), attributes.end(), [&](const Attribute& x) {
+      return x.tag == tag && sx > 0 && sy > 0 && std::fabs(sx - sy) < 1e-6 * sy && geom2d::dist(at(x.text), where) < 1e-3 * height &&
+             std::fabs(number(x.text, "height") - height) < 1e-3 * height &&
+             std::fabs(std::remainder(number(x.text, "rotation") - number(f, "rotation") - turn, 360)) < 0.01 &&
+             text(x.text, "halign") == text(f, "halign") && text(x.text, "valign") == text(f, "valign");
+    });
+    out.push_back(tag);
+    out.push_back(a == attributes.end() ? "" : text(a->text, "text"));
+    if (a != attributes.end()) attributes.erase(a);
+  }
+  insert.props["fields"] = std::move(out);
+}
 
 struct LayerDef {
   std::string name;
@@ -316,11 +373,15 @@ class Reader final : public DRW_Interface {
   std::string units = "mm";
   double ltscale = 1, dimscale = 1, dimtxt = 2.5, dimasz = 2.5, dimexo = 0.625, dimexe = 1.25, dimgap = 0.625;
   int dimdec = 2;
+  double dimtsz = 0, dimrnd = 0, dimlfac = 1;
+  std::string dimpost, dimtxsty;
   bool haveDimVars = false;
   std::string clayer;
   std::vector<LayerDef> layers;
   std::vector<BlockDef> blocks;
   std::vector<LTypeDef> ltypes;
+  std::vector<DimStyleDef> dimStyles;
+  std::vector<DRW_Group> dwgGroups;
   std::vector<Pending> pending;
   std::set<uint32_t> consumed;          // record handles that became AIO-CAD entities
   std::set<std::string> dimBlocks;      // *D blocks of converted dimensions
@@ -341,9 +402,10 @@ class Reader final : public DRW_Interface {
 
   // --- header and tables
   void addHeader(const DRW_Header* h) override {
-    // DRW_Header's getters are private; its variables are public.
+    // DRW_Header's getters are private; its variables are public. From a DWG file they have no "$".
     auto var = [&](const char* k) -> const DRW_Variant* {
       auto it = h->vars.find(k);
+      if (it == h->vars.end()) it = h->vars.find(k + 1);
       return it == h->vars.end() ? nullptr : it->second;
     };
     auto getInt = [&](const char* k, int& out) {
@@ -381,6 +443,11 @@ class Reader final : public DRW_Interface {
     if (getDouble("$DIMEXE", d) && d >= 0) dimexe = d;
     if (getDouble("$DIMGAP", d)) dimgap = std::fabs(d);
     if (getInt("$DIMDEC", v) && v >= 0 && v <= 8) dimdec = v;
+    if (getDouble("$DIMTSZ", d) && d > 0) dimtsz = d;
+    if (getDouble("$DIMRND", d) && d > 0) dimrnd = d;
+    if (getDouble("$DIMLFAC", d) && d != 0) dimlfac = std::fabs(d);
+    if (const DRW_Variant* c = var("$DIMPOST"); c && c->type() == DRW_Variant::STRING) dimpost = dxf::validUtf8(c->c_str());
+    if (const DRW_Variant* c = var("$DIMTXSTY"); c && c->type() == DRW_Variant::STRING) dimtxsty = dxf::validUtf8(c->c_str());
     if (const DRW_Variant* c = var("$CLAYER"); c && c->type() == DRW_Variant::STRING) clayer = dxf::validUtf8(c->c_str());
     f = dxf::mmPerUnit(insunits);
     if (f == 0) {
@@ -416,9 +483,87 @@ class Reader final : public DRW_Interface {
     layers.push_back(std::move(l));
   }
 
-  void addDimStyle(const DRW_Dimstyle&) override {}
+  // How dimensions look in the style, as properties of a `dim_style`. An arrow of another shape than
+  // ours stays an arrow.
+  // (Read first and worked out later: a DWG file's units may come after its tables.)
+  void addDimStyle(const DRW_Dimstyle& d) override { dimStylesRead_.push_back(d); }
+  void finishDimStyles() {
+    for (const DRW_Dimstyle& d : dimStylesRead_) finish(d);
+  }
+  void finish(const DRW_Dimstyle& d) {
+    DimStyleDef s;
+    s.name = dxf::validUtf8(d.name);
+    const double scale = d.dimscale > 0 && std::isfinite(d.dimscale) ? d.dimscale * f : f;
+    const auto len = [&](double x, double k, double lo, double otherwise) {
+      x = std::fabs(x) * k;
+      return std::isfinite(x) && x >= lo ? std::min(x, doc::kMaxLength) : otherwise;
+    };
+    const double text = len(d.dimtxt, scale, 1e-6, 2.5);
+    s.props["dim_text_height"] = text;
+    s.props["dim_arrow_size"] = d.dimtsz > 0 ? len(d.dimtsz * kTickSize, scale, 1e-6, text) : len(d.dimasz, scale, 1e-6, text);
+    s.props["dim_ext_offset"] = len(d.dimexo, scale, 0, 0);
+    s.props["dim_ext_beyond"] = len(d.dimexe, scale, 0, 0);
+    s.props["dim_text_gap"] = len(d.dimgap, scale, 0, 0);
+    s.props["dim_precision"] = int64_t{std::clamp(d.dimdec, 0, 8)};
+    s.props["dim_rounding"] = len(d.dimrnd, f, 0, 0);
+    s.props["dim_factor"] = std::isfinite(d.dimlfac) && std::fabs(d.dimlfac) >= 1e-6 ? std::min(std::fabs(d.dimlfac), 1e6) : 1.0;
+    s.props["dim_suffix"] = suffixOf(dxf::validUtf8(d.dimpost));
+    s.props["dim_tip"] = std::string(d.dimtsz > 0 ? "tick" : tipOf(s.name, dxf::validUtf8(d.dimblk)));
+    s.props["dim_font"] = dimFontOf(d);
+    if (s.name.empty() || s.name.size() > 255) return;
+    dimStyles.push_back(std::move(s));
+  }
+  // What is written after a length: a format "<> mm", or only what follows. Its codes aren't ours.
+  static std::string suffixOf(const std::string& post) {
+    const size_t at = post.find("<>");
+    const std::string s = at == std::string::npos ? post : post.substr(at + 2);
+    return s.size() > 64 || s.find('\\') != std::string::npos ? std::string() : s;
+  }
+  // An arrow block's shape. Since R2000 a style has its handle, not its name.
+  const char* tipOf(const std::string& style, std::string block) const {
+    if (block.empty()) {
+      for (const auto& r : tokens_.records) {
+        if (r.section != "TABLES" || r.type != "DIMSTYLE" || !dxf::iequals(r.name, style)) continue;
+        const uint32_t h = dxf::parseHandle(dxf::trimmed(groupValue(r, 342)));
+        if (const auto it = h ? byHandle_.find(h) : byHandle_.end(); it != byHandle_.end()) block = tokens_.records[it->second].name;
+      }
+    }
+    for (char& c : block) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    if (block.find("TICK") != std::string::npos || block.find("OBLIQUE") != std::string::npos) return "tick";
+    if (block.find("DOT") != std::string::npos) return "dot";
+    return block == "_NONE" ? "none" : "arrow";
+  }
+  // (Of a DWG file. In DXF they are found in the records, with the dictionary that names them.)
+  void addGroup(const DRW_Group& d) override {
+    if (dwg_) dwgGroups.push_back(d);
+  }
   void addVport(const DRW_Vport&) override {}
-  void addTextStyle(const DRW_Textstyle&) override {}
+  // Which of our fonts is like that of a text style: TrueType fonts are drawn as Noto Sans.
+  void addTextStyle(const DRW_Textstyle& d) override {
+    std::string file = d.font;
+    for (char& c : file) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const auto ends = [&](const char* e) { return file.ends_with(e); };
+    std::string font = "standard";
+    if (ends(".ttf") || ends(".ttc") || ends(".otf") || (file.empty() && d.fontFamily != 0)) {
+      const bool bold = (d.fontFamily & 0x2000000) != 0 || ends("bd.ttf") || ends("b.ttf") || file.find("bold") != std::string::npos;
+      font = bold ? "sans-bold" : "sans";
+    } else if (file.starts_with("simplex") || file.starts_with("romans") || file.starts_with("romand")) {
+      font = "simplex";
+    }
+    fontOfStyle_[upper(dxf::validUtf8(d.name))] = font;
+    if (d.handle) fontOfHandle_[d.handle] = font;
+  }
+  std::string fontOf(const std::string& style) const {
+    const auto it = fontOfStyle_.find(upper(dxf::validUtf8(style)));
+    return it == fontOfStyle_.end() ? "standard" : it->second;
+  }
+  std::string dimFontOf(const DRW_Dimstyle& d) const {
+    const uint32_t h = d.dimtxstyH.ref ? d.dimtxstyH.ref : dxf::parseHandle(d.dimtxsty);
+    const auto it = fontOfHandle_.find(h);
+    return it != fontOfHandle_.end() ? it->second : fontOf(d.dimtxsty);
+  }
+  std::map<std::string, std::string> fontOfStyle_;
+  std::map<uint32_t, std::string> fontOfHandle_;
   void addAppId(const DRW_AppId&) override {}
 
   // --- blocks
@@ -578,9 +723,8 @@ class Reader final : public DRW_Interface {
           }
         }
       }
-      // Attribute values become text (AIO-CAD has no attributes yet).
       for (const auto& att : d.attlist) {
-        if (!att || (att->attribFlags & 1)) continue;
+        if (!att || (att->attribFlags & 1)) continue;  // invisible
         Entity t = blank("text");
         if (!textProps(*att, t)) continue;
         try {
@@ -588,9 +732,24 @@ class Reader final : public DRW_Interface {
         } catch (const Error&) {
           continue;
         }
-        attribLayers_.push_back(dxf::validUtf8(att->layer));
-        attribs_.push_back(std::move(t));
+        attribs_.push_back({dxf::validUtf8(att->tag), dxf::validUtf8(att->layer), std::move(t)});
       }
+    });
+  }
+  // A block's attribute definition is a field of it, unless there is more to it: invisible,
+  // constant or with several lines.
+  void addAttDef(const DRW_Attdef& d) override {
+    if (block_.empty() || (d.attribFlags & 3) || d.mtext) return notModelled(d, "ATTDEF");
+    run(d, "ATTDEF", [&](Entity& e) {
+      e = with(blank("field"), e);
+      Entity t = blank("text");
+      DRW_Text shown = d;
+      if (shown.text.empty()) shown.text = "-";
+      textProps(shown, t);
+      for (const char* k : {"position", "height", "rotation", "halign", "valign", "font"}) e.props[k] = t.props.at(k);
+      e.props["text"] = d.text.empty() ? std::string() : std::get<std::string>(t.props.at("text"));
+      e.props["tag"] = dxf::validUtf8(d.tag);
+      e.props["prompt"] = dxf::validUtf8(d.prompt);
     });
   }
   void addTrace(const DRW_Trace& d) override { notModelled(d, "TRACE"); }
@@ -604,6 +763,7 @@ class Reader final : public DRW_Interface {
       e.props["rotation"] = d.angle;  // libdxfrw: degrees (from code 50 or the x-axis vector)
       e.props["text"] = dxf::validUtf8(plainMText(d.text));
       e.props["multiline"] = true;
+      e.props["font"] = fontOf(d.style);
       static const char* kH[] = {"left", "center", "right"};
       static const char* kV[] = {"top", "middle", "bottom"};
       const int a = std::clamp(static_cast<int>(d.textgen), 1, 9) - 1;
@@ -673,7 +833,14 @@ class Reader final : public DRW_Interface {
       e.props["points"] = Points{pw(pt(x->getVertexPoint())), pw(pt(x->getFirstLine())), pw(pt(x->getSecondLine())), pw(pt(x->getDimPoint()))};
     });
   }
-  void addDimOrdinate(const DRW_DimOrdinate* d) override { notModelled(*d, "DIMENSION"); }
+  void addDimOrdinate(const DRW_DimOrdinate* d) override {
+    dimension(d, [&](Entity& e) {
+      auto* x = const_cast<DRW_DimOrdinate*>(d);
+      e.props["kind"] = std::string("ordinate");
+      e.props["rotation"] = d->type & 64 ? 0.0 : 90.0;
+      e.props["points"] = Points{pw(pt(x->getOriginPoint())), pw(pt(x->getFirstLine())), pw(pt(x->getSecondLine()))};
+    });
+  }
   void addDimArc(const DRW_DimArc* d) override { notModelled(*d, "ARC_DIMENSION"); }
   void addLeader(const DRW_Leader* d) override { notModelled(*d, "LEADER"); }
   // libdxfrw passes a table on as the insert of its block by default: kept as a table instead.
@@ -850,7 +1017,6 @@ class Reader final : public DRW_Interface {
     inserts_.clear();
     extra_.clear();
     attribs_.clear();
-    attribLayers_.clear();
     try {
       fill(p.e);
       checkEntity(p.e);
@@ -863,17 +1029,12 @@ class Reader final : public DRW_Interface {
       return;
     }
     consume(d.handle);
+    p.attributes = std::move(attribs_);
     pending.push_back(p);
+    p.attributes.clear();
     for (auto& x : extra_) {
       p.e = std::move(x);
       p.seq = seq_++;
-      pending.push_back(p);
-    }
-    for (size_t i = 0; i < attribs_.size(); ++i) {
-      p.e = std::move(attribs_[i]);
-      p.layer = attribLayers_[i];
-      p.seq = seq_++;
-      attribTexts_++;
       pending.push_back(p);
     }
   }
@@ -888,7 +1049,9 @@ class Reader final : public DRW_Interface {
       std::string text = dxf::validUtf8(plainMText(const_cast<D*>(d)->getText()));
       e.props["text"] = text;
     });
-    if (pending.size() > before && !block.empty()) dimBlocks.insert(block);
+    if (pending.size() == before) return;
+    pending.back().style = dxf::validUtf8(const_cast<D*>(d)->getStyle());
+    if (!block.empty()) dimBlocks.insert(block);
   }
 
   // The token pre-pass keeps the record (dxf_raw) or reports it.
@@ -925,6 +1088,7 @@ class Reader final : public DRW_Interface {
       p.x = -p.x;
       rot = 180 - rot;
     }
+    e.props["font"] = fontOf(d.style);
     std::string h = "left", v = "baseline";
     switch (alignH) {
       case DRW_Text::HCenter: h = "center"; break;
@@ -981,10 +1145,11 @@ class Reader final : public DRW_Interface {
   bool dwg_ = false;
   std::unordered_map<uint32_t, size_t> byHandle_;
   std::string block_;
+  std::vector<DRW_Dimstyle> dimStylesRead_;
   size_t lastOrder_ = 0, seq_ = 0, flattened_ = 0;
   std::vector<std::string> inserts_;
-  std::vector<Entity> extra_, attribs_;
-  std::vector<std::string> attribLayers_;
+  std::vector<Entity> extra_;
+  std::vector<Attribute> attribs_;
 
  public:
   size_t attribTexts_ = 0;
@@ -1011,7 +1176,58 @@ std::string versionName(DRW::Version v) {
   }
 }
 
-DxfImport importDrawing(std::string_view bytes, bool dwg) {
+// The pictures of the drawing by their definition's handle, if all of them are in this folder and can
+// be read; else none: images are kept as they are then, with all they need.
+std::map<uint32_t, media::PicturePtr> picturesOf(const std::vector<dxf::Record>& records, const std::filesystem::path& folder) {
+  std::set<uint32_t> wanted;
+  std::map<uint32_t, media::PicturePtr> out;
+  for (const auto& r : records) {
+    if (r.type == "IMAGE" && (r.section == "ENTITIES" || r.section == "BLOCKS")) wanted.insert(dxf::parseHandle(dxf::trimmed(groupValue(r, 340))));
+  }
+  for (const auto& r : records) {
+    if (r.section != "OBJECTS" || r.type != "IMAGEDEF" || !wanted.count(r.handle)) continue;
+    // Paths in the file are another computer's: only the name counts.
+    std::string name = groupValue(r, 1);
+    name = name.substr(name.find_last_of("/\\") + 1);
+    if (name.empty() || name == "." || name == "..") return {};
+    try {
+      const std::u8string at = (folder / dxf::pathOf(name)).u8string();
+      out[r.handle] = media::readPicture(readFile({at.begin(), at.end()}, media::kMaxPictureBytes));
+    } catch (const std::exception&) {
+      return {};
+    }
+  }
+  return out.size() == wanted.size() ? out : std::map<uint32_t, media::PicturePtr>();
+}
+
+// Where an IMAGE shows its picture. False if it has no size. A mirrored one is shown unmirrored.
+bool placePicture(const dxf::Record& r, const media::Picture& p, double f, Entity& e) {
+  const auto n = [&](int code) { return std::strtod(groupValue(r, code).c_str(), nullptr) * f; };
+  const auto across = n(13) / f, down = n(23) / f;
+  const geom2d::Vec2 o{n(10), n(20)}, u = geom2d::Vec2{n(11), n(21)} * across, v = geom2d::Vec2{n(12), n(22)} * down;
+  // Others show a photo as it is stored, ours is upright.
+  const auto place = [&](double x, double y) {
+    const media::Spot s = media::storedAt(p.turn, {x, y});
+    return o + u * s.x + v * (1 - s.y);
+  };
+  geom2d::Vec2 at = place(0, 1), along = place(1, 1) - at;
+  const geom2d::Vec2 up = place(0, 0) - at;
+  if (geom2d::cross(along, up) < 0) {
+    at = place(1, 1);
+    along = along * -1;
+  }
+  const double w = geom2d::norm(along), h = geom2d::norm(up);
+  if (!(w > 1e-6 && h > 1e-6 && w < doc::kMaxLength && h < doc::kMaxLength && std::abs(at.x) < doc::kMaxLength && std::abs(at.y) < doc::kMaxLength)) return false;
+  e.props["media"] = p.id;
+  e.props["position"] = Point{at.x, at.y};
+  e.props["width"] = w;
+  e.props["height"] = h;
+  e.props["rotation"] = geom2d::angleOf(along) / doc::kDegToRad;
+  e.props["opacity"] = 1 - std::clamp(std::strtod(groupValue(r, 283).c_str(), nullptr), 0.0, 100.0) / 100;
+  return true;
+}
+
+DxfImport importDrawing(std::string_view bytes, bool dwg, const std::filesystem::path* folder = nullptr) {
   if (bytes.size() > kMaxDxfBytes) {
     throw Error(ErrorKind::Format, dwg ? "the DWG file is too large" : "the DXF file is too large");
   }
@@ -1061,6 +1277,14 @@ DxfImport importDrawing(std::string_view bytes, bool dwg) {
     docE.props["dim_text_gap"] = len(rd.dimgap, 0);
   }
   docE.props["dim_precision"] = int64_t{rd.dimdec};
+  if (rd.dimtsz > 0) {
+    docE.props["dim_tip"] = std::string("tick");
+    docE.props["dim_arrow_size"] = std::clamp(rd.dimtsz * kTickSize * rd.dimscale * rd.f, 1e-6, doc::kMaxLength);
+  }
+  docE.props["dim_rounding"] = std::min(rd.dimrnd * rd.f, doc::kMaxLength);
+  docE.props["dim_factor"] = std::clamp(rd.dimlfac, 1e-6, 1e6);
+  docE.props["dim_suffix"] = Reader::suffixOf(rd.dimpost);
+  docE.props["dim_font"] = rd.fontOf(rd.dimtxsty);
 
   // Layers by name; "0" is the document's default layer.
   std::map<std::string, EntityId> layerIds{{"0", doc::kDefaultLayer}};
@@ -1101,6 +1325,38 @@ DxfImport importDrawing(std::string_view bytes, bool dwg) {
     layerEnts.push_back(std::move(l));
     return layerEnts.back().id;
   };
+  // Dimension styles that look different from the drawing's own settings.
+  rd.finishDimStyles();
+  std::map<std::string, EntityId> styleIds;  // by name in capitals
+  std::vector<Entity> styleEnts;
+  {
+    std::set<std::string> used;
+    for (const auto& p : rd.pending) {
+      if (!p.style.empty()) used.insert(upper(p.style));
+    }
+    if (!rd.haveDimVars) {  // DWG, or no header: what "Standard" says is the drawing's own look
+      for (const auto& d : rd.dimStyles) {
+        if (upper(d.name) != "STANDARD") continue;
+        for (const auto& [k, v] : d.props) docE.props[k] = v;
+      }
+    }
+    for (const auto& d : rd.dimStyles) {
+      const std::string key = upper(d.name);
+      if (styleIds.count(key) || (!used.count(key) && (key == "STANDARD" || key == "ANNOTATIVE"))) continue;
+      const bool same = std::all_of(d.props.begin(), d.props.end(), [&](const auto& kv) {
+        const doc::Value& own = docE.props.at(kv.first);
+        const double *a = std::get_if<double>(&kv.second), *b = std::get_if<double>(&own);
+        return a && b ? std::fabs(*a - *b) <= 1e-6 * std::max(1.0, std::fabs(*a)) : kv.second == own;
+      });
+      if (same) continue;
+      Entity s = blank("dim_style");
+      s.id = next++;
+      s.name = d.name;
+      for (const auto& [k, v] : d.props) s.props[k] = v;
+      styleIds.emplace(key, s.id);
+      styleEnts.push_back(std::move(s));
+    }
+  }
   if (!rd.clayer.empty()) docE.props["current_layer"] = Ref{layerOf(rd.clayer)};
 
   // Custom line types: their definitions are kept as dxf_raw table records.
@@ -1168,6 +1424,10 @@ DxfImport importDrawing(std::string_view bytes, bool dwg) {
     const dxf::Record* raw = nullptr;  // kept records: their data is made once ids are known
   };
   std::vector<Item> items;
+  std::map<std::string, std::vector<Entity>> fields;  // by block
+  for (const auto& p : rd.pending) {
+    if (p.e.type == "field") fields[p.block].push_back(p.e);
+  }
   for (auto& p : rd.pending) {
     if (!p.block.empty() && !blockIds.count(p.block)) continue;  // a skipped block's content
     Entity& e = p.e;
@@ -1178,13 +1438,24 @@ DxfImport importDrawing(std::string_view bytes, bool dwg) {
         continue;
       }
       e.props["block"] = Ref{it->second};
+      const auto def = std::find_if(rd.blocks.begin(), rd.blocks.end(), [&](const auto& b) { return b.name == e.name; });
+      if (const auto f = fields.find(e.name); f != fields.end() && def != rd.blocks.end()) fillFields(e, def->base, f->second, p.attributes);
       e.name.clear();
+      // Attributes the block has no field for, or that were moved, become text.
+      for (auto& a : p.attributes) {
+        a.text.props["layer"] = Ref{layerOf(a.layer)};
+        a.text.props["owner"] = Ref{p.block.empty() ? doc::kNoEntity : blockIds.at(p.block)};
+        items.push_back({p.order, p.seq + 1, std::move(a.text), 0, nullptr});
+        ++rd.attribTexts_;
+      }
     }
+    if (const auto it = styleIds.find(upper(p.style)); !p.style.empty() && it != styleIds.end()) e.props["style"] = Ref{it->second};
     e.props["layer"] = Ref{layerOf(p.layer)};
     e.props["owner"] = Ref{p.block.empty() ? doc::kNoEntity : blockIds.at(p.block)};
     items.push_back({p.order, p.seq, std::move(e), p.handle, nullptr});
   }
 
+  const auto pictures = folder && !r12 ? picturesOf(tokens.records, *folder) : std::map<uint32_t, media::PicturePtr>();
   const dxf::RawOrigin origin{rep.version, rd.f};
   const std::string rawHead = "999\n" + dxf::rawHeader(origin) + "\n";
   std::set<uint32_t> keptRaw;  // handles of kept records that references can point to
@@ -1209,6 +1480,16 @@ DxfImport importDrawing(std::string_view bytes, bool dwg) {
       continue;
     }
     if (!r.block.empty() && !blockIds.count(r.block)) {
+      rep.leftOut[r.type]++;
+      continue;
+    }
+    if (r.type == "IMAGE" && !pictures.empty()) {
+      if (Entity e = blank("image"); placePicture(r, *pictures.at(dxf::parseHandle(dxf::trimmed(groupValue(r, 340)))), rd.f, e)) {
+        e.props["layer"] = Ref{layerOf(groupValue(r, 8))};
+        e.props["owner"] = Ref{!r.block.empty() ? blockIds.at(r.block) : isPaperSpace(r) ? paperId : doc::kNoEntity};
+        items.push_back({i, SIZE_MAX / 2 + rawSeq++, std::move(e), r.handle, nullptr});
+        continue;
+      }
       rep.leftOut[r.type]++;
       continue;
     }
@@ -1250,14 +1531,40 @@ DxfImport importDrawing(std::string_view bytes, bool dwg) {
   entries(root, [&](const std::string& name, uint32_t h) {
     if (name == "ACAD_GROUP") {
       groupDict = h;
-    } else {
+    } else if (name != "ACAD_IMAGE_DICT" || pictures.empty()) {
       queue.push_back(h);
     }
   });
+  // A group whose objects were all converted becomes ours; any other is kept.
+  struct GroupDef {
+    std::string name;
+    std::vector<uint32_t> members;
+  };
+  std::vector<GroupDef> ownGroups;
+  std::set<uint32_t> converted, grouped;
+  for (const auto& it : items) {
+    if (!it.raw && it.handle) converted.insert(it.handle);
+  }
+  const auto takeGroup = [&](const std::string& name, const std::vector<uint32_t>& members) {
+    const std::set<uint32_t> all(members.begin(), members.end());
+    if (all.size() < 2 || all.size() != members.size() || all.size() > 100'000 || name.size() > 255) return false;
+    if (!std::all_of(all.begin(), all.end(), [&](uint32_t h) { return converted.count(h) && !grouped.count(h); })) return false;
+    grouped.insert(all.begin(), all.end());
+    ownGroups.push_back({name.starts_with('*') ? std::string() : name, members});
+    return true;
+  };
   entries(groupDict, [&](const std::string& name, uint32_t h) {
+    if (const auto it = objectAt.find(h); it != objectAt.end() && tokens.records[it->second].type == "GROUP") {
+      std::vector<uint32_t> members;
+      for (const auto& g : tokens.records[it->second].groups) {
+        if (g.code == 340) members.push_back(dxf::parseHandle(dxf::trimmed(g.value)));
+      }
+      if (takeGroup(name, members)) return;
+    }
     groupNames.emplace(h, name);
     queue.push_back(h);
   });
+  for (const DRW_Group& g : rd.dwgGroups) takeGroup(dxf::validUtf8(g.name), g.m_entityHandles);
   for (const auto& it : items) {
     if (it.raw) forEachForwardRef(*it.raw, [&](uint32_t h) { queue.push_back(h); });
   }
@@ -1400,6 +1707,7 @@ DxfImport importDrawing(std::string_view bytes, bool dwg) {
   ents.push_back(std::move(docE));
   ents.push_back(std::move(layer0));
   for (auto& l : layerEnts) ents.push_back(std::move(l));
+  for (auto& s : styleEnts) ents.push_back(std::move(s));
   for (auto& r : rawTables) ents.push_back(std::move(r));
   std::set<EntityId> owners;
   for (const auto& e : itemEnts) owners.insert(std::get<Ref>(e.props.at("owner")).id);
@@ -1410,7 +1718,17 @@ DxfImport importDrawing(std::string_view bytes, bool dwg) {
   }
   for (auto& e : itemEnts) ents.push_back(std::move(e));
   for (auto& e : objectEnts) ents.push_back(std::move(e));
+  for (const GroupDef& g : ownGroups) {
+    Entity e = blank("group");
+    e.id = next++;
+    e.name = g.name;
+    doc::Refs members;
+    for (uint32_t h : g.members) members.push_back(entityIds.at(h));
+    e.props["members"] = std::move(members);
+    ents.push_back(std::move(e));
+  }
   out.document = doc::Document::fromEntities(std::move(ents), next);
+  for (const auto& [_, picture] : pictures) out.document->addPicture(picture);
   return out;
 }
 
@@ -1421,7 +1739,8 @@ DxfImport importDwg(std::string_view bytes) { return importDrawing(bytes, true);
 
 DxfImport importDxfFile(const std::string& path) {
   const std::vector<uint8_t> bytes = readFile(path, kMaxDxfBytes);
-  return importDxf(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+  const std::filesystem::path folder = dxf::pathOf(path).parent_path();
+  return importDrawing(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), false, &folder);
 }
 
 DxfImport importDwgFile(const std::string& path) {

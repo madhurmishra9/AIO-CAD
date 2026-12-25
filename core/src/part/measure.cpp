@@ -14,6 +14,7 @@
 #include <Standard_Failure.hxx>
 #include <TopoDS_Compound.hxx>
 #include <gp_Lin.hxx>
+#include <gp_XYZ.hxx>
 #include <nlohmann/json.hpp>
 
 #include "error.h"
@@ -23,10 +24,14 @@ namespace aiocad::part {
 
 namespace {
 
+// As a share of the result. Without it, OCCT is a few parts in 10,000 off on free-form surfaces.
+constexpr double kExact = 1e-6;
+
 struct Item {
   std::string kind;
   TopoDS_Shape shape;
   ShapeInfo info;  // of faces and edges
+  FileMeshPtr mesh;  // instead of the shape
   bool straight() const { return info.type == "line"; }
   bool flat() const { return info.type == "plane"; }
   bool centred() const { return info.type == "circle" || info.type == "sphere"; }
@@ -34,11 +39,15 @@ struct Item {
 };
 
 Item itemOf(const PartState& state, const ShapeRef& ref) {
-  const auto body = state.bodies.find(ref.of);
-  if (body == state.bodies.end() || !body->second) throw Error(ErrorKind::NotFound, "that body has no solid");
-  if (ref.kind == "body") return {ref.kind, body->second->shape(), {}};
-  Item out{ref.kind, {}, describe(state, ref)};
-  const auto found = body->second->find(ref);
+  if (const auto f = state.files.find(ref.of); f != state.files.end() && ref.kind == "body") {
+    if (!f->second->shown) throw Error(ErrorKind::NotFound, f->second->message);
+    return {ref.kind, {}, {}, f->second};
+  }
+  const SolidPtr body = solidOf(state, ref);
+  if (!body) throw Error(ErrorKind::NotFound, "that body has no solid");
+  if (ref.kind == "body") return {ref.kind, body->shape(), {}, {}};
+  Item out{ref.kind, {}, describe(state, ref), {}};
+  const auto found = body->find(ref);
   if (found.shapes.size() == 1) {
     out.shape = found.shapes[0];
   } else {  // cut into pieces
@@ -76,7 +85,17 @@ std::optional<double> axesOf(const Item& a, const Item& b) {
 
 }  // namespace
 
-Measurement measure(const PartState& state, const std::vector<ShapeRef>& shapes) {
+double volumeOf(const Solid& solid) {
+  GProp_GProps p;
+  try {
+    BRepGProp::VolumeProperties(solid.shape(), p, kExact);
+  } catch (const Standard_Failure& e) {
+    throw Error(ErrorKind::Geometry, std::string("OCCT: ") + e.GetMessageString());
+  }
+  return p.Mass();
+}
+
+Measurement measure(const PartState& state, const std::vector<ShapeRef>& shapes, const std::map<EntityId, double>& densities) {
   if (shapes.empty()) throw Error(ErrorKind::InvalidArgument, "nothing to measure");
   Measurement m;
   try {
@@ -88,22 +107,56 @@ Measurement measure(const PartState& state, const std::vector<ShapeRef>& shapes)
     const auto sum = [&](auto properties) {
       double total = 0;
       for (const Item& i : items) {
+        if (i.mesh) continue;
         GProp_GProps props;
         properties(i.shape, props);
         total += props.Mass();
       }
       return total;
     };
-    const auto areaOf = [](const TopoDS_Shape& s, GProp_GProps& p) { BRepGProp::SurfaceProperties(s, p); };
+    const auto areaOf = [](const TopoDS_Shape& s, GProp_GProps& p) { BRepGProp::SurfaceProperties(s, p, kExact); };
     if (all("edge")) {
       m.length = sum([](const TopoDS_Shape& s, GProp_GProps& p) { BRepGProp::LinearProperties(s, p); });
     } else if (all("face")) {
       m.area = sum(areaOf);
     } else if (all("body")) {
-      m.volume = sum([](const TopoDS_Shape& s, GProp_GProps& p) { BRepGProp::VolumeProperties(s, p); });
+      m.volume = 0;
       m.area = sum(areaOf);
+      gp_XYZ middle, heavy;
+      double mass = 0;
+      size_t known = 0;
+      for (size_t i = 0; i < items.size(); ++i) {
+        double volume = 0;
+        gp_XYZ at;
+        if (items[i].mesh) {
+          const auto& c = items[i].mesh->centre;
+          volume = items[i].mesh->volume, at = {c[0], c[1], c[2]};
+        } else {
+          GProp_GProps p;
+          BRepGProp::VolumeProperties(items[i].shape, p, kExact);
+          volume = p.Mass(), at = p.CentreOfMass().XYZ();
+        }
+        *m.volume += volume, middle += at * volume;
+        if (const auto d = densities.find(shapes[i].of); d != densities.end() && d->second > 0) {
+          const double kg = volume * d->second * 1e-9;
+          ++known, mass += kg, heavy += at * kg;
+        }
+      }
+      if (known == items.size()) m.mass = mass;
+      const double all = known ? mass : *m.volume;
+      const gp_XYZ& of = known ? heavy : middle;
+      if ((known == 0 || known == items.size()) && all > 0) m.centre = {of.X() / all, of.Y() / all, of.Z() / all};
       Bnd_Box box;
-      for (const Item& i : items) BRepBndLib::AddOptimal(i.shape, box, Standard_False, Standard_False);
+      for (const Item& i : items) {
+        if (!i.mesh) {
+          BRepBndLib::AddOptimal(i.shape, box, Standard_False, Standard_False);
+          continue;
+        }
+        const geom::Mesh& shown = i.mesh->shown->mesh;
+        box.Update(shown.boundsMin[0], shown.boundsMin[1], shown.boundsMin[2], shown.boundsMax[0], shown.boundsMax[1], shown.boundsMax[2]);
+        *m.area += i.mesh->area;
+        if (!i.mesh->closed) m.volume.reset(), m.mass.reset(), m.centre.reset();
+      }
       if (!box.IsVoid()) {
         double x0, y0, z0, x1, y1, z1;
         box.SetGap(0);
@@ -112,7 +165,8 @@ Measurement measure(const PartState& state, const std::vector<ShapeRef>& shapes)
       }
     }
     if (items.size() == 1 && items[0].info.radius > 0) m.radius = items[0].info.radius;
-    if (items.size() == 2) {
+    const bool meshes = std::any_of(items.begin(), items.end(), [](const Item& i) { return i.mesh != nullptr; });
+    if (items.size() == 2 && !meshes) {
       const BRepExtrema_DistShapeShape d(items[0].shape, items[1].shape);
       if (d.IsDone() && d.NbSolution() > 0) {
         m.distance = d.Value();
@@ -135,6 +189,8 @@ std::string toJson(const Measurement& m) {
   };
   put("length", m.length), put("area", m.area), put("volume", m.volume), put("radius", m.radius);
   if (m.size) j["size"] = *m.size;
+  put("mass", m.mass);
+  if (m.centre) j["centre"] = *m.centre;
   put("distance", m.distance);
   if (m.distance) j["from"] = m.from, j["to"] = m.to;
   put("angle", m.angle), put("axes", m.axes);

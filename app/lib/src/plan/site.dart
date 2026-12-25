@@ -39,21 +39,12 @@ int plotOf(AiocadDocument doc) {
   return plots.isEmpty ? 0 : plots.last;
 }
 
-double _signedArea(List<Point2> v) {
-  var a = 0.0;
-  for (var i = 0; i < v.length; i++) {
-    final p = v[i], q = v[(i + 1) % v.length];
-    a += p.x * q.y - q.x * p.y;
-  }
-  return a / 2;
-}
-
 /// The direction the plot's front edge (its first) faces, outward, in degrees from +X (0–360).
 double frontFacingAngle(List<Point2> v) {
   final a = v[0], b = v[1];
   final dx = b.x - a.x, dy = b.y - a.y;
   // Outward is to the right of an anticlockwise boundary's edges, to the left of a clockwise one's.
-  final ccw = _signedArea(v) > 0;
+  final ccw = signedArea(v) > 0;
   final nx = ccw ? dy : -dy, ny = ccw ? -dx : dx;
   return _norm(math.atan2(ny, nx) * 180 / math.pi);
 }
@@ -90,91 +81,26 @@ String plotEdgeLabel(AppLocalizations l, int edge, int count) => count == 4
     ? l.edgeFront
     : l.edgeNumber(edge + 1);
 
-/// Plot: a rectangle from two corners, or with *Polygon* any boundary of three or more
-/// corners. The first edge (the first two corners; a rectangle's bottom) is the front.
-class PlotTool extends DraftTool {
+/// Plot: the first edge (the first two corners; a rectangle's bottom) is the front.
+class PlotTool extends OutlineTool {
   PlotTool(super.host) {
     if (plotOf(doc) != 0) throw StateError(l.plotExists);
   }
-
-  final _points = <Point2>[];
-  bool _polygon = false;
 
   @override
   DraftToolKind get kind => DraftToolKind.plot;
   @override
   String get name => l.toolPlot;
   @override
-  String get prompt => _points.isEmpty
-      ? l.promptPlotFirst
-      : _polygon
-      ? l.promptPlotNext
-      : l.promptPlotOpposite;
-  @override
-  List<ToolOption> get options => [
-    if (_points.isEmpty) ToolOption('Polygon', _polygon ? l.optionRectangle : l.optionPolygon),
-    if (_polygon && _points.length >= 3) ToolOption('Close', l.optionClose),
-    if (_polygon && _points.isNotEmpty) ToolOption('Undo', l.optionUndo),
-  ];
-  @override
-  Point2? get lastPoint => _points.isEmpty ? null : _points.last;
+  String get promptFirst => l.promptPlotFirst;
 
-  void _make(List<Point2> v) {
-    // Anticlockwise, keeping the front (the first two corners) as the first edge.
-    final pts = _signedArea(v) < 0 ? [v[1], v[0], ...v.skip(2).toList().reversed] : v;
+  @override
+  void make(List<Point2> outline) {
     create('plot', (id) {
-      doc.setPoints(id, 'vertices', [for (final p in pts) PointW(p.x, p.y, 0)]);
+      doc.setPoints(id, 'vertices', [for (final p in outline) PointW(p.x, p.y, 0)]);
+      doc.setRef(id, 'owner', EntityRef.none); // the ground is where the ground floor is
     });
     finish();
-  }
-
-  @override
-  void point(Point2 p) {
-    if (!_polygon && _points.isNotEmpty) {
-      final a = _points.first;
-      if (a.x == p.x || a.y == p.y) throw StateError(l.plotNeedsArea);
-      final x0 = math.min(a.x, p.x), x1 = math.max(a.x, p.x), y0 = math.min(a.y, p.y), y1 = math.max(a.y, p.y);
-      return _make([Point2(x0, y0), Point2(x1, y0), Point2(x1, y1), Point2(x0, y1)]);
-    }
-    _points.add(p);
-  }
-
-  @override
-  bool option(String text) {
-    for (final o in options) {
-      if (!o.matches(text)) continue;
-      switch (o.keyword) {
-        case 'Polygon':
-          _polygon = !_polygon;
-        case 'Close':
-          if (_signedArea(_points).abs() < 1) throw StateError(l.plotNeedsArea);
-          _make(List.of(_points));
-        case 'Undo':
-          _points.removeLast();
-      }
-      return true;
-    }
-    return false;
-  }
-
-  @override
-  void enter() {
-    if (_polygon && _points.length >= 3) return _make(List.of(_points));
-    finish();
-  }
-
-  @override
-  List<Preview> preview(Point2 cursor) {
-    if (_points.isEmpty) return const [];
-    if (!_polygon) {
-      final a = _points.first;
-      return [
-        PreviewPolyline([a, Point2(cursor.x, a.y), cursor, Point2(a.x, cursor.y)], closed: true),
-      ];
-    }
-    return [
-      PreviewPolyline([..._points, cursor], closed: _points.length >= 2),
-    ];
   }
 }
 

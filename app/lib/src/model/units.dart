@@ -59,6 +59,19 @@ double? parseLength(String text, String unit) {
 }
 
 /// The unit's suffix in input fields (none for ft-in, whose text carries ' and ").
+String formatScale(double k) => k >= 1 ? '1:${_trim(k, 3)}' : '${_trim(1 / k, 3)}:1';
+
+/// Reads 1:50, 2:1 or 50 (for 1:50) as the number of mm that one mm shows; null if it is neither.
+double? parseScale(String text) {
+  final parts = [for (final p in text.replaceAll(',', '.').split(':')) double.tryParse(p.trim())];
+  final k = switch (parts) {
+    [final n?] => n,
+    [final a?, final b?] when a > 0 => b / a,
+    _ => null,
+  };
+  return k != null && k.isFinite && k >= 1e-6 && k <= 1e6 ? k : null;
+}
+
 String unitSuffix(String unit) => unit == 'ft-in' ? '' : unit;
 
 /// An area (mm²) in [unit] squared, with its suffix: `1200 mm²`, `2.5 m²`, `37.5 ft²` for ft-in.
@@ -78,6 +91,13 @@ String formatArea(double mm2, String unit) {
 String formatVolume(double mm3, String unit) {
   final (per, name) = unit == 'ft-in' ? (304.8, 'ft') : (_mmPer[unit] ?? 1.0, unit);
   return '${_trim(mm3 / (per * per * per), unit == 'mm' ? 1 : 4)} $name³';
+}
+
+/// What something weighs: grams below a kilogram; pounds in inch and ft-in documents. Tables on
+/// sheets have it from the core (sheet/drawing.cpp), the same.
+String formatMass(double kg, String unit) {
+  if (unit == 'in' || unit == 'ft-in') return '${_trim(kg / 0.45359237, 3)} lb';
+  return kg < 1 ? '${_trim(kg * 1000, 1)} g' : '${_trim(kg, 3)} kg';
 }
 
 /// Degrees, up to 4 decimals: `45°`, `33.6901°`.

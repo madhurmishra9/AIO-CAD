@@ -17,11 +17,11 @@ final class LibraryPick {
   final int block;
 }
 
-/// The document's own blocks a user can place: named, not from the library, not paper space or
-/// another program's anonymous block (`*U12`, `*D3`, `*Paper_Space`).
+/// The document's own blocks a user can place, linked drawings too: named, not from the library, not
+/// inside a linked drawing, not paper space or another program's anonymous block (`*U12`, `*D3`, `*Paper_Space`).
 List<int> userBlocks(AiocadDocument doc) => [
   for (final id in doc.list('block'))
-    if (!doc.entityName(id).startsWith('*') && !doc.getString(id, 'source').startsWith('library:')) id,
+    if (!doc.entityName(id).startsWith('*') && !doc.getString(id, 'source').startsWith(RegExp('library:|linked:'))) id,
 ];
 
 /// The lines, polylines, circles and arcs of a block, as polylines (for previews).
@@ -163,7 +163,7 @@ class PlaceItemTool extends DraftTool {
   ({Point2 at, double rotation}) _placement(Point2 cursor) {
     final item = pick.item;
     if (item != null && item.againstWall) {
-      final w = wallPlacement(wallsOf(doc), cursor, math.max(item.depth, host.pixelSize * 24));
+      final w = wallPlacement(wallsOf(doc, host.session.floor), cursor, math.max(item.depth, host.pixelSize * 24));
       if (w != null) return (at: w.at, rotation: w.rotation + _rotation);
     }
     return (at: cursor, rotation: _rotation);

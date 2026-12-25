@@ -8,7 +8,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Offset;
 
 import '../model/session.dart';
+import 'assembly_editor.dart';
 import 'feature_editor.dart';
+import 'section_view.dart';
 
 class PartController extends ChangeNotifier {
   PartController(this._session, {required this.viewport}) {
@@ -20,6 +22,12 @@ class PartController extends ChangeNotifier {
   /// The feature being made or changed.
   late final editor = FeatureEditor(this);
 
+  /// Mates between the parts of an assembly, and dragging those.
+  late final assembly = AssemblyEditor(this);
+
+  /// The plane that cuts the view open.
+  late final section = SectionView(this);
+
   /// Rebuilds shorter than this don't show, so that small edits don't flicker.
   static const patience = Duration(milliseconds: 300);
 
@@ -28,6 +36,10 @@ class PartController extends ChangeNotifier {
   set session(DocumentSession s) {
     if (s == _session) return;
     editor.done();
+    assembly
+      ..done()
+      ..dropped();
+    section.close();
     _detach();
     _session = s;
     _attach();
@@ -75,6 +87,7 @@ class PartController extends ChangeNotifier {
     final doc = _session.document;
     if (_disposed || doc.isDisposed) return;
     editor.sessionChanged();
+    assembly.sessionChanged();
     // Selecting something elsewhere (the list, a new body) lets go of the faces and edges.
     final selection = _session.selection;
     if (!listEquals(selection, _shownSelection)) {
@@ -187,7 +200,12 @@ class PartController extends ChangeNotifier {
   /// it to the selection or takes it out. Nothing there: nothing is selected.
   void pickAt(Offset at, {bool add = false, double radius = 8}) {
     final hits = viewport.pick3d(at, radius: radius);
-    if (grab case final grab?) return grab(hits);
+    if (grab case final grab?) {
+      return grab([
+        for (final h in hits)
+          if (!h.ref.isCut) h,
+      ]);
+    }
     final hit = hits.firstOrNull;
     if (hit == null) {
       if (!add) clear();
@@ -201,6 +219,7 @@ class PartController extends ChangeNotifier {
               if (r != hit.ref) r,
           ]
         : [..._shapes, hit.ref];
+    if (hit.ref.kind == 'body') return selectAt(hit.ref, add: add); // a mesh from a file has no faces
     if (!add) _owners.clear();
     _owners[hit.ref] = hit.owner;
     _select(next);
@@ -251,7 +270,7 @@ class PartController extends ChangeNotifier {
         if (add && _shapes.isEmpty)
           for (final id in _session.selection)
             if (id != ref.of) id,
-        ref.of,
+        if (!add || _shapes.isNotEmpty || !_session.selection.contains(ref.of)) ref.of,
       ]);
     }
     _select([
@@ -285,7 +304,13 @@ class PartController extends ChangeNotifier {
       return _shapes.every((r) => r.kind == 'face' || r.kind == 'edge') ? _shapes : const [];
     }
     final ids = _session.selection;
-    return ids.every((id) => doc.exists(id) && doc.entityType(id) == 'body' && _state.bodies.contains(id))
+    bool sized(int id) => switch (doc.entityType(id)) {
+      'body' => _state.bodies.contains(id),
+      'mesh' => !_state.meshProblems.containsKey(id),
+      'instance' => _state.bodies.contains(doc.getRef(id, 'body').id) && _state.assemblies[doc.getRef(id, 'owner').id]?.places[id] != null,
+      _ => false,
+    };
+    return ids.every((id) => doc.exists(id) && sized(id))
         ? [for (final id in ids) bodyRef(id)]
         : const [];
   }
@@ -325,7 +350,12 @@ class PartController extends ChangeNotifier {
           : [
               for (final id in _shownSelection)
                 if (doc.exists(id))
-                  if (doc.entityType(id) case final t && ('body' || 'sketch')) ShapeRef(kind: t, of: id, name: ''),
+                  ...switch (doc.entityType(id)) {
+                    'sketch' => [ShapeRef(kind: 'sketch', of: id, name: '')],
+                    'body' || 'mesh' || 'instance' => [bodyRef(id)],
+                    'mate' => doc.getShapes(id, 'shapes'),
+                    _ => const [],
+                  },
             ],
       hovered: [?_hovered],
     );
@@ -335,6 +365,8 @@ class PartController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     editor.dispose();
+    assembly.dispose();
+    section.dispose();
     _detach();
     super.dispose();
   }

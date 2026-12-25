@@ -57,10 +57,13 @@ class RuleMonitor extends ChangeNotifier {
   AiocadJob<RuleState>? _job;
   bool _disposed = false;
 
+  /// The sketch or floor, 0 for the drawing, or -1 on a sheet: nothing on it has constraints.
+  int get _shownSketch => _session.sheet != 0 ? -1 : _session.space;
+
   void _check() {
     if (_disposed || _job != null || _session.document.isDisposed) return;
     final revision = _session.document.revision;
-    final sketch = _session.sketch;
+    final sketch = _shownSketch;
     if (revision == _revision && sketch == _sketch) return;
     // What is shown now has nothing to do with the state so far.
     if (sketch != _sketch) {
@@ -68,6 +71,7 @@ class RuleMonitor extends ChangeNotifier {
       _show(const RuleState());
     }
     _revision = revision;
+    if (sketch < 0) return;
     final AiocadJob<RuleState> job;
     try {
       job = _session.document.ruleState(sketch: sketch);
@@ -87,7 +91,7 @@ class RuleMonitor extends ChangeNotifier {
   void _done(AiocadJob<RuleState> job, RuleState state) {
     if (_disposed || job != _job) return;
     _job = null;
-    if (_session.sketch != _sketch) state = const RuleState(); // of what isn't shown any more
+    if (_shownSketch != _sketch) state = const RuleState(); // of what isn't shown any more
     _show(state);
     _check(); // it changed meanwhile
   }

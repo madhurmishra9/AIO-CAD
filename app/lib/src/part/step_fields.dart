@@ -8,6 +8,7 @@ import '../../l10n/app_localizations.dart';
 import '../model/session.dart';
 import '../ui/dialogs.dart';
 import '../ui/draft_panels.dart' show NumberPropField;
+import '../ui/panels.dart' show ValueField;
 
 String stepLabel(AppLocalizations l, String type) => switch (type) {
   'body' => l.typeBody,
@@ -18,17 +19,71 @@ String stepLabel(AppLocalizations l, String type) => switch (type) {
   'chamfer' => l.typeChamfer,
   'shell' => l.typeShell,
   'combine' => l.typeCombine,
+  'hole' => l.typeHole,
+  'sweep' => l.typeSweep,
+  'loft' => l.typeLoft,
+  'draft' => l.typeDraft,
+  'pattern' => l.typePattern,
+  'mirror' => l.toolMirror,
+  'imported' => l.typeImported,
+  'mesh' => l.typeMesh,
   _ => type,
 };
 
-/// The steps that made a body, each after the sketch it uses, in the order they are built.
+/// Where something from a file lies, and how large it is.
+List<(String, String)> placeFields(AppLocalizations l) => [
+  ('x', 'X'),
+  ('y', 'Y'),
+  ('z', 'Z'),
+  ('rx', l.propTurnX),
+  ('ry', l.propTurnY),
+  ('rz', l.propTurnZ),
+  ('scale', l.propScaleFactor),
+];
+
+/// A whole number, such as how many copies.
+class WholePropField extends StatelessWidget {
+  const WholePropField({
+    super.key,
+    required this.session,
+    required this.id,
+    required this.prop,
+    required this.label,
+    this.change,
+  });
+
+  final DocumentSession session;
+  final int id;
+  final String prop, label;
+
+  /// Makes the change, instead of an undo step of its own.
+  final void Function(void Function() set)? change;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return ValueField(
+      key: Key('prop-$prop-$id'),
+      label: label,
+      value: '${session.document.getInt(id, prop)}',
+      numeric: true,
+      onCommit: (text) {
+        final n = int.tryParse(text.trim()) ?? (throw FormatException(l.notWhole));
+        void set() => session.document.setInt(id, prop, n);
+        change != null ? change!(set) : session.edit(l.opChange(label), set);
+      },
+    );
+  }
+}
+
+/// The steps that made a body, each after the sketches it uses, in the order they are built.
 List<int> stepsOf(AiocadDocument doc, int body) {
   final all = doc.steps;
   final on = {
     for (final id in all)
       if (doc.entityType(id) != 'sketch' && doc.getRef(id, 'body').id == body) ...[
         id,
-        if (const ['extrude', 'revolve'].contains(doc.entityType(id))) doc.getRef(id, 'sketch').id,
+        ...doc.sketchesOf(id),
       ],
   };
   return [
@@ -127,6 +182,39 @@ class StepFields extends StatelessWidget {
           'fillet' => [num(step, 'radius', l.propRadius)],
           'chamfer' => [num(step, 'distance', l.propDistance)],
           'shell' => [num(step, 'thickness', l.propThickness)],
+          'hole' => [
+            num(step, 'diameter', l.propDiameter),
+            if (doc.getString(step, 'extent') == 'depth') num(step, 'depth', l.propDepth),
+            if (doc.getString(step, 'kind') != 'plain') num(step, 'head_diameter', l.propHeadDiameter),
+            if (doc.getString(step, 'kind') == 'counterbore') num(step, 'head_depth', l.propHeadDepth),
+            toggle('reverse', l.propReverse),
+          ],
+          'pattern' => [
+            WholePropField(session: session, id: step, prop: 'count', label: l.propCount),
+            if (doc.getString(step, 'kind') == 'circular')
+              num(step, 'angle', l.propAngle, ExprExpect.angle)
+            else ...[
+              num(step, 'distance', l.propDistance),
+              WholePropField(session: session, id: step, prop: 'count2', label: l.propRows),
+              if (doc.getInt(step, 'count2') > 1) num(step, 'distance2', l.propDistance2),
+            ],
+            toggle('reverse', l.propReverse),
+          ],
+          'mirror' => [num(step, 'offset', l.propPlaneOffset)],
+          'draft' => [num(step, 'angle', l.propAngle, ExprExpect.angle), toggle('reverse', l.propReverse)],
+          'imported' || 'mesh' => [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(l.importedFrom(doc.getString(step, 'file')), key: Key('importedFrom-$step')),
+            ),
+            for (final (prop, label) in placeFields(l))
+              num(
+                step,
+                prop,
+                label,
+                prop == 'scale' ? ExprExpect.number : (prop.length == 2 ? ExprExpect.angle : ExprExpect.length),
+              ),
+          ],
           _ => const <Widget>[],
         },
       ],

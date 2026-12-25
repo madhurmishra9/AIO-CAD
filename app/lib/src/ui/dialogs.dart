@@ -166,7 +166,7 @@ Color colourOf(RgbaColour c) {
 }
 
 /// Picks a colour; [allowByLayer] adds "By layer" (RgbaColour.byLayer). Null if cancelled.
-Future<RgbaColour?> pickColour(BuildContext context, {required RgbaColour current, bool allowByLayer = false}) {
+Future<RgbaColour?> pickColour(BuildContext context, {required RgbaColour current, bool allowByLayer = false, String? byLayerLabel}) {
   final l = AppLocalizations.of(context);
   return showDialog<RgbaColour>(
     context: context,
@@ -178,7 +178,7 @@ Future<RgbaColour?> pickColour(BuildContext context, {required RgbaColour curren
         children: [
           if (allowByLayer)
             ChoiceChip(
-              label: Text(l.byLayer),
+              label: Text(byLayerLabel ?? l.byLayer),
               selected: current.isByLayer,
               onSelected: (_) => Navigator.of(context).pop(RgbaColour.byLayer),
             ),
@@ -204,6 +204,31 @@ Future<RgbaColour?> pickColour(BuildContext context, {required RgbaColour curren
   );
 }
 
+/// A StatefulBuilder that owns text controllers: they go when the dialog is gone, not when it
+/// starts to close.
+class _Owning extends StatefulWidget {
+  const _Owning({required this.controllers, required this.builder});
+
+  final List<TextEditingController> controllers;
+  final StatefulWidgetBuilder builder;
+
+  @override
+  State<_Owning> createState() => _OwningState();
+}
+
+class _OwningState extends State<_Owning> {
+  @override
+  void dispose() {
+    for (final c in widget.controllers) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, setState);
+}
+
 /// Asks for a text and its height (the Text tool). The height is an expression in the
 /// document's units.
 Future<({String text, double height})?> showTextDialog(BuildContext context, DocumentSession s, double height) {
@@ -213,7 +238,8 @@ Future<({String text, double height})?> showTextDialog(BuildContext context, Doc
   String? error;
   return showDialog<({String text, double height})>(
     context: context,
-    builder: (context) => StatefulBuilder(
+    builder: (context) => _Owning(
+      controllers: [text, h],
       builder: (context, setState) {
         void done() {
           try {
@@ -253,10 +279,7 @@ Future<({String text, double height})?> showTextDialog(BuildContext context, Doc
         );
       },
     ),
-  ).whenComplete(() {
-    text.dispose();
-    h.dispose();
-  });
+  );
 }
 
 /// The Hatch tool's fill: solid or a pattern, with the pattern's scale and angle.
@@ -269,7 +292,8 @@ Future<HatchFill?> showHatchDialog(BuildContext context, HatchFill current) {
   String? error;
   return showDialog<HatchFill>(
     context: context,
-    builder: (context) => StatefulBuilder(
+    builder: (context) => _Owning(
+      controllers: [scale, angle],
       builder: (context, setState) {
         void done() {
           final s = double.tryParse(scale.text.trim());
@@ -328,10 +352,7 @@ Future<HatchFill?> showHatchDialog(BuildContext context, HatchFill current) {
         );
       },
     ),
-  ).whenComplete(() {
-    scale.dispose();
-    angle.dispose();
-  });
+  );
 }
 
 String _plain(double v) => v.toStringAsFixed(6).replaceFirst(RegExp(r'\.?0+$'), '');

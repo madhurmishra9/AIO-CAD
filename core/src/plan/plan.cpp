@@ -8,6 +8,7 @@
 
 #include <clipper2/clipper.h>
 
+#include "document/building.h"
 #include "document/document.h"
 
 namespace aiocad::plan {
@@ -45,6 +46,32 @@ Vec2 pt(const doc::Entity& e, const char* k) {
 EntityId refOf(const doc::Entity& e, const char* k) {
   const doc::Ref* r = prop<doc::Ref>(e, k);
   return r ? r->id : 0;
+}
+
+std::vector<Vec2> ringOf(const doc::Entity& e) {
+  std::vector<Vec2> out;
+  if (const doc::Points* v = prop<doc::Points>(e, "vertices")) {
+    for (const auto& q : *v) out.push_back({q.x, q.y});
+  }
+  return out;
+}
+
+Stair stairFrom(const doc::Entity& e) {
+  Stair s;
+  s.id = e.id;
+  const std::string k = str(e, "kind", "straight");
+  s.kind = k == "u" ? Stair::Kind::U : k == "l" ? Stair::Kind::L : Stair::Kind::Straight;
+  s.position = pt(e, "position");
+  s.rotation = num(e, "rotation", 0);
+  s.width = num(e, "width", 900);
+  s.going = num(e, "going", 250);
+  s.gap = num(e, "gap", 100);
+  if (const int64_t* n = prop<int64_t>(e, "steps")) s.steps = int(*n);
+  if (const int64_t* n = prop<int64_t>(e, "first")) s.first = int(*n);
+  s.right = str(e, "turn") == "right";
+  s.height = num(e, "height", 0);
+  s.layer = refOf(e, "layer");
+  return s;
 }
 
 void add(Input& in, const doc::Entity& e) {
@@ -88,6 +115,29 @@ void add(Input& in, const doc::Entity& e) {
     c.height = num(e, "height", 3000);
     c.layer = refOf(e, "layer");
     in.columns.push_back(c);
+  } else if (e.type == "stair") {
+    in.stairs.push_back(stairFrom(e));
+  } else if (e.type == "beam") {
+    in.beams.push_back({e.id, pt(e, "start"), pt(e, "end"), num(e, "width", 230), num(e, "depth", 450), num(e, "drop", 0), refOf(e, "layer")});
+  } else if (e.type == "slab") {
+    const bool* opening = prop<bool>(e, "opening");
+    in.slabs.push_back({e.id, ringOf(e), num(e, "thickness", 150), num(e, "top", 0), opening && *opening, refOf(e, "layer")});
+  } else if (e.type == "roof") {
+    Roof r;
+    r.id = e.id;
+    const std::string k = str(e, "kind", "hip");
+    r.kind = k == "flat" ? Roof::Kind::Flat : k == "shed" ? Roof::Kind::Shed : k == "gable" ? Roof::Kind::Gable : Roof::Kind::Hip;
+    r.outline = ringOf(e);
+    r.pitch = num(e, "pitch", 30);
+    r.fall = num(e, "fall", 270);
+    r.overhang = num(e, "overhang", 600);
+    r.thickness = num(e, "thickness", 150);
+    r.base = num(e, "base", 0);
+    if (const doc::Numbers* g = prop<doc::Numbers>(e, "gables")) {
+      for (double x : *g) r.gables.push_back(int(x));
+    }
+    r.layer = refOf(e, "layer");
+    in.roofs.push_back(std::move(r));
   } else if (e.type == "room") {
     in.rooms.push_back({e.id, e.name, pt(e, "label")});
   } else if (e.type == "plot") {
@@ -100,19 +150,52 @@ void add(Input& in, const doc::Entity& e) {
 
 }  // namespace
 
-Input inputFrom(const doc::Document& d) {
-  Input in;
-  for (const char* t : {"wall", "opening", "column", "room", "plot"}) {
-    for (EntityId id : d.list(t)) {
-      if (auto e = d.get(id)) add(in, *e);
-    }
-  }
-  return in;
+bool isPlanInput(const std::string& type) {
+  const doc::TypeSpec* t = doc::findType(type);
+  return t && (t->plan || type == "document" || type == "level");
 }
 
-Input inputFrom(const std::vector<doc::Entity>& entities) {
+Input inputFrom(const doc::Document& d, EntityId floor) {
+  std::vector<doc::Entity> all;
+  for (const auto& t : doc::allTypes()) {
+    if (!isPlanInput(t.name)) continue;
+    for (EntityId id : d.list(t.name)) {
+      if (auto e = d.get(id)) all.push_back(std::move(*e));
+    }
+  }
+  return inputFrom(all, floor);
+}
+
+Input inputFrom(const std::vector<doc::Entity>& entities, EntityId floor) {
   Input in;
-  for (const auto& e : entities) add(in, e);
+  in.floor = floor;
+  std::vector<const doc::Entity*> levels;
+  for (const auto& e : entities) {
+    if (e.type == "document" || e.type == "level") levels.push_back(&e);
+  }
+  const std::vector<doc::Storey> storeys = doc::storeysOf(levels);
+  size_t at = 0;
+  for (size_t i = 0; i < storeys.size(); ++i) {
+    if (storeys[i].id == floor) at = i;
+  }
+  const auto ceiling = [&](size_t i) {
+    return std::max(100.0, storeys[i].height - (i + 1 < storeys.size() ? storeys[i + 1].slab : storeys[i].slab));
+  };
+  in.ceiling = ceiling(at);
+  in.slabAbove = at + 1 < storeys.size() ? storeys[at + 1].slab : storeys[at].slab;
+  if (at) in.belowCeiling = ceiling(at - 1);
+  for (const auto& e : entities) {
+    const EntityId on = refOf(e, "owner");
+    if (on == floor) {
+      add(in, e);
+    } else if (at && e.type == "stair" && on == storeys[at - 1].id) {
+      in.stairsBelow.push_back(stairFrom(e));
+      if (!(in.stairsBelow.back().height > 0)) in.stairsBelow.back().height = storeys[at - 1].height;
+    }
+  }
+  for (Wall& w : in.walls) w.height = w.height > 0 ? w.height : in.ceiling;
+  for (Column& c : in.columns) c.height = c.height > 0 ? c.height : in.ceiling;
+  for (Stair& s : in.stairs) s.height = s.height > 0 ? s.height : storeys[at].height;
   return in;
 }
 
@@ -621,6 +704,21 @@ std::vector<Region> difference(const std::vector<Ring>& subjects, const std::vec
   for (const Ring& r : subjects) s.push_back(toC(r));
   for (const Ring& r : clips) c.push_back(toC(r));
   return regions(C::ClipType::Difference, s, c);
+}
+
+std::vector<Region> intersection(const std::vector<Ring>& subjects, const std::vector<Ring>& clips) {
+  C::Paths64 s, c;
+  for (const Ring& r : subjects) s.push_back(toC(r));
+  for (const Ring& r : clips) c.push_back(toC(r));
+  return regions(C::ClipType::Intersection, s, c);
+}
+
+std::vector<Region> offset(const std::vector<Ring>& rings, double by) {
+  C::Paths64 s;
+  for (const Ring& r : rings) s.push_back(toC(r));
+  s = C::Union(s, C::FillRule::NonZero);
+  if (by != 0) s = C::InflatePaths(s, by * kScale, C::JoinType::Miter, C::EndType::Polygon, 10);
+  return regions(C::ClipType::Union, s, {});
 }
 
 Schedule schedule(const Plan& p) {

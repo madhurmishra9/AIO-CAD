@@ -305,3 +305,39 @@ TEST(Edit, PlanObjectsMoveWithTheirOpenings) {
   d.undo();
   EXPECT_DOUBLE_EQ(num(d, w, "thickness"), 230);
 }
+
+TEST(Edit, GroupsFollowTheirObjects) {
+  Document d;
+  const EntityId a = addLine(d, {0, 0}, {10, 0}), b = addLine(d, {0, 5}, {10, 5}), c = addCircle(d, {5, 0}, 1);
+  const auto group = [&](Refs m, const char* name) {
+    d.begin("group");
+    const EntityId g = d.create("group", name);
+    d.set(g, "members", std::move(m));
+    d.commit();
+    return g;
+  };
+  const auto members = [&](EntityId g) { return std::get<Refs>(d.get(g)->props.at("members")); };
+  const EntityId g = group({a, b}, "Rails");
+  // A copy of it all is a group; a copy of a part isn't.
+  const auto copies = edit::transform(d, {a, b, c}, Affine::translate({0, 20}), true, "Copy");
+  ASSERT_EQ(d.list("group").size(), 2u);
+  const EntityId g2 = d.list("group")[1];
+  EXPECT_EQ(members(g2), (Refs{copies[0], copies[1]}));
+  EXPECT_EQ(d.get(g2)->name, "Rails");
+  edit::transform(d, {a, c}, Affine::translate({0, 40}), true, "Copy");
+  EXPECT_EQ(d.list("group").size(), 2u);
+  // What trimming makes of a line stays in its group.
+  const auto pieces = edit::trim(d, a, {c}, {5, 0}, "Trim");
+  ASSERT_EQ(pieces.size(), 2u);
+  EXPECT_EQ(members(g), (Refs{a, b, pieces[1]}));
+  // An object is in one group: the last one made.
+  const EntityId g3 = group({b, c}, "Other");
+  EXPECT_EQ(members(g), (Refs{a, pieces[1]}));
+  EXPECT_EQ(members(g3), (Refs{b, c}));
+  const EntityId g4 = group({a, pieces[1], b}, "All");
+  EXPECT_FALSE(d.get(g));
+  EXPECT_FALSE(d.get(g3));  // left with one
+  EXPECT_EQ(members(g4).size(), 3u);
+  d.undo();
+  EXPECT_EQ(members(g3), (Refs{b, c}));
+}

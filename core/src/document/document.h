@@ -25,6 +25,7 @@
 
 #include "document/schema.h"
 #include "document/value.h"
+#include "media/picture.h"
 
 namespace aiocad::doc {
 
@@ -50,12 +51,17 @@ struct SaveSnapshot {
   std::vector<Entity> entities;  // ascending ids
   EntityId nextId = 1;
   uint64_t seq = 0;  // pass to markSavedAt() once the file is safely written
+  std::vector<media::PicturePtr> pictures;  // those its images show
+  std::vector<media::FilePtr> files;        // those its imported parts and meshes come from
 };
 
 // Checks one entity against its type: properties, ranges, UTF-8, expressions and references,
 // which `find` resolves (nullptr: missing). Throws Error(InvalidArgument). Document runs it on
 // every entity a transaction touches; importers use it to keep what can't be represented raw.
 void validateEntity(const Entity& e, const std::function<const Entity*(EntityId)>& find);
+
+constexpr size_t kMaxPictures = 5000;
+constexpr size_t kMaxFiles = 500;
 
 class Document {
  public:
@@ -89,6 +95,17 @@ class Document {
   // The state of `snap` is on disk; the document stays dirty if it changed since.
   void markSavedAt(uint64_t seq);
   void markDirty();  // e.g. restored from a recovery file
+  // Pictures, by their checksum. They are no part of an edit: one that no image shows any more stays
+  // for undo, and is left out when saving. From any thread. Throws Error(State) if there are too many.
+  std::string addPicture(media::PicturePtr picture);
+  media::PicturePtr picture(const std::string& id) const;  // null: it was missing or damaged in the file
+  // The same for the files that parts and meshes were imported from.
+  std::string addFile(media::FilePtr file);
+  media::FilePtr file(const std::string& id) const;
+  void takePictures(const Document& from);  // and files
+  // Copies those of another document's fonts that this one's texts now ask for (in a transaction;
+  // their files come with takePictures or addFile).
+  void takeFonts(const std::vector<Entity>& from);
 
   // --- editing (one thread at a time)
   void begin(std::string label);
@@ -137,7 +154,7 @@ class Document {
   void continueEdit(uint64_t edit);
   // Reads inside the open transaction (pending state), e.g. to show a just-created entity.
   std::optional<Entity> getPending(EntityId id) const;
-  std::vector<EntityId> listPending(std::string_view type) const;  // ascending ids
+  std::vector<EntityId> listPending(std::string_view type = {}) const;  // ascending ids
 
   // --- history
   bool canUndo() const;
@@ -181,6 +198,9 @@ class Document {
   RuleView viewOf(const Pending& p) const;       // entities_ with p applied
   void keepRules(Pending& p, const std::function<bool()>& cancelled) const;  // constraints (ADR-020)
   void followGeometry(Pending& p) const;         // attached dimensions
+  // What was on a sheet or view that is gone goes too, and views follow the ones they belong to.
+  void followSheets(Pending& p) const;
+  void followGroups(Pending& p) const;
   void index(const Entity& e, bool add);         // keeps holders_ and constraints_
   void applyLocked(const std::vector<Change>& changes, bool forward);
   void notify(uint64_t revision, const std::vector<EntityId>& changed);
@@ -192,6 +212,8 @@ class Document {
   size_t constraints_ = 0;                          // how many constraints and driving dimensions
   EntityId nextId_ = 1;
   uint64_t revision_ = 0;
+  std::map<std::string, media::PicturePtr> pictures_;
+  std::map<std::string, media::FilePtr> files_;
   static void merge(Transaction& into, std::vector<Change> later);
   void undoLast(uint64_t edit, bool forGood);
   std::vector<Transaction> undo_;

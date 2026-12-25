@@ -6,6 +6,7 @@
 #include <flutter_linux/flutter_linux.h>
 #include <gtk/gtk.h>
 
+#include <clocale>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -239,6 +240,10 @@ static void aiocad_viewport_plugin_class_init(AiocadViewportPluginClass* klass) 
 static void aiocad_viewport_plugin_init(AiocadViewportPlugin* self) { self->registrar = nullptr; }
 
 void aiocad_viewport_plugin_register_with_registrar(FlPluginRegistrar* registrar) {
+  // GTK has set the user's locale for the whole program. The engine reads and writes numbers with a point
+  // (files, expressions), as a German locale would not: "12.5" would be an error there. Flutter formats what
+  // the user sees by itself.
+  setlocale(LC_NUMERIC, "C");
   auto* plugin = AIOCAD_VIEWPORT_PLUGIN(g_object_new(aiocad_viewport_plugin_get_type(), nullptr));
   plugin->registrar = FL_TEXTURE_REGISTRAR(g_object_ref(fl_plugin_registrar_get_texture_registrar(registrar)));
 

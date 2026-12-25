@@ -13,6 +13,7 @@
 #include "document/schema.h"
 #include "draw2d/drawing.h"
 #include "error.h"
+#include "io/png.h"
 #include "plan/to_drawing.h"
 
 namespace aiocad::io {
@@ -136,7 +137,7 @@ std::vector<uint8_t> thumbnailRgb(const std::vector<doc::Entity>& entities, int 
   if (plan::hasPlanObjects(entities)) {
     doc::EntityId next = 1;
     for (const doc::Entity& e : entities) next = std::max(next, e.id + 1);
-    std::vector<doc::Entity> drawing = plan::asDrawing(entities, next).document->snapshot();
+    std::vector<doc::Entity> drawing = plan::asDrawing(entities, next, doc::kNoEntity).document->snapshot();
     if (!plan::hasPlanObjects(drawing)) return thumbnailRgb(drawing, size);
   }
   draw2d::Scene scene;
@@ -185,12 +186,7 @@ std::vector<uint8_t> thumbnailPng(const std::vector<doc::Entity>& entities, int 
   std::vector<uint8_t> rgb = shadedRgb(solids, size);
   if (rgb.empty()) rgb = thumbnailRgb(entities, size);
   if (rgb.empty()) return {};
-  size_t len = 0;
-  void* png = tdefl_write_image_to_png_file_in_memory_ex(rgb.data(), size, size, 3, &len, MZ_DEFAULT_LEVEL, MZ_FALSE);
-  if (!png) throw Error(ErrorKind::Internal, "thumbnail: PNG encoding failed");
-  std::vector<uint8_t> out(static_cast<uint8_t*>(png), static_cast<uint8_t*>(png) + len);
-  mz_free(png);
-  return out;
+  return encodePng(rgb.data(), size, size, 3);
 }
 
 std::vector<uint8_t> readThumbnail(const std::string& path) {

@@ -20,6 +20,7 @@
 #include <XCAFDoc_ShapeTool.hxx>
 
 #include "enclosure.h"
+#include "geom/exchange.h"
 #include "geom/mesh.h"
 #include "io/shaded_image.h"
 #include "part/export.h"
@@ -135,6 +136,31 @@ TEST(Export, StepKeepsNamesAndColours) {
   EXPECT_NEAR(b, 0x20 / 255.0, 0.01);
 }
 
+TEST(Export, IgesComesBackAsItWas) {
+  Enclosure e;
+  e.d->begin("name");
+  e.d->rename(e.body, "Gehäuse 外");
+  e.d->set(e.body, "colour", doc::Colour{0xC04020FF});
+  e.d->commit();
+  auto bodies = copies(exportBodies(e.d->snapshot(), *e.now()));
+  bodies.push_back(bodyOf(raise(rect(200, 0, 210, 10), 0, 10, 1), "Peg"));
+  const std::string text = toIges(bodies);
+  std::ofstream(std::string(AIOCAD_TEST_OUTPUT_DIR) + "/enclosure.igs", std::ios::binary) << text;
+  for (char c : text) ASSERT_TRUE(c == '\n' || c == '\r' || (c >= 32 && c < 127)) << "IGES files are ASCII";
+  const auto back = geom::readExchange(media::File{"a", {text.begin(), text.end()}}, true);
+  ASSERT_EQ(back->solids.size(), 2u);
+  EXPECT_EQ(back->loose, 0u);
+  double most = 0, least = 1e9;
+  for (const auto& s : back->solids) {
+    ASSERT_FALSE(s.solid.IsNull());
+    most = std::max(most, volumeOf(s.solid)), least = std::min(least, volumeOf(s.solid));
+    EXPECT_TRUE(s.name == "Geh_use _" || s.name == "Peg") << s.name;
+    EXPECT_EQ(s.rgba >> 8 & 0xF0F0F0, s.name == "Peg" ? 0x306090u : 0xC04020u) << std::hex << s.rgba;
+  }
+  EXPECT_NEAR(most, Enclosure::expected(2), 0.5);
+  EXPECT_NEAR(least, 1000, 1e-3);
+}
+
 TEST(Export, OnlyWhatShowsOrWhatIsAsked) {
   Enclosure e;
   const PartPtr p = e.now();
@@ -184,6 +210,12 @@ TEST(Measure, FacesEdgesAndBodies) {
   EXPECT_NEAR((*all.size)[1], 80, 1e-6);
   EXPECT_NEAR((*all.size)[2], 40, 1e-6);
   EXPECT_NE(toJson(all).find("\"size\":["), std::string::npos);
+  EXPECT_FALSE(all.mass);
+  EXPECT_NEAR((*all.centre)[0], 60, 1e-6);  // the same on both sides
+  EXPECT_NEAR((*all.centre)[1], 40, 1e-6);
+  const Measurement heavy = measure(*p, {{"body", e.body, "", "", {}}}, {{e.body, 2700}});
+  EXPECT_NEAR(*heavy.mass, Enclosure::expected(2) * 2.7e-6, 1e-8);
+  EXPECT_NEAR((*heavy.centre)[2], (*all.centre)[2], 1e-9);
 
   EXPECT_THROW(measure(*p, {}), Error);
   EXPECT_THROW(measure(*p, {{"face", e.body, "999/end", "", {}}}), Error);

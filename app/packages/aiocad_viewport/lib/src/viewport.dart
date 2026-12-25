@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
-import 'dart:convert' show jsonEncode;
+import 'dart:convert' show jsonDecode, jsonEncode;
 import 'dart:ffi' as ffi show Size;
-import 'dart:ffi' show AbiSpecificIntegerPointer, AllocatorAlloc, Pointer, StructPointer, Uint32, Uint32Pointer, Uint64, Uint64Pointer, nullptr;
+import 'dart:ffi' show AbiSpecificIntegerPointer, AllocatorAlloc, Double, DoublePointer, Pointer, PointerPointer, StructPointer, Uint32, Uint32Pointer, Uint64, Uint64Pointer, nullptr;
 
 import 'package:ffi/ffi.dart' show StringUtf8Pointer, calloc, using;
 import 'dart:math' as math;
@@ -14,7 +14,9 @@ import 'package:flutter/services.dart';
 
 import 'core.dart';
 import 'document.dart';
+import 'job.dart';
 import 'part.dart';
+import 'sheet.dart';
 import 'snap.dart';
 import 'view2d.dart';
 import 'aiocad_core_bindings.g.dart';
@@ -62,6 +64,22 @@ class AiocadViewportController extends ChangeNotifier {
     });
   }
 
+  /// The view as it is now, as a PNG file. Throws [AiocadCoreException].
+  Future<Uint8List> picture() {
+    final core = AiocadCore.instance!;
+    return using((arena) {
+      final rgba = arena<Pointer<ac_bytes>>();
+      final w = arena<Uint32>(), h = arena<Uint32>();
+      core.check(core.raw.ac_viewport_picture(_vp, rgba, w, h));
+      try {
+        return AiocadJob.start(core, (cb, out) => core.raw.ac_job_encode_png(rgba.value, w.value, h.value, cb, nullptr, out), takeBytes)
+            .result;
+      } finally {
+        core.raw.ac_bytes_destroy(rgba.value);
+      }
+    });
+  }
+
   Future<void> ensureCreated(Size pixelSize) async {
     _wantedSize = pixelSize;
     if (_handle != null || _creating || _error != null) return;
@@ -84,6 +102,7 @@ class AiocadViewportController extends ChangeNotifier {
       if (!_grid) core.check(core.raw.ac_viewport_set_grid(_vp, 0));
       if (_dimmed) core.check(core.raw.ac_viewport_set_dimmed(_vp, 1));
       if (_mode2d) core.check(core.raw.ac_viewport_set_mode_2d(_vp, 1));
+      if (_planByLayer) _applyPlanColours();
       if (_document != null) _applyDocument();
       if (_mode2d) _followView();
       // Layout may have changed while the platform was creating the surface.
@@ -148,8 +167,119 @@ class AiocadViewportController extends ChangeNotifier {
   set sketch(int id) {
     if (id == _sketch) return;
     _sketch = id;
+    if (id != 0) _sheet = 0;
     _applySketch();
     notifyListeners();
+  }
+
+  int _sheet = 0;
+  int _assembly = 0;
+
+  /// Shows an assembly's parts in 3D instead of the bodies (0). What is hit is then of its instances.
+  int get assembly => _assembly;
+  set assembly(int id) {
+    if (id == _assembly) return;
+    _assembly = id;
+    _applyAssembly();
+  }
+
+  void _applyAssembly() {
+    if (_vp == nullptr || _document == null) return;
+    AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_assembly(_vp, _assembly));
+  }
+
+
+  /// 2D: the sheet to show instead of the drawing (0: the drawing). World coordinates are then mm of
+  /// its paper. A sketch ends it, and it ends a sketch.
+  int get sheet => _sheet;
+  set sheet(int id) {
+    if (id == _sheet) return;
+    _sheet = id;
+    if (id != 0) _sketch = 0;
+    _applySheet();
+    notifyListeners();
+  }
+
+  int _floor = 0;
+  bool _upToFloor = false;
+
+  /// The floor the 2D view shows when it shows the drawing: a level, or 0 for the ground floor. A walk
+  /// starts on it.
+  int get floor => _floor;
+
+  /// 3D leaves out the floors above [floor].
+  bool get upToFloor => _upToFloor;
+
+  void setFloor(int level, {bool? upTo}) {
+    if (level == _floor && (upTo ?? _upToFloor) == _upToFloor) return;
+    _floor = level;
+    _upToFloor = upTo ?? _upToFloor;
+    _applyFloor();
+    notifyListeners();
+  }
+
+  void _applyFloor() {
+    if (_vp == nullptr || _document == null) return;
+    AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_floor(_vp, _floor, _upToFloor ? 1 : 0));
+    if (_mode2d) _followView();
+  }
+
+  bool _planByLayer = false;
+
+  /// 3D shows plans in the colours of their layers, not of their materials.
+  bool get planByLayer => _planByLayer;
+  set planByLayer(bool on) {
+    if (on == _planByLayer) return;
+    _planByLayer = on;
+    _applyPlanColours();
+    notifyListeners();
+  }
+
+  void _applyPlanColours() {
+    if (_vp == nullptr) return;
+    AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_plan_by_layer(_vp, _planByLayer ? 1 : 0));
+  }
+
+  void _applySheet() {
+    if (_vp == nullptr || _document == null) return;
+    AiocadCore.instance!.check(AiocadCore.instance!.raw.ac_viewport_set_sheet(_vp, _sheet));
+    if (_mode2d) _followView();
+  }
+
+  /// The view of the sheet at a point of it, or 0.
+  int viewAt(Point2 paper) {
+    if (_vp == nullptr || _document == null) return 0;
+    final core = AiocadCore.instance!;
+    return using((arena) {
+      final out = arena<Uint64>();
+      core.check(core.raw.ac_viewport_view_at(_vp, paper.x, paper.y, out));
+      return out.value;
+    });
+  }
+
+  /// The corner, edge or round face of a part drawn nearest to a point of the sheet, within
+  /// [tolerance] mm of paper, and the view it is in.
+  SheetShape? sheetShapeAt(Point2 paper, double tolerance) {
+    if (_vp == nullptr || _document == null) return null;
+    final core = AiocadCore.instance!;
+    final j = jsonDecode(core.readString((buf, cap, len) =>
+        core.raw.ac_viewport_shape_at(_vp, paper.x, paper.y, tolerance, buf, cap, len))) as Map<String, Object?>?;
+    if (j == null) return null;
+    return SheetShape.fromJson(j);
+  }
+
+  /// Where the points of a dimension, leader or centre mark of the shown sheet are drawn now, on
+  /// paper; empty if it isn't.
+  List<Point2> drawnPoints(int entity) {
+    if (_vp == nullptr || _document == null) return const [];
+    final core = AiocadCore.instance!;
+    return using((arena) {
+      const most = 256;
+      final xy = arena<Double>(2 * most);
+      final n = arena<ffi.Size>();
+      core.check(core.raw.ac_viewport_drawn_points(_vp, entity, xy, most, n));
+      return [for (var i = 0; i < n.value && i < most; ++i) Point2(xy[2 * i], xy[2 * i + 1])];
+    });
   }
 
   void _applySketch() {
@@ -495,7 +625,10 @@ class AiocadViewportController extends ChangeNotifier {
     final core = AiocadCore.instance!;
     final doc = _document;
     core.check(core.raw.ac_viewport_set_document(_vp, doc == null || doc.isDisposed ? nullptr : doc.handle));
+    if (_floor != 0 || _upToFloor) _applyFloor();
     if (_sketch != 0) _applySketch();
+    if (_sheet != 0) _applySheet();
+    if (_assembly != 0) _applyAssembly();
     if (_tints.isNotEmpty) setTints(_tints);
     if (_selectedShapes.isNotEmpty || _hoveredShapes.isNotEmpty) _applyShapes();
     if (_mode2d) _followView(); // framed once drawn
@@ -543,7 +676,7 @@ class WalkState {
 /// the wheel zooms about the pointer. One finger or the left button orbits in 3D, and pans in 2D
 /// (Draft mode).
 class AiocadViewport extends StatefulWidget {
-  const AiocadViewport({super.key, this.controller, this.oneFingerPans = true});
+  const AiocadViewport({super.key, this.controller, this.oneFingerPans = true, this.onGrab, this.onDrag, this.onDrop});
 
   /// Optional external controller (tests, toolbars). Created internally if null.
   final AiocadViewportController? controller;
@@ -551,6 +684,13 @@ class AiocadViewport extends StatefulWidget {
   /// 2D: whether a one-finger (or left-button) drag pans. Off while a Draft tool uses the
   /// drag to place points; two fingers still pan and zoom.
   final bool oneFingerPans;
+
+  /// 3D: whether a one-finger (or left-button) drag that starts at a point is to move what is there
+  /// instead of orbiting. [onDrag] is then called with where it is, and [onDrop] once it is over:
+  /// [kept] is false if a second finger turned it into something else.
+  final bool Function(Offset at)? onGrab;
+  final void Function(Offset at)? onDrag;
+  final void Function({required bool kept})? onDrop;
 
   @override
   State<AiocadViewport> createState() => _AiocadViewportState();
@@ -560,6 +700,8 @@ class _AiocadViewportState extends State<AiocadViewport> {
   late AiocadViewportController _controller;
   bool _ownsController = false;
   double _lastScale = 1;
+  Offset _down = Offset.zero;
+  bool _grabbed = false;
   Timer? _resizeDebounce;
 
   @override
@@ -628,6 +770,7 @@ class _AiocadViewportState extends State<AiocadViewport> {
               }
             }
           },
+          onPointerDown: (event) => _down = event.localPosition,
           onPointerMove: (event) {
             // Middle- or right-button drags pan (desktop habit).
             if ((event.buttons & (kMiddleMouseButton | kSecondaryMouseButton)) != 0) {
@@ -635,8 +778,19 @@ class _AiocadViewportState extends State<AiocadViewport> {
             }
           },
           child: GestureDetector(
-            onScaleStart: (_) => _lastScale = 1,
+            onScaleStart: (d) {
+              _lastScale = 1;
+              // Where it was put down: by now it has moved a little.
+              _grabbed = !flat && !_controller.walking && d.pointerCount == 1 && (widget.onGrab?.call(_down) ?? false);
+            },
+            onScaleEnd: (d) {
+              if (!_grabbed) return;
+              _grabbed = false;
+              widget.onDrop?.call(kept: d.pointerCount == 0);
+            },
             onScaleUpdate: (d) {
+              if (_grabbed) return widget.onDrag?.call(d.localFocalPoint);
+              if (d.pointerCount > 2) return; // three fingers undo and redo
               if (flat) {
                 if (d.pointerCount >= 2 && d.scale > 0) {
                   _controller.zoomAt(_lastScale / d.scale, d.localFocalPoint);

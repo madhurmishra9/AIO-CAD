@@ -54,12 +54,20 @@ AC_API const char* ac_last_error(void);
 
 /* ----------------------------------------------------------------- version */
 
-/** Engine version string, e.g. "0.0.1". Static storage. [any thread] */
+/** Engine version string, e.g. "1.0.0". Static storage. [any thread] */
 AC_API const char* ac_version(void);
 /** OCCT version string, e.g. "7.9.3". Static storage. [any thread] */
 AC_API const char* ac_occt_version(void);
 /** Filament version string, e.g. "1.82.0" (or "none" if built without rendering). [any thread] */
 AC_API const char* ac_renderer_version(void);
+
+/* ------------------------------------------------------------------- crash */
+
+/**
+ * From now on, a crash of this process adds some lines to the file at path (UTF-8): what happened and where.
+ * The system's own handling follows. "" stops it. Nothing is sent anywhere. [any thread]
+ */
+AC_API int32_t ac_crash_log_start(const char* path);
 
 /* ---------------------------------------------------------------- geometry */
 
@@ -99,7 +107,9 @@ enum {
   AC_VALUE_POINTS = 7, /* (x, y, w) triples: w is a polyline bulge or a spline weight */
   AC_VALUE_NUMBERS = 8, /* doubles, e.g. spline knots */
   AC_VALUE_ANCHORS = 9, /* references to parts of entities (ac_document_set_anchors) */
-  AC_VALUE_SHAPES = 10  /* references to faces, edges and sketch areas (ac_document_set_shapes) */
+  AC_VALUE_SHAPES = 10, /* references to faces, edges and sketch areas (ac_document_set_shapes) */
+  AC_VALUE_STRINGS = 11, /* texts, as a JSON list (ac_document_set_strings) */
+  AC_VALUE_REFS = 12     /* entity ids (ac_document_set_refs) */
 };
 
 /* Ids of the entities every document has. */
@@ -167,6 +177,23 @@ AC_API void ac_document_abort(ac_document* doc);
 /** Create an entity with default properties. name may be NULL or "" for an automatic name ("Layer 3"). */
 AC_API int32_t ac_document_create_entity(ac_document* doc, const char* type, const char* name, uint64_t* out_id);
 AC_API int32_t ac_document_remove_entity(ac_document* doc, uint64_t id);
+
+/**
+ * Pictures (M6b). An `image` entity shows the picture its `media` names. Adding one is no edit and
+ * needs no transaction; a picture that no image shows is left out when saving. PNG or JPEG, at
+ * most 32 MB and 40 million pixels (AC_ERR_FORMAT). `id_buf` gets its name, 64 characters and a
+ * null. The size is that of the picture the right way up (photos say how they are turned).
+ */
+AC_API int32_t ac_document_add_picture(ac_document* doc, const uint8_t* bytes, size_t size, char* id_buf, size_t capacity,
+                                       int32_t* out_width, int32_t* out_height);
+/** AC_ERR_NOT_FOUND if the document doesn't have it: it was missing or damaged in the file. */
+AC_API int32_t ac_document_picture_size(const ac_document* doc, const char* id, int32_t* out_width, int32_t* out_height);
+/**
+ * Fonts (M8, ADR-026). Checks a TrueType or OpenType font (AC_ERR_FORMAT; at most 32 MB), keeps it in
+ * the document and gives the `font` entity it has: one there already, or a new one, for which a
+ * transaction must be open. A text's `font` is that entity's `media`. `file_name` may be NULL.
+ */
+AC_API int32_t ac_document_add_font(ac_document* doc, const uint8_t* bytes, size_t size, const char* file_name, uint64_t* out_id);
 AC_API int32_t ac_document_rename_entity(ac_document* doc, uint64_t id, const char* name);
 
 AC_API int32_t ac_document_set_number(ac_document* doc, uint64_t id, const char* prop, double value);
@@ -220,12 +247,20 @@ AC_API int32_t ac_document_get_anchors(const ac_document* doc, uint64_t id, cons
                                        size_t capacity, size_t* out_len);
 /**
  * References to faces, edges and sketch areas (ADR-012), as a JSON list of
- * {"kind": "face" | "edge" | "area", "of": <body or sketch id>, "name", "around", "hint": [numbers]}.
+ * {"kind": "face" | "edge" | "vertex" | "area", "of": <body or sketch id>, "name", "around", "hint": [numbers]}.
  * The texts and numbers come from the engine: store them as they are.
  */
 AC_API int32_t ac_document_set_shapes(ac_document* doc, uint64_t id, const char* prop, const char* json);
 AC_API int32_t ac_document_get_shapes(const ac_document* doc, uint64_t id, const char* prop, char* buf,
                                       size_t capacity, size_t* out_len);
+/** A list of texts, as JSON: ["a", "b"]. */
+AC_API int32_t ac_document_set_strings(ac_document* doc, uint64_t id, const char* prop, const char* json);
+AC_API int32_t ac_document_get_strings(const ac_document* doc, uint64_t id, const char* prop, char* buf,
+                                       size_t capacity, size_t* out_len);
+AC_API int32_t ac_document_set_refs(ac_document* doc, uint64_t id, const char* prop, const uint64_t* ids, size_t count);
+/** Writes min(count, capacity) ids (may be NULL); *out_count = how many there are. */
+AC_API int32_t ac_document_get_refs(const ac_document* doc, uint64_t id, const char* prop, uint64_t* ids,
+                                    size_t capacity, size_t* out_count);
 
 /**
  * Bind a number property to an expression (ADR-018), or unbind it with "". The value is computed on
@@ -304,11 +339,64 @@ AC_API int32_t ac_document_remove_body(ac_document* doc, uint64_t body);
 AC_API int32_t ac_document_project(ac_document* doc, uint64_t sketch, const char* shapes, uint64_t* ids, size_t capacity,
                                    size_t* out_count);
 
+/* ---- sheets (ADR-022): entities of type "sheet", with "view"s and drawn entities whose owner they
+ * are, in mm of paper from the lower left corner. Every function here is one transaction, or part of
+ * the open one. Places are on paper. */
+/**
+ * A new sheet, behind the others. `options`, JSON: {"name", "paper": "A3", "landscape": true,
+ * "projection": "first" | "third", "title": one of ac_sheet_info's title_blocks, "#<id>" for any
+ * block, or "" for none, "content": "part" (front, side, top and 3D view) | "model" (all of the
+ * drawing or plan) | "", "scale": 1:scale, 0: the largest standard one that fits, "floors":
+ * [levels, 0 for the ground floor] shown side by side for "model", "assembly": the one "part" shows
+ * instead of the bodies}. NULL: {}.
+ */
+AC_API int32_t ac_sheet_add(ac_document* doc, const char* options, uint64_t* out_sheet);
+/** A view of the bodies, or of an assembly's parts (0: none): "front", "back", "left", "right", "top",
+ * "bottom" or "iso", with its middle at (x, y). scale 0: that of the sheet's other views, or one that fits. */
+AC_API int32_t ac_sheet_add_view(ac_document* doc, uint64_t sheet, uint64_t assembly, const char* direction, double x,
+                                 double y, double scale, uint64_t* out_view);
+/** A view of a floor of the drawing or plan (a level, or 0 for the ground floor) between these corners (mm in the drawing), or of all of it if they
+ * hold nothing. scale 0: one that fits. */
+AC_API int32_t ac_sheet_add_drawing_view(ac_document* doc, uint64_t sheet, double min_x, double min_y, double max_x,
+                                         double max_y, double x, double y, double scale, uint64_t floor, uint64_t* out_view);
+/** The part from the side of `view` that (x, y) lies on, in line with it. */
+AC_API int32_t ac_sheet_project_view(ac_document* doc, uint64_t view, double x, double y, uint64_t* out_view);
+/** The part cut along a line over `view`, placed at (x, y): that side also decides which way it looks. */
+AC_API int32_t ac_sheet_section_view(ac_document* doc, uint64_t view, double ax, double ay, double bx, double by, double x,
+                                     double y, uint64_t* out_view);
+/** Put the usual dimensions on a view of the part: its overall size, and its holes with diameters,
+ * places and centre marks; what is there already is left alone. The view must be committed.
+ * *out_count (may be NULL): how many dimensions and marks were made. */
+AC_API int32_t ac_sheet_auto_dimensions(ac_document* doc, uint64_t view, size_t* out_count);
+/** What a view takes up of its sheet: min x, min y, max x, max y in mm of paper. */
+AC_API int32_t ac_sheet_view_area(const ac_document* doc, uint64_t view, double* out4);
+/** Replace the title block (as in ac_sheet_add); fields of the same name keep their text. */
+AC_API int32_t ac_sheet_set_title_block(ac_document* doc, uint64_t sheet, const char* title);
+/** Another paper size; the title block stays in its corner. */
+AC_API int32_t ac_sheet_set_paper(ac_document* doc, uint64_t sheet, const char* paper, int32_t landscape);
+AC_API int32_t ac_sheet_copy(ac_document* doc, uint64_t sheet, uint64_t* out_sheet);
+/** Move a sheet before another one; 0: to the end. */
+AC_API int32_t ac_sheet_move(ac_document* doc, uint64_t sheet, uint64_t before);
+/**
+ * The committed sheets in their order, and what there is to choose from, as JSON: {"sheets": [{"id",
+ * "name", "width", "height", "frame": [x0, y0, x1, y1], "title": the title block's insert or 0,
+ * "texts": what "{scale}" and the like stand for}], "title_blocks", "papers", "scales"}.
+ */
+AC_API int32_t ac_sheet_info(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+/** What can be filled in on an insert, as JSON: [{"tag", "prompt", "default", "text"}]. Its property
+ * "fields" has the texts that aren't the default: [tag, text, tag, text...]. */
+AC_API int32_t ac_sheet_fields(const ac_document* doc, uint64_t insert, char* buf, size_t capacity, size_t* out_len);
+
 /**
  * The last finished build, as JSON: {"revision": of the document, "steps": [{"id", "type", "body",
  * "status": "built" | "failed" | "suppressed" | "waiting" (after the rollback bar), "message",
  * "property", "bad": [indexes into that property's references]}], "bodies": [ids with a solid],
- * "triangles": how many they are shown with}.
+ * "meshes": [{"id", "message": why it can't be shown, or ""}], "box": [the least x, y, z and the greatest, of all that shows; or empty],
+ * "assemblies": [{"id", "parts": [{"id", "place": as the property, "freedom": in how many ways it can still move, or -1}],
+ * "mates": [{"id", "message": why it doesn't hold, or ""}]}],
+ * "section": why something isn't cut open although it should be, or "", "triangles": how many they are shown with, "lost": [the dimensions, leaders and centre marks of the
+ * shown sheet whose edge is gone, or can't be measured any more], "views": [{"id",
+ * "message"} for its views that don't show everything]}.
  */
 AC_API int32_t ac_part_state(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
 /**
@@ -334,6 +422,25 @@ AC_API int32_t ac_part_handle(const ac_document* doc, uint64_t step, char* buf, 
  * empty otherwise. Set it before anything asks for solids: this doesn't start building them.
  */
 AC_API int32_t ac_part_set_guard(ac_document* doc, const char* path);
+/**
+ * Cuts everything open in the 3D view, on screen only. `plane` is a point and the direction towards
+ * what is taken away (x, y, z each), or NULL to show everything whole. The faces where a body is cut
+ * can be picked and measured; their names contain "0/cut", which no step can use.
+ */
+AC_API int32_t ac_part_set_section(ac_document* doc, const double* plane);
+/**
+ * Adds a body to an assembly as an `instance`, in the open transaction: the first where the body is, and
+ * fixed, others beside the parts that are there (as last built). It is named after the body.
+ */
+AC_API int32_t ac_part_add_instance(ac_document* doc, uint64_t assembly, uint64_t body, uint64_t* out);
+/**
+ * Drags a part of an assembly: `from`, a point on it (x, y, z) where the document has it, goes to
+ * `to` as far as the part's mates let it, and what it is joined to comes along. Only the state and
+ * the 3D view show it. ac_part_drop ends that: with a label the places are stored as one edit, with
+ * NULL all goes back. *out_moved (may be NULL): whether anything was stored.
+ */
+AC_API int32_t ac_part_drag(ac_document* doc, uint64_t instance, const double* from, const double* to);
+AC_API int32_t ac_part_drop(ac_document* doc, const char* label, int32_t* out_moved);
 /** 1 while newer solids are on their way; *out_progress (may be NULL): 0 to 1. [any thread] */
 AC_API int32_t ac_part_busy(const ac_document* doc, double* out_progress);
 /** Block until the solids are those of the document (timeout_ms < 0: no limit). AC_ERR_STATE on timeout. */
@@ -381,10 +488,19 @@ AC_API int32_t ac_edit_offset(ac_document* doc, uint64_t source, double distance
  */
 AC_API int32_t ac_edit_fillet(ac_document* doc, uint64_t a, double pick_ax, double pick_ay, uint64_t b, double pick_bx,
                               double pick_by, double radius, uint64_t* out_arc);
+/** Rounds all sharp corners of a polyline (radius > 0). *out_rounded: how many; *out_left: how many
+ * it is too large for, which stay. Fails if it fits nowhere. */
+AC_API int32_t ac_edit_fillet_all(ac_document* doc, uint64_t polyline, double radius, size_t* out_rounded,
+                                  size_t* out_left);
 /** Break polylines into lines and arcs, and block inserts into what their block holds. Writes
  * min(*out_count, capacity) ids of the new entities. */
 AC_API int32_t ac_edit_explode(ac_document* doc, const uint64_t* ids, size_t count, uint64_t* out_ids,
                                size_t capacity, size_t* out_count);
+/** Layers, blocks, dimension styles and fonts that nothing uses: min(*out_count, capacity) ids, ascending. */
+AC_API int32_t ac_document_unused(ac_document* doc, uint64_t* out_ids, size_t capacity, size_t* out_count);
+/** Remove those of them that are unused, blocks with what is in them. *out_count: how many went. What an
+ * unused block needs stays if the block does. */
+AC_API int32_t ac_edit_purge(ac_document* doc, const uint64_t* ids, size_t count, size_t* out_count);
 /** Split the polyline segment nearest the pick there; *out_index is the new vertex. */
 AC_API int32_t ac_edit_insert_vertex(ac_document* doc, uint64_t polyline, double pick_x, double pick_y,
                                      size_t* out_index);
@@ -418,7 +534,42 @@ AC_API int32_t ac_hatch_patterns(char* buf, size_t capacity, size_t* out_len);
 
 /* ---------------------------------------------------------------- plan (M3) */
 /**
- * The plan built from the committed state (not an open transaction), as JSON (areas in mm², lengths in mm):
+ * The floors of the building (ADR-023) from the lowest to the highest, with the open transaction, as
+ * JSON: [{"id": the level, or 0 for the ground floor, "name", "order": 0 for the ground floor,
+ * "floor": mm above the ground floor, "height": mm to the floor above, "slab": mm, "below": whether
+ * the plan shows the floor below it}]. Per the string-out convention.
+ */
+AC_API int32_t ac_plan_floors(const ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+/** A new level right above (above != 0) or right below floor `beside`, as high as that one. */
+AC_API int32_t ac_plan_add_floor(ac_document* doc, const char* name, uint64_t beside, int32_t above, uint64_t* out_level);
+#define AC_FLOOR_ROOMS    (1u << 0) /* the rooms' names */
+#define AC_FLOOR_STAIRS   (1u << 1)
+#define AC_FLOOR_DRAWING  (1u << 2) /* furniture, lines, text, dimensions and hatches */
+#define AC_FLOOR_ROOFS_UP (1u << 3) /* its roofs move to the new floor */
+/** A new level right above `floor` with its walls, their openings, columns, beams and slabs, and what
+ * `with` (AC_FLOOR_* bits) adds. Constraints go with what they join. */
+AC_API int32_t ac_plan_copy_floor(ac_document* doc, uint64_t floor, const char* name, uint32_t with, uint64_t* out_level);
+/**
+ * A stair on `floor` worked out, as JSON: {"rises", "rise": mm, "height": mm, "warning": why it isn't
+ * comfortable, or "", "steps": [{"ring": [x0, y0, ...], "top": mm, "landing"}], "path": [x0, y0, ...]}.
+ * options: {"id": a stair there} (its committed state), or a stair that isn't there yet by its
+ * properties: {"kind", "position": [x, y], "rotation", "width", "going", "steps", "first", "turn",
+ * "gap", "height"}, of which any can be left out. Per the string-out convention.
+ */
+AC_API int32_t ac_plan_stair(ac_document* doc, uint64_t floor, const char* options, char* buf, size_t capacity, size_t* out_len);
+/**
+ * A roof worked out from the committed state, as JSON: {"problem": why it is shown flat, or "",
+ * "base": mm above its floor, "top": mm, "walls": [ring...], "eaves": [ring...], "folds": [[x0, y0,
+ * x1, y1]...]}. walls: the outlines it stands on, whose edges `gables` counts if it has an outline of
+ * its own. Per the string-out convention.
+ */
+AC_API int32_t ac_plan_roof(ac_document* doc, uint64_t roof, char* buf, size_t capacity, size_t* out_len);
+/** Move a level `steps` up, or down if negative, among the floors. The ground floor can be passed. */
+AC_API int32_t ac_plan_move_floor(ac_document* doc, uint64_t level, int32_t steps);
+
+/**
+ * One floor of the plan (a level, or 0 for the ground floor), built from the committed state (not
+ * an open transaction), as JSON (areas in mm², lengths in mm):
  *   {"rows":[{"room":id,"name":s,"carpet":a,"built_up":a,"perimeter":l}], "carpet":a,
  *    "built_up":a, "floor_built_up":a, "rooms":[{"id":id,"space":i,"problem":s}],
  *    "spaces":[{"enclosed":b,"room":id,"carpet":a,"ring":[x0,y0,x1,y1,...]}]}
@@ -427,7 +578,7 @@ AC_API int32_t ac_hatch_patterns(char* buf, size_t capacity, size_t* out_len);
  * label isn't in a space of its own. spaces: enclosed spaces first, each ring anticlockwise.
  * Per the string-out convention.
  */
-AC_API int32_t ac_plan_info(ac_document* doc, char* buf, size_t capacity, size_t* out_len);
+AC_API int32_t ac_plan_info(ac_document* doc, uint64_t floor, char* buf, size_t capacity, size_t* out_len);
 
 /**
  * The automatic dimension drawn at (x, y), within `tolerance` mm of its line or text, as JSON;
@@ -436,7 +587,7 @@ AC_API int32_t ac_plan_info(ac_document* doc, char* buf, size_t capacity, size_t
  * from, to: what typing a length changes when that end moves. 0: nothing, 1: a wall moves, 2: a
  * door or window moves, 3: its width, 4: a wall's thickness. Built from the committed state.
  */
-AC_API int32_t ac_plan_dimension_at(ac_document* doc, double x, double y, double tolerance, char* buf,
+AC_API int32_t ac_plan_dimension_at(ac_document* doc, uint64_t floor, double x, double y, double tolerance, char* buf,
                                     size_t capacity, size_t* out_len);
 /**
  * Gives automatic dimension `index` the length `value` (mm), in the open transaction. The end
@@ -444,7 +595,7 @@ AC_API int32_t ac_plan_dimension_at(ac_document* doc, double x, double y, double
  * their directions, and openings their distance from the nearer end of their wall. Fails with the
  * reason if that can't be done.
  */
-AC_API int32_t ac_edit_plan_dimension(ac_document* doc, int32_t index, double value, int32_t move_from);
+AC_API int32_t ac_edit_plan_dimension(ac_document* doc, uint64_t floor, int32_t index, double value, int32_t move_from);
 
 /**
  * Plan to Draft: a new document with the committed state's plan objects as ordinary drawing
@@ -453,6 +604,23 @@ AC_API int32_t ac_edit_plan_dimension(ac_document* doc, int32_t index, double va
  * null) is the number of plan objects converted. [any thread]
  */
 AC_API int32_t ac_plan_as_drawing(ac_document* doc, ac_document** out, uint64_t* out_plan_objects);
+/** A sketch as a new document, e.g. to export its outline as DXF: what is on it in its own coordinates,
+ * without construction lines, dimensions and constraints. Fails if nothing is left. [any thread] */
+AC_API int32_t ac_sketch_as_drawing(ac_document* doc, uint64_t sketch, ac_document** out);
+
+/**
+ * Linked drawings (M6b), in the open transaction. ac_plan_link makes `block` (0: a new one called
+ * `name`) show what `from`, a document loaded from `path`, draws: its drawing and the ground floor
+ * of its plan. The block's `source` is then "link:<path>" and its `stamp` the given checksum of the
+ * file (ac_checksum). Every insert of the block shows the new content, and it can't be exploded.
+ * AC_ERR_INVALID_ARGUMENT if nothing is drawn in `from`. ac_plan_unlink makes it a block like any
+ * other.
+ */
+AC_API int32_t ac_plan_link(ac_document* doc, uint64_t block, const char* name, const char* path, const char* stamp,
+                            const ac_document* from, uint64_t* out_block);
+AC_API int32_t ac_plan_unlink(ac_document* doc, uint64_t block);
+/** The SHA-256 checksum of `bytes`: 64 characters and a null into `buf`. */
+AC_API int32_t ac_checksum(const uint8_t* bytes, size_t size, char* buf, size_t capacity);
 
 /**
  * A dimension's text as drawn (the measured value in the document's units and precision, or its
@@ -615,9 +783,12 @@ AC_API int32_t ac_job_import_dxf_bytes(const uint8_t* data, size_t size, ac_job_
  * Writes the committed state as DXF, replacing `path` atomically. `version` is "AC1032"
  * (R2018), "AC1027" (R2013; NULL or "" means this), "AC1024", "AC1021", "AC1018", "AC1015" or "AC1009" (R12).
  * Doesn't change the dirty state. The report (ac_job_report) says what was written and left out.
+ * Sheets become layouts (R2000 or later). `title` is what "{document}" in a title block stands
+ * for; NULL: "". With `pictures`, those the drawing shows are written beside `path` as files
+ * named picture-<...>.png or .jpg; else they are left out.
  */
-AC_API int32_t ac_job_export_dxf(ac_document* doc, const char* path, const char* version, ac_job_callback cb,
-                                 void* user_data, ac_job** out);
+AC_API int32_t ac_job_export_dxf(ac_document* doc, const char* path, const char* version, const char* title,
+                                 int32_t pictures, ac_job_callback cb, void* user_data, ac_job** out);
 /**
  * DWG import through libdxfrw's DWG reader (ADR-005): R13-R2018 and the older formats it reads.
  * As ac_job_import_dxf, with the same report, except that nothing is kept unshown: what
@@ -627,10 +798,43 @@ AC_API int32_t ac_job_import_dwg(const char* path, ac_job_callback cb, void* use
 /** As ac_job_import_dwg, from bytes (copied). */
 AC_API int32_t ac_job_import_dwg_bytes(const uint8_t* data, size_t size, ac_job_callback cb, void* user_data,
                                        ac_job** out);
+/* Another program's 3D file that was read (M7): what is in it, and putting that into documents. */
+typedef struct ac_model ac_model;
+/**
+ * Reads a STEP, IGES, STL or OBJ file, or the parts of another document; `format` is "step", "iges",
+ * "stl", "obj" or "aiocad". Give its `path`,
+ * or a NULL path and its bytes (copied). `name` is the file's name, kept to show. Take the result
+ * with ac_job_take_model; the report is ac_model_info's. AC_ERR_FORMAT, with a message to show, for a
+ * file that is damaged, too large or has nothing in it.
+ */
+AC_API int32_t ac_job_read_model(const char* path, const uint8_t* data, size_t size, const char* format,
+                                 const char* name, ac_job_callback cb, void* user_data, ac_job** out);
+/** A finished read job's model; ownership passes to the caller. Once only. */
+AC_API int32_t ac_job_take_model(ac_job* job, ac_model** out);
+AC_API void ac_model_destroy(ac_model* model);
+/**
+ * As JSON: {"format", "mesh": it is one, not solids, "closed", "loose": surfaces left out because they
+ * enclose nothing, "parts": [{"name", "colour": RRGGBBAA or 0, "damaged": it can't be used, "size":
+ * [x, y, z], "volume", "faces": of a mesh its triangles}]}, in mm as the file or, for a mesh, in its
+ * own unit.
+ */
+AC_API int32_t ac_model_info(const ac_model* model, char* buf, size_t capacity, size_t* out_len);
+/**
+ * Adds parts of a model as one edit: a body with an `imported` step for each solid, or a `mesh`. The
+ * file goes into the document. `options` is JSON, all optional: {"parts": [which, from 0; default: all
+ * that can be used], "scale": 1, "centre": over the origin, standing on the ground, "unnamed": "Part",
+ * to name parts without a name}. Parts of another document come with all their steps, as they are. min(count, capacity) ids of the bodies or the mesh.
+ */
+AC_API int32_t ac_document_add_model(ac_document* doc, const ac_model* model, const char* options, const char* label,
+                                     uint64_t* ids, size_t capacity, size_t* out_count);
+/** A folder this process may write to, for files that exist only for a moment. Set it once, first. */
+AC_API int32_t ac_set_scratch_dir(const char* path);
+
 /**
  * Experimental: writes the committed state as DWG through libdxfrw's DWG writer, replacing
  * `path` atomically. `version` is "AC1032" (R2018), "AC1027" (R2013; NULL or "" means this),
- * "AC1024", "AC1021", "AC1018" or "AC1015" (R2000). The report is as for ac_job_export_dxf.
+ * "AC1024", "AC1021", "AC1018" or "AC1015" (R2000). The report is as for ac_job_export_dxf;
+ * sheets are left out.
  */
 AC_API int32_t ac_job_export_dwg(ac_document* doc, const char* path, const char* version, ac_job_callback cb,
                                  void* user_data, ac_job** out);
@@ -642,18 +846,27 @@ AC_API int32_t ac_job_report(const ac_job* job, char* buf, size_t capacity, size
  *   {"paper":"A3", "landscape":true, "margin":10, "scale":100 (1:100; 0 fits the page),
  *    "window":[x0,y0,x1,y1] or null (the drawing's extents), "clip":false (true: print nothing
  *    outside the window), "centre":true, "monochrome":true,
- *    "title":"", "date":"", "schedule":true}
- * Paper: A0-A4, Letter, Legal, ANSI-B-ANSI-E. A plan is plotted as its drawing (Plan to Draft),
+ *    "title":"", "date":"", "schedule":true,
+ *    "tiles":false (true: as many pages as the drawing needs at its scale, without the schedule),
+ *    "page":0 (which of them the layout and the preview show),
+ *    "format":"pdf" ("svg" or "png": one page), "dpi":300 (of a PNG)}
+ * Paper: A0-A4, Letter, Legal, ANSI-B-ANSI-E, or "drawing": as large as the drawing at its scale and
+ * the margin, without frame and title. A plan is plotted as its drawing (Plan to Draft),
  * with its room schedule beside it. The layout is JSON, paper mm:
  *   {"width","height","frame":[x0,y0,x1,y1],"strip":[..],"table":[..]|null,"area":[..],
- *    "scale":s,"model":[..]|null (the model mm the area shows),"empty":b}
+ *    "scale":s,"model":[..]|null (the model mm the area shows),"empty":b,"cols":n,"rows":n,"page":n}
  */
 /** The page layout for the committed state, per the string-out convention. [any thread] */
 AC_API int32_t ac_pdf_layout(ac_document* doc, const char* options, char* buf, size_t capacity, size_t* out_len);
-/** Writes a one-page PDF of the committed state, replacing `path` atomically. The report
+/** Writes the committed state as a PDF, SVG or PNG file, replacing `path` atomically. The report
  * (ac_job_report) is the layout. */
 AC_API int32_t ac_job_export_pdf(ac_document* doc, const char* path, const char* options, ac_job_callback cb,
                                  void* user_data, ac_job** out);
+/** Writes a PDF of sheets (ADR-022), a page each at true size. `options`: {"sheets":[ids] (none: all),
+ * "monochrome":false, "title":"", "format":"pdf" ("svg" or "png": of one sheet), "dpi":300}. Waits for the solids. The report: {"pages":[{"sheet","name",
+ * "width","height"}]}. */
+AC_API int32_t ac_job_export_sheets_pdf(ac_document* doc, const char* path, const char* options, ac_job_callback cb,
+                                        void* user_data, ac_job** out);
 /** The page as a PNG `width_px` wide (64-4096), for the export preview: take it with
  * ac_job_take_bytes (save token 0); the report (ac_job_report) is the layout. */
 AC_API int32_t ac_job_pdf_preview(ac_document* doc, const char* options, int32_t width_px, ac_job_callback cb,
@@ -665,13 +878,20 @@ AC_API int32_t ac_job_pdf_preview(ac_document* doc, const char* options, int32_t
  */
 AC_API int32_t ac_job_thumbnail(const char* path, ac_job_callback cb, void* user_data, ac_job** out);
 
+/** Pixels (RGBA8, top row first), which it takes out of `rgba`, as a PNG file: take that with
+ * ac_job_take_bytes. */
+AC_API int32_t ac_job_encode_png(ac_bytes* rgba, uint32_t width, uint32_t height, ac_job_callback cb, void* user_data,
+                                 ac_job** out);
 /**
  * Writes the solids to `path` (replaced atomically), once they are up to date. `options` is JSON:
- * "format": "stl" (binary, mm) or "step" (AP214, with names and colours); "bodies": ids, or left
- * out for all that show; "title": of a STEP file; for STL "deviation": the furthest a triangle is
+ * "format": "stl" (binary, mm), "step" (AP214, with names and colours), "iges" (mm, the same),
+ * "gltf" (one .glb file: metres, y up, names and colours) or "obj" (a zip archive of an OBJ and its
+ * MTL: mm, z up); "bodies": ids, or left out for all that show; "assembly": the one to write instead
+ * (STEP and glTF keep its structure); "title": of the file. Without "bodies" and "assembly", glTF and
+ * OBJ also have the plan's floors as they are in 3D. For STL, glTF and OBJ "deviation": the furthest a triangle is
  * from the surface in mm (0.05), and "angle": the largest turn between neighbours in degrees (15).
  * The report (ac_job_report): {"bodies": n, "bytes": n, "failed": [ids of steps that failed],
- * and for STL "triangles": n, "closed": whether it has no gaps}.
+ * for STL, glTF and OBJ "triangles": n, and for STL "closed": whether it has no gaps}.
  */
 AC_API int32_t ac_job_export_part(ac_document* doc, const char* path, const char* options, ac_job_callback cb,
                                   void* user_data, ac_job** out);
@@ -779,6 +999,33 @@ AC_API int32_t ac_viewport_set_dimmed(ac_viewport* vp, int32_t on);
  * sketch finds them (without what comes after it) faded behind. ac_viewport_get_camera and
  * ac_viewport_pick_3d then go by the 2D view. 0: the drawing. */
 AC_API int32_t ac_viewport_set_sketch(ac_viewport* vp, uint64_t sketch);
+/** Show an assembly's parts in 3D instead of the bodies (0: the bodies). Faces that are picked are
+ * then of its instances. */
+AC_API int32_t ac_viewport_set_assembly(ac_viewport* vp, uint64_t assembly);
+/** Show a sheet (ADR-022) in the 2D view instead of the drawing: x and y are then mm of its paper,
+ * from the lower left corner, and lines are as wide as they are printed. Snapping to what a view of
+ * the drawing shows gives that object's id. 0: the drawing. It ends a sketch, and a sketch ends it. */
+AC_API int32_t ac_viewport_set_sheet(ac_viewport* vp, uint64_t sheet);
+/** The floor (ADR-023) that the 2D view shows when it shows the drawing: a level, or 0 for the ground
+ * floor. up_to != 0: the 3D view leaves out the floors above it. A walk starts on it. */
+AC_API int32_t ac_viewport_set_floor(ac_viewport* vp, uint64_t level, int32_t up_to);
+/** on != 0: the plan in 3D has each object in the colour it is drawn in, which is its layer's if it
+ * has none itself. 0: in the colours of what things are made of; those with a colour of their own have
+ * that, and a room's floor that of its finish. */
+AC_API int32_t ac_viewport_set_plan_by_layer(ac_viewport* vp, int32_t on);
+/** The view at a point of the sheet, the smallest where they overlap; *out = 0: none. */
+AC_API int32_t ac_viewport_view_at(ac_viewport* vp, double x, double y, uint64_t* out);
+/** The corner, edge or round face of a part that is drawn nearest to a point of the sheet, within
+ * `tolerance` mm of paper, as JSON: {"view": id, "ref": as an item of ac_document_set_shapes,
+ * "distance": mm of paper, "target": what can be measured of it, or null: {"kind": "point" | "line" |
+ * "circle", "a": the point, start or centre, "b": the end, "radius": of a circle, or of the round face
+ * the line is the axis of}, in the view's coordinates}; "null" if there is none. */
+AC_API int32_t ac_viewport_shape_at(ac_viewport* vp, double x, double y, double tolerance, char* buf, size_t capacity,
+                                    size_t* out_len);
+/** Where the points of a dimension, leader or centre mark of the shown sheet are drawn now, on paper:
+ * what is attached to a part follows it. x and y of up to `capacity` points; *out_count = how many
+ * there are (0: it isn't drawn). */
+AC_API int32_t ac_viewport_drawn_points(ac_viewport* vp, uint64_t entity, double* xy, size_t capacity, size_t* out_count);
 
 /** The 3D camera: a point p shows at width/2 + (p-eye).right / (p-eye).forward * pixels_per_unit,
  * height/2 - (p-eye).up / (p-eye).forward * pixels_per_unit. Device pixels from the top left.
@@ -903,6 +1150,12 @@ AC_API int32_t ac_viewport_set_hover(ac_viewport* vp, uint64_t id);
 AC_API int32_t ac_viewport_request_frame(ac_viewport* vp);
 /** Render one frame and wait until it is available. For tests and first frames. [any thread] */
 AC_API int32_t ac_viewport_render_sync(ac_viewport* vp);
+
+/**
+ * The view as it is now, tightly packed RGBA8, top row first, opaque. Blocks until it is rendered; works
+ * in every mode. Destroy *out with ac_bytes_destroy. [any thread]
+ */
+AC_API int32_t ac_viewport_picture(ac_viewport* vp, ac_bytes** out, uint32_t* out_w, uint32_t* out_h);
 
 /** Number of frames produced so far. [any thread] */
 AC_API uint64_t ac_viewport_frame_count(const ac_viewport* vp);

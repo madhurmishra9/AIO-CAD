@@ -9,6 +9,7 @@
 #include "document/geometry.h"
 #include "document/measure.h"
 #include "draw2d/drawing.h"
+#include "draw2d/text.h"
 
 namespace aiocad::draw2d {
 
@@ -67,18 +68,40 @@ class Builder {
   Builder(const DimStyle& s, double tol, std::vector<doc::Entity>* texts)
       : s_(s), tol_(std::max(tol, 1e-6)), texts_(texts) {}
 
-  void line(Vec2 a, Vec2 b) { out_.push_back({a, b}); }
+  void line(Vec2 a, Vec2 b) { out_.strokes.push_back({a, b}); }
 
-  // A closed filled arrowhead with its tip at `tip`, pointing along `dir`.
+  // What marks the end of a dimension line at `tip`, pointing along `dir`: a closed filled
+  // arrowhead, a slanted stroke, a dot or nothing.
   void arrow(Vec2 tip, Vec2 dir) {
     dir = geom2d::unit(dir);
-    if (dir == Vec2{} || !(s_.arrow > 0)) return;
+    if (dir == Vec2{} || !(s_.arrow > 0) || s_.tip == "none") return;
+    if (s_.tip == "tick") {
+      // Rising to the right as one reads along the line, a little bold.
+      const Vec2 along = geom2d::polar(readable(geom2d::angleOf(dir)) + kPi / 4), across = geom2d::perp(along);
+      const double half = s_.arrow / 2, thick = s_.arrow / 12;
+      const int k = std::clamp(static_cast<int>(std::ceil(thick / (4 * tol_))), 1, 12);
+      for (int i = 0; i <= k; ++i) {
+        const Vec2 on = tip + across * (thick * (double(i) / k - 0.5));
+        out_.strokes.push_back({on - along * half, on + along * half});
+      }
+      return;
+    }
+    if (s_.tip == "dot") {
+      const double r = s_.arrow / 5;
+      arc(tip, r, 0, 2 * kPi);
+      const int k = std::clamp(static_cast<int>(std::ceil(2 * r / (4 * tol_))), 1, 48);
+      for (int i = 1; i < k; ++i) {
+        const double y = r * (2.0 * i / k - 1), x = std::sqrt(std::max(0.0, r * r - y * y));
+        out_.strokes.push_back({tip + Vec2{-x, y}, tip + Vec2{x, y}});
+      }
+      return;
+    }
     const Vec2 n = geom2d::perp(dir) * (s_.arrow / 6);
     const Vec2 base = tip - dir * s_.arrow;
-    out_.push_back({tip, base + n, base - n, tip});
+    out_.strokes.push_back({tip, base + n, base - n, tip});
     // Fill: strokes from the tip, about a pixel apart (the tolerance is ~1/4 pixel).
     const int k = std::clamp(static_cast<int>(std::ceil(s_.arrow / 3 / (4 * tol_))), 1, 48);
-    for (int i = 1; i < k; ++i) out_.push_back({tip, base + n - n * (2.0 * i / k)});
+    for (int i = 1; i < k; ++i) out_.strokes.push_back({tip, base + n - n * (2.0 * i / k)});
   }
 
   void arc(Vec2 c, double r, double start, double sweep) {
@@ -87,7 +110,7 @@ class Builder {
     const int n = std::clamp(static_cast<int>(std::ceil(sweep / std::max(step, 1e-3))), 1, 1024);
     Stroke st;
     for (int i = 0; i <= n; ++i) st.push_back(c + geom2d::polar(start + sweep * i / n, r));
-    out_.push_back(std::move(st));
+    out_.strokes.push_back(std::move(st));
   }
 
   // An extension line from the measured point p towards the foot d on the dimension line.
@@ -114,7 +137,7 @@ class Builder {
     e.props["multiline"] = false;
     e.props["halign"] = std::string("center");
     e.props["valign"] = std::string(below ? "top" : "bottom");
-    e.props["font"] = std::string("standard");
+    e.props["font"] = s_.font;
     e.props["width"] = 0.0;
     const Vec2 off = up * (below ? -s_.textGap : s_.textGap);
     e.props["position"] = doc::Point{on.x + off.x, on.y + off.y};
@@ -122,33 +145,56 @@ class Builder {
       texts_->push_back(std::move(e));
       return;
     }
-    for (auto& st : textStrokes(e, tol_)) out_.push_back(std::move(st));
+    out_.append(textMarks(e, tol_));
+  }
+
+  // Text that goes on from the end of a line, along it.
+  void beyond(const std::string& t, Vec2 end, Vec2 dir) {
+    if (t.empty() || !(s_.textHeight > 0)) return;
+    const double a = readable(geom2d::angleOf(dir));
+    const bool left = geom2d::dot(geom2d::polar(a), dir) > 0;
+    doc::Entity e;
+    e.type = "text";
+    e.props = {{"height", s_.textHeight}, {"rotation", a / doc::kDegToRad}, {"text", t}, {"multiline", false},
+               {"halign", std::string(left ? "left" : "right")}, {"valign", std::string("middle")},
+               {"font", s_.font}, {"width", 0.0}};
+    const Vec2 on = end + geom2d::unit(dir) * s_.textGap;
+    e.props["position"] = doc::Point{on.x, on.y};
+    if (texts_) {
+      texts_->push_back(std::move(e));
+      return;
+    }
+    out_.append(textMarks(e, tol_));
   }
 
   double widthOf(const std::string& t) const {
-    return StrokeFont::named("standard").lineWidth(utf32(t)) * s_.textHeight / StrokeFont::kCapHeight;
+    return lineWidth(s_.font, utf32(t)) * s_.textHeight / StrokeFont::kCapHeight;
   }
 
-  std::vector<Stroke> take() { return std::move(out_); }
+  Marks take() { return std::move(out_); }
 
  private:
   const DimStyle& s_;
   double tol_;
   std::vector<doc::Entity>* texts_;
-  std::vector<Stroke> out_;
+  Marks out_;
 };
 
 }  // namespace
 
-DimStyle DimStyle::of(const doc::Entity* d) {
+DimStyle DimStyle::of(const doc::Entity* document, const doc::Entity* style) {
   DimStyle s;
+  const doc::Entity* d = style ? style : document;
   s.textHeight = numOr(d, "dim_text_height", s.textHeight);
   s.arrow = numOr(d, "dim_arrow_size", s.arrow);
   s.extOffset = numOr(d, "dim_ext_offset", s.extOffset);
   s.extBeyond = numOr(d, "dim_ext_beyond", s.extBeyond);
   s.textGap = numOr(d, "dim_text_gap", s.textGap);
   s.precision = static_cast<int>(numOr(d, "dim_precision", s.precision));
-  if (d) s.units = strOr(*d, "units", "mm");
+  s.rounding = numOr(d, "dim_rounding", s.rounding);
+  s.factor = numOr(d, "dim_factor", s.factor);
+  if (d) s.tip = strOr(*d, "dim_tip", "arrow"), s.suffix = strOr(*d, "dim_suffix", ""), s.font = strOr(*d, "dim_font", "standard");
+  if (document) s.units = strOr(*document, "units", "mm");
   return s;
 }
 
@@ -181,8 +227,15 @@ double dimTextOffset(double row, bool above, double height) {
 
 std::string dimensionText(const doc::Entity& e, const DimStyle& s) {
   const std::string kind = strOr(e, "kind", "aligned");
-  const double v = dimensionValue(e);
-  std::string measured = kind == "angular" ? formatAngle(v, s.precision) : formatLength(v, s.units, s.precision);
+  double v = dimensionValue(e);
+  std::string measured;
+  if (kind == "angular") {
+    measured = formatAngle(v, s.precision);
+  } else {
+    v *= s.factor;
+    if (s.rounding > 0) v = std::round(v / s.rounding) * s.rounding;
+    measured = formatLength(v, s.units, s.precision) + s.suffix;
+  }
   if (kind == "radial") measured = "R" + measured;
   if (kind == "diameter") measured = "\u00D8" + measured;
   const std::string over = strOr(e, "text", "");
@@ -199,8 +252,7 @@ std::string dimensionText(const doc::Entity& e, const DimStyle& s) {
   return out;
 }
 
-std::vector<Stroke> dimensionStrokes(const doc::Entity& e, const DimStyle& s, double tolerance,
-                                     std::vector<doc::Entity>* texts) {
+Marks dimensionMarks(const doc::Entity& e, const DimStyle& s, double tolerance, std::vector<doc::Entity>* texts) {
   const doc::Points* pp = pointsOf(e);
   if (!pp) return {};
   const doc::Points& p = *pp;
@@ -243,6 +295,26 @@ std::vector<Stroke> dimensionStrokes(const doc::Entity& e, const DimStyle& s, do
     const Vec2 on = mid + out * dimTextOffset(row, out == up, s.textHeight);
     b.line(mid, on + out * (s.textGap / 2));
     b.text(text, on, angle, out);
+    return b.take();
+  }
+
+  if (kind == "ordinate") {
+    // A line from the point to its text, with a jog where the text stands beside it.
+    if (p.size() < 3) return {};
+    const Vec2 u = geom2d::polar(numOr(&e, "rotation", 0) * doc::kDegToRad), n = geom2d::perp(u);
+    const Vec2 from = at(p, 1), to = at(p, 2);
+    const double far = geom2d::dot(to - from, n), off = geom2d::dot(to - from, u), way = far < 0 ? -1 : 1;
+    const double lead = std::min(std::abs(far) / 3, 2 * s.arrow);
+    const Vec2 start = from + n * (way * std::min(s.extOffset, std::abs(far)));
+    if (std::abs(off) < 1e-9) {
+      b.line(start, to);
+    } else {
+      const Vec2 knee = from + n * (far - way * lead), bend = from + n * (far - way * 2 * lead);
+      b.line(start, bend);
+      b.line(bend, knee + u * off);
+      b.line(knee + u * off, to);
+    }
+    b.beyond(text, to, n * way);
     return b.take();
   }
 

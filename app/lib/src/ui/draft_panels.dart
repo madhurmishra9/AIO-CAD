@@ -9,14 +9,21 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../draft/constraint_ui.dart';
 import '../draft/dim_tools.dart';
+import '../draft/tools.dart' show DraftToolKind, linkedPath;
 import '../model/session.dart';
 import '../part/part_controller.dart';
 import '../part/step_fields.dart';
 import '../plan/plan_panels.dart';
 import '../plan/site.dart';
+import '../plan/building_tools.dart';
 import '../plan/plan_tools.dart' show openingKindLabel;
+import '../sheet/sheet_dims.dart' show measuresPart;
+import '../sheet/sheet_panels.dart';
+import '../sheet/table_editor.dart';
 import '../model/units.dart';
 import 'dialogs.dart';
+import 'dim_style_ui.dart';
+import 'font_field.dart';
 import 'panels.dart';
 
 /// Line types the renderer draws (core/src/draw2d/linetypes.cpp).
@@ -66,9 +73,19 @@ String typeLabel(AppLocalizations l, String type) => switch (type) {
   'wall' => l.typeWall,
   'opening' => l.typeOpening,
   'column' => l.typeColumn,
+  'stair' => l.typeStair,
+  'beam' => l.typeBeam,
+  'slab' => l.typeSlab,
+  'roof' => l.typeRoof,
+  'image' => l.typeImage,
   'room' => l.typeRoom,
   'plot' => l.typePlot,
   'north_arrow' => l.typeNorthArrow,
+  'sheet' => l.typeSheet,
+  'view' => l.typeView,
+  'leader' => l.typeLeader,
+  'centre_mark' => l.typeCentreMark,
+  'table' => l.typeTable,
   _ => type,
 };
 
@@ -177,16 +194,20 @@ class PointPropField extends StatelessWidget {
 
 /// The selected drawing entities: geometry of one, and the style of all.
 class DraftPropertiesPanel extends StatelessWidget {
-  const DraftPropertiesPanel({super.key, required this.session, this.part});
+  const DraftPropertiesPanel({super.key, required this.session, this.part, this.onTool});
 
   final DocumentSession session;
   final PartController? part;
+
+  /// Starts a tool for the selection.
+  final ValueChanged<DraftToolKind>? onTool;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final s = session;
     final sel = s.selection;
+    if (sel.isEmpty && s.sheet != 0) return SheetProperties(session: s);
     if (sel.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(16),
@@ -229,9 +250,69 @@ class DraftPropertiesPanel extends StatelessWidget {
     } else {
       children.add(Text(l.objectsSelected(sel.length), style: theme.textTheme.labelMedium));
       children.add(const SizedBox(height: 8));
+      if (sel.every((id) => doc.entityType(id) == 'dimension')) children.add(DimStyleField(session: s, ids: sel));
+      if (sel.every((id) => const ['text', 'field', 'leader', 'table'].contains(doc.entityType(id)))) {
+        children.add(FontField(session: s, ids: sel));
+      }
     }
-    children.addAll(_style(context, l, sel));
+    children.addAll(_group(context, l));
+    children.addAll(sel.any((id) => doc.entityType(id) == 'view') ? _layerOf(context, l, sel) : _style(context, l, sel));
     return ListView(key: const Key('propertiesPanel'), padding: const EdgeInsets.all(16), children: children);
+  }
+
+  /// What puts the selection in a group or takes it out of one.
+  List<Widget> _group(BuildContext context, AppLocalizations l) {
+    final s = session;
+    final groups = s.groupsOf(s.selection);
+    if (groups.isEmpty && s.selection.length < 2) return const [];
+    final one = groups.length == 1 ? groups.single : null;
+    return [
+      if (one != null)
+        ValueField(
+          key: Key('groupName-$one'),
+          label: l.groupName,
+          value: s.document.entityName(one),
+          onCommit: (t) => s.rename(l.opChange(l.groupName), one, t.trim()),
+        ),
+      Wrap(
+        spacing: 8,
+        children: [
+          if (s.canGroup)
+            OutlinedButton.icon(
+              key: const Key('group'),
+              icon: const Icon(Icons.group_work_outlined),
+              onPressed: () => _guard(context, () => s.group(l.opGroup)),
+              label: Text(l.group),
+            ),
+          if (groups.isNotEmpty)
+            OutlinedButton.icon(
+              key: const Key('ungroup'),
+              icon: const Icon(Icons.workspaces_outlined),
+              onPressed: () => _guard(context, () => s.ungroup(l.opUngroup)),
+              label: Text(l.ungroup),
+            ),
+        ],
+      ),
+      if (groups.isNotEmpty)
+        SwitchListTile(
+          key: const Key('wholeGroups'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l.wholeGroups),
+          subtitle: Text(l.wholeGroupsHint),
+          value: s.wholeGroups,
+          onChanged: (v) => s.wholeGroups = v,
+        ),
+      const SizedBox(height: 8),
+    ];
+  }
+
+  /// Null on a hidden layer: it isn't worked out then.
+  static RoofInfo? _roof(AiocadDocument doc, int id) {
+    try {
+      return doc.roofInfo(id);
+    } on AiocadCoreException {
+      return null;
+    }
   }
 
   List<Widget> _geometry(BuildContext context, AppLocalizations l, int id, String type) {
@@ -240,6 +321,17 @@ class DraftPropertiesPanel extends StatelessWidget {
     NumberPropField num(String prop, String label, [ExprExpect e = ExprExpect.length]) =>
         NumberPropField(session: s, id: id, prop: prop, label: label, expect: e);
     PointPropField pt(String prop, String label) => PointPropField(session: s, id: id, prop: prop, label: label);
+    // A whole number, such as how many steps.
+    Widget whole(String prop, String label) => ValueField(
+      key: Key('prop-$prop-$id'),
+      label: label,
+      value: '${doc.getInt(id, prop)}',
+      numeric: true,
+      onCommit: (t) => s.edit(
+        l.opChange(label),
+        () => doc.setInt(id, prop, int.tryParse(t) ?? (throw FormatException(l.notWhole))),
+      ),
+    );
     Widget info(String text) => Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(text, style: Theme.of(context).textTheme.bodySmall),
@@ -313,23 +405,90 @@ class DraftPropertiesPanel extends StatelessWidget {
           ),
           pt('position', l.propPosition),
           num('height', l.propTextHeight),
+          FontField(session: s, ids: [id]),
           num('rotation', l.propRotation, ExprExpect.angle),
           choice('halign', l.propHAlign, const ['left', 'center', 'right']),
           choice('valign', l.propVAlign, const ['baseline', 'bottom', 'middle', 'top']),
         ];
       case 'insert':
+        final block = doc.getRef(id, 'block').id;
+        final file = linkedPath(doc, block);
         return [
-          info(s.nameOf(doc.getRef(id, 'block').id)),
+          info(file == null ? s.nameOf(block) : l.linkShows(file)),
+          if (file != null)
+            Wrap(
+              spacing: 8,
+              children: [
+                if (onTool case final start?) ...[
+                  TextButton(
+                    key: Key('linkUpdate-$id'),
+                    onPressed: () => start(DraftToolKind.linkUpdate),
+                    child: Text(l.linkUpdate),
+                  ),
+                  TextButton(
+                    key: Key('linkReplace-$id'),
+                    onPressed: () => start(DraftToolKind.linkReplace),
+                    child: Text(l.linkReplace),
+                  ),
+                ],
+                TextButton(
+                  key: Key('linkOwn-$id'),
+                  onPressed: () => _guard(context, () => s.edit(l.linkOwn, () => doc.unlink(block))),
+                  child: Text(l.linkOwn),
+                ),
+              ],
+            ),
           pt('position', l.propPosition),
           num('scale_x', l.propScaleX, ExprExpect.number),
           num('scale_y', l.propScaleY, ExprExpect.number),
           num('rotation', l.propRotation, ExprExpect.angle),
+          ...blockFieldEditors(context, s, id),
+        ];
+      case 'view':
+        return [
+          ListenableBuilder(
+            listenable: part ?? s,
+            builder: (context, _) => switch (part?.state.viewProblems[id]) {
+              final problem? => Text(
+                problem,
+                key: Key('viewProblem-$id'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+              null => const SizedBox(),
+            },
+          ),
+          ...viewProperties(context, s, id),
         ];
       case 'dimension':
         final measured = doc.dimensionText(id);
         final driving = doc.getBool(id, 'driving');
         return [
           if (!driving) info('${l.propMeasured}: ${measured.text}'),
+          if (s.sheet != 0 && measuresPart(doc, id))
+            ListenableBuilder(
+              listenable: part ?? s,
+              builder: (context, _) {
+                if (!doc.exists(id)) return const SizedBox();
+                final lost = doc.getBool(id, 'lost') || (part?.state.lost.contains(id) ?? false);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (lost)
+                      Text(
+                        l.dimLost,
+                        key: Key('dimLost-$id'),
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      ),
+                    if (onTool case final start?)
+                      TextButton(
+                        key: Key('dimAgain-$id'),
+                        onPressed: () => start(DraftToolKind.dimAgain),
+                        child: Text(l.dimAgain),
+                      ),
+                  ],
+                );
+              },
+            ),
           if (canDrive(doc, id))
             SwitchListTile(
               key: Key('prop-driving-$id'),
@@ -340,6 +499,7 @@ class DraftPropertiesPanel extends StatelessWidget {
               onChanged: (v) =>
                   _guard(context, () => s.edit(l.opDimSize, strict: true, () => setDriving(doc, id, v))),
             ),
+          DimStyleField(session: s, ids: [id]),
           if (driving)
             doc.getString(id, 'kind') == 'angular'
                 ? num('angle', l.propAngle, ExprExpect.angle)
@@ -351,6 +511,87 @@ class DraftPropertiesPanel extends StatelessWidget {
             onCommit: (t) => s.edit(l.opChange(l.propDimText), () => doc.setString(id, 'text', t)),
           ),
         ];
+      case 'leader':
+        final ofHole = doc.getString(id, 'note') == 'hole';
+        return [
+          if (ofHole) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(l.holeNoteSays)),
+          ValueField(
+            key: Key('prop-text-$id'),
+            label: ofHole ? l.propHoleNoteMore : l.propText,
+            value: doc.getString(id, 'text'),
+            multiline: true,
+            onCommit: (t) => s.edit(l.opChange(l.propText), () => doc.setString(id, 'text', t)),
+          ),
+          num('height', l.propTextHeight),
+          FontField(session: s, ids: [id]),
+          choice('tip', l.leaderTip, const ['arrow', 'dot', 'none'], {
+            'arrow': l.leaderTipArrow,
+            'dot': l.leaderTipDot,
+            'none': l.leaderTipNone,
+          }),
+        ];
+      case 'table':
+        final source = doc.getString(id, 'source');
+        return [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: DropdownButtonFormField<String>(
+              key: Key('prop-source-$id'),
+              initialValue: source == 'assembly' ? '${doc.getRef(id, 'of').id}' : source,
+              isExpanded: true,
+              decoration: InputDecoration(labelText: l.tableSource, isDense: true),
+              items: [
+                for (final (v, name) in [
+                  ('', l.optionTableEmpty),
+                  ('rooms', l.optionTableRooms),
+                  ('bodies', l.optionTableBodies),
+                  for (final a in s.assemblies) ('$a', l.tableOfAssembly(s.nameOf(a))),
+                ])
+                  DropdownMenuItem(value: v, child: Text(name, overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (v) {
+                if (v == null) return;
+                final of = int.tryParse(v) ?? 0;
+                _guard(context, () => s.edit(l.opChange(l.tableSource), () {
+                  doc
+                    ..setString(id, 'source', of != 0 ? 'assembly' : v)
+                    ..setRef(id, 'of', EntityRef(of));
+                }));
+              },
+            ),
+          ),
+          pt('position', l.propPosition),
+          num('height', l.propTextHeight),
+          FontField(session: s, ids: [id]),
+          toggle('header', l.tableHeader),
+          if (source.isEmpty)
+            OutlinedButton.icon(
+              key: Key('editTable-$id'),
+              onPressed: () => editTable(context, s, id),
+              icon: const Icon(Icons.table_chart_outlined),
+              label: Text(l.tableEdit),
+            ),
+        ];
+      case 'field':
+        ValueField said(String prop, String label) => ValueField(
+          key: Key('prop-$prop-$id'),
+          label: label,
+          value: doc.getString(id, prop),
+          onCommit: (t) => s.edit(l.opChange(label), () => doc.setString(id, prop, t)),
+        );
+        return [
+          said('tag', l.propName),
+          said('prompt', l.fieldPrompt),
+          said('text', l.fieldDefault),
+          info(l.fieldHint('{sheet}, {number}, {count}, {scale}, {paper}, {document}')),
+          pt('position', l.propPosition),
+          num('height', l.propTextHeight),
+          FontField(session: s, ids: [id]),
+          num('width', l.fieldWidth),
+          num('rotation', l.propRotation, ExprExpect.angle),
+          choice('halign', l.propHAlign, const ['left', 'center', 'right']),
+          choice('valign', l.propVAlign, const ['baseline', 'bottom', 'middle', 'top']),
+        ];
       case 'hatch':
         return _hatch(context, l, id, info, num);
       case 'wall':
@@ -361,7 +602,7 @@ class DraftPropertiesPanel extends StatelessWidget {
           pt('end', l.propEnd),
           info('${l.propLength}: ${formatLength(len, s.units)} ${unitSuffix(s.units)}'),
           num('thickness', l.propThickness),
-          num('height', l.propHeight),
+          num('height', l.propHeightToSlab),
           choice(
             'justification',
             l.propJustification,
@@ -404,7 +645,157 @@ class DraftPropertiesPanel extends StatelessWidget {
           num('width', l.propWidth),
           num('depth', l.propDepth),
           num('rotation', l.propRotation, ExprExpect.angle),
-          num('height', l.propHeight),
+          num('height', l.propHeightToSlab),
+        ];
+      case 'image':
+        final size = doc.pictureSize(doc.getString(id, 'media'));
+        // Its proportions stay: one side follows the other.
+        ValueField side(String prop, String label, String other) => ValueField(
+          key: Key('prop-$prop-$id'),
+          label: label,
+          value: formatLength(doc.getNumber(id, prop), s.units),
+          numeric: true,
+          onCommit: (text) {
+            final v =
+                parseLength(text, s.units) ??
+                AiocadCore.instance!.evaluate(text, document: doc, expect: ExprExpect.length).value;
+            s.edit(l.opChange(label), () {
+              final k = v / doc.getNumber(id, prop);
+              doc.setNumber(id, prop, v);
+              doc.setNumber(id, other, doc.getNumber(id, other) * k);
+            });
+          },
+        );
+        return [
+          if (size == null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                l.pictureMissing,
+                key: Key('pictureMissing-$id'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            )
+          else
+            info(l.pictureSize(size.width, size.height)),
+          if (onTool case final start?)
+            Wrap(
+              spacing: 8,
+              children: [
+                if (size != null)
+                  TextButton(
+                    key: Key('pictureScale-$id'),
+                    onPressed: () => start(DraftToolKind.pictureScale),
+                    child: Text(l.toolPictureScale),
+                  ),
+                TextButton(
+                  key: Key('pictureReplace-$id'),
+                  onPressed: () => start(DraftToolKind.pictureReplace),
+                  child: Text(l.pictureReplace),
+                ),
+              ],
+            ),
+          pt('position', l.propPosition),
+          side('width', l.propWidth, 'height'),
+          side('height', l.propHeight, 'width'),
+          num('rotation', l.propRotation, ExprExpect.angle),
+          ValueField(
+            key: Key('prop-opacity-$id'),
+            label: l.propOpacity,
+            value: (doc.getNumber(id, 'opacity') * 100).round().toString(),
+            numeric: true,
+            onCommit: (text) {
+              final v = double.tryParse(text.replaceAll('%', '').trim());
+              if (v == null || v < 0 || v > 100) throw FormatException(l.opacityRange);
+              s.edit(l.opChange(l.propOpacity), () => doc.setNumber(id, 'opacity', v / 100));
+            },
+          ),
+        ];
+      case 'stair':
+        final kind = doc.getString(id, 'kind');
+        final worked = doc.stairInfo(floor: doc.getRef(id, 'owner').id, id: id);
+        return [
+          Text(
+            stairText(l, worked, doc.getNumber(id, 'going'), s.units),
+            key: Key('stairInfo-$id'),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: worked.warning.isEmpty ? null : Theme.of(context).colorScheme.error,
+            ),
+          ),
+          const SizedBox(height: 8),
+          choice('kind', l.propKind, stairKinds, {for (final k in stairKinds) k: stairKindLabel(l, k)}),
+          if (kind != 'straight')
+            choice('turn', l.propTurn, const ['left', 'right'], {'left': l.stairLeft, 'right': l.stairRight}),
+          pt('position', l.propPosition),
+          num('rotation', l.propRotation, ExprExpect.angle),
+          num('width', l.propWidth),
+          num('going', l.propGoing),
+          whole('steps', l.propSteps),
+          if (kind != 'straight') whole('first', l.propFirst),
+          if (kind == 'u') num('gap', l.propGap),
+          num('height', l.propStairHeight),
+        ];
+      case 'beam':
+        return [
+          pt('start', l.propStart),
+          pt('end', l.propEnd),
+          num('width', l.propWidth),
+          num('depth', l.propDepth),
+          num('drop', l.propDrop),
+        ];
+      case 'slab':
+        return [
+          info(l.propVertices(doc.getPoints(id, 'vertices').length)),
+          toggle('opening', l.slabOpening),
+          if (!doc.getBool(id, 'opening')) ...[num('thickness', l.propThickness), num('top', l.propSlabTop)],
+        ];
+      case 'roof':
+        final kind = doc.getString(id, 'kind');
+        final own = doc.getPoints(id, 'vertices').isNotEmpty;
+        final RoofInfo? worked = _roof(doc, id);
+        return [
+          if (worked != null && worked.problem.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                worked.problem,
+                key: Key('roofProblem-$id'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            )
+          else if (worked != null)
+            info(l.roofTop('${formatLength(worked.top, s.units)} ${unitSuffix(s.units)}'.trim())),
+          choice('kind', l.propKind, roofKinds, {for (final k in roofKinds) k: roofKindLabel(l, k)}),
+          if (kind != 'flat') num('pitch', l.propPitch, ExprExpect.angle),
+          if (kind == 'shed') num('fall', l.propFall, ExprExpect.angle),
+          if (onTool case final start? when kind == 'gable' || kind == 'hip')
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                key: Key('gables-$id'),
+                onPressed: () => start(DraftToolKind.gable),
+                child: Text(l.gableChoose),
+              ),
+            ),
+          num('overhang', l.propOverhang),
+          num('thickness', l.propThickness),
+          num('base', l.propRoofBase),
+          info(own ? l.roofOutlineOwn : l.roofOutlineWalls),
+          if (own)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                key: Key('roofWalls-$id'),
+                onPressed: () => _guard(
+                  context,
+                  () => s.edit(l.roofFollowWalls, () {
+                    doc.setPoints(id, 'vertices', const []);
+                    doc.setNumbers(id, 'gables', const []);
+                  }),
+                ),
+                child: Text(l.roofFollowWalls),
+              ),
+            ),
         ];
       case 'room':
         return [
@@ -417,11 +808,28 @@ class DraftPropertiesPanel extends StatelessWidget {
             },
           ),
           pt('label', l.propLabel),
-          ValueField(
-            key: Key('prop-finish-$id'),
-            label: l.propFinish,
-            value: doc.getString(id, 'finish'),
-            onCommit: (t) => s.edit(l.opChange(l.propFinish), () => doc.setString(id, 'finish', t)),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: ValueField(
+                  key: Key('prop-finish-$id'),
+                  label: l.propFinish,
+                  value: doc.getString(id, 'finish'),
+                  onCommit: (t) => s.edit(l.opChange(l.propFinish), () => doc.setString(id, 'finish', t)),
+                ),
+              ),
+              PopupMenuButton<String>(
+                key: Key('finishes-$id'),
+                tooltip: l.finishChoose,
+                icon: const Icon(Icons.arrow_drop_down),
+                onSelected: (t) {
+                  if (t == doc.getString(id, 'finish')) return;
+                  _guard(context, () => s.edit(l.opChange(l.propFinish), () => doc.setString(id, 'finish', t)));
+                },
+                itemBuilder: (_) => [for (final f in floorFinishes) PopupMenuItem(value: f, child: Text(f))],
+              ),
+            ],
           ),
         ];
       case 'plot':
@@ -573,6 +981,32 @@ class DraftPropertiesPanel extends StatelessWidget {
     ];
   }
 
+  List<Widget> _layerOf(BuildContext context, AppLocalizations l, List<int> ids) {
+    final s = session, doc = s.document;
+    final layer = doc.getRef(ids.first, 'layer').id;
+    final same = ids.every((id) => doc.getRef(id, 'layer').id == layer) && s.layers.contains(layer);
+    return [
+      const SizedBox(height: 8),
+      DropdownButtonFormField<int>(
+        key: const Key('prop-layer'),
+        initialValue: same ? layer : null,
+        decoration: InputDecoration(labelText: l.propLayer, isDense: true),
+        items: [for (final ly in s.layers) DropdownMenuItem(value: ly, child: Text(s.nameOf(ly)))],
+        onChanged: (ly) {
+          if (ly == null) return;
+          _guard(
+            context,
+            () => s.edit(l.opLayer, () {
+              for (final id in ids) {
+                doc.setRef(id, 'layer', EntityRef(ly));
+              }
+            }),
+          );
+        },
+      ),
+    ];
+  }
+
   /// Layer, colour, line type, line weight and construction, for one or many entities.
   List<Widget> _style(BuildContext context, AppLocalizations l, List<int> ids) {
     final s = session;
@@ -584,7 +1018,6 @@ class DraftPropertiesPanel extends StatelessWidget {
 
     void setAll(String label, void Function(int id) set) =>
         _guard(context, () => s.edit(label, () => ids.forEach(set)));
-    final layer = common((id) => doc.getRef(id, 'layer').id);
     final colour = common((id) => doc.getColour(id, 'colour'));
     // Plan objects have a layer and a colour only: their lines come from the plan's style.
     final drawing = ids.every((id) => !planTypes.contains(doc.entityType(id)));
@@ -592,16 +1025,7 @@ class DraftPropertiesPanel extends StatelessWidget {
     final lw = drawing ? common((id) => doc.getInt(id, 'lineweight')) : null;
     final construction = drawing ? common((id) => doc.getBool(id, 'construction')) : null;
     return [
-      const SizedBox(height: 8),
-      DropdownButtonFormField<int>(
-        key: const Key('prop-layer'),
-        initialValue: layer != null && s.layers.contains(layer) ? layer : null,
-        decoration: InputDecoration(labelText: l.propLayer, isDense: true),
-        items: [for (final ly in s.layers) DropdownMenuItem(value: ly, child: Text(s.nameOf(ly)))],
-        onChanged: (ly) {
-          if (ly != null) setAll(l.opLayer, (id) => doc.setRef(id, 'layer', EntityRef(ly)));
-        },
-      ),
+      ..._layerOf(context, l, ids),
       ListTile(
         key: const Key('prop-colour'),
         contentPadding: EdgeInsets.zero,
@@ -676,7 +1100,7 @@ class _DraftObjectsPanelState extends State<DraftObjectsPanel> {
     final s = widget.session;
     final doc = s.document;
     final counts = [
-      for (final t in draftTypes)
+      for (final t in [if (s.sheet != 0) ...sheetTypes, if (s.plans) ...planTypes, ...draftTypes])
         if (s.here(t) case final ids when ids.isNotEmpty) (type: t, ids: ids),
     ];
     if (counts.isEmpty) return ListView(padding: const EdgeInsets.all(16), children: [Text(l.draftNoObjects)]);
@@ -876,6 +1300,13 @@ class _VariableDialogState extends State<_VariableDialog> {
   }
 }
 
+/// Offered as a room's finish. The engine knows the colours of these by their names (finishColour in
+/// plan/mesh.cpp); any other text is as good, and gets a colour if a known word is in it.
+const floorFinishes = [
+  'Vitrified tiles', 'Ceramic tiles', 'Mosaic', 'Marble', 'Granite', 'Kota stone', 'Terrazzo', 'Oak', 'Teak', 'Laminate', //
+  'Vinyl', 'Carpet', 'Cork', 'Concrete', 'Paving', 'Grass',
+];
+
 /// A layer's name, line type and line weight.
 Future<void> layerDialog(BuildContext context, DocumentSession s, int id) async {
   final l = AppLocalizations.of(context);
@@ -1001,70 +1432,3 @@ class LayersAndVariables extends StatelessWidget {
     );
   }
 }
-
-/// The document's one dimension style (M2): sizes as expression fields, precision, and a
-/// multiplier for all sizes at once (as AutoCAD's DIMSCALE, but applied to the values).
-Future<void> dimensionStyleDialog(BuildContext context, DocumentSession s) => showDialog<void>(
-  context: context,
-  builder: (context) {
-    final l = AppLocalizations.of(context);
-    const id = AC_ENTITY_DOCUMENT;
-    const sizes = ['dim_text_height', 'dim_arrow_size', 'dim_text_gap', 'dim_ext_offset', 'dim_ext_beyond'];
-    String label(String p) => switch (p) {
-      'dim_text_height' => l.dimTextHeight,
-      'dim_arrow_size' => l.dimArrowSize,
-      'dim_text_gap' => l.dimTextGap,
-      'dim_ext_offset' => l.dimExtOffset,
-      _ => l.dimExtBeyond,
-    };
-    return AlertDialog(
-      title: Text(l.dimStyle),
-      content: SizedBox(
-        width: 360,
-        child: ListenableBuilder(
-          listenable: s,
-          builder: (context, _) => SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final p in sizes) NumberPropField(session: s, id: id, prop: p, label: label(p)),
-                DropdownButtonFormField<int>(
-                  key: const Key('dim_precision'),
-                  initialValue: s.document.getInt(id, 'dim_precision'),
-                  decoration: InputDecoration(labelText: l.dimPrecision, isDense: true),
-                  items: [for (var i = 0; i <= 8; ++i) DropdownMenuItem(value: i, child: Text('$i'))],
-                  onChanged: (v) {
-                    if (v == null) return;
-                    _guard(context, () => s.edit(l.opDimStyle, () => s.document.setInt(id, 'dim_precision', v)));
-                  },
-                ),
-                const SizedBox(height: 8),
-                ValueField(
-                  key: const Key('dimScaleAll'),
-                  label: l.dimScaleAll,
-                  value: '',
-                  helper: l.dimScaleHint,
-                  numeric: true,
-                  clearOnCommit: true,
-                  onCommit: (text) {
-                    if (text.trim().isEmpty) return;
-                    final f = AiocadCore.instance!
-                        .evaluate(text, document: s.document, expect: ExprExpect.number)
-                        .value;
-                    if (!(f > 0)) throw FormatException(l.draftScalePositive);
-                    s.edit(l.opDimStyle, () {
-                      for (final p in sizes) {
-                        s.document.setNumber(id, p, s.document.getNumber(id, p) * f);
-                      }
-                    });
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l.close))],
-    );
-  },
-);

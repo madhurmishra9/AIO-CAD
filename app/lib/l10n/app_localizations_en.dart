@@ -242,6 +242,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get colourTitle => 'Colour';
 
   @override
+  String notANumber(String input) {
+    return '“$input” is not a number';
+  }
+
+  @override
   String notALength(String input) {
     return '“$input” is not a length';
   }
@@ -387,7 +392,81 @@ class AppLocalizationsEn extends AppLocalizations {
   String get toolCircleTip => 'Circle (C): centre and radius';
 
   @override
-  String get toolArcTip => 'Arc (A): start, a point on the arc, end';
+  String get toolArcTip => 'Arc (A): start, a point on the arc, end; or by its centre or radius';
+
+  @override
+  String get toolEllipse => 'Ellipse';
+
+  @override
+  String get toolEllipseTip => 'Ellipse (EL): centre, the end of one axis, then the other axis';
+
+  @override
+  String get toolSpline => 'Spline';
+
+  @override
+  String get toolSplineTip => 'Spline (SPL): a smooth curve through points, or near them';
+
+  @override
+  String get toolPolygon => 'Polygon';
+
+  @override
+  String get toolPolygonTip => 'Polygon (POL): regular, by its number of sides';
+
+  @override
+  String get toolSlot => 'Slot';
+
+  @override
+  String get toolSlotTip => 'Slot (SLOT): a long hole, by the middles of its ends and its radius';
+
+  @override
+  String get promptAxisEnd => 'Specify the end of one axis:';
+
+  @override
+  String get promptOtherAxis => 'Specify how far it reaches to the side:';
+
+  @override
+  String promptSides(int sides) {
+    return 'Number of sides <$sides>:';
+  }
+
+  @override
+  String get promptSideMiddle => 'Specify the middle of a side:';
+
+  @override
+  String get promptSlotFirst => 'Specify the middle of one round end:';
+
+  @override
+  String get promptSlotSecond => 'Specify the middle of the other end:';
+
+  @override
+  String get promptArcRadius => 'Specify the radius, or a point on the arc:';
+
+  @override
+  String get optionThrough => 'Through points';
+
+  @override
+  String get optionNear => 'Near points';
+
+  @override
+  String get optionToCorner => 'To a corner';
+
+  @override
+  String get optionToSide => 'To a side';
+
+  @override
+  String get optionCentre => 'Centre';
+
+  @override
+  String get optionRadius => 'Radius';
+
+  @override
+  String get draftTooManyPoints => 'A spline can have at most 1000 points';
+
+  @override
+  String get draftSides => 'A polygon has 3 to 1000 sides';
+
+  @override
+  String get draftRadiusShort => 'The radius is too short: the points are further apart than that';
 
   @override
   String get toolRectangleTip => 'Rectangle (REC): two opposite corners';
@@ -592,7 +671,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get toolExtendTip => 'Extend (EX): pick the ends to lengthen';
 
   @override
-  String get toolFilletTip => 'Fillet (F): round or join two objects, or a corner of a polyline';
+  String get toolFilletTip => 'Fillet (F): round or join two objects, or the corners of a polyline';
 
   @override
   String get promptSelectObjects => 'Select objects, then press Enter:';
@@ -644,9 +723,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get optionNo => 'No';
-
-  @override
-  String get optionRadius => 'Radius';
 
   @override
   String get draftScalePositive => 'The scale factor must be more than zero';
@@ -725,8 +801,27 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get optionAllCorners => 'All corners';
+
+  @override
+  String promptFilletAll(String radius) {
+    return 'Select a polyline to round all of its corners (radius $radius):';
+  }
+
+  @override
+  String filletCornersLeft(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'The radius is too large for $n corners: they stay sharp',
+      one: 'The radius is too large for 1 corner: it stays sharp',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String promptFilletFirst(String radius) {
-    return 'Select first object or [Radius] (radius $radius):';
+    return 'Select first object or [Radius/All corners] (radius $radius):';
   }
 
   @override
@@ -1042,6 +1137,68 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dimStyleMenu => 'Dimension style…';
 
   @override
+  String get purgeMenu => 'Clear out unused items…';
+
+  @override
+  String get purgeTitle => 'Clear out unused items';
+
+  @override
+  String get purgeExplanation =>
+      'Nothing in this document uses these. Removing them makes lists and files shorter; undo brings them back.';
+
+  @override
+  String get purgeNothing => 'Everything in this document is used';
+
+  @override
+  String get purgeLayers => 'Layers';
+
+  @override
+  String get purgeBlocks => 'Blocks';
+
+  @override
+  String get purgeDimStyles => 'Dimension styles';
+
+  @override
+  String get purgeFonts => 'Fonts';
+
+  @override
+  String purgeRemove(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Remove $count', zero: 'Remove');
+    return '$_temp0';
+  }
+
+  @override
+  String purged(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items removed',
+      one: '1 item removed',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String purgedSome(int gone, int left) {
+    String _temp0 = intl.Intl.pluralLogic(
+      gone,
+      locale: localeName,
+      other: '$gone items removed',
+      one: '1 item removed',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      left,
+      locale: localeName,
+      other: '$left stay, as blocks you kept use them',
+      one: '1 stays, as a block you kept uses it',
+    );
+    return '$_temp0; $_temp1';
+  }
+
+  @override
+  String get opPurge => 'Clear out unused items';
+
+  @override
   String get dimStyle => 'Dimension style';
 
   @override
@@ -1072,13 +1229,78 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opDimStyle => 'Change dimension style';
 
   @override
+  String get dimStyleOwn => 'This document\'s';
+
+  @override
+  String get dimStyleShown => 'Style';
+
+  @override
+  String get dimStyleNew => 'New dimensions use this one.';
+
+  @override
+  String get dimStyleAdd => 'Add dimension style';
+
+  @override
+  String get dimStyleDelete => 'Delete dimension style';
+
+  @override
+  String get dimStyleName => 'Style name';
+
+  @override
+  String dimStyleNumbered(int n) {
+    return 'Style $n';
+  }
+
+  @override
+  String get dimTip => 'Ends of the dimension line';
+
+  @override
+  String get dimTipArrow => 'Arrows';
+
+  @override
+  String get dimTipTick => 'Slanted ticks';
+
+  @override
+  String get dimTipDot => 'Dots';
+
+  @override
+  String get dimTipNone => 'Nothing';
+
+  @override
+  String get dimRounding => 'Round lengths to';
+
+  @override
+  String get dimFactor => 'Multiply lengths by';
+
+  @override
+  String get dimSuffix => 'After each length';
+
+  @override
+  String get group => 'Group';
+
+  @override
+  String get ungroup => 'Ungroup';
+
+  @override
+  String get opGroup => 'Group';
+
+  @override
+  String get opUngroup => 'Ungroup';
+
+  @override
+  String get groupName => 'Group name';
+
+  @override
+  String get wholeGroups => 'Select whole groups';
+
+  @override
+  String get wholeGroupsHint => 'Off: a tap selects one object of a group';
+
+  @override
   String get details => 'Details';
 
   @override
   String get dismiss => 'Dismiss';
-
-  @override
-  String get exportDxf => 'Export as DXF…';
 
   @override
   String get dxfExportVersion => 'DXF version';
@@ -1167,9 +1389,6 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0$_temp1';
   }
-
-  @override
-  String get exportDwg => 'Export as DWG (experimental)…';
 
   @override
   String get dwgExportVersion => 'DWG version (via libdxfrw)';
@@ -1634,6 +1853,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get propFinish => 'Floor finish';
 
   @override
+  String get finishChoose => 'Choose a finish';
+
+  @override
   String get propSize => 'Size';
 
   @override
@@ -1671,6 +1893,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get previewWalkHint => 'Stick or WASD to move · drag to look · Esc to stop';
 
   @override
+  String get previewByLayer => 'Colours of the layers';
+
+  @override
+  String get previewByMaterial => 'Colours of the materials';
+
+  @override
   String get previewClose => 'Back to the plan';
 
   @override
@@ -1685,10 +1913,140 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get exportPdf => 'Export as PDF…';
+  String get exportMenu => 'Export…';
 
   @override
-  String get pdfDialogTitle => 'Export as PDF';
+  String get exportTitle => 'Export as';
+
+  @override
+  String exportAs(String format) {
+    return 'Export as $format';
+  }
+
+  @override
+  String get exportPictures => 'To print or show';
+
+  @override
+  String get exportDrawings => 'For other drawing programs';
+
+  @override
+  String get export3d => 'In 3D';
+
+  @override
+  String get exportPdfUse => 'To print, true to scale';
+
+  @override
+  String get exportSvgUse => 'Lines for web pages, documents and laser cutters';
+
+  @override
+  String get exportPngUse => 'A picture of the drawing';
+
+  @override
+  String get exportPictureName => 'PNG of the 3D view';
+
+  @override
+  String get exportPictureUse => 'A picture of what the 3D view shows now';
+
+  @override
+  String get exportDxfUse => 'Read by nearly every CAD program';
+
+  @override
+  String get exportDwgName => 'DWG (experimental)';
+
+  @override
+  String get exportDwgUse => 'AutoCAD\'s own format. Send DXF where you can';
+
+  @override
+  String get exportStepUse => 'Exact solids for other CAD programs';
+
+  @override
+  String get exportIgesUse => 'Exact surfaces for older CAD programs';
+
+  @override
+  String get exportStlUse => 'Triangles for 3D printing';
+
+  @override
+  String get exportGltfUse => 'One file with colours, for renderers, viewers and web pages';
+
+  @override
+  String get exportObjUse => 'A ZIP with the model and its colours, for renderers';
+
+  @override
+  String get gltfNote => 'For renderers and viewers. In metres, with names and colours.';
+
+  @override
+  String get objNote => 'For renderers. In millimetres, with the colours in a file of their own.';
+
+  @override
+  String igesExported(int bodies) {
+    String _temp0 = intl.Intl.pluralLogic(
+      bodies,
+      locale: localeName,
+      other: 'Exported $bodies bodies',
+      one: 'Exported 1 body',
+    );
+    return '$_temp0 as IGES';
+  }
+
+  @override
+  String sceneExported(String format, int objects, int triangles) {
+    String _temp0 = intl.Intl.pluralLogic(
+      objects,
+      locale: localeName,
+      other: 'Exported $objects objects',
+      one: 'Exported 1 object',
+    );
+    return '$_temp0 as $format: $triangles triangles';
+  }
+
+  @override
+  String get pictureExported => 'Picture exported';
+
+  @override
+  String pageExported(String format, String scale) {
+    return '$format exported at $scale';
+  }
+
+  @override
+  String pdfPagesExported(int count, String scale) {
+    return 'PDF of $count pages exported at $scale';
+  }
+
+  @override
+  String sheetExported(String name, String format) {
+    return '$name exported as $format';
+  }
+
+  @override
+  String get pdfSheet => 'Sheet';
+
+  @override
+  String get pdfDpi => 'Dots per inch';
+
+  @override
+  String get pdfPaperOfDrawing => 'As large as the drawing';
+
+  @override
+  String pdfSize(int width, int height) {
+    return '$width × $height mm';
+  }
+
+  @override
+  String get pdfTiles => 'Over several pages';
+
+  @override
+  String get pdfTilesHint => 'Each shows a little of the next, to glue them together';
+
+  @override
+  String pdfPageOf(int page, int pages) {
+    return 'Page $page of $pages';
+  }
+
+  @override
+  String get pdfPreviousPage => 'Previous page';
+
+  @override
+  String get pdfNextPage => 'Next page';
 
   @override
   String get pdfPaper => 'Paper';
@@ -1736,15 +2094,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pdfExport => 'Export';
 
   @override
+  String pdfAllSheets(int count) {
+    return 'All $count sheets';
+  }
+
+  @override
+  String get pdfThisSheet => 'This sheet';
+
+  @override
+  String get pdfActualSize => 'A page for each sheet. Print at 100% (\"actual size\"), and the scales are right.';
+
+  @override
+  String pdfSheetsExported(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count pages', one: '1 page');
+    return 'PDF exported, $_temp0';
+  }
+
+  @override
   String get pdfPreview => 'Preview of the page';
 
   @override
   String get pdfNothing => 'Nothing visible to print';
-
-  @override
-  String pdfExported(String scale) {
-    return 'PDF exported at $scale';
-  }
 
   @override
   String get ruleCoincident => 'Coincident';
@@ -2153,6 +2523,141 @@ class AppLocalizationsEn extends AppLocalizations {
   String get typeCombine => 'Combine';
 
   @override
+  String get typeHole => 'Hole';
+
+  @override
+  String get typeSweep => 'Sweep';
+
+  @override
+  String get typeLoft => 'Loft';
+
+  @override
+  String get typeDraft => 'Draft';
+
+  @override
+  String get typePattern => 'Pattern';
+
+  @override
+  String get typeImported => 'Imported part';
+
+  @override
+  String get propPath => 'Path';
+
+  @override
+  String get propPlane => 'Plane';
+
+  @override
+  String get planeFace => 'A flat face';
+
+  @override
+  String get featureSwapPath => 'Swap outline and path';
+
+  @override
+  String get propRuled => 'Straight between outlines';
+
+  @override
+  String get featureWholeBody => 'Whole body';
+
+  @override
+  String get axisByShape => 'By an edge or face';
+
+  @override
+  String get patternLinear => 'In rows';
+
+  @override
+  String get patternCircular => 'Around an axis';
+
+  @override
+  String get propDirection => 'Direction';
+
+  @override
+  String get propCount => 'Count';
+
+  @override
+  String get propRows => 'Rows';
+
+  @override
+  String get propDirection2 => 'Direction of rows';
+
+  @override
+  String get propDistance2 => 'Between rows';
+
+  @override
+  String get propReverse2 => 'Rows the other way';
+
+  @override
+  String get featurePickAxis => 'Tap a straight or round edge, or a face';
+
+  @override
+  String get featurePickMirrorFace => 'Tap the flat face to mirror in';
+
+  @override
+  String get featurePickNeutral => 'Tap the flat face that stays as it is';
+
+  @override
+  String get featurePickSlanted => 'Tap faces to slant them too';
+
+  @override
+  String get propHoleSize => 'For screw';
+
+  @override
+  String get holeCustom => 'Other size';
+
+  @override
+  String get propHoleFit => 'Fit';
+
+  @override
+  String get fitClose => 'Close';
+
+  @override
+  String get fitNormal => 'Normal';
+
+  @override
+  String get fitLoose => 'Loose';
+
+  @override
+  String get fitThread => 'Threaded';
+
+  @override
+  String get holePlain => 'Plain';
+
+  @override
+  String get holeCounterbore => 'Counterbore';
+
+  @override
+  String get holeCountersink => 'Countersink';
+
+  @override
+  String get propHeadDiameter => 'Head diameter';
+
+  @override
+  String get propHeadDepth => 'Head depth';
+
+  @override
+  String get propHeadAngle => 'Head angle';
+
+  @override
+  String get propTip => 'Tip angle';
+
+  @override
+  String get propThreadDepth => 'Thread depth (0: all)';
+
+  @override
+  String get propTurnX => 'Turn about X';
+
+  @override
+  String get propTurnY => 'Turn about Y';
+
+  @override
+  String get propTurnZ => 'Turn about Z';
+
+  @override
+  String get propScaleFactor => 'Scale';
+
+  @override
+  String get holePointsHint => 'Place a point where each hole goes, then Finish';
+
+  @override
   String get propPlaneOffset => 'Distance from its plane';
 
   @override
@@ -2205,6 +2710,29 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get viewCorner => 'Corner';
+
+  @override
+  String get sectionView => 'Cut open';
+
+  @override
+  String sectionAcross(String axis) {
+    return 'Across $axis';
+  }
+
+  @override
+  String get sectionFace => 'Face';
+
+  @override
+  String get sectionFaceTip => 'Along the selected flat face';
+
+  @override
+  String get sectionPosition => 'Cut at';
+
+  @override
+  String get sectionFlip => 'Take the other side away';
+
+  @override
+  String get sectionClose => 'Show it whole';
 
   @override
   String get toolSketch => 'Sketch';
@@ -2384,6 +2912,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get unsuppress => 'Stop suppressing';
 
   @override
+  String get exportSketchDxf => 'Export as DXF…';
+
+  @override
+  String get sketchDxfExported => 'Exported as DXF, without construction lines and dimensions';
+
+  @override
   String get rollBackBefore => 'Roll back to before this';
 
   @override
@@ -2448,13 +2982,89 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get exportStl => 'Export as STL…';
+  String get importModel => 'Import a 3D file…';
 
   @override
-  String get exportStep => 'Export as STEP…';
+  String get importReading => 'Reading the file…';
 
   @override
-  String get stlTitle => 'Export as STL';
+  String importTitle(String name) {
+    return 'Import $name';
+  }
+
+  @override
+  String get importAction => 'Import';
+
+  @override
+  String importAllParts(int n) {
+    return 'All $n parts';
+  }
+
+  @override
+  String importUnnamed(int n) {
+    return 'Part $n';
+  }
+
+  @override
+  String get importUnnamedPart => 'Part';
+
+  @override
+  String get importDamaged => 'Damaged in the file: it can’t be imported';
+
+  @override
+  String get importCentre => 'Put it over the origin';
+
+  @override
+  String get importCentreNote => 'Standing on the ground. Otherwise it goes where the file has it.';
+
+  @override
+  String importLoose(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n surfaces enclose nothing and are left out.',
+      one: '1 surface encloses nothing and is left out.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importMeshNote(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'A mesh of $n triangles.',
+      one: 'A mesh of 1 triangle.',
+    );
+    return '$_temp0 You can place, measure and export it, but not cut it or round its edges.';
+  }
+
+  @override
+  String get importMeshOpen => 'It has gaps, so it has no volume. Most slicers can repair that.';
+
+  @override
+  String get importUnit => 'Unit of the file';
+
+  @override
+  String importUnknown(String name) {
+    return '$name is not a STEP, IGES, STL, OBJ or AIO-CAD file';
+  }
+
+  @override
+  String opImport(String name) {
+    return 'Import $name';
+  }
+
+  @override
+  String importedFrom(String file) {
+    return 'From $file';
+  }
+
+  @override
+  String get typeMesh => 'Mesh';
+
+  @override
+  String get treeMeshes => 'Meshes';
 
   @override
   String get stlNote => 'For 3D printing. In millimetres.';
@@ -2516,6 +3126,239 @@ class AppLocalizationsEn extends AppLocalizations {
   String get selectSeveral => 'Select several';
 
   @override
+  String get guide => 'Guide';
+
+  @override
+  String get openSource => 'Open the source code';
+
+  @override
+  String linkCopied(String url) {
+    return 'No browser was found. The address is copied: $url';
+  }
+
+  @override
+  String get copy => 'Copy';
+
+  @override
+  String get copied => 'Copied';
+
+  @override
+  String get logTitle => 'Log';
+
+  @override
+  String get logStays =>
+      'This is what the app noted: versions, the parts of it that were used, and errors. It stays on this device. If you want to report a problem, read it and send it yourself.';
+
+  @override
+  String get logSave => 'Save as a file…';
+
+  @override
+  String get logIssues => 'Report a problem';
+
+  @override
+  String get crashTitle => 'AIO-CAD closed unexpectedly';
+
+  @override
+  String get crashMessage =>
+      'There is a note of what happened. Nothing was sent. Unsaved work, if there was any, is offered below.';
+
+  @override
+  String get crashShow => 'Read the note';
+
+  @override
+  String get updateSwitch => 'Look for new versions';
+
+  @override
+  String get updateExplained =>
+      'Once a day, asks GitHub for the number of the latest version. Nothing about you or this device is sent. Off unless you switch it on; the app uses the network for nothing else.';
+
+  @override
+  String get updateNow => 'Look now';
+
+  @override
+  String get updateNone => 'This is the latest version.';
+
+  @override
+  String get updateFailed => 'The latest version couldn\'t be found out. Is there a network?';
+
+  @override
+  String updateAvailable(String version) {
+    return 'Version $version is available';
+  }
+
+  @override
+  String updateGet(String version) {
+    return 'Get version $version';
+  }
+
+  @override
+  String get forgetRecent => 'Remove from this list';
+
+  @override
+  String nameTaken(String name) {
+    return 'There is already a document called $name';
+  }
+
+  @override
+  String get deleteDocumentMessage => 'It is deleted from this device. This can\'t be undone.';
+
+  @override
+  String get closeOthers => 'Close the others';
+
+  @override
+  String repeatTool(String tool) {
+    return '$tool again';
+  }
+
+  @override
+  String hideBody(String name) {
+    return 'Hide $name';
+  }
+
+  @override
+  String keyCtrl(String key) {
+    return 'Ctrl+$key';
+  }
+
+  @override
+  String keyCtrlShift(String key) {
+    return 'Ctrl+Shift+$key';
+  }
+
+  @override
+  String get keyEnter => 'Enter';
+
+  @override
+  String get keyEsc => 'Esc';
+
+  @override
+  String get keyDelete => 'Delete';
+
+  @override
+  String get keyShift => 'Shift';
+
+  @override
+  String get keysTitle => 'Keys and gestures';
+
+  @override
+  String get keysEverywhere => 'Everywhere';
+
+  @override
+  String get keysDrawing => 'Draft and Plan';
+
+  @override
+  String get keysTyping => 'Typing points and lengths';
+
+  @override
+  String get keysGestures => 'Touch, pen and mouse';
+
+  @override
+  String get keysWalk => 'Walking through a plan';
+
+  @override
+  String keysTools(String group) {
+    return '$group: names to type';
+  }
+
+  @override
+  String get keysPrint => 'PDF to print';
+
+  @override
+  String get keysModes => 'Part, Draft, Plan';
+
+  @override
+  String get keysDelete => 'Delete what is selected';
+
+  @override
+  String get keysEsc => 'Cancel the tool, or select nothing';
+
+  @override
+  String get keysEnter => 'Finish the tool';
+
+  @override
+  String get keysSnap => 'Snap to objects, on or off';
+
+  @override
+  String get keysOrtho => 'Only across and up, on or off';
+
+  @override
+  String get keysGrid => 'Snap to the grid, on or off';
+
+  @override
+  String get keysPolar => 'Follow angles, on or off';
+
+  @override
+  String get keysShift => 'With a click: take an object out of the selection';
+
+  @override
+  String get keysAbsolute => 'The point at x 3000, y 2000';
+
+  @override
+  String get keysRelative => '500 to the right of the last point';
+
+  @override
+  String get keysAngle => '4000 from the last point, at 30 degrees';
+
+  @override
+  String get keysDistance => 'That far towards the pointer. Sums and variables work too.';
+
+  @override
+  String get keysWalkMove => 'Walk and step aside';
+
+  @override
+  String get keysWalkTurn => 'Turn';
+
+  @override
+  String get gestureOne => 'One finger';
+
+  @override
+  String get gestureOneDoes =>
+      'Tap to select. Drag to move the drawing or turn the part. With a tool: aim, and lift to place the point.';
+
+  @override
+  String get gestureTwo => 'Two fingers';
+
+  @override
+  String get gestureTwoDoes => 'Move the view, and pinch to zoom';
+
+  @override
+  String get gestureThree => 'Three fingers';
+
+  @override
+  String get gestureThreeDoes => 'Swipe left to undo, right to redo';
+
+  @override
+  String get gestureLong => 'Long press';
+
+  @override
+  String get gestureLongDoes => 'A menu for what is there. In a drawing, drag on to select with a box.';
+
+  @override
+  String get gesturePen => 'Pen';
+
+  @override
+  String get gesturePenDoes =>
+      'Hold it just above the screen to see where the point will snap. Its button opens the menu.';
+
+  @override
+  String get gestureWheel => 'Mouse wheel';
+
+  @override
+  String get gestureWheelDoes => 'Zoom';
+
+  @override
+  String get gestureMiddle => 'Middle or right button';
+
+  @override
+  String get gestureMiddleDoes => 'Drag to move the view';
+
+  @override
+  String get gestureRight => 'Right click';
+
+  @override
+  String get gestureRightDoes => 'A menu for what is there';
+
+  @override
   String get selectHere => 'Select here';
 
   @override
@@ -2574,6 +3417,41 @@ class AppLocalizationsEn extends AppLocalizations {
   String solidRadius(String value) {
     return 'Radius $value';
   }
+
+  @override
+  String solidMass(String value) {
+    return 'Mass $value';
+  }
+
+  @override
+  String solidTotalMass(String value) {
+    return 'Total mass $value';
+  }
+
+  @override
+  String solidCentre(String value) {
+    return 'Centre $value';
+  }
+
+  @override
+  String solidMassCentre(String value) {
+    return 'Centre of mass $value';
+  }
+
+  @override
+  String get propMaterial => 'Material';
+
+  @override
+  String get propDensity => 'Density';
+
+  @override
+  String get pickMaterial => 'Choose a material';
+
+  @override
+  String get materialNone => 'Not known';
+
+  @override
+  String get opMaterial => 'Set the material';
 
   @override
   String solidSize(String value) {
@@ -2641,7 +3519,1061 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get sheetModel => 'Model';
+
+  @override
+  String get newSheet => 'New sheet';
+
+  @override
+  String get newSheetMenu => 'New drawing sheet…';
+
+  @override
+  String get sheetMenu => 'Sheet';
+
+  @override
+  String get renameSheet => 'Rename sheet';
+
+  @override
+  String get copySheet => 'Copy sheet';
+
+  @override
+  String get moveSheet => 'Move sheet';
+
+  @override
+  String get sheetEarlier => 'Move to the left';
+
+  @override
+  String get sheetLater => 'Move to the right';
+
+  @override
+  String get deleteSheet => 'Delete sheet';
+
+  @override
+  String get sheetNameHint => 'Sheet 1, 2…';
+
+  @override
+  String get sheetContent => 'Shows';
+
+  @override
+  String get sheetContentPart => 'The part: three views and a 3D view';
+
+  @override
+  String get sheetContentModel => 'The drawing or plan';
+
+  @override
+  String get sheetContentNone => 'Nothing yet';
+
+  @override
+  String get sheetPaper => 'Paper';
+
+  @override
+  String get sheetOrientation => 'Orientation';
+
+  @override
+  String get sheetLandscape => 'Landscape';
+
+  @override
+  String get sheetPortrait => 'Portrait';
+
+  @override
+  String get sheetScale => 'Scale';
+
+  @override
+  String get sheetScaleFit => 'Largest that fits';
+
+  @override
+  String get scaleFormat => 'Type a scale as 1:50 or 2:1';
+
+  @override
+  String get sheetProjection => 'Projection';
+
+  @override
+  String get projectionFirst => 'First angle (ISO)';
+
+  @override
+  String get projectionThird => 'Third angle (US)';
+
+  @override
+  String get sheetTitleBlock => 'Title block';
+
+  @override
+  String get titleBlockNone => 'None';
+
+  @override
+  String get titleBlockIsoLarge => 'ISO, large';
+
+  @override
+  String get titleBlockIsoSmall => 'ISO, small';
+
+  @override
+  String get titleBlockUsLarge => 'US, large';
+
+  @override
+  String get titleBlockUsSmall => 'US, small';
+
+  @override
+  String get sheetTextHeight => 'Text height';
+
+  @override
+  String get sheetFrame => 'Frame';
+
+  @override
+  String get sheetCreate => 'Create';
+
+  @override
+  String get sheetEmptyHint => 'Pick a view tool to show the part or the drawing on this sheet.';
+
+  @override
+  String get sheetNoPart => 'There is no part to show yet: make one in Part mode';
+
+  @override
+  String get groupViews => 'Views';
+
+  @override
+  String get view3d => '3D view';
+
+  @override
+  String get toolPartView => 'Part view';
+
+  @override
+  String get toolPartViewTip => 'Show the part from a side, or in 3D (VIEWBASE, VB)';
+
+  @override
+  String get toolProjectView => 'Project';
+
+  @override
+  String get toolProjectViewTip => 'Show the part from another side, in line with a view (VIEWPROJ, VP)';
+
+  @override
+  String get toolSectionView => 'Section';
+
+  @override
+  String get toolSectionViewTip => 'Show the part cut along a line (VIEWSECTION, VS)';
+
+  @override
+  String get toolDrawingView => 'Drawing view';
+
+  @override
+  String get toolDrawingViewTip => 'Show the drawing or plan at a scale (MVIEW, MV)';
+
+  @override
+  String promptPartView(String direction) {
+    return '$direction: click where its middle goes';
+  }
+
+  @override
+  String get promptDrawingView => 'Click where its middle goes';
+
+  @override
+  String get promptProjectFrom => 'Pick the view to start from';
+
+  @override
+  String get promptProjectTo => 'Click beside or above or below it; Enter ends';
+
+  @override
+  String get promptSectionFrom => 'Pick the view to cut';
+
+  @override
+  String get promptSectionStart => 'First point of the cutting line';
+
+  @override
+  String get promptSectionEnd => 'Second point of the cutting line';
+
+  @override
+  String get promptSectionPlace => 'Click where the section goes';
+
+  @override
+  String get pickPartView => 'Pick a view of the part';
+
+  @override
+  String get onlyOnSheet => 'Open or make a drawing sheet first';
+
+  @override
+  String get notOnSheet => 'That belongs in the drawing or plan, not on a sheet';
+
+  @override
+  String get typeSheet => 'Sheet';
+
+  @override
+  String get typeView => 'View';
+
+  @override
+  String get typeLeader => 'Leader';
+
+  @override
+  String get typeCentreMark => 'Centre mark';
+
+  @override
+  String get typeTable => 'Table';
+
+  @override
+  String get groupNotes => 'Notes';
+
+  @override
+  String get toolViewDimensions => 'Automatic dimensions';
+
+  @override
+  String get toolViewDimensionsTip => 'Size and holes of a view, as a start (VIEWDIM, VD)';
+
+  @override
+  String get promptViewDimensions => 'Pick a view of the part to put dimensions on';
+
+  @override
+  String get viewDimensionsNone => 'Nothing more to measure there';
+
+  @override
+  String get toolDimOrdinate => 'Ordinate';
+
+  @override
+  String get toolDimOrdinateTip => 'How far across or up points are from a corner (DIMORDINATE, DOR)';
+
+  @override
+  String get toolLeader => 'Leader';
+
+  @override
+  String get toolLeaderTip => 'A note with an arrow to what it is about (MLEADER, LE)';
+
+  @override
+  String get toolCentreMark => 'Centre mark';
+
+  @override
+  String get toolCentreMarkTip => 'Mark the middle of a hole, or the axis of one seen from the side (CENTERMARK, CM)';
+
+  @override
+  String get toolCentreLine => 'Centre line';
+
+  @override
+  String get toolCentreLineTip => 'A line halfway between two edges, or through two holes (CENTERLINE, CL)';
+
+  @override
+  String get toolTable => 'Table';
+
+  @override
+  String get toolTableTip => 'A table: empty, of the rooms, or of the parts (TABLE, TB)';
+
+  @override
+  String get toolField => 'Field';
+
+  @override
+  String get toolFieldTip => 'A text that each use of a block fills in, for your own title blocks (ATTDEF, ATT)';
+
+  @override
+  String get promptDimEdge => 'Click an edge, a corner or a hole:';
+
+  @override
+  String get promptDimEdgeSecond => 'Click a second one:';
+
+  @override
+  String get promptDimEdgeOrPlace => 'Click a second one, or where the dimension goes:';
+
+  @override
+  String get promptDimHole => 'Click a round edge:';
+
+  @override
+  String get promptOrdinateFrom => 'Click the corner or hole to measure from:';
+
+  @override
+  String get promptOrdinatePoint => 'Click a corner or hole; Enter ends';
+
+  @override
+  String get promptOrdinateText => 'Click where the text goes: above or below for across, beside for up';
+
+  @override
+  String get promptLeaderTip => 'Click what the note is about:';
+
+  @override
+  String get promptLeaderNext => 'Next point:';
+
+  @override
+  String get promptLeaderText => 'Next point, or Enter to write the note';
+
+  @override
+  String get promptCentreMark => 'Click a hole, a round edge or the side of one; Enter ends';
+
+  @override
+  String get promptCentreFirst => 'Click an edge or a hole:';
+
+  @override
+  String get promptCentreSecond => 'Click the other one:';
+
+  @override
+  String get promptTable => 'Click the upper left corner of an empty table';
+
+  @override
+  String get promptTableRooms => 'Click the upper left corner of a table of the rooms';
+
+  @override
+  String get promptTableBodies => 'Click the upper left corner of a table of the parts';
+
+  @override
+  String get promptField => 'Click where the text goes:';
+
+  @override
+  String get optionTableEmpty => 'Empty';
+
+  @override
+  String get optionTableRooms => 'Rooms of the plan';
+
+  @override
+  String get optionTableBodies => 'Parts list';
+
+  @override
+  String get dimPickEdge => 'Click an edge, a corner or a hole of the part';
+
+  @override
+  String get dimPickPoint => 'Click a corner or a hole, not an edge';
+
+  @override
+  String get dimPickHole => 'Click a hole or another round edge';
+
+  @override
+  String get dimSameView => 'Click something in the same view';
+
+  @override
+  String get dimSlanted => 'Lengths look shorter than they are in this view. Use a view from the front, side or top';
+
+  @override
+  String get dimNotParallel => 'These edges aren\'t parallel: use the angle tool';
+
+  @override
+  String get dimLost => 'What this measured is gone. Pick it again, or delete the dimension.';
+
+  @override
+  String get dimAgain => 'Pick what it measures again';
+
+  @override
+  String get dimAgainSelect => 'Select one dimension on a sheet first';
+
+  @override
+  String get centreLineKinds => 'Click two edges, or two holes';
+
+  @override
+  String get leaderTip => 'Tip';
+
+  @override
+  String get leaderTipArrow => 'Arrow';
+
+  @override
+  String get leaderTipDot => 'Dot';
+
+  @override
+  String get leaderTipNone => 'None';
+
+  @override
+  String get tableSource => 'Filled in from';
+
+  @override
+  String get tableHeader => 'First row is a heading';
+
+  @override
+  String get tableEdit => 'Edit cells…';
+
+  @override
+  String get tableCells => 'Table cells';
+
+  @override
+  String get tableWidths => 'Column widths';
+
+  @override
+  String get tableAddRow => 'Add a row';
+
+  @override
+  String get tableAddColumn => 'Add a column';
+
+  @override
+  String get tableDropRow => 'Delete this row';
+
+  @override
+  String get tableDropColumn => 'Delete this column';
+
+  @override
+  String get tableBadWidth => 'Column widths must be numbers above 0';
+
+  @override
+  String get fieldNameTitle => 'Name of the field';
+
+  @override
+  String get fieldPrompt => 'Question to ask';
+
+  @override
+  String get fieldDefault => 'Text unless filled in';
+
+  @override
+  String fieldHint(String names) {
+    return 'On a sheet, these fill themselves in: $names';
+  }
+
+  @override
+  String get fieldWidth => 'Squeeze into (0: any width)';
+
+  @override
+  String get viewUnalign => 'Stop keeping it in line';
+
+  @override
+  String get viewHiddenLines => 'Hidden lines, dashed';
+
+  @override
+  String get viewTangentEdges => 'Edges where faces run on smoothly';
+
+  @override
+  String get viewLetter => 'Letter';
+
+  @override
+  String get viewFlip => 'Look the other way';
+
+  @override
+  String get viewCaption => 'Name and scale below it';
+
+  @override
+  String get viewBodies => 'Bodies it shows';
+
+  @override
+  String get viewLayers => 'Layers it shows';
+
+  @override
+  String get toolStair => 'Stairs';
+
+  @override
+  String get toolStairTip =>
+      'Stairs (ST): click where they start, then the way up. The steps come from the floor\'s height, and the floor above opens over them';
+
+  @override
+  String get toolBeam => 'Beam';
+
+  @override
+  String get toolBeamTip => 'Beam (BEAM): from end to end, under the slab above';
+
+  @override
+  String get toolSlab => 'Slab';
+
+  @override
+  String get toolSlabTip => 'Slab (SLAB): a balcony or terrace, or with [Opening] a hole in the floor';
+
+  @override
+  String get toolRoof => 'Roof';
+
+  @override
+  String get toolRoofTip => 'Roof (ROOF): Enter covers all the walls; or draw an outline';
+
+  @override
+  String get toolGable => 'Gables';
+
+  @override
+  String get promptStair => 'Click the middle of the first step’s edge, or type the width:';
+
+  @override
+  String get promptStairWay => 'Click the way up, or type its angle:';
+
+  @override
+  String stairInfo(int n, String rise, String going) {
+    return '$n steps, $rise high and $going deep';
+  }
+
+  @override
+  String get stairStraight => 'Straight';
+
+  @override
+  String get stairL => 'L, with a corner landing';
+
+  @override
+  String get stairU => 'U, there and back';
+
+  @override
+  String get stairLeft => 'turning left';
+
+  @override
+  String get stairRight => 'turning right';
+
+  @override
+  String get optionTurn => 'Turn';
+
+  @override
+  String get optionWalls => 'Cover all walls';
+
+  @override
+  String get promptBeam => 'Click where the beam starts:';
+
+  @override
+  String get promptBeamEnd => 'Click where the beam ends:';
+
+  @override
+  String get promptBeamWidth => 'Type the beam’s width:';
+
+  @override
+  String get promptBeamDepth => 'Type the beam’s depth:';
+
+  @override
+  String beamInfo(String width, String depth) {
+    return 'Beam, $width wide and $depth deep';
+  }
+
+  @override
+  String get promptSlab => 'Click a corner of the slab:';
+
+  @override
+  String get promptSlabOpening => 'Click a corner of the opening:';
+
+  @override
+  String get slabOpening => 'Opening in the floor';
+
+  @override
+  String get promptRoof =>
+      'Enter covers all the walls. Or click a corner of the roof’s outline, or type its pitch in degrees:';
+
+  @override
+  String roofInfo(String kind, String pitch) {
+    return '$kind, $pitch°';
+  }
+
+  @override
+  String get roofFlat => 'Flat roof';
+
+  @override
+  String get roofShed => 'Shed roof, one slope';
+
+  @override
+  String get roofGable => 'Gable roof';
+
+  @override
+  String get roofHip => 'Hip roof';
+
+  @override
+  String get roofNeedsWalls => 'There are no walls on this floor: draw the roof’s outline';
+
+  @override
+  String get roofPitchRange => 'The pitch must be more than 0° and at most 80°';
+
+  @override
+  String get roofOutlineOwn => 'It keeps its own outline';
+
+  @override
+  String get roofOutlineWalls => 'It follows the walls below it';
+
+  @override
+  String get roofFollowWalls => 'Follow the walls again';
+
+  @override
+  String roofTop(String height) {
+    return 'Highest point: $height above this floor';
+  }
+
+  @override
+  String get gableChoose => 'Choose the gables…';
+
+  @override
+  String get gableNeedsRoof => 'Select a roof first';
+
+  @override
+  String get gableNeedsOutline => 'This roof covers several buildings: draw an outline for each first';
+
+  @override
+  String get promptGable => 'Click an edge to make it a gable, or a slope again. Enter ends:';
+
+  @override
+  String get typeStair => 'Stairs';
+
+  @override
+  String get typeBeam => 'Beam';
+
+  @override
+  String get typeSlab => 'Slab';
+
+  @override
+  String get typeRoof => 'Roof';
+
+  @override
+  String get typeImage => 'Picture';
+
+  @override
+  String get notWhole => 'Type a whole number';
+
+  @override
+  String get propGoing => 'Step depth';
+
+  @override
+  String get propSteps => 'Steps (0: from the height)';
+
+  @override
+  String get propFirst => 'Steps before the turn (0: half)';
+
+  @override
+  String get propTurn => 'Turns';
+
+  @override
+  String get propGap => 'Gap between the flights';
+
+  @override
+  String get propStairHeight => 'Height (0: to the floor above)';
+
+  @override
+  String get propDrop => 'Below the slab';
+
+  @override
+  String get propSlabTop => 'Top above the floor';
+
+  @override
+  String get propPitch => 'Pitch';
+
+  @override
+  String get propFall => 'Water runs towards';
+
+  @override
+  String get propOverhang => 'Overhang';
+
+  @override
+  String get propRoofBase => 'Height it stands at (0: on the walls)';
+
+  @override
+  String get floors => 'Floors';
+
+  @override
+  String get floorUp => 'Floor above';
+
+  @override
+  String get floorDown => 'Floor below';
+
+  @override
+  String floorNumber(int n) {
+    return 'Floor $n';
+  }
+
+  @override
+  String floorBasement(int n) {
+    return 'Basement $n';
+  }
+
+  @override
+  String floorHeights(String at, String height) {
+    return 'At $at · $height high';
+  }
+
+  @override
+  String get floorHeight => 'Height to the next floor';
+
+  @override
+  String get floorSlab => 'Slab thickness';
+
+  @override
+  String get floorShowBelow => 'Show the floor below, faintly';
+
+  @override
+  String get floorUpTo => '3D: leave out the floors above';
+
+  @override
+  String get floorAdd => 'Add';
+
+  @override
+  String get floorAddAbove => 'Add above';
+
+  @override
+  String get floorAddBelow => 'Add below';
+
+  @override
+  String get floorCopy => 'Copy up…';
+
+  @override
+  String floorCopyTitle(String name) {
+    return 'Copy “$name” to a floor above it';
+  }
+
+  @override
+  String get floorCopyAlways => 'Walls, doors, windows, columns, beams and slabs are copied. Also copy:';
+
+  @override
+  String get floorCopyRooms => 'Room names';
+
+  @override
+  String get floorCopyStairs => 'Stairs';
+
+  @override
+  String get floorCopyDrawing => 'Furniture, lines, text and dimensions';
+
+  @override
+  String get floorCopyRoofs => 'Move the roof up to the new floor';
+
+  @override
+  String get floorCopyDo => 'Copy';
+
+  @override
+  String get floorMoveUp => 'Move this floor up';
+
+  @override
+  String get floorMoveDown => 'Move this floor down';
+
+  @override
+  String get floorDelete => 'Delete this floor';
+
+  @override
+  String floorDeleteTitle(String name) {
+    return 'Delete “$name”?';
+  }
+
+  @override
+  String floorDeleteMessage(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'The $n objects on it go too.',
+      one: 'The object on it goes too.',
+    );
+    return '$_temp0 You can undo this.';
+  }
+
+  @override
+  String get floorShown => 'Floor';
+
+  @override
+  String get sheetFloors => 'Floors it shows';
+
+  @override
+  String get opFloorAdd => 'Add floor';
+
+  @override
+  String get opFloorCopy => 'Copy floor';
+
+  @override
+  String get opFloorMove => 'Move floor';
+
+  @override
+  String get opFloorDelete => 'Delete floor';
+
+  @override
+  String get opFloorRename => 'Rename floor';
+
+  @override
+  String get propHeightToSlab => 'Height (0: up to the slab above)';
+
+  @override
+  String get optionFloor => 'Floor';
+
+  @override
   String speedView(String backend, int width, int height) {
     return '$backend, $width × $height pixels';
   }
+
+  @override
+  String get toolPicture => 'Picture';
+
+  @override
+  String get toolPictureTip => 'Picture (IM): place a PNG or JPEG file, such as a scanned plan to trace';
+
+  @override
+  String get toolPictureScale => 'Scale to a known distance';
+
+  @override
+  String get pictureReplace => 'Choose another file';
+
+  @override
+  String get pictureSelect => 'Select a picture first.';
+
+  @override
+  String get pictureNeedsWidth => 'Type a length above 0.';
+
+  @override
+  String get pictureTwoPoints => 'Pick two different points.';
+
+  @override
+  String get promptPictureFile => 'Choose a PNG or JPEG file';
+
+  @override
+  String get promptPictureCorner => 'Pick a corner of the picture';
+
+  @override
+  String get promptPictureOpposite => 'Pick the opposite corner, or type its width';
+
+  @override
+  String get promptPictureScaleFirst => 'To make it true to scale, pick one end of a distance you know (Enter: skip)';
+
+  @override
+  String get promptPictureScaleSecond => 'Pick the other end';
+
+  @override
+  String get promptPictureScaleLength => 'Type the real distance between them';
+
+  @override
+  String get pictureMissing => 'This picture isn\'t in the file. Choose its file again.';
+
+  @override
+  String get layerPictures => 'Pictures';
+
+  @override
+  String get propOpacity => 'Opacity (%)';
+
+  @override
+  String get opacityRange => 'The opacity is from 0 to 100.';
+
+  @override
+  String pictureSize(int width, int height) {
+    return '$width × $height pixels';
+  }
+
+  @override
+  String get toolLink => 'Linked drawing';
+
+  @override
+  String get toolLinkTip =>
+      'Linked drawing (XR): show another AIO-CAD, DXF or DWG file here, and update it when that file changes';
+
+  @override
+  String get linkUpdate => 'Update';
+
+  @override
+  String get linkReplace => 'Choose the file';
+
+  @override
+  String get linkOwn => 'Make it part of this drawing';
+
+  @override
+  String get linkSelect => 'Select a linked drawing first.';
+
+  @override
+  String get linkUpToDate => 'It is up to date.';
+
+  @override
+  String get linkPartial => 'Not everything in that file can be shown. Open the file itself to see what.';
+
+  @override
+  String get linkItself => 'A drawing can\'t be linked into itself.';
+
+  @override
+  String get promptLinkFile => 'Choose an AIO-CAD, DXF or DWG file';
+
+  @override
+  String get promptLinkPlace => 'Pick where its origin goes (Enter: the same place as in its own file)';
+
+  @override
+  String linkNotFound(String path) {
+    return 'Can\'t find $path. Choose the file.';
+  }
+
+  @override
+  String linkShows(String path) {
+    return 'Linked: $path';
+  }
+
+  @override
+  String get add => 'Add';
+
+  @override
+  String get create => 'Create';
+
+  @override
+  String get newAssembly => 'New assembly';
+
+  @override
+  String get newAssemblyMenu => 'New assembly…';
+
+  @override
+  String assemblyName(int n) {
+    return 'Assembly $n';
+  }
+
+  @override
+  String get renameAssembly => 'Rename assembly';
+
+  @override
+  String get deleteAssembly => 'Delete assembly';
+
+  @override
+  String get assemblyMenu => 'Actions for this assembly';
+
+  @override
+  String get assemblyParts => 'Parts';
+
+  @override
+  String get assemblyEmpty => 'Add parts, then put them together with mates.';
+
+  @override
+  String get addPart => 'Add part';
+
+  @override
+  String get addPartTip => 'Put bodies, or parts of another file, into this assembly';
+
+  @override
+  String get partFromFile => 'From a file…';
+
+  @override
+  String get partFromFileNote => 'Parts of another AIO-CAD document come with all their steps; STEP and IGES as solids';
+
+  @override
+  String get meshNoPart =>
+      'The file holds a mesh, not a solid. It is in the document, but can\'t be a part of an assembly.';
+
+  @override
+  String fewerOf(String name) {
+    return 'One $name less';
+  }
+
+  @override
+  String moreOf(String name) {
+    return 'One $name more';
+  }
+
+  @override
+  String get mate => 'Mate';
+
+  @override
+  String get mates => 'Mates';
+
+  @override
+  String get mateTip => 'Join two parts: tap a face or round edge of each';
+
+  @override
+  String get mateAgainst => 'Face to face';
+
+  @override
+  String get mateLevel => 'Level';
+
+  @override
+  String get mateAxis => 'In line';
+
+  @override
+  String get mateFlip => 'Turn round';
+
+  @override
+  String get mateOffset => 'Distance';
+
+  @override
+  String get opAddMate => 'Mate';
+
+  @override
+  String get opEditMate => 'Edit mate';
+
+  @override
+  String get editMate => 'Edit mate';
+
+  @override
+  String get matePickFirst => 'Tap a flat face, a round face or an edge of the first part';
+
+  @override
+  String get matePickSecond => 'Now tap where it goes on the other part';
+
+  @override
+  String get mateSamePart => 'Those are of the same part: choose one of another';
+
+  @override
+  String get mateNoAxis => 'That has neither a flat face nor an axis';
+
+  @override
+  String get mateNotAlike => 'Choose two flat faces, or two round faces or edges';
+
+  @override
+  String get fixPart => 'Fix in place';
+
+  @override
+  String get unfixPart => 'Let it move';
+
+  @override
+  String get fixPartNote => 'The other parts move to it';
+
+  @override
+  String get partFixed => 'Fixed';
+
+  @override
+  String get partHeld => 'Held in place by its mates';
+
+  @override
+  String partFree(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'Can move in $n ways',
+      one: 'Can move in 1 way',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String partNoSolid(String name) {
+    return '$name has no solid';
+  }
+
+  @override
+  String partOf(String name) {
+    return 'A $name';
+  }
+
+  @override
+  String get dragPartHint => 'Drag the part to move it';
+
+  @override
+  String get opMovePart => 'Move part';
+
+  @override
+  String get duplicatePart => 'Another one';
+
+  @override
+  String get openBody => 'Go to its steps';
+
+  @override
+  String get colourOfBody => 'As its body';
+
+  @override
+  String get placeNote => 'Its mates still count: it goes as near as they allow.';
+
+  @override
+  String sheetContentAssembly(String name) {
+    return '$name: three views and a 3D view';
+  }
+
+  @override
+  String get optionViewOf => 'Show another';
+
+  @override
+  String get viewParts => 'Parts it shows';
+
+  @override
+  String promptTableAssembly(String name) {
+    return 'Click the upper left corner of the parts list of $name';
+  }
+
+  @override
+  String get optionTableAssembly => 'Parts of an assembly';
+
+  @override
+  String tableOfAssembly(String name) {
+    return 'Parts of $name';
+  }
+
+  @override
+  String get importDocumentNote => 'The parts come with all their steps, sketches and sizes.';
+
+  @override
+  String get toolHoleNote => 'Hole note';
+
+  @override
+  String get toolHoleNoteTip => 'How many holes, how large, how deep: \"4 × ⌀5.5 THRU\" (HOLENOTE, HN)';
+
+  @override
+  String get promptHoleNote => 'Click a hole';
+
+  @override
+  String get promptHoleNoteAt => 'Click where the note goes';
+
+  @override
+  String get holeNotePick => 'Click the edge or side of a hole that was made with the Hole step';
+
+  @override
+  String get holeNoteSays => 'Its text follows the hole.';
+
+  @override
+  String get propHoleNoteMore => 'Text below it';
+
+  @override
+  String get propFont => 'Font';
+
+  @override
+  String get fontStandard => 'CAD (ISO 3098)';
+
+  @override
+  String get fontSimplex => 'CAD (Simplex)';
+
+  @override
+  String get fontSans => 'Noto Sans';
+
+  @override
+  String get fontSansBold => 'Noto Sans Bold';
+
+  @override
+  String get fontAdd => 'Add font file…';
 }
