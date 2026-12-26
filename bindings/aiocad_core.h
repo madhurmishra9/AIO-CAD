@@ -492,6 +492,42 @@ AC_API int32_t ac_edit_fillet(ac_document* doc, uint64_t a, double pick_ax, doub
  * it is too large for, which stay. Fails if it fits nowhere. */
 AC_API int32_t ac_edit_fillet_all(ac_document* doc, uint64_t polyline, double radius, size_t* out_rounded,
                                   size_t* out_left);
+/**
+ * Cut the corner of two lines, da away from it on a and db on b (>= 0; both 0 make a sharp corner and
+ * *out_line = 0). With the same polyline twice: the corner between the two straight sides at the picks,
+ * as ac_edit_fillet; *out_line = 0.
+ */
+AC_API int32_t ac_edit_chamfer(ac_document* doc, uint64_t a, double pick_ax, double pick_ay, uint64_t b, double pick_bx,
+                               double pick_by, double da, double db, uint64_t* out_line);
+/** Cuts all sharp corners between straight sides of a polyline, da before each and db after it. As ac_edit_fillet_all. */
+AC_API int32_t ac_edit_chamfer_all(ac_document* doc, uint64_t polyline, double da, double db, size_t* out_cut,
+                                   size_t* out_left);
+/**
+ * Take the piece between the places nearest to (ax, ay) and (bx, by) out of a curve. At one place: two
+ * pieces, or a closed polyline opened there. A circle loses what is counter-clockwise from the first.
+ * Writes min(*out_count, capacity) ids of what is left; there are at most two.
+ */
+AC_API int32_t ac_edit_break(ac_document* doc, uint64_t target, double ax, double ay, double bx, double by,
+                             uint64_t* out_ids, size_t capacity, size_t* out_count);
+/**
+ * Join lines in line and arcs of one circle or ellipse, over gaps, or lines, arcs and open polylines
+ * whose ends touch into polylines. Writes min(*out_count, capacity) ids of the joined objects, at most
+ * count / 2 of them. *out_left: how many of ids were not joined. Fails if none could be.
+ */
+AC_API int32_t ac_edit_join(ac_document* doc, const uint64_t* ids, size_t count, uint64_t* out_ids, size_t capacity,
+                            size_t* out_count, size_t* out_left);
+/**
+ * Copies by several maps at once, as ac_edit_transform with copy != 0 makes them. maps: six numbers each,
+ * a b c d tx ty. At most 10,000 new objects. label: the undo step's; NULL for "Array".
+ */
+AC_API int32_t ac_edit_array(ac_document* doc, const uint64_t* ids, size_t count, const double* maps, size_t map_count,
+                             const char* label, uint64_t* out_ids, size_t capacity, size_t* out_count);
+/**
+ * Give targets the look of source: layer, colour, line type and weight, and between objects of one type
+ * what else says how they look. *out_changed: how many of them changed.
+ */
+AC_API int32_t ac_edit_match(ac_document* doc, uint64_t source, const uint64_t* targets, size_t count,
+                             size_t* out_changed);
 /** Break polylines into lines and arcs, and block inserts into what their block holds. Writes
  * min(*out_count, capacity) ids of the new entities. */
 AC_API int32_t ac_edit_explode(ac_document* doc, const uint64_t* ids, size_t count, uint64_t* out_ids,

@@ -88,6 +88,56 @@ int32_t ac_edit_fillet_all(ac_document* d, uint64_t polyline, double radius, siz
   });
 }
 
+int32_t ac_edit_chamfer(ac_document* d, uint64_t a, double ax, double ay, uint64_t b, double bx, double by, double da,
+                        double db, uint64_t* out_line) {
+  return withDoc(d, [&] {
+    const auto id = doc::edit::chamfer(*d->impl, a, {ax, ay}, b, {bx, by}, da, db);
+    if (out_line) *out_line = id;
+  });
+}
+
+int32_t ac_edit_chamfer_all(ac_document* d, uint64_t polyline, double da, double db, size_t* out_cut, size_t* out_left) {
+  return withDoc(d, [&] {
+    const auto [cut, left] = doc::edit::chamferAll(*d->impl, polyline, da, db);
+    if (out_cut) *out_cut = cut;
+    if (out_left) *out_left = left;
+  });
+}
+
+int32_t ac_edit_break(ac_document* d, uint64_t target, double ax, double ay, double bx, double by, uint64_t* out_ids,
+                      size_t capacity, size_t* out_count) {
+  return withDoc(d, [&] { writeIds(doc::edit::breakAt(*d->impl, target, {ax, ay}, {bx, by}), out_ids, capacity, out_count); });
+}
+
+int32_t ac_edit_join(ac_document* d, const uint64_t* ids, size_t count, uint64_t* out_ids, size_t capacity,
+                     size_t* out_count, size_t* out_left) {
+  if (!ids && count) return fail(AC_ERR_INVALID_ARGUMENT, "ids is null");
+  return withDoc(d, [&] {
+    const auto joined = doc::edit::join(*d->impl, idsOf(ids, count));
+    writeIds(joined.objects, out_ids, capacity, out_count);
+    if (out_left) *out_left = joined.left;
+  });
+}
+
+int32_t ac_edit_array(ac_document* d, const uint64_t* ids, size_t count, const double* maps, size_t map_count,
+                      const char* label, uint64_t* out_ids, size_t capacity, size_t* out_count) {
+  if ((!ids && count) || (!maps && map_count)) return fail(AC_ERR_INVALID_ARGUMENT, "ids or maps is null");
+  if (map_count > doc::edit::kMaxCopies) return fail(AC_ERR_INVALID_ARGUMENT, "too many copies at once");
+  return withDoc(d, [&] {
+    std::vector<aiocad::geom2d::Affine> all;
+    for (const double* m = maps; all.size() < map_count; m += 6) all.push_back({m[0], m[1], m[2], m[3], m[4], m[5]});
+    writeIds(doc::edit::array(*d->impl, idsOf(ids, count), all, label && *label ? label : "Array"), out_ids, capacity, out_count);
+  });
+}
+
+int32_t ac_edit_match(ac_document* d, uint64_t source, const uint64_t* targets, size_t count, size_t* out_changed) {
+  if (!targets && count) return fail(AC_ERR_INVALID_ARGUMENT, "targets is null");
+  return withDoc(d, [&] {
+    const size_t n = doc::edit::match(*d->impl, source, idsOf(targets, count));
+    if (out_changed) *out_changed = n;
+  });
+}
+
 int32_t ac_edit_explode(ac_document* d, const uint64_t* ids, size_t count, uint64_t* out_ids, size_t capacity,
                         size_t* out_count) {
   if (!ids && count) return fail(AC_ERR_INVALID_ARGUMENT, "ids is null");

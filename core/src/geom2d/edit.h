@@ -91,4 +91,43 @@ struct AllCorners {
 };
 AllCorners filletCorners(const Polyline& pl, double r);
 
+// ---------------------------------------------------------------- chamfer
+struct Chamfer {
+  Line a, b;                 // trimmed or lengthened
+  std::optional<Line> edge;  // from a to b; nullopt if both distances are 0 (a sharp corner)
+};
+// Cuts the corner of two lines, `da` away from it on `a` and `db` on `b`. The picks choose the parts
+// that stay. Throws Error(InvalidArgument) for parallel lines and distances that don't fit.
+Chamfer chamfer(const Line& a, Vec2 pickA, const Line& b, Vec2 pickB, double da, double db);
+// The same for the corner between two straight sides of a polyline, as filletCorner. `da` is on side `a`.
+CornerFillet chamferCorner(const Polyline& pl, size_t a, size_t b, double da, double db);
+// All sharp corners between straight sides where it fits: `da` before the corner, `db` after it.
+AllCorners chamferCorners(const Polyline& pl, double da, double db);
+
+// ---------------------------------------------------------------- break
+// What is left without the piece between the places nearest to two points; at one place, the curve in
+// two. Circles and ellipses lose what is counter-clockwise from the first, closed splines and
+// polylines the shorter way round. A closed polyline opens at one place; other closed curves need two.
+// Throws Error(InvalidArgument) if nothing would be left, or nothing would change.
+std::vector<Curve> breakAt(const Curve& c, Vec2 first, Vec2 second);
+std::vector<Polyline> breakAt(const Polyline& pl, Vec2 first, Vec2 second);
+
+// ---------------------------------------------------------------- join
+// Lines in line, arcs of one circle or arcs of one ellipse as one curve, gaps between them closed. Round
+// the largest gap stays open; a circle or an ellipse if there is none. nullopt: they aren't such curves.
+std::optional<Curve> joinInLine(const std::vector<Curve>& curves);
+
+// Pieces joined end to end.
+struct ChainLink {
+  size_t piece = 0;
+  bool reversed = false;
+  size_t at = 0;  // the vertex its first point is, in the chain's direction
+};
+struct Chain {
+  Polyline polyline;  // runs as its first piece does; closed if its ends meet
+  std::vector<ChainLink> links;  // two or more, in order along it
+};
+// Open pieces that touch, joined into as few chains as there are. What touches nothing is in none.
+std::vector<Chain> joinTouching(const std::vector<Polyline>& pieces);
+
 }  // namespace aiocad::geom2d

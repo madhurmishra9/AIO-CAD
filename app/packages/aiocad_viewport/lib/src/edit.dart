@@ -107,6 +107,65 @@ extension DrawingEdits on AiocadDocument {
         return (rounded: rounded.value, left: left.value);
       });
 
+  /// Cuts the corner of two lines, [da] from it on [a] and [db] on [b]; with one polyline twice, the
+  /// corner between two of its sides. Returns the new line's id, or 0 if there is none.
+  int chamfer(int a, Point2 pickA, int b, Point2 pickB, double da, double db) => using((arena) {
+        final out = arena<Uint64>();
+        core.check(core.raw.ac_edit_chamfer(handle, a, pickA.x, pickA.y, b, pickB.x, pickB.y, da, db, out));
+        return out.value;
+      });
+
+  /// Cuts all sharp corners of a polyline: how many, and how many the distances are too large for.
+  ({int cut, int left}) chamferAll(int polyline, double da, double db) => using((arena) {
+        final cut = arena<Size>(), left = arena<Size>();
+        core.check(core.raw.ac_edit_chamfer_all(handle, polyline, da, db, cut, left));
+        return (cut: cut.value, left: left.value);
+      });
+
+  /// Takes the piece between two places out of [target], or makes two of it at one place. Returns what
+  /// is left.
+  List<int> breakAt(int target, Point2 first, Point2 second) => using((arena) {
+        const capacity = 4; // at most two pieces
+        final out = arena<Uint64>(capacity);
+        final count = arena<Size>();
+        core.check(core.raw
+            .ac_edit_break(handle, target, first.x, first.y, second.x, second.y, out, capacity, count));
+        return List<int>.generate(math.min(count.value, capacity), (i) => out[i]);
+      });
+
+  /// Joins lines in line, arcs of one circle, or objects whose ends touch. Returns the joined objects,
+  /// and how many of [ids] are in none.
+  ({List<int> objects, int left}) join(List<int> ids) => using((arena) {
+        final out = arena<Uint64>(ids.length + 1);
+        final count = arena<Size>(), left = arena<Size>();
+        core.check(core.raw.ac_edit_join(handle, _ids(arena, ids), ids.length, out, ids.length, count, left));
+        return (objects: List<int>.generate(math.min(count.value, ids.length), (i) => out[i]), left: left.value);
+      });
+
+  /// Copies of [ids] by each of [maps], in one undo step. Returns the new objects.
+  List<int> array(List<int> ids, List<Affine2> maps, {String? label}) => using((arena) {
+        final cMaps = arena<Double>(math.max(1, maps.length * 6));
+        for (final (i, m) in maps.indexed) {
+          for (final (j, v) in [m.a, m.b, m.c, m.d, m.tx, m.ty].indexed) {
+            cMaps[i * 6 + j] = v;
+          }
+        }
+        const capacity = 20000; // 10,000 and the openings of walls
+        final out = arena<Uint64>(capacity);
+        final count = arena<Size>();
+        final cLabel = label == null ? nullptr : label.toNativeUtf8(allocator: arena).cast<Char>();
+        core.check(core.raw.ac_edit_array(
+            handle, _ids(arena, ids), ids.length, cMaps, maps.length, cLabel, out, capacity, count));
+        return List<int>.generate(math.min(count.value, capacity), (i) => out[i]);
+      });
+
+  /// Gives [targets] the look of [source]. Returns how many changed.
+  int match(int source, List<int> targets) => using((arena) {
+        final changed = arena<Size>();
+        core.check(core.raw.ac_edit_match(handle, source, _ids(arena, targets), targets.length, changed));
+        return changed.value;
+      });
+
   /// Breaks polylines into lines and arcs, and block inserts into what their block holds.
   /// Returns the new objects.
   List<int> explode(List<int> ids) => using((arena) {

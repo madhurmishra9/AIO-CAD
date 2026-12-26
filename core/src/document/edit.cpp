@@ -92,12 +92,12 @@ bool isPlanObject(const Entity& e) {
   return t && t->plan;
 }
 
-// The openings in wall `wall`, in id order.
-std::vector<EntityId> openingsOf(const Document& d, EntityId wall) {
+// The openings in these walls, in id order.
+std::vector<EntityId> openingsIn(const Document& d, const std::set<EntityId>& walls) {
   std::vector<EntityId> out;
-  for (EntityId id : d.list()) {
+  for (EntityId id : d.list("opening")) {
     auto e = d.getPending(id);
-    if (e && e->type == "opening" && std::get<Ref>(e->props.at("wall")).id == wall) out.push_back(id);
+    if (e && e->type == "opening" && walls.count(std::get<Ref>(e->props.at("wall")).id)) out.push_back(id);
   }
   return out;
 }
@@ -388,17 +388,17 @@ void settle(Document& d, const Entity& old, const std::vector<EntityId>& pieces)
   }
 }
 
-// A copy of a whole group is a group too.
-void copyGroups(Document& d, const std::map<EntityId, EntityId>& copies) {
-  if (copies.size() < 2) return;
+// The groups that are wholly among `ids`.
+std::vector<Entity> groupsIn(const Document& d, const std::set<EntityId>& ids) {
+  std::vector<Entity> out;
+  if (ids.size() < 2) return out;
   for (EntityId g : d.list("group")) {
-    const auto e = d.getPending(g);
+    auto e = d.getPending(g);
     if (!e || e->type != "group") continue;
-    Refs m = std::get<Refs>(e->props.at("members"));
-    if (!std::all_of(m.begin(), m.end(), [&](EntityId id) { return copies.count(id) > 0; })) continue;
-    for (EntityId& id : m) id = copies.at(id);
-    d.set(d.create("group", e->name), "members", std::move(m));
+    const Refs& m = std::get<Refs>(e->props.at("members"));
+    if (std::all_of(m.begin(), m.end(), [&](EntityId id) { return ids.count(id) > 0; })) out.push_back(std::move(*e));
   }
+  return out;
 }
 
 // The ends of a and b that are in the same place.
@@ -452,33 +452,46 @@ std::vector<geom2d::Curve> edges(const Document& d, const std::vector<EntityId>&
   return out;
 }
 
-std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, const Affine& m, bool copy,
-                                const std::string& label) {
-  if (!m.similarity(1e-9)) bad("only moves, rotations, uniform scales and mirrors are supported");
-  if (!(m.scaleFactor() > 0) || !std::isfinite(m.scaleFactor())) bad("the scale must be > 0");
-  return inTransaction(d, label, [&] {
-    // A wall takes its openings with it. An opening without its wall stays on its wall: it is
-    // moved along it by its offset.
-    std::vector<EntityId> order;
-    size_t views = 0;
-    std::vector<EntityId> hosted;
-    std::set<EntityId> chosen(ids.begin(), ids.end());
-    for (EntityId id : ids) {
-      const Entity e = current(d, id);
-      if (!isDrawing(e) && !isPlanObject(e) && e.type != "view") bad(e.type + " can't be transformed");
-      if (e.type == "opening") {
-        if (!chosen.count(std::get<Ref>(e.props.at("wall")).id)) {
-          bad("an opening moves with its wall: select the wall too, or change the opening's offset");
-        }
-        continue;  // with its wall, below
+namespace {
+
+// Transforms the entities, or makes copies of them by each map. In the open transaction.
+std::vector<EntityId> transformAll(Document& d, const std::vector<EntityId>& ids, const std::vector<Affine>& maps, bool copy) {
+  for (const Affine& m : maps) {
+    if (!m.similarity(1e-9)) bad("only moves, rotations, uniform scales and mirrors are supported");
+    if (!(m.scaleFactor() > 0) || !std::isfinite(m.scaleFactor())) bad("the scale must be > 0");
+  }
+  // A wall takes its openings with it. An opening without its wall stays on its wall: it is
+  // moved along it by its offset.
+  std::vector<EntityId> order;
+  size_t views = 0;
+  std::vector<EntityId> hosted;
+  const std::set<EntityId> chosen(ids.begin(), ids.end());
+  std::set<EntityId> walls;
+  for (EntityId id : ids) {
+    const Entity e = current(d, id);
+    if (!isDrawing(e) && !isPlanObject(e) && e.type != "view") bad(e.type + " can't be transformed");
+    if (e.type == "opening") {
+      if (!chosen.count(std::get<Ref>(e.props.at("wall")).id)) {
+        bad("an opening moves with its wall: select the wall too, or change the opening's offset");
       }
-      // Views first: what is on them is copied to the copies.
-      e.type == "view" ? void(order.insert(order.begin() + ptrdiff_t(views++), id)) : order.push_back(id);
-      if (e.type == "wall") {
-        for (EntityId o : openingsOf(d, id)) hosted.push_back(o);
-      }
+      continue;  // with its wall, below
     }
-    std::vector<EntityId> out;
+    // Views first: what is on them is copied to the copies.
+    e.type == "view" ? void(order.insert(order.begin() + ptrdiff_t(views++), id)) : order.push_back(id);
+    if (e.type == "wall") walls.insert(id);
+  }
+  if (!walls.empty()) hosted = openingsIn(d, walls);
+  // What the copies are to have too, looked up once.
+  Attached attached;
+  std::vector<Entity> groups;
+  if (copy) {
+    std::set<EntityId> all = chosen;
+    all.insert(hosted.begin(), hosted.end());
+    attached = attachmentsOf(d, all);
+    groups = groupsIn(d, all);
+  }
+  std::vector<EntityId> out;
+  for (const Affine& m : maps) {
     std::map<EntityId, EntityId> copies;  // what was transformed -> itself, or its copy
     if (!copy && m.scaleFactor() != 1) scaleDrivers(d, chosen, m.scaleFactor());
     for (EntityId id : order) {
@@ -490,9 +503,9 @@ std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, c
         if (copy) d.set(target, "view", Ref{copies.at(on)});
       } else if (on != kNoEntity) {
         const ViewMap map = mapOf(current(d, on));
-        const Affine out = Affine::translate(-map.target).then(Affine::scale(1 / map.scale, 1 / map.scale)).then(Affine::translate(map.position));
+        const Affine there = Affine::translate(-map.target).then(Affine::scale(1 / map.scale, 1 / map.scale)).then(Affine::translate(map.position));
         const Affine back = Affine::translate(-map.position).then(Affine::scale(map.scale, map.scale)).then(Affine::translate(map.target));
-        transformEntity(d, current(d, target), out.then(m).then(back));
+        transformEntity(d, current(d, target), there.then(m).then(back));
         const auto shapes = e.props.find("shapes");
         if (shapes != e.props.end() && !std::get<Shapes>(shapes->second).empty()) {
           // What it is on stays: only the text and its line move.
@@ -521,12 +534,56 @@ std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, c
       if (chosen.count(id) || copy) out.push_back(target);
     }
     if (copy) {
-      copyAttachments(d, copies, m);
-      copyGroups(d, copies);
+      copyAttachments(d, attached, copies, m);
+      for (const Entity& g : groups) {  // a copy of a whole group is a group too
+        Refs members = std::get<Refs>(g.props.at("members"));
+        for (EntityId& id : members) id = copies.at(id);
+        d.set(d.create("group", g.name), "members", std::move(members));
+      }
     }
-    return out;
-  });
+  }
+  return out;
 }
+
+}  // namespace
+
+std::vector<EntityId> transform(Document& d, const std::vector<EntityId>& ids, const Affine& m, bool copy,
+                                const std::string& label) {
+  return inTransaction(d, label, [&] { return transformAll(d, ids, {m}, copy); });
+}
+
+std::vector<EntityId> array(Document& d, const std::vector<EntityId>& ids, const std::vector<Affine>& maps,
+                            const std::string& label) {
+  if (ids.empty()) bad("select what to copy");
+  if (maps.empty()) bad("an array needs at least two places");
+  if (maps.size() > kMaxCopies / ids.size()) {
+    bad("this would make " + std::to_string(maps.size() * ids.size()) + " objects at once; " +
+        std::to_string(kMaxCopies) + " is the most");
+  }
+  return inTransaction(d, label, [&] { return transformAll(d, ids, maps, true); });
+}
+
+namespace {
+
+// What an edit left of `e`: the first piece in its place, the others beside it.
+std::vector<EntityId> keepPieces(Document& d, const Entity& e, const std::vector<geom2d::Polyline>& pieces) {
+  putAll(d, e.id, propsOf(pieces[0]));
+  std::vector<EntityId> out{e.id};
+  for (size_t i = 1; i < pieces.size(); ++i) {
+    out.push_back(createLike(d, e, "polyline", propsOf(pieces[i])));
+    d.set(out.back(), "width", e.props.at("width"));
+  }
+  settle(d, e, out);
+  return out;
+}
+std::vector<EntityId> keepPieces(Document& d, const Entity& e, const std::vector<geom2d::Curve>& pieces) {
+  std::vector<EntityId> out{writeCurve(d, e, pieces[0])};
+  for (size_t i = 1; i < pieces.size(); ++i) out.push_back(createLike(d, e, curveTypeOf(pieces[i]), propsOf(pieces[i])));
+  settle(d, e, out);
+  return out;
+}
+
+}  // namespace
 
 std::vector<EntityId> trim(Document& d, EntityId target, const std::vector<EntityId>& cutters, Point pick,
                            const std::string& label) {
@@ -547,23 +604,22 @@ std::vector<EntityId> trim(Document& d, EntityId target, const std::vector<Entit
         d.remove(target);
         return out;
       }
-      putAll(d, target, propsOf(pieces[0]));
-      out.push_back(target);
-      for (size_t i = 1; i < pieces.size(); ++i) out.push_back(createLike(d, e, "polyline", propsOf(pieces[i])));
-      settle(d, e, out);
-      return out;
+      return keepPieces(d, e, pieces);
     }
     const auto pieces = geom2d::trim(toCurve(e), cuts, vec(pick));
     if (pieces.empty()) {
       d.remove(target);
       return out;
     }
-    out.push_back(writeCurve(d, e, pieces[0]));
-    for (size_t i = 1; i < pieces.size(); ++i) {
-      out.push_back(createLike(d, e, curveTypeOf(pieces[i]), propsOf(pieces[i])));
-    }
-    settle(d, e, out);
-    return out;
+    return keepPieces(d, e, pieces);
+  });
+}
+
+std::vector<EntityId> breakAt(Document& d, EntityId target, Point first, Point second, const std::string& label) {
+  return inTransaction(d, label, [&] {
+    const Entity e = requireCurve(d, target);
+    if (e.type == "polyline") return keepPieces(d, e, geom2d::breakAt(toPolyline(e), vec(first), vec(second)));
+    return keepPieces(d, e, geom2d::breakAt(toCurve(e), vec(first), vec(second)));
   });
 }
 
@@ -623,15 +679,38 @@ void putFilleted(Document& d, const Entity& e, const geom2d::Polyline& pl, const
   }, {e.id});
 }
 
-// The corner between the two sides of a polyline that were picked.
-void filletPolyline(Document& d, const Entity& e, Point pickA, Point pickB, double r) {
+// The corner between the two sides of a polyline that were picked: `corner(polyline, side, side)`.
+template <class F>
+void changeCorner(Document& d, const Entity& e, Point pickA, Point pickB, F&& corner) {
+  if (e.type != "polyline") bad("pick two different curves");
   const auto pl = toPolyline(e);
   const size_t sides = pl.closed ? pl.vertices.size() : pl.vertices.size() - 1;
   auto sideAt = [&](Point p) { return std::min(size_t(geom2d::closestParam(pl, vec(p))), sides - 1); };
-  const auto f = geom2d::filletCorner(pl, sideAt(pickA), sideAt(pickB), r);
+  const geom2d::CornerFillet f = corner(pl, sideAt(pickA), sideAt(pickB));
   auto sideNow = f.vertexNow;
   sideNow.at(f.b) = f.bNow;
   putFilleted(d, e, f.polyline, f.vertexNow, sideNow);
+}
+
+// Two curves without a joint now meet: if they are constrained, they stay joined.
+void joinEnds(Document& d, EntityId a, EntityId b, bool ruled) {
+  const auto ends = touchingEnds(current(d, a), current(d, b));
+  if (ruled && ends) addRule(d, "coincident", {ends->first, ends->second});
+}
+
+// The new curve between two others: on their layer if they share one, else on the current layer.
+EntityId newJoint(Document& d, const Entity& a, const Entity& b, const geom2d::Curve& c) {
+  if (a.props.at("layer") == b.props.at("layer")) return createLike(d, a, curveTypeOf(c), propsOf(c));
+  const EntityId id = d.create(curveTypeOf(c));
+  for (const auto& [k, v] : propsOf(c)) d.set(id, k, v);
+  d.set(id, "owner", a.props.at("owner"));
+  return id;
+}
+
+std::pair<size_t, size_t> changeCorners(Document& d, const Entity& e, const geom2d::AllCorners& f, const char* tooLarge) {
+  if (f.rounded == 0) bad(f.left ? tooLarge : "this polyline has no sharp corners");
+  putFilleted(d, e, f.polyline, f.vertexNow, f.sideNow);
+  return {f.rounded, f.left};
 }
 
 }  // namespace
@@ -640,10 +719,44 @@ std::pair<size_t, size_t> filletAll(Document& d, EntityId polyline, double r, co
   return inTransaction(d, label, [&] {
     const Entity e = current(d, polyline);
     if (e.type != "polyline") bad("pick a polyline to round all of its corners");
-    const auto f = geom2d::filletCorners(toPolyline(e), r);
-    if (f.rounded == 0) bad(f.left ? "the radius is too large for these corners" : "this polyline has no sharp corners");
-    putFilleted(d, e, f.polyline, f.vertexNow, f.sideNow);
-    return std::pair{f.rounded, f.left};
+    return changeCorners(d, e, geom2d::filletCorners(toPolyline(e), r), "the radius is too large for these corners");
+  });
+}
+
+std::pair<size_t, size_t> chamferAll(Document& d, EntityId polyline, double da, double db, const std::string& label) {
+  return inTransaction(d, label, [&] {
+    const Entity e = current(d, polyline);
+    if (e.type != "polyline") bad("pick a polyline to cut all of its corners");
+    return changeCorners(d, e, geom2d::chamferCorners(toPolyline(e), da, db), "the distances are too large for these corners");
+  });
+}
+
+EntityId chamfer(Document& d, EntityId a, Point pickA, EntityId b, Point pickB, double da, double db, const std::string& label) {
+  return inTransaction(d, label, [&] {
+    const Entity ea = current(d, a), eb = current(d, b);
+    if (a == b) {
+      changeCorner(d, ea, pickA, pickB, [&](const geom2d::Polyline& pl, size_t i, size_t j) { return geom2d::chamferCorner(pl, i, j, da, db); });
+      return kNoEntity;
+    }
+    if (ea.type != "line" || eb.type != "line") bad("chamfer works on two lines, or on two sides of one polyline");
+    if (spaceOf(ea) != spaceOf(eb)) bad("these lines aren't in the same drawing");
+    const auto c = geom2d::chamfer(std::get<geom2d::Line>(toCurve(ea)), vec(pickA), std::get<geom2d::Line>(toCurve(eb)), vec(pickB), da, db);
+    const bool ruled = constrained(d, a) || constrained(d, b);
+    putAll(d, a, propsOf(c.a));
+    putAll(d, b, propsOf(c.b));
+    settle(d, ea, {a});
+    settle(d, eb, {b});
+    if (!c.edge) {
+      joinEnds(d, a, b, ruled);
+      return kNoEntity;
+    }
+    const EntityId id = newJoint(d, ea, eb, *c.edge);
+    extendBoundaries(d, a, b, id);
+    if (!ruled) return id;
+    d.keepExact(id);
+    joinEnds(d, id, a, true);
+    joinEnds(d, id, b, true);
+    return id;
   });
 }
 
@@ -651,8 +764,7 @@ EntityId fillet(Document& d, EntityId a, Point pickA, EntityId b, Point pickB, d
   if (a == b) {
     return inTransaction(d, label, [&] {
       const Entity e = current(d, a);
-      if (e.type != "polyline") bad("pick two different curves");
-      filletPolyline(d, e, pickA, pickB, r);
+      changeCorner(d, e, pickA, pickB, [&](const geom2d::Polyline& pl, size_t i, size_t j) { return geom2d::filletCorner(pl, i, j, r); });
       return kNoEntity;
     });
   }
@@ -667,18 +779,10 @@ EntityId fillet(Document& d, EntityId a, Point pickA, EntityId b, Point pickB, d
     if (f.a) settle(d, ea, {na});
     if (f.b) settle(d, eb, {nb});
     if (!f.arc) {
-      const auto ends = touchingEnds(current(d, na), current(d, nb));
-      if (ruled && ends) addRule(d, "coincident", {ends->first, ends->second});
+      joinEnds(d, na, nb, ruled);
       return kNoEntity;
     }
-    // The arc goes on the curves' layer if they share one, else on the current layer.
-    EntityId id;
-    if (ea.props.at("layer") == eb.props.at("layer")) {
-      id = createLike(d, ea, "arc", propsOf(*f.arc));
-    } else {
-      id = d.create("arc");
-      for (const auto& [k, v] : propsOf(*f.arc)) d.set(id, k, v);
-    }
+    const EntityId id = newJoint(d, ea, eb, *f.arc);
     extendBoundaries(d, na, nb, id);
     if (!ruled) return id;
     // Constrained curves stay joined and tangent.
@@ -698,6 +802,174 @@ EntityId fillet(Document& d, EntityId a, Point pickA, EntityId b, Point pickB, d
       addRule(d, "tangent", {{id, ""}, {side, ""}});
     }
     return id;
+  });
+}
+
+namespace {
+
+// An open line, arc or polyline as a polyline; nullopt: something else.
+std::optional<geom2d::Polyline> asPiece(const Entity& e) {
+  if (e.type == "line") {
+    const auto l = std::get<geom2d::Line>(toCurve(e));
+    return geom2d::Polyline{{{l.a}, {l.b}}, false};
+  }
+  if (e.type == "arc") {
+    const geom2d::Curve c = toCurve(e);
+    return geom2d::Polyline{{{geom2d::start(c), geom2d::bulgeOf(std::get<geom2d::Arc>(c), false)}, {geom2d::end(c)}}, false};
+  }
+  if (e.type != "polyline") return std::nullopt;
+  auto pl = toPolyline(e);
+  if (pl.closed) return std::nullopt;
+  return pl;
+}
+
+// The parts of `olds`, which are parts of `main` now, stay what constraints and dimensions are on.
+void becomeOne(Document& d, const std::vector<Entity>& olds, EntityId main, const std::function<std::optional<Anchor>(size_t, const Part&)>& now) {
+  std::map<EntityId, size_t> index;
+  std::vector<EntityId> ids;
+  for (size_t i = 0; i < olds.size(); ++i) index[olds[i].id] = i, ids.push_back(olds[i].id);
+  d.keepExact(main);
+  dropImplied(d, ids, [&](const Anchor& a) -> std::optional<Anchor> {
+    const auto at = index.find(a.id);
+    const auto part = parsePart(a.part);
+    if (at == index.end() || !part) return a;
+    return now(at->second, *part);
+  });
+  // The one that keeps its id first: its anchors get new names only once.
+  for (size_t i = 0; i < olds.size(); ++i) reattach(d, olds[i], [&](const Part& p) { return now(i, p); }, {main});
+  // It is in the group of the first.
+  if (main != ids[0]) {
+    for (EntityId g : d.list("group")) {
+      const auto e = d.getPending(g);
+      if (!e || e->type != "group") continue;
+      Refs m = std::get<Refs>(e->props.at("members"));
+      if (std::find(m.begin(), m.end(), ids[0]) == m.end()) continue;
+      m.push_back(main);
+      d.set(g, "members", std::move(m));
+    }
+  }
+  for (EntityId id : ids) {
+    if (id != main) d.remove(id);
+  }
+}
+
+}  // namespace
+
+Joined join(Document& d, const std::vector<EntityId>& given, const std::string& label) {
+  std::vector<EntityId> ids;
+  std::set<EntityId> seen;
+  for (EntityId id : given) {
+    if (seen.insert(id).second) ids.push_back(id);
+  }
+  if (ids.size() < 2) bad("select two or more objects to join");
+  return inTransaction(d, label, [&] {
+    std::vector<Entity> all;
+    for (EntityId id : ids) all.push_back(current(d, id));
+    for (const Entity& e : all) {
+      if (isCurveType(e.type) && isCurveType(all[0].type) && spaceOf(e) != spaceOf(all[0])) bad("these objects aren't in the same drawing");
+    }
+    Joined out;
+    const auto simple = [](const Entity& e) { return e.type == "line" || e.type == "arc" || e.type == "ellipse"; };
+    if (std::all_of(all.begin(), all.end(), simple)) {
+      std::vector<geom2d::Curve> curves;
+      for (const Entity& e : all) curves.push_back(toCurve(e));
+      if (const auto one = geom2d::joinInLine(curves)) {
+        const Entity& first = all[0];
+        const bool stays = curveTypeOf(*one) == first.type;
+        const EntityId main = stays ? first.id : createLike(d, first, curveTypeOf(*one), propsOf(*one));
+        if (stays) putAll(d, main, propsOf(*one));
+        const Entity is = current(d, main);
+        becomeOne(d, all, main, [&](size_t i, const Part& p) -> std::optional<Anchor> {
+          if (p.kind == PartKind::Whole) return Anchor{main, ""};
+          const auto was = anchorPoint(all[i], p);
+          if (!was) return std::nullopt;
+          for (const PartKind k : {PartKind::Start, PartKind::End, PartKind::Centre, PartKind::Mid}) {
+            const auto at = anchorPoint(is, {k});
+            if (at && geom2d::norm(*at - *was) < 1e-6) return Anchor{main, partName({k})};
+          }
+          return std::nullopt;
+        });
+        out.objects.push_back(main);
+        return out;
+      }
+    }
+    std::vector<geom2d::Polyline> pieces;
+    std::vector<size_t> of;  // which entity each is
+    for (size_t i = 0; i < all.size(); ++i) {
+      if (auto p = asPiece(all[i])) pieces.push_back(std::move(*p)), of.push_back(i);
+    }
+    size_t joined = 0;
+    for (const geom2d::Chain& chain : geom2d::joinTouching(pieces)) {
+      std::vector<geom2d::ChainLink> links = chain.links;
+      std::sort(links.begin(), links.end(), [](const auto& a, const auto& b) { return a.piece < b.piece; });  // as they were given
+      std::vector<Entity> olds;
+      for (const auto& l : links) olds.push_back(all[of[l.piece]]);
+      joined += olds.size();
+      const Entity& first = olds[0];
+      const bool stays = first.type == "polyline";
+      const EntityId main = stays ? first.id : createLike(d, first, "polyline", propsOf(chain.polyline));
+      if (stays) putAll(d, main, propsOf(chain.polyline));
+      const size_t vertices = chain.polyline.vertices.size();
+      becomeOne(d, olds, main, [&](size_t i, const Part& p) -> std::optional<Anchor> {
+        const geom2d::ChainLink& l = links[i];
+        const size_t n = pieces[l.piece].vertices.size();
+        const auto vertex = [&](size_t k) { return Anchor{main, partName({PartKind::Vertex, (l.at + (l.reversed ? n - 1 - k : k)) % vertices})}; };
+        const auto side = [&](size_t k) { return Anchor{main, partName({PartKind::Segment, l.at + (l.reversed ? n - 2 - k : k)})}; };
+        const bool pl = olds[i].type == "polyline";
+        switch (p.kind) {
+          case PartKind::Start: return vertex(0);
+          case PartKind::End: return vertex(n - 1);
+          case PartKind::Vertex: return vertex(p.index);
+          case PartKind::Segment: return side(p.index);
+          case PartKind::Whole: return pl ? Anchor{main, ""} : side(0);
+          default: return std::nullopt;
+        }
+      });
+      out.objects.push_back(main);
+    }
+    out.left = all.size() - joined;
+    if (out.objects.empty()) bad("nothing here can be joined: lines in line, arcs of one circle, or lines, arcs and polylines whose ends touch");
+    return out;
+  });
+}
+
+size_t match(Document& d, EntityId source, const std::vector<EntityId>& targets, const std::string& label) {
+  static const std::map<std::string, std::vector<std::string>> own{
+      {"text", {"height", "font"}},
+      {"field", {"height", "font"}},
+      {"dimension", {"style"}},
+      {"hatch", {"pattern", "scale", "angle", "pattern_lines"}},
+      {"polyline", {"width"}},
+      {"leader", {"height", "font", "tip"}},
+      {"table", {"height", "font"}},
+      {"wall", {"thickness", "height", "fill", "fill_scale"}},
+      {"column", {"width", "depth", "height"}},
+      {"beam", {"width", "depth", "drop"}},
+      {"image", {"opacity"}},
+  };
+  return inTransaction(d, label, [&] {
+    const Entity from = current(d, source);
+    if (!isDrawing(from) && !isPlanObject(from)) bad(from.type + " has no look to give");
+    size_t changed = 0;
+    for (EntityId id : targets) {
+      const Entity e = current(d, id);
+      if (id == source || (!isDrawing(e) && !isPlanObject(e))) continue;
+      std::vector<std::string> props{"layer", "colour", "linetype", "lineweight"};
+      const auto mine = own.find(from.type);
+      const auto written = [](const std::string& type) { return type == "text" || type == "field"; };
+      if (mine != own.end() && (e.type == from.type || (written(e.type) && written(from.type)))) {
+        props.insert(props.end(), mine->second.begin(), mine->second.end());
+      }
+      bool any = false;
+      for (const auto& p : props) {
+        const auto a = from.props.find(p), b = e.props.find(p);
+        if (a == from.props.end() || b == e.props.end() || a->second == b->second || e.exprs.count(p)) continue;
+        d.set(id, p, a->second);
+        any = true;
+      }
+      changed += any ? 1 : 0;
+    }
+    return changed;
   });
 }
 
