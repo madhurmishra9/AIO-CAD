@@ -159,6 +159,27 @@ extension DrawingEdits on AiocadDocument {
         return List<int>.generate(math.min(count.value, capacity), (i) => out[i]);
       });
 
+  /// What [ids] look like as lines, and the box around them (null: nothing is drawn). Without ids,
+  /// everything that is drawn. Too much for a preview is shown as boxes.
+  ({Point2 min, Point2 max, List<List<Point2>> lines})? outline([List<int> ids = const []]) => using((arena) {
+        const capacity = 50000;
+        final xy = arena<Double>(capacity), box = arena<Double>(4);
+        final n = arena<Size>();
+        core.check(core.raw.ac_document_outline(handle, _ids(arena, ids), ids.length, box, xy, capacity, n));
+        if (box[0].isNaN) return null;
+        final lines = <List<Point2>>[];
+        var line = <Point2>[];
+        for (var i = 0; i + 1 < math.min(n.value, capacity); i += 2) {
+          if (xy[i].isNaN) {
+            lines.add(line);
+            line = [];
+          } else {
+            line.add(Point2(xy[i], xy[i + 1]));
+          }
+        }
+        return (min: Point2(box[0], box[1]), max: Point2(box[2], box[3]), lines: lines);
+      });
+
   /// Gives [targets] the look of [source]. Returns how many changed.
   int match(int source, List<int> targets) => using((arena) {
         final changed = arena<Size>();

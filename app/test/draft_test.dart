@@ -573,6 +573,153 @@ void main() {
       expect(v, isNonZero);
     });
 
+    test('Chamfer asks for its distances, then cuts one corner or all', () {
+      final a = line(0, 0, 100, 0), b = line(0, 0, 0, 100);
+      ChamferTool.first = ChamferTool.second = 0;
+      d.submit('cha');
+      expect(d.tool!.picksEntity, isFalse); // there are no distances yet
+      d.submit('10');
+      expect(d.tool!.prompt, contains('<10>'));
+      d.submit('20');
+      (d.tool as ChamferTool).pickEntity(a, const Point2(50, 0));
+      (d.tool as ChamferTool).pickEntity(b, const Point2(0, 50));
+      expect(d.tool!.done, isTrue);
+      near(pt(a, 'start'), const Point2(10, 0));
+      near(pt(b, 'start'), const Point2(0, 20));
+      expect(all('line'), hasLength(3));
+      // The distances are remembered; the second one is like the first unless given.
+      d.submit('cha');
+      expect(d.tool!.picksEntity, isTrue);
+      d.submit('d');
+      d.submit('5');
+      d.enter();
+      expect((ChamferTool.first, ChamferTool.second), (5, 5));
+      d.submit('d');
+      expect(d.submit('-3'), isFalse);
+      d.escape();
+
+      s.selection = [a, b, all('line').last];
+      d.start(DraftToolKind.join);
+      final pl = all('polyline').single;
+      expect(s.selection, [pl]);
+      d.submit('cha');
+      d.submit('a');
+      (d.tool as ChamferTool).pickEntity(pl, const Point2(50, 0));
+      expect(s.document.getPoints(pl, 'vertices'), hasLength(6));
+    });
+
+    test('Break, Join and Match properties', () {
+      final a = line(0, 0, 100, 0);
+      d.submit('br');
+      (d.tool as BreakTool).pickEntity(a, const Point2(50, 0));
+      d.submit('40,0');
+      expect(d.tool!.preview(const Point2(60, 0)), hasLength(2));
+      d.submit('60,0');
+      expect(all('line'), hasLength(2));
+      near(pt(a, 'end'), const Point2(40, 0));
+      expect(d.tool, isNull);
+      // At one place.
+      d.submit('break');
+      (d.tool as BreakTool).pickEntity(a, const Point2(20, 0));
+      d.submit('20,0');
+      d.submit('o');
+      expect(all('line'), hasLength(3));
+      // Lines in line, over the gap; what can't be joined stays, and it says so.
+      final [l0, l1, l2] = all('line');
+      s.selection = [l0, l1, l2];
+      d.submit('j');
+      expect(s.selection, [l0]);
+      near(pt(l0, 'end'), const Point2(100, 0));
+      final up = line(100, 0, 100, 50), lone = line(500, 500, 600, 600);
+      s.selection = [l0, up, lone];
+      d.submit('j');
+      expect(d.message, contains("1 object doesn't touch"));
+      expect(all('polyline'), hasLength(1));
+      s.selection = [lone];
+      d.submit('j');
+      expect(d.message, contains('two or more'));
+
+      final pl = all('polyline').single;
+      s.edit('look', () => s.document.setInt(pl, 'lineweight', 70));
+      s.selection = [pl];
+      d.submit('ma'); // it is what they get the look of
+      expect(d.tool!.selecting, isTrue);
+      s.selection = [lone];
+      d.enter();
+      expect(s.document.getInt(lone, 'lineweight'), 70);
+      expect(d.tool, isNull);
+      // Selected before: they get it.
+      final m = line(0, 0, 1, 1), n = line(0, 0, 2, 2);
+      s.selection = [m, n];
+      d.submit('ma');
+      expect(d.tool!.picksEntity, isTrue);
+      (d.tool as MatchTool).pickEntity(lone, const Point2(500, 500));
+      expect(s.document.getInt(n, 'lineweight'), 70);
+    });
+
+    test('Array in rows and columns, and around a point', () {
+      final a = line(10, 20, 15, 20);
+      s.selection = [a];
+      d.submit('ar');
+      expect(d.tool!.valueExpect, ExprExpect.number);
+      expect(d.submit('2.5'), isFalse);
+      d.submit('3');
+      d.submit('2');
+      expect(d.tool!.preview(const Point2(20, 30)), hasLength(5));
+      d.submit('100,50'); // typed, it is the spacing
+      expect(all('line'), hasLength(6));
+      near(pt(all('line').last, 'start'), const Point2(210, 70));
+      s.undo();
+      expect(all('line'), hasLength(1));
+
+      d.start(DraftToolKind.array);
+      d.enter(); // 3 columns again
+      d.submit('1');
+      d.submit('30');
+      expect(d.tool, isNull);
+      near(pt(all('line').last, 'start'), const Point2(70, 20));
+      s.undo();
+
+      // Clicked, a point is where the next copy's corner goes.
+      s.selection = [a];
+      d.start(DraftToolKind.array);
+      d.enter();
+      d.submit('2');
+      d.tool!.point(const Point2(110, 70));
+      near(pt(all('line').last, 'start'), const Point2(210, 70));
+      s.undo();
+
+      s.selection = [a];
+      d.start(DraftToolKind.array);
+      d.submit('a');
+      d.submit('0,0');
+      d.submit('4');
+      expect(d.tool!.valueExpect, ExprExpect.angle);
+      d.enter();
+      expect(all('line'), hasLength(4));
+      near(pt(all('line')[1], 'start'), const Point2(-20, 10));
+      s.undo();
+      // Upright, over part of a circle.
+      s.selection = [a];
+      d.start(DraftToolKind.array);
+      d.submit('around');
+      d.submit('0,0');
+      d.submit('u');
+      d.submit('3');
+      d.submit('180');
+      expect(all('line'), hasLength(3));
+      final end = all('line').last;
+      near(pt(end, 'end') - pt(end, 'start'), const Point2(5, 0));
+      near(pt(end, 'start'), const Point2(-15, -20));
+      ArrayTool.upright = false;
+      // One of it isn't an array.
+      s.selection = [a];
+      d.start(DraftToolKind.array);
+      d.submit('1');
+      expect(d.submit('1'), isFalse);
+      expect(d.message, contains('two or more'));
+    });
+
     test('grips stretch ends, move, and set radii', () {
       final a = line(0, 0, 10, 0);
       final g = gripsOf(s.document, a);

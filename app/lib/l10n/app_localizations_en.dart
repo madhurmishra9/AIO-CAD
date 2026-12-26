@@ -644,6 +644,155 @@ class AppLocalizationsEn extends AppLocalizations {
   String get toolFillet => 'Fillet';
 
   @override
+  String get toolChamfer => 'Chamfer';
+
+  @override
+  String get toolChamferTip => 'Chamfer (CHA): cut a corner of two lines or of a polyline';
+
+  @override
+  String get toolArray => 'Array';
+
+  @override
+  String get toolArrayTip => 'Array (AR): copies in rows and columns, or around a point';
+
+  @override
+  String get toolBreak => 'Break';
+
+  @override
+  String get toolBreakTip => 'Break (BR): take a piece out of an object, or make two of it';
+
+  @override
+  String get toolJoin => 'Join';
+
+  @override
+  String get toolJoinTip => 'Join (J): make one object of lines, arcs and polylines';
+
+  @override
+  String get toolMatch => 'Match properties';
+
+  @override
+  String get toolMatchTip => 'Match properties (MA): give objects the look of another';
+
+  @override
+  String promptChamferDistance(String d) {
+    return 'Specify distance from the corner on the first line <$d>:';
+  }
+
+  @override
+  String promptChamferSecondDistance(String d) {
+    return 'Specify distance on the second line <$d>:';
+  }
+
+  @override
+  String promptChamferFirst(String d) {
+    return 'Select first line or [Distance/All corners] (distances $d):';
+  }
+
+  @override
+  String get promptChamferSecond => 'Select second line:';
+
+  @override
+  String promptChamferAll(String d) {
+    return 'Select a polyline to cut all of its corners (distances $d):';
+  }
+
+  @override
+  String chamferCornersLeft(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n corners have no room for it: they stay as they were',
+      one: '1 corner has no room for it: it stays as it was',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get draftDistanceNotNegative => 'The distance can\'t be negative';
+
+  @override
+  String get promptBreakObject => 'Select object to break:';
+
+  @override
+  String get promptBreakFirst => 'Specify first break point:';
+
+  @override
+  String get promptBreakSecond => 'Specify second break point, or press Enter to break it at the first [One point]:';
+
+  @override
+  String get optionOnePoint => 'One point';
+
+  @override
+  String get draftPickCurve => 'Pick a line, an arc, a circle, an ellipse, a spline or a polyline';
+
+  @override
+  String joinLeft(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n objects don\'t touch the others: they stay as they are',
+      one: '1 object doesn\'t touch the others: it stays as it is',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get promptMatchSource => 'Select the object to copy the look of:';
+
+  @override
+  String get promptMatchTargets => 'Select the objects to give it to, then press Enter:';
+
+  @override
+  String promptArrayColumns(int n) {
+    return 'How many columns, or [Around a point] <$n>:';
+  }
+
+  @override
+  String promptArrayRows(int n) {
+    return 'How many rows <$n>:';
+  }
+
+  @override
+  String get promptArrayAcross => 'Specify the spacing: the distance between columns, x,y, or a point:';
+
+  @override
+  String get promptArrayUp => 'Specify the distance between rows, or a point:';
+
+  @override
+  String get promptArrayCentre => 'Specify the centre of the array:';
+
+  @override
+  String promptArrayCount(int n) {
+    return 'How many in all, with the original <$n>:';
+  }
+
+  @override
+  String get promptArrayAngle => 'Specify the angle to fill <360>:';
+
+  @override
+  String get optionAroundPoint => 'Around a point';
+
+  @override
+  String get optionKeepUpright => 'Keep upright';
+
+  @override
+  String get optionTurnCopies => 'Turn them';
+
+  @override
+  String arrayWhole(int least) {
+    return 'Give a whole number, $least or more';
+  }
+
+  @override
+  String get arrayTwo => 'An array has two or more: give more rows or columns';
+
+  @override
+  String get arraySpacing => 'The distance can\'t be zero';
+
+  @override
+  String get arrayAngle => 'The angle can\'t be zero';
+
+  @override
   String get toolEraseTip => 'Erase (E)';
 
   @override

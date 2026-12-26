@@ -290,6 +290,257 @@ class OffsetTool extends DraftTool {
   List<Preview> preview(Point2 cursor) => const [];
 }
 
+/// Chamfer: the distances from the corner, then two lines or two sides of a polyline; or all of its
+/// corners.
+class ChamferTool extends DraftTool {
+  ChamferTool(super.host);
+
+  static double first = 0, second = 0;
+
+  /// 1, 2: the distance being asked for.
+  int _asking = first == 0 && second == 0 ? 1 : 0;
+  bool _all = false;
+  ({int id, Point2 at})? _picked;
+
+  @override
+  DraftToolKind get kind => DraftToolKind.chamfer;
+  @override
+  String get name => l.toolChamfer;
+
+  String get _distances => '${OffsetTool._trim(first)}, ${OffsetTool._trim(second)}';
+
+  @override
+  String get prompt => switch (_asking) {
+    1 => l.promptChamferDistance(OffsetTool._trim(first)),
+    2 => l.promptChamferSecondDistance(OffsetTool._trim(first)),
+    _ when _all => l.promptChamferAll(_distances),
+    _ => _picked == null ? l.promptChamferFirst(_distances) : l.promptChamferSecond,
+  };
+
+  @override
+  List<ToolOption> get options => _picked == null && _asking == 0
+      ? [ToolOption('Distance', l.optionDistance), if (!_all) ToolOption('All', l.optionAllCorners)]
+      : const [];
+  @override
+  Point2? get lastPoint => null;
+  @override
+  bool get picksEntity => _asking == 0;
+
+  @override
+  bool option(String text) {
+    for (final o in options) {
+      if (!o.matches(text)) continue;
+      if (o.keyword == 'All') {
+        _all = true;
+        if (first == 0 && second == 0) _asking = 1; // there is nothing to cut with yet
+      } else {
+        _asking = 1;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  void value(double v, Point2 cursor) {
+    if (_asking == 0) return;
+    if (v < 0) throw StateError(l.draftDistanceNotNegative);
+    if (_asking == 1) {
+      first = v;
+      _asking = 2;
+    } else {
+      second = v;
+      _asking = 0;
+    }
+  }
+
+  @override
+  void enter() => switch (_asking) {
+    1 || 2 => value(first, Point2.zero), // the distance as it was, and the second like the first
+    _ => finish(),
+  };
+
+  @override
+  void pickEntity(int id, Point2 at) {
+    if (_all) {
+      final (cut: _, :left) = host.session.edit(name, () => doc.chamferAll(id, first, second));
+      finish();
+      if (left > 0) onAsync?.call(l.chamferCornersLeft(left));
+      return;
+    }
+    final one = _picked;
+    if (one == null) {
+      _picked = (id: id, at: at);
+      return;
+    }
+    host.session.edit(name, () => doc.chamfer(one.id, one.at, id, at, first, second));
+    finish();
+  }
+
+  @override
+  void point(Point2 p) {}
+
+  @override
+  List<Preview> preview(Point2 cursor) => _picked == null ? const [] : [PreviewMark(_picked!.at)];
+}
+
+/// Break: an object, then the two places to take the piece between out of it; or one, to make two of it.
+class BreakTool extends DraftTool {
+  BreakTool(super.host);
+
+  int _target = 0;
+  Point2? _first;
+
+  @override
+  DraftToolKind get kind => DraftToolKind.breakAt;
+  @override
+  String get name => l.toolBreak;
+  @override
+  String get prompt => _target == 0
+      ? l.promptBreakObject
+      : _first == null
+      ? l.promptBreakFirst
+      : l.promptBreakSecond;
+  @override
+  List<ToolOption> get options => _first == null ? const [] : [ToolOption('One', l.optionOnePoint)];
+  @override
+  Point2? get lastPoint => _first;
+  @override
+  bool get tracks => false;
+  @override
+  bool get picksEntity => _target == 0;
+
+  @override
+  void pickEntity(int id, Point2 at) {
+    if (!const {'line', 'arc', 'circle', 'ellipse', 'spline', 'polyline'}.contains(doc.entityType(id))) {
+      throw StateError(l.draftPickCurve);
+    }
+    _target = id;
+  }
+
+  void _breakAt(Point2 a, Point2 b) {
+    host.session.edit(name, () => doc.breakAt(_target, a, b));
+    finish();
+  }
+
+  @override
+  void point(Point2 p) {
+    if (_first case final first?) return _breakAt(first, p);
+    _first = p;
+  }
+
+  @override
+  bool option(String text) {
+    if (options.any((o) => o.matches(text))) {
+      _breakAt(_first!, _first!);
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  void enter() {
+    if (_first case final first?) return _breakAt(first, first);
+    finish();
+  }
+
+  @override
+  List<Preview> preview(Point2 cursor) => [
+    if (_first case final first?) PreviewMark(first),
+    if (_target != 0) PreviewMark(cursor),
+  ];
+}
+
+/// Joins lines in line, arcs of one circle, or objects whose ends touch.
+class JoinTool extends SelectionTool {
+  JoinTool(super.host) {
+    if (!selecting) selected();
+  }
+
+  @override
+  DraftToolKind get kind => DraftToolKind.join;
+  @override
+  String get name => l.toolJoin;
+  @override
+  String get prompt => selectPrompt;
+  @override
+  Point2? get lastPoint => null;
+
+  @override
+  void selected() {
+    final ids = objects;
+    finish();
+    final joined = host.session.edit(name, () => doc.join(ids));
+    host.session.selection = joined.objects;
+    if (joined.left > 0) throw StateError(l.joinLeft(joined.left)); // it says so, though the others are joined
+  }
+
+  @override
+  void point(Point2 p) {}
+
+  @override
+  List<Preview> preview(Point2 cursor) => const [];
+}
+
+/// Match properties: the object to copy the look of, then the ones to give it to. Objects selected
+/// before are the ones that get it; a single one is what they get it from.
+class MatchTool extends DraftTool {
+  MatchTool(super.host) {
+    final chosen = host.session.selection;
+    if (chosen.length == 1) {
+      _source = chosen.single;
+      host.session.selection = const [];
+    } else {
+      _targets = chosen;
+    }
+  }
+
+  int _source = 0;
+  List<int> _targets = const [];
+
+  @override
+  DraftToolKind get kind => DraftToolKind.matchProperties;
+  @override
+  String get name => l.toolMatch;
+  @override
+  String get prompt => _source == 0 ? l.promptMatchSource : l.promptMatchTargets;
+  @override
+  Point2? get lastPoint => null;
+  @override
+  bool get picksEntity => _source == 0;
+  @override
+  bool get selecting => _source != 0;
+
+  void _match() {
+    final targets = _targets;
+    host.session.edit(name, () => doc.match(_source, targets));
+    finish();
+  }
+
+  @override
+  void pickEntity(int id, Point2 at) {
+    _source = id;
+    if (_targets.isEmpty) {
+      host.session.selection = const [];
+    } else {
+      _match();
+    }
+  }
+
+  @override
+  void enter() {
+    _targets = host.session.selection;
+    if (_source == 0 || _targets.isEmpty) return finish();
+    _match();
+  }
+
+  @override
+  void point(Point2 p) {}
+
+  @override
+  List<Preview> preview(Point2 cursor) => const [];
+}
+
 /// Trim or Extend in quick mode: every visible drawing is a cutting edge or boundary. Each
 /// pick is one transaction, until Enter.
 class TrimExtendTool extends DraftTool {

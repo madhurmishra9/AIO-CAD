@@ -63,6 +63,16 @@ const toolAliases = {
   'hatch': DraftToolKind.hatch,
   'f': DraftToolKind.fillet,
   'fillet': DraftToolKind.fillet,
+  'cha': DraftToolKind.chamfer,
+  'chamfer': DraftToolKind.chamfer,
+  'ar': DraftToolKind.array,
+  'array': DraftToolKind.array,
+  'br': DraftToolKind.breakAt,
+  'break': DraftToolKind.breakAt,
+  'j': DraftToolKind.join,
+  'join': DraftToolKind.join,
+  'ma': DraftToolKind.matchProperties,
+  'matchprop': DraftToolKind.matchProperties,
   'dli': DraftToolKind.dimLinear,
   'dimlinear': DraftToolKind.dimLinear,
   'dal': DraftToolKind.dimAligned,
@@ -588,11 +598,7 @@ class DraftController extends ChangeNotifier {
 
   /// The plan's automatic dimensions aren't objects: tapping one asks for its length.
   void _tapDimension() {
-    final d = host.session.document.planDimensionAt(
-      cursor,
-      aperture / 2 * host.pixelSize,
-      floor: host.session.floor,
-    );
+    final d = host.session.document.planDimensionAt(cursor, aperture / 2 * host.pixelSize, floor: host.session.floor);
     if (d == null) return;
     if (d.from == PlanDimensionEdit.none && d.to == PlanDimensionEdit.none) {
       message = host.strings.planDimensionFixed;
@@ -817,7 +823,7 @@ class DraftController extends ChangeNotifier {
     final ok = _guard(() {
       switch (input) {
         case AbsolutePoint(:final point):
-          tool.point(point);
+          tool.typedPoint(point);
         case RelativePoint(:final delta):
           tool.point((last ?? const Point2(0, 0)) + delta);
         case DistanceInput(:final distance):

@@ -843,6 +843,11 @@ List<ToolEntry> modifyTools(AppLocalizations l) => [
   (kind: DraftToolKind.trim, icon: Icons.content_cut, label: l.toolTrim, tip: l.toolTrimTip),
   (kind: DraftToolKind.extend, icon: Icons.east, label: l.toolExtend, tip: l.toolExtendTip),
   (kind: DraftToolKind.fillet, icon: Icons.rounded_corner, label: l.toolFillet, tip: l.toolFilletTip),
+  (kind: DraftToolKind.chamfer, icon: Icons.change_history, label: l.toolChamfer, tip: l.toolChamferTip),
+  (kind: DraftToolKind.array, icon: Icons.apps, label: l.toolArray, tip: l.toolArrayTip),
+  (kind: DraftToolKind.breakAt, icon: Icons.commit, label: l.toolBreak, tip: l.toolBreakTip),
+  (kind: DraftToolKind.join, icon: Icons.join_full, label: l.toolJoin, tip: l.toolJoinTip),
+  (kind: DraftToolKind.matchProperties, icon: Icons.format_paint_outlined, label: l.toolMatch, tip: l.toolMatchTip),
   (kind: DraftToolKind.explode, icon: Icons.call_split, label: l.toolExplode, tip: l.toolExplodeTip),
   (kind: DraftToolKind.addVertex, icon: Icons.add_location_alt_outlined, label: l.toolAddVertex, tip: l.toolAddVertexTip),
   (

@@ -1230,6 +1230,240 @@ abstract class AppLocalizations {
   /// **'Fillet'**
   String get toolFillet;
 
+  /// No description provided for @toolChamfer.
+  ///
+  /// In en, this message translates to:
+  /// **'Chamfer'**
+  String get toolChamfer;
+
+  /// No description provided for @toolChamferTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Chamfer (CHA): cut a corner of two lines or of a polyline'**
+  String get toolChamferTip;
+
+  /// No description provided for @toolArray.
+  ///
+  /// In en, this message translates to:
+  /// **'Array'**
+  String get toolArray;
+
+  /// No description provided for @toolArrayTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Array (AR): copies in rows and columns, or around a point'**
+  String get toolArrayTip;
+
+  /// No description provided for @toolBreak.
+  ///
+  /// In en, this message translates to:
+  /// **'Break'**
+  String get toolBreak;
+
+  /// No description provided for @toolBreakTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Break (BR): take a piece out of an object, or make two of it'**
+  String get toolBreakTip;
+
+  /// No description provided for @toolJoin.
+  ///
+  /// In en, this message translates to:
+  /// **'Join'**
+  String get toolJoin;
+
+  /// No description provided for @toolJoinTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Join (J): make one object of lines, arcs and polylines'**
+  String get toolJoinTip;
+
+  /// No description provided for @toolMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Match properties'**
+  String get toolMatch;
+
+  /// No description provided for @toolMatchTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Match properties (MA): give objects the look of another'**
+  String get toolMatchTip;
+
+  /// No description provided for @promptChamferDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify distance from the corner on the first line <{d}>:'**
+  String promptChamferDistance(String d);
+
+  /// No description provided for @promptChamferSecondDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify distance on the second line <{d}>:'**
+  String promptChamferSecondDistance(String d);
+
+  /// No description provided for @promptChamferFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Select first line or [Distance/All corners] (distances {d}):'**
+  String promptChamferFirst(String d);
+
+  /// No description provided for @promptChamferSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Select second line:'**
+  String get promptChamferSecond;
+
+  /// No description provided for @promptChamferAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a polyline to cut all of its corners (distances {d}):'**
+  String promptChamferAll(String d);
+
+  /// No description provided for @chamferCornersLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 corner has no room for it: it stays as it was} other{{n} corners have no room for it: they stay as they were}}'**
+  String chamferCornersLeft(int n);
+
+  /// No description provided for @draftDistanceNotNegative.
+  ///
+  /// In en, this message translates to:
+  /// **'The distance can\'t be negative'**
+  String get draftDistanceNotNegative;
+
+  /// No description provided for @promptBreakObject.
+  ///
+  /// In en, this message translates to:
+  /// **'Select object to break:'**
+  String get promptBreakObject;
+
+  /// No description provided for @promptBreakFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify first break point:'**
+  String get promptBreakFirst;
+
+  /// No description provided for @promptBreakSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify second break point, or press Enter to break it at the first [One point]:'**
+  String get promptBreakSecond;
+
+  /// No description provided for @optionOnePoint.
+  ///
+  /// In en, this message translates to:
+  /// **'One point'**
+  String get optionOnePoint;
+
+  /// No description provided for @draftPickCurve.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a line, an arc, a circle, an ellipse, a spline or a polyline'**
+  String get draftPickCurve;
+
+  /// No description provided for @joinLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 object doesn\'t touch the others: it stays as it is} other{{n} objects don\'t touch the others: they stay as they are}}'**
+  String joinLeft(int n);
+
+  /// No description provided for @promptMatchSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Select the object to copy the look of:'**
+  String get promptMatchSource;
+
+  /// No description provided for @promptMatchTargets.
+  ///
+  /// In en, this message translates to:
+  /// **'Select the objects to give it to, then press Enter:'**
+  String get promptMatchTargets;
+
+  /// No description provided for @promptArrayColumns.
+  ///
+  /// In en, this message translates to:
+  /// **'How many columns, or [Around a point] <{n}>:'**
+  String promptArrayColumns(int n);
+
+  /// No description provided for @promptArrayRows.
+  ///
+  /// In en, this message translates to:
+  /// **'How many rows <{n}>:'**
+  String promptArrayRows(int n);
+
+  /// No description provided for @promptArrayAcross.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify the spacing: the distance between columns, x,y, or a point:'**
+  String get promptArrayAcross;
+
+  /// No description provided for @promptArrayUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify the distance between rows, or a point:'**
+  String get promptArrayUp;
+
+  /// No description provided for @promptArrayCentre.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify the centre of the array:'**
+  String get promptArrayCentre;
+
+  /// No description provided for @promptArrayCount.
+  ///
+  /// In en, this message translates to:
+  /// **'How many in all, with the original <{n}>:'**
+  String promptArrayCount(int n);
+
+  /// No description provided for @promptArrayAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify the angle to fill <360>:'**
+  String get promptArrayAngle;
+
+  /// No description provided for @optionAroundPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Around a point'**
+  String get optionAroundPoint;
+
+  /// No description provided for @optionKeepUpright.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep upright'**
+  String get optionKeepUpright;
+
+  /// No description provided for @optionTurnCopies.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn them'**
+  String get optionTurnCopies;
+
+  /// No description provided for @arrayWhole.
+  ///
+  /// In en, this message translates to:
+  /// **'Give a whole number, {least} or more'**
+  String arrayWhole(int least);
+
+  /// No description provided for @arrayTwo.
+  ///
+  /// In en, this message translates to:
+  /// **'An array has two or more: give more rows or columns'**
+  String get arrayTwo;
+
+  /// No description provided for @arraySpacing.
+  ///
+  /// In en, this message translates to:
+  /// **'The distance can\'t be zero'**
+  String get arraySpacing;
+
+  /// No description provided for @arrayAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'The angle can\'t be zero'**
+  String get arrayAngle;
+
   /// No description provided for @toolEraseTip.
   ///
   /// In en, this message translates to:

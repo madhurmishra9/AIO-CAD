@@ -169,7 +169,7 @@ endif()
 
 # Plan mode geometry (ADR-019): walls, joins, openings, spaces. No OCCT or Filament.
 add_library(aiocad_plan STATIC src/plan/plan.cpp src/plan/scene.cpp src/plan/drawing.cpp src/plan/dimensions.cpp src/plan/mesh.cpp src/plan/walk.cpp
-            src/plan/to_drawing.cpp src/plan/link.cpp src/plan/stairs.cpp src/plan/roof.cpp src/plan/building.cpp src/plan/furniture.cpp)
+            src/plan/to_drawing.cpp src/plan/outline.cpp src/plan/link.cpp src/plan/stairs.cpp src/plan/roof.cpp src/plan/building.cpp src/plan/furniture.cpp)
 target_include_directories(aiocad_plan SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../third_party/earcut/include")
 target_link_libraries(aiocad_plan PUBLIC aiocad_document aiocad_geom2d aiocad_draw2d PRIVATE aiocad_clipper2)
 target_include_directories(aiocad_plan PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")

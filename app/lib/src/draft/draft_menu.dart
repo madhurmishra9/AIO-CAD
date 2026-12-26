@@ -17,7 +17,10 @@ const _withSelection = {
   DraftToolKind.scale,
   DraftToolKind.mirror,
   DraftToolKind.offset,
+  DraftToolKind.array,
+  DraftToolKind.join,
   DraftToolKind.explode,
+  DraftToolKind.matchProperties,
 };
 
 Future<void> showDraftMenu(

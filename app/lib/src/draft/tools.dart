@@ -17,6 +17,7 @@ import '../sheet/note_tools.dart';
 import '../sheet/sheet_dims.dart';
 import '../sheet/sheet_tools.dart';
 import 'annotate_tools.dart';
+import 'array_tool.dart';
 import 'auto_rules.dart';
 import 'hatch_tool.dart';
 import 'modify_tools.dart';
@@ -26,6 +27,7 @@ import 'rule_tools.dart';
 import 'shape_tools.dart';
 
 export 'annotate_tools.dart';
+export 'array_tool.dart';
 export 'dim_tools.dart';
 export 'hatch_tool.dart';
 export 'link_tool.dart';
@@ -168,6 +170,11 @@ enum DraftToolKind {
   trim,
   extend,
   fillet,
+  chamfer,
+  array,
+  breakAt,
+  join,
+  matchProperties,
   dimLinear,
   dimAligned,
   dimAngular,
@@ -402,6 +409,9 @@ abstract class DraftTool {
 
   void point(Point2 p);
 
+  /// A point typed as x,y. A tool that asks for a size here takes the numbers themselves.
+  void typedPoint(Point2 p) => point(p);
+
   /// False: a click ends the tool and does what it would without one.
   bool get takesPoints => true;
 
@@ -532,6 +542,11 @@ DraftTool makeTool(DraftToolKind kind, ToolHost host) => switch (kind) {
   DraftToolKind.trim => TrimExtendTool(host, extend: false),
   DraftToolKind.extend => TrimExtendTool(host, extend: true),
   DraftToolKind.fillet => FilletTool(host),
+  DraftToolKind.chamfer => ChamferTool(host),
+  DraftToolKind.array => ArrayTool(host),
+  DraftToolKind.breakAt => BreakTool(host),
+  DraftToolKind.join => JoinTool(host),
+  DraftToolKind.matchProperties => MatchTool(host),
   DraftToolKind.dimLinear => LinearDimTool(host, aligned: false),
   DraftToolKind.dimAligned => LinearDimTool(host, aligned: true),
   DraftToolKind.dimAngular => AngularDimTool(host),

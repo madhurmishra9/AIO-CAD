@@ -1580,6 +1580,49 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// What objects look like as lines, e.g. to show them under the pointer: polylines of x, y pairs, each ended
+  /// by a pair of NaNs. Without ids, everything drawn. Too much for a preview is shown as boxes. box: min x,
+  /// min y, max x, max y (NaN if nothing is drawn; may be NULL). Writes min(*out_count, capacity) doubles (xy
+  /// may be NULL); there are at most 50,000.
+  int ac_document_outline(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    ffi.Pointer<ffi.Double> box,
+    ffi.Pointer<ffi.Double> xy,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_outline(doc, ids, count, box, xy, capacity, out_count);
+  }
+
+  late final _ac_document_outlinePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Double>,
+            ffi.Pointer<ffi.Double>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_outline');
+  late final _ac_document_outline = _ac_document_outlinePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Double>,
+          ffi.Pointer<ffi.Double>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// AC_ERR_NOT_FOUND if the document doesn't have it: it was missing or damaged in the file.
   int ac_document_picture_size(
     ffi.Pointer<ac_document> doc,

@@ -11,6 +11,7 @@
 #include "capi/handles.h"
 #include "document/edit.h"
 #include "document/unused.h"
+#include "plan/outline.h"
 #include "error.h"
 #include "draw2d/patterns.h"
 
@@ -142,6 +143,29 @@ int32_t ac_edit_explode(ac_document* d, const uint64_t* ids, size_t count, uint6
                         size_t* out_count) {
   if (!ids && count) return fail(AC_ERR_INVALID_ARGUMENT, "ids is null");
   return withDoc(d, [&] { writeIds(doc::edit::explode(*d->impl, idsOf(ids, count)), out_ids, capacity, out_count); });
+}
+
+int32_t ac_document_outline(ac_document* d, const uint64_t* ids, size_t count, double* box, double* xy, size_t capacity,
+                            size_t* out_count) {
+  if (!ids && count) return fail(AC_ERR_INVALID_ARGUMENT, "ids is null");
+  return withDoc(d, [&] {
+    const auto out = aiocad::plan::outlineOf(*d->impl, idsOf(ids, count));
+    if (box) {
+      const bool none = out.box.empty();
+      const double b[] = {out.box.min.x, out.box.min.y, out.box.max.x, out.box.max.y};
+      for (int i = 0; i < 4; ++i) box[i] = none ? NAN : b[i];
+    }
+    size_t n = 0;
+    const auto put = [&](double v) {
+      if (xy && n < capacity) xy[n] = v;
+      ++n;
+    };
+    for (const auto& s : out.strokes) {
+      for (const auto& p : s) put(p.x), put(p.y);
+      put(NAN), put(NAN);
+    }
+    if (out_count) *out_count = n;
+  });
 }
 
 int32_t ac_document_unused(ac_document* d, uint64_t* out_ids, size_t capacity, size_t* out_count) {

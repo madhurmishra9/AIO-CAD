@@ -532,6 +532,14 @@ AC_API int32_t ac_edit_match(ac_document* doc, uint64_t source, const uint64_t* 
  * min(*out_count, capacity) ids of the new entities. */
 AC_API int32_t ac_edit_explode(ac_document* doc, const uint64_t* ids, size_t count, uint64_t* out_ids,
                                size_t capacity, size_t* out_count);
+/**
+ * What objects look like as lines, e.g. to show them under the pointer: polylines of x, y pairs, each ended
+ * by a pair of NaNs. Without ids, everything drawn. Too much for a preview is shown as boxes. box: min x,
+ * min y, max x, max y (NaN if nothing is drawn; may be NULL). Writes min(*out_count, capacity) doubles (xy
+ * may be NULL); there are at most 50,000.
+ */
+AC_API int32_t ac_document_outline(ac_document* doc, const uint64_t* ids, size_t count, double* box, double* xy,
+                                   size_t capacity, size_t* out_count);
 /** Layers, blocks, dimension styles and fonts that nothing uses: min(*out_count, capacity) ids, ascending. */
 AC_API int32_t ac_document_unused(ac_document* doc, uint64_t* out_ids, size_t capacity, size_t* out_count);
 /** Remove those of them that are unused, blocks with what is in them. *out_count: how many went. What an

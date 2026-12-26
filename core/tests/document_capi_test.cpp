@@ -334,3 +334,45 @@ TEST(DocumentCApi, Edits) {
   ASSERT_EQ(ac_document_get_point(doc.d, o, "start", &x, &y), AC_OK);
   EXPECT_NEAR(x, 5, 1e-9);
 }
+
+TEST(DocumentCApi, MoreEdits) {
+  Doc doc;
+  uint64_t h = 0, v = 0, c = 0;
+  ASSERT_EQ(ac_document_begin(doc.d, "L"), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "line", nullptr, &h), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "line", nullptr, &v), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "circle", nullptr, &c), AC_OK);
+  ASSERT_EQ(ac_document_set_point(doc.d, h, "end", 100, 0), AC_OK);
+  ASSERT_EQ(ac_document_set_point(doc.d, v, "end", 0, 100), AC_OK);
+  ASSERT_EQ(ac_document_set_number(doc.d, c, "radius", 5), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc.d), AC_OK) << ac_last_error();
+  uint64_t edge = 0, out[8] = {};
+  size_t n = 0, left = 9, cut = 0;
+  ASSERT_EQ(ac_edit_chamfer(doc.d, h, 50, 0, v, 0, 50, 10, 20, &edge), AC_OK) << ac_last_error();
+  EXPECT_NE(edge, 0u);
+  const uint64_t ids[] = {h, edge, v, c};
+  ASSERT_EQ(ac_edit_join(doc.d, ids, 4, out, 8, &n, &left), AC_OK) << ac_last_error();
+  ASSERT_EQ(n, 1u);
+  EXPECT_EQ(left, 1u);
+  const uint64_t pl = out[0];
+  ASSERT_EQ(ac_edit_chamfer_all(doc.d, pl, 1, 1, &cut, &left), AC_OK) << ac_last_error();
+  EXPECT_EQ(cut, 2u);
+  EXPECT_EQ(left, 0u);
+  ASSERT_EQ(ac_edit_break(doc.d, pl, 50, 0, 50, 0, out, 8, &n), AC_OK) << ac_last_error();
+  EXPECT_EQ(n, 2u);
+  const double maps[] = {1, 0, 0, 1, 200, 0, 1, 0, 0, 1, 400, 0};
+  ASSERT_EQ(ac_edit_array(doc.d, &c, 1, maps, 2, nullptr, out, 8, &n), AC_OK) << ac_last_error();
+  EXPECT_EQ(n, 2u);
+  EXPECT_EQ(ac_edit_array(doc.d, &c, 1, nullptr, 2, nullptr, out, 8, &n), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(ac_edit_array(doc.d, &c, 1, maps, 20000, nullptr, out, 8, &n), AC_ERR_INVALID_ARGUMENT);
+  ASSERT_EQ(ac_document_begin(doc.d, "weight"), AC_OK);
+  ASSERT_EQ(ac_document_set_int(doc.d, c, "lineweight", 70), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc.d), AC_OK);
+  ASSERT_EQ(ac_edit_match(doc.d, c, out, 2, &n), AC_OK) << ac_last_error();
+  EXPECT_EQ(n, 2u);
+  double box[4], xy[2000];
+  ASSERT_EQ(ac_document_outline(doc.d, &c, 1, box, xy, 2000, &n), AC_OK) << ac_last_error();
+  EXPECT_EQ(box[0], -5);
+  EXPECT_GT(n, 20u);
+  EXPECT_TRUE(std::isnan(xy[n - 1]));
+}
