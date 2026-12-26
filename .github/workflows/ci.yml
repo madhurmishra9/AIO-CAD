@@ -196,6 +196,14 @@ jobs:
           xvfb-run -a flutter test integration_test/release_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
           VK_ICD_FILENAMES=/nonexistent/icd.json VK_DRIVER_FILES=/nonexistent/icd.json \
             xvfb-run -a flutter test integration_test/release_flow_test.dart -d linux --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+      - name: Linux edit flow (desktop, phone, and no Vulkan driver)
+        working-directory: app
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          xvfb-run -a flutter test integration_test/edit_flow_test.dart -d linux
+          xvfb-run -a flutter test integration_test/edit_flow_test.dart -d linux --dart-define=AIOCAD_TEST_PHONE=true
+          VK_ICD_FILENAMES=/nonexistent/icd.json VK_DRIVER_FILES=/nonexistent/icd.json \
+            xvfb-run -a flutter test integration_test/edit_flow_test.dart -d linux --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
       - name: The enclosure's STL and STEP read back by independent readers (closed, one solid, its volume)
         run: |
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libglu1-mesa libxcursor1 libxinerama1 libxft2
@@ -333,7 +341,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Emulator integration test
-        timeout-minutes: 45
+        timeout-minutes: 50
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -395,14 +403,14 @@ jobs:
         # on macOS as "no tests ran" (exit 79) too.
         run: |
           rc=0
-          for t in cube_test document_flow_test draft_flow_test plan_flow_test constraint_flow_test part_flow_test sheet_flow_test building_flow_test advanced_flow_test release_flow_test; do
+          for t in cube_test document_flow_test draft_flow_test plan_flow_test constraint_flow_test part_flow_test sheet_flow_test building_flow_test advanced_flow_test release_flow_test edit_flow_test; do
             flutter drive --driver=test_driver/integration_test.dart --target=integration_test/$t.dart -d macos \
               || { rc=1; echo "::error::$t failed on macOS"; }
           done
           exit "$rc"
       - name: Integration tests on the iOS simulator
         working-directory: app
-        timeout-minutes: 70  # about 35 normally; a hung simulator would otherwise hold the job for hours
+        timeout-minutes: 75  # about 40 normally; a hung simulator would otherwise hold the job for hours
         run: |
           udid="$(xcrun simctl list devices available --json | python3 -I -c '
           import json, sys
@@ -433,7 +441,7 @@ jobs:
             kill "$watchdog" 2>/dev/null || true
             return "$r"
           }
-          for t in document_flow_test draft_flow_test plan_flow_test constraint_flow_test part_flow_test sheet_flow_test building_flow_test advanced_flow_test release_flow_test cube_test; do
+          for t in document_flow_test draft_flow_test plan_flow_test constraint_flow_test part_flow_test sheet_flow_test building_flow_test advanced_flow_test release_flow_test edit_flow_test cube_test; do
             drive "$t" && continue
             if [ -f "$RUNNER_TEMP/drive_timeout" ]; then
               echo "::warning::$t timed out on the iOS simulator; trying once more"
@@ -504,3 +512,4 @@ jobs:
           flutter test integration_test/building_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
           flutter test integration_test/advanced_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
           flutter test integration_test/release_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
+          flutter test integration_test/edit_flow_test.dart -d windows --dart-define=AIOCAD_EXPECT_NO_VIEWPORT=true
