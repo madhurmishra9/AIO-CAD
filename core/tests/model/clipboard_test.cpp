@@ -5,6 +5,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -308,4 +310,52 @@ TEST(Clipboard, FontsComeAlong) {
   ASSERT_EQ(to.list("font").size(), 1u);
   EXPECT_EQ(name(to, to.list("font")[0]), "Workshop");
   EXPECT_TRUE(to.file(media));
+}
+
+TEST(EditBenchmark, TenThousandObjectsInADrawingOfFiftyThousand) {
+  Document d;
+  d.begin("draw");
+  std::vector<EntityId> ids;
+  for (int i = 0; i < 50000; ++i) {
+    const double x = i % 250 * 20, y = i / 250 * 20;
+    const EntityId id = d.create(i % 5 ? "line" : "circle");
+    if (i % 5) {
+      d.set(id, "start", Point{x, y});
+      d.set(id, "end", Point{x + (i % 2 ? 20 : 0), y + (i % 2 ? 0 : 20)});
+    } else {
+      d.set(id, "centre", Point{x, y});
+    }
+    if (i < 10000) ids.push_back(id);
+  }
+  d.commit();
+  const auto ms = [](auto&& f) {
+    const auto t0 = std::chrono::steady_clock::now();
+    f();
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  };
+  plan::Copied c;
+  plan::Pasted p;
+  const double copy = ms([&] { c = copyObjects(d, ids); });
+  const double put = ms([&] { p = paste(d, *c.clip, kNoEntity, {0, 9000}); });
+  EXPECT_EQ(p.objects.size(), 10000u);
+  std::vector<geom2d::Affine> maps;
+  for (int i = 1; i <= 100; ++i) maps.push_back(geom2d::Affine::translate({0, i * 10000.0}));
+  std::vector<EntityId> made;
+  const double array = ms([&] { made = edit::array(d, {ids.begin(), ids.begin() + 100}, maps); });
+  EXPECT_EQ(made.size(), 10000u);
+  const double match = ms([&] {
+    d.begin("m");
+    d.set(ids[0], "lineweight", int64_t{50});
+    d.commit();
+    edit::match(d, ids[0], ids);
+  });
+  std::vector<EntityId> lines;
+  for (EntityId id : ids) {
+    if (d.get(id)->type == "line") lines.push_back(id);
+  }
+  edit::Joined j;
+  const double join = ms([&] { j = edit::join(d, lines); });
+  EXPECT_LT(j.objects.size(), lines.size());
+  std::printf("[ benchmark ] 10000 objects in 50000: copy %.1f ms, paste %.1f ms, array %.1f ms, match %.1f ms, join %.1f ms\n",
+              copy, put, array, match, join);
 }

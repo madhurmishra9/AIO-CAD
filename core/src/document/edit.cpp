@@ -824,7 +824,7 @@ std::optional<geom2d::Polyline> asPiece(const Entity& e) {
 }
 
 // The parts of `olds`, which are parts of `main` now, stay what constraints and dimensions are on.
-void becomeOne(Document& d, const std::vector<Entity>& olds, EntityId main, const std::function<std::optional<Anchor>(size_t, const Part&)>& now) {
+void becomeOne(Document& d, const std::vector<EntityId>& groups, const std::vector<Entity>& olds, EntityId main, const std::function<std::optional<Anchor>(size_t, const Part&)>& now) {
   std::map<EntityId, size_t> index;
   std::vector<EntityId> ids;
   for (size_t i = 0; i < olds.size(); ++i) index[olds[i].id] = i, ids.push_back(olds[i].id);
@@ -839,7 +839,7 @@ void becomeOne(Document& d, const std::vector<Entity>& olds, EntityId main, cons
   for (size_t i = 0; i < olds.size(); ++i) reattach(d, olds[i], [&](const Part& p) { return now(i, p); }, {main});
   // It is in the group of the first.
   if (main != ids[0]) {
-    for (EntityId g : d.list("group")) {
+    for (EntityId g : groups) {
       const auto e = d.getPending(g);
       if (!e || e->type != "group") continue;
       Refs m = std::get<Refs>(e->props.at("members"));
@@ -869,6 +869,7 @@ Joined join(Document& d, const std::vector<EntityId>& given, const std::string& 
       if (isCurveType(e.type) && isCurveType(all[0].type) && spaceOf(e) != spaceOf(all[0])) bad("these objects aren't in the same drawing");
     }
     Joined out;
+    const std::vector<EntityId> groups = d.list("group");
     const auto simple = [](const Entity& e) { return e.type == "line" || e.type == "arc" || e.type == "ellipse"; };
     if (std::all_of(all.begin(), all.end(), simple)) {
       std::vector<geom2d::Curve> curves;
@@ -879,7 +880,7 @@ Joined join(Document& d, const std::vector<EntityId>& given, const std::string& 
         const EntityId main = stays ? first.id : createLike(d, first, curveTypeOf(*one), propsOf(*one));
         if (stays) putAll(d, main, propsOf(*one));
         const Entity is = current(d, main);
-        becomeOne(d, all, main, [&](size_t i, const Part& p) -> std::optional<Anchor> {
+        becomeOne(d, groups, all, main, [&](size_t i, const Part& p) -> std::optional<Anchor> {
           if (p.kind == PartKind::Whole) return Anchor{main, ""};
           const auto was = anchorPoint(all[i], p);
           if (!was) return std::nullopt;
@@ -910,7 +911,7 @@ Joined join(Document& d, const std::vector<EntityId>& given, const std::string& 
       const EntityId main = stays ? first.id : createLike(d, first, "polyline", propsOf(chain.polyline));
       if (stays) putAll(d, main, propsOf(chain.polyline));
       const size_t vertices = chain.polyline.vertices.size();
-      becomeOne(d, olds, main, [&](size_t i, const Part& p) -> std::optional<Anchor> {
+      becomeOne(d, groups, olds, main, [&](size_t i, const Part& p) -> std::optional<Anchor> {
         const geom2d::ChainLink& l = links[i];
         const size_t n = pieces[l.piece].vertices.size();
         const auto vertex = [&](size_t k) { return Anchor{main, partName({PartKind::Vertex, (l.at + (l.reversed ? n - 1 - k : k)) % vertices})}; };

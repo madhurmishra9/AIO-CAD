@@ -183,6 +183,7 @@ class Document {
     Pending() : strictRules(false) {}  // (a default member value here isn't portable in an optional)
     std::string label;
     std::map<EntityId, std::optional<Entity>> touched;  // pending state of each touched entity
+    std::set<EntityId> attached;  // those of `touched` that can be on others: they have anchors
     std::set<EntityId> edited;  // touched through the public API (not by expression updates)
     bool strictRules;
     std::set<EntityId> rigid;   // keepExact()
@@ -195,7 +196,7 @@ class Document {
   void validate(const Pending& p) const;         // throws InvalidArgument
   void resolveExpressions(Pending& p) const;     // computes variables and bound properties
   void dropLostAnchors(Pending& p) const;        // what was attached to something that is gone
-  RuleView viewOf(const Pending& p) const;       // entities_ with p applied
+  RuleView viewOf(const Pending& p, bool committing = true) const;       // entities_ with p applied
   void keepRules(Pending& p, const std::function<bool()>& cancelled) const;  // constraints (ADR-020)
   void followGeometry(Pending& p) const;         // attached dimensions
   // What was on a sheet or view that is gone goes too, and views follow the ones they belong to.

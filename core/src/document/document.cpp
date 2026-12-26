@@ -404,6 +404,7 @@ Entity& Document::touch(EntityId id) {
   std::shared_lock lock(mutex_);
   auto c = entities_.find(id);
   if (c == entities_.end()) throw Error(ErrorKind::NotFound, "no entity #" + std::to_string(id));
+  if (anchorsOf(c->second)) pending_->attached.insert(id);
   return *pending_->touched.emplace(id, c->second).first->second;
 }
 
@@ -462,6 +463,7 @@ EntityId Document::create(std::string_view type, std::string name) {
     }
   }
   lock.unlock();
+  if (anchorsOf(e)) pending_->attached.insert(id);
   pending_->touched[id] = std::move(e);
   ++nextId_;  // ids are never reused, even if this transaction is aborted
   return id;
@@ -691,13 +693,18 @@ void Document::dropLostAnchors(Pending& p) const {
   }
 }
 
-RuleView Document::viewOf(const Pending& p) const {
+RuleView Document::viewOf(const Pending& p, bool committing) const {
   // Attachments the transaction made; ones it removed are found out by looking at the holder.
   auto added = std::make_shared<std::map<EntityId, std::set<EntityId>>>();
-  for (const auto& [id, e] : p.touched) {
+  const auto look = [&](EntityId id, const std::optional<Entity>& e) {
     if (const Anchors* as = e ? anchorsOf(*e) : nullptr) {
       for (const auto& a : *as) (*added)[a.id].insert(id);
     }
+  };
+  if (committing) {
+    for (const auto& [id, e] : p.touched) look(id, e);
+  } else {  // edits ask often: once for each piece
+    for (EntityId id : p.attached) look(id, p.touched.at(id));
   }
   return {[this, &p](EntityId id) -> const Entity* {
             auto it = p.touched.find(id);
@@ -722,7 +729,7 @@ RuleView Document::viewOf(const Pending& p) const {
 RuleView Document::pendingView() const {
   std::lock_guard edit(editMutex_);
   if (!pending_) throw Error(ErrorKind::State, "no open transaction");
-  return viewOf(*pending_);
+  return viewOf(*pending_, false);
 }
 
 void Document::keepRules(Pending& p, const std::function<bool()>& cancelled) const {

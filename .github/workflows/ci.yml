@@ -230,7 +230,7 @@ jobs:
   model-sanitizers:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 50  # thirteen fuzzers of a minute each, and two builds
+    timeout-minutes: 50  # fourteen fuzzers of a minute each, and two builds
     steps:
       - uses: actions/checkout@v4
       - name: System packages
@@ -278,7 +278,7 @@ jobs:
             -DAIOCAD_BUILD_TESTS=OFF -DAIOCAD_FUZZ=ON -DAIOCAD_SANITIZE=address,undefined
           cmake --build build/fuzz
           mkdir -p fuzz-out
-          for t in load json picture font expr dxf dxf_refs dwg files plan building region rules; do
+          for t in load json picture font expr dxf dxf_refs dwg files plan building region rules edit; do
             mkdir -p "fuzz-work/$t"
             seeds="core/fuzz/corpus/$t"; len=65536
             case "$t" in dxf*) seeds=tests/fixtures/dxf; len=262144 ;; dwg) seeds=tests/fixtures/dwg; len=262144 ;; esac
