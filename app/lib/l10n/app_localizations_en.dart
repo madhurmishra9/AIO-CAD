@@ -743,6 +743,58 @@ class AppLocalizationsEn extends AppLocalizations {
   String get promptMatchTargets => 'Select the objects to give it to, then press Enter:';
 
   @override
+  String get toolPaste => 'Paste';
+
+  @override
+  String get promptPaste => 'Specify where to put its lower left corner, or [Original place]:';
+
+  @override
+  String get optionOriginalPlace => 'Original place';
+
+  @override
+  String pasteLeft(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n objects can\'t be here: they were left out',
+      one: '1 object can\'t be here: it was left out',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get clipCut => 'Cut';
+
+  @override
+  String get clipCopy => 'Copy to clipboard';
+
+  @override
+  String get clipSelect => 'Select what to copy first';
+
+  @override
+  String clipCopied(int n) {
+    String _temp0 = intl.Intl.pluralLogic(n, locale: localeName, other: '$n objects copied', one: '1 object copied');
+    return '$_temp0';
+  }
+
+  @override
+  String clipCutDone(int n) {
+    String _temp0 = intl.Intl.pluralLogic(n, locale: localeName, other: '$n objects cut', one: '1 object cut');
+    return '$_temp0';
+  }
+
+  @override
+  String clipLeft(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n objects can\'t be copied: they were left out',
+      one: '1 object can\'t be copied: it was left out',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String promptArrayColumns(int n) {
     return 'How many columns, or [Around a point] <$n>:';
   }

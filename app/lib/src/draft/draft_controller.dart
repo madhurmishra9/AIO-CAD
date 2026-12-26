@@ -481,6 +481,12 @@ class DraftController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Shows [text] by the command line, until the next step.
+  void say(String text) {
+    message = text;
+    notifyListeners();
+  }
+
   /// Selects what the selected constraint is on.
   void selectRuleObjects() {
     final rule = selectedRule;

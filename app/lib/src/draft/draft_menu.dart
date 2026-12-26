@@ -30,6 +30,11 @@ Future<void> showDraftMenu(
   Offset global, {
   required void Function(DraftToolKind kind) onTool,
   required VoidCallback onDelete,
+  required VoidCallback onCopy,
+  required VoidCallback onCut,
+
+  /// Null: nothing was copied yet.
+  VoidCallback? onPaste,
 
   /// The properties, where they aren't beside the drawing.
   VoidCallback? onProperties,
@@ -52,12 +57,20 @@ Future<void> showDraftMenu(
   final tools = [for (final (_, tools) in s.plans ? planToolGroups(l) : toolGroups(l)) ...tools];
   final last = tools.where((t) => t.kind == draft.last && worksOn(t.kind, s.drawnOn)).firstOrNull;
   final rule = draft.selectedRule != null;
+  final paste = (
+    key: 'paste',
+    icon: Icons.content_paste,
+    text: l.toolPaste,
+    keys: withCtrl(l, 'V'),
+    run: onPaste,
+  );
   return showMenuAt(context, global, [
     if (sel.isEmpty)
       [
         if (last != null)
           (key: 'repeat', icon: Icons.replay, text: l.repeatTool(last.label), keys: null, run: () => onTool(last.kind)),
         (key: 'all', icon: Icons.select_all, text: l.selectAll, keys: withCtrl(l, 'A'), run: draft.selectAll),
+        paste,
       ]
     else ...[
       if (!rule)
@@ -66,6 +79,13 @@ Future<void> showDraftMenu(
             if (_withSelection.contains(t.kind) && worksOn(t.kind, s.drawnOn))
               (key: t.kind.name, icon: t.icon, text: t.label, keys: null, run: () => onTool(t.kind)),
         ],
+      [
+        if (!rule) ...[
+          (key: 'cut', icon: Icons.content_cut, text: l.clipCut, keys: withCtrl(l, 'X'), run: onCut),
+          (key: 'clip', icon: Icons.content_copy, text: l.clipCopy, keys: withCtrl(l, 'C'), run: onCopy),
+        ],
+        paste,
+      ],
       [
         if (s.canGroup) (key: 'group', icon: Icons.link, text: l.opGroup, keys: withCtrl(l, 'G'), run: () => s.group(l.opGroup)),
         if (s.groupsOf(sel).isNotEmpty)

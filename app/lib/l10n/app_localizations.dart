@@ -1380,6 +1380,66 @@ abstract class AppLocalizations {
   /// **'Select the objects to give it to, then press Enter:'**
   String get promptMatchTargets;
 
+  /// No description provided for @toolPaste.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste'**
+  String get toolPaste;
+
+  /// No description provided for @promptPaste.
+  ///
+  /// In en, this message translates to:
+  /// **'Specify where to put its lower left corner, or [Original place]:'**
+  String get promptPaste;
+
+  /// No description provided for @optionOriginalPlace.
+  ///
+  /// In en, this message translates to:
+  /// **'Original place'**
+  String get optionOriginalPlace;
+
+  /// No description provided for @pasteLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 object can\'t be here: it was left out} other{{n} objects can\'t be here: they were left out}}'**
+  String pasteLeft(int n);
+
+  /// No description provided for @clipCut.
+  ///
+  /// In en, this message translates to:
+  /// **'Cut'**
+  String get clipCut;
+
+  /// No description provided for @clipCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy to clipboard'**
+  String get clipCopy;
+
+  /// No description provided for @clipSelect.
+  ///
+  /// In en, this message translates to:
+  /// **'Select what to copy first'**
+  String get clipSelect;
+
+  /// No description provided for @clipCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 object copied} other{{n} objects copied}}'**
+  String clipCopied(int n);
+
+  /// No description provided for @clipCutDone.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 object cut} other{{n} objects cut}}'**
+  String clipCutDone(int n);
+
+  /// No description provided for @clipLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 object can\'t be copied: it was left out} other{{n} objects can\'t be copied: they were left out}}'**
+  String clipLeft(int n);
+
   /// No description provided for @promptArrayColumns.
   ///
   /// In en, this message translates to:

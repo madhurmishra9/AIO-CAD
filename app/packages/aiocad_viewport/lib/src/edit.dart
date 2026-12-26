@@ -159,6 +159,15 @@ extension DrawingEdits on AiocadDocument {
         return List<int>.generate(math.min(count.value, capacity), (i) => out[i]);
       });
 
+  /// Pastes all of [clip], made by [AiocadDocument.copy], moved by [by], onto [space]: 0, a floor, a sheet
+  /// or a sketch. The new objects, and how many can't be there.
+  ({List<int> objects, int left}) paste(AiocadDocument clip, {int space = 0, Point2 by = Point2.zero}) => using((arena) {
+        final capacity = clip.list().length;
+        final out = arena<Uint64>(capacity), n = arena<Size>(), left = arena<Size>();
+        core.check(core.raw.ac_clip_paste(handle, clip.handle, space, by.x, by.y, out, capacity, n, left));
+        return (objects: List<int>.generate(n.value, (i) => out[i]), left: left.value);
+      });
+
   /// What [ids] look like as lines, and the box around them (null: nothing is drawn). Without ids,
   /// everything that is drawn. Too much for a preview is shown as boxes.
   ({Point2 min, Point2 max, List<List<Point2>> lines})? outline([List<int> ids = const []]) => using((arena) {

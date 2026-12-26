@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:aio_cad/l10n/app_localizations.dart';
 import 'package:aio_cad/src/draft/auto_rules.dart';
+import 'package:aio_cad/src/draft/clipboard.dart';
 import 'package:aio_cad/src/draft/coords.dart';
 import 'package:aio_cad/src/draft/draft_controller.dart';
 import 'package:aio_cad/src/draft/grips.dart';
@@ -1172,6 +1173,48 @@ void main() {
       expect(doc.getPoint(ids[0], 'start').y, closeTo(doc.getPoint(ids[0], 'end').y, 1e-6));
       doc.undo(); // one step
       expect(doc.list('constraint'), isEmpty);
+    });
+
+    test('paste: by the lower left corner, in the original place, and what is left out', () {
+      final doc = s.document;
+      final from = AiocadDocument.create(AiocadCore.instance!);
+      addTearDown(from.dispose);
+      late int circle, wall;
+      from.edit('Draw', () {
+        circle = from.createEntity('circle');
+        from.setPoint(circle, 'centre', const Point2(100, 100));
+        from.setNumber(circle, 'radius', 10);
+        wall = from.createEntity('wall');
+      });
+      final clip = from.copy([circle]).clip;
+      addTearDown(clip.dispose);
+      d.run(PasteTool(host, clip));
+      expect(d.tool!.preview(const Point2(0, 0)).single, isA<PreviewPolyline>());
+      d.submit('0,0');
+      expect(d.tool, isNull);
+      final first = doc.list('circle').single;
+      expect(s.selection, [first]);
+      expect(doc.getPoint(first, 'centre').x, closeTo(10, 0.01));
+      d.run(PasteTool(host, clip));
+      d.submit('original');
+      expect(doc.getPoint(doc.list('circle').last, 'centre'), const Point2(100, 100));
+      s.undo();
+      expect(doc.list('circle'), [first]);
+
+      // A sheet takes the circle and not the wall, and says so.
+      final both = from.copy([circle, wall]).clip;
+      addTearDown(both.dispose);
+      final sheet = s.edit('sheet', () => doc.createEntity('sheet'));
+      s.sheet = sheet;
+      d.run(PasteTool(host, both));
+      d.submit('0,0');
+      expect(d.message, host.strings.pasteLeft(1));
+      expect(doc.listIn('circle', sheet), hasLength(1));
+      expect(doc.list('wall'), isEmpty);
+      s.sheet = 0;
+      d.run(PasteTool(host, both));
+      d.escape();
+      expect(doc.list('wall'), isEmpty);
     });
 
     test('explode, and corners added and removed', () {

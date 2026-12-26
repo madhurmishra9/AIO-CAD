@@ -198,6 +198,22 @@ class AiocadDocument implements Finalizable {
         return AiocadDocument._(_core, out.value);
       });
 
+  /// [ids] as a small document of their own, with all they need, to [paste] into this or another one. Which
+  /// of them are in it, and how many can't be copied. Fails if that is all of them.
+  ({AiocadDocument clip, List<int> objects, int left}) copy(List<int> ids) => using((arena) {
+        final list = arena<Uint64>(ids.length + 1), objects = arena<Uint64>(ids.length + 1);
+        final out = arena<Pointer<ac_document>>(), n = arena<Size>(), left = arena<Size>();
+        for (var i = 0; i < ids.length; i++) {
+          list[i] = ids[i];
+        }
+        _core.check(_raw.ac_clip_copy(_p, list, ids.length, out, objects, ids.length, n, left));
+        return (
+          clip: AiocadDocument._(_core, out.value),
+          objects: List<int>.generate(n.value, (i) => objects[i]),
+          left: left.value,
+        );
+      });
+
   /// Layers, blocks, dimension styles and fonts that nothing uses.
   List<int> get unused => _ids((out, capacity, count) => _raw.ac_document_unused(_p, out, capacity, count));
 

@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:aio_cad/src/app.dart';
+import 'package:aio_cad/src/draft/draft_controller.dart';
 import 'package:aio_cad/src/draft/draft_view.dart';
 import 'package:aio_cad/src/draft/tools.dart';
 import 'package:aio_cad/src/model/session.dart';
@@ -118,6 +119,59 @@ void main() {
     await g.up();
     await tabs(tester);
     expect(find.byKey(const Key('here-fit')), findsNothing);
+  }, skip: engineSkip);
+
+  testWidgets('cut, copy and paste: keys and menu, from one drawing to another', (tester) async {
+    final a = await drawing(tester);
+    final at = tester.getCenter(view());
+    final ids = a.edit('circles', () => [for (var i = 0; i < 2; i++) a.document.createEntity('circle')]);
+    await settle(tester);
+    // Nothing is copied yet, and nothing selected.
+    await press(tester, LogicalKeyboardKey.keyV);
+    DraftController draft() => tester.widget<DraftViewport>(view()).draft;
+    expect(draft().tool, isNull);
+    await press(tester, LogicalKeyboardKey.keyC);
+    expect(find.text('Select what to copy first'), findsOneWidget);
+    a.selection = ids;
+    await press(tester, LogicalKeyboardKey.keyC);
+    expect(find.text('2 objects copied'), findsOneWidget);
+    expect(a.document.undoLabel, 'circles');
+
+    // Another drawing.
+    await tester.tap(find.byTooltip('New'));
+    await settle(tester);
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    final b = tester.state<AiocadAppState>(find.byType(AiocadApp)).workspace.active!;
+    expect(b, isNot(a));
+    await press(tester, LogicalKeyboardKey.keyV);
+    expect(draft().tool!.kind, DraftToolKind.paste);
+    draft().submit('0,0');
+    await settle(tester);
+    expect(b.document.list('circle'), hasLength(2));
+    expect(b.selection, hasLength(2));
+
+    // Cut one of them: one step, which undo takes back.
+    b.selection = [b.selection.first];
+    await press(tester, LogicalKeyboardKey.keyX);
+    expect(b.document.list('circle'), hasLength(1));
+    expect(b.document.undoLabel, 'Cut');
+    await rightClick(tester, at);
+    await choose(tester, 'here-paste');
+    draft().submit('original');
+    await settle(tester);
+    expect(b.document.list('circle'), hasLength(2));
+    await rightClick(tester, at);
+    await choose(tester, 'here-clip');
+    expect(find.text('1 object copied'), findsOneWidget);
+    await rightClick(tester, at);
+    await choose(tester, 'here-cut');
+    expect(b.document.list('circle'), hasLength(1));
+
+    // While a value is typed, the keys are the text field's.
+    await tester.enterText(find.byKey(const Key('commandField')), '12');
+    await press(tester, LogicalKeyboardKey.keyV);
+    expect(draft().tool, isNull);
   }, skip: engineSkip);
 
   testWidgets('a long press on a phone opens the menu; with a drag it is a selection box', (tester) async {

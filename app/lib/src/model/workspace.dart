@@ -53,6 +53,15 @@ class Workspace extends ChangeNotifier {
 
   DocumentSession? get active => _active;
 
+  /// What was copied or cut last (ADR-028), for every drawing that is open. The one before may still be
+  /// about to be pasted, so it is left to the garbage collector.
+  AiocadDocument? get clipboard => _clipboard;
+  AiocadDocument? _clipboard;
+  set clipboard(AiocadDocument? d) {
+    _clipboard = d;
+    notifyListeners();
+  }
+
   /// The start screen is shown when nothing is open, or when asked for.
   bool get showingHome => _showingHome || _active == null;
 
