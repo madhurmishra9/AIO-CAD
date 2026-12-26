@@ -401,19 +401,22 @@ class DraftController extends ChangeNotifier {
     _settle();
   }
 
+  /// Esc: ends the tool; without one, nothing is selected any more.
   void escape() {
-    final t = _tool;
+    if (_tool == null) host.session.selection = const [];
+    drop();
+  }
+
+  /// Ends the tool and whatever is being dragged, because something else shows now. What is selected stays.
+  void drop() {
     box = null;
     _dropDrag();
-    if (t == null) {
-      host.session.selection = const [];
-      notifyListeners();
-      return;
+    if (_tool case final t?) {
+      t.cancel();
+      _tool = null;
+      message = null;
+      _hoverShape(null);
     }
-    t.cancel();
-    _tool = null;
-    message = null;
-    _hoverShape(null);
     notifyListeners();
   }
 

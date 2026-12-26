@@ -167,7 +167,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     super.didUpdateWidget(old);
     if (old.session != s) {
       old.session.removeListener(_rebuild);
-      _draft.escape();
+      _draft.drop();
       s.addListener(_rebuild);
       _viewport.sketch = 0; // the other document's
       _viewport.sheet = 0;
@@ -216,9 +216,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       _shownSpace = s.space;
       _viewport.sketch = s.sketch;
       _viewport.sheet = s.sheet;
-      final selection = s.selection;
-      _draft.escape();
-      s.selection = selection;
+      _draft.drop();
       _focusCommandLine();
     }
     _viewport.mode2d = _drafting;
@@ -894,7 +892,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           }
                         },
                         itemBuilder: (context) => [
-                          PopupMenuItem(value: 'new', child: Text(l.newDocument)),
+                          PopupMenuItem(key: const Key('menu-new'), value: 'new', child: Text(l.newDocument)),
                           PopupMenuItem(value: 'open', child: Text(mobileStorage ? l.importDocument : l.openDocument)),
                           if (!s.mode.is2d)
                             PopupMenuItem(

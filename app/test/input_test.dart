@@ -174,6 +174,27 @@ void main() {
     expect(draft().tool, isNull);
   }, skip: engineSkip);
 
+  testWidgets('back to a drawing: what was selected in it still is', (tester) async {
+    final a = await drawing(tester);
+    a.selection = [a.edit('circle', () => a.document.createEntity('circle'))];
+    final ws = tester.state<AiocadAppState>(find.byType(AiocadApp)).workspace;
+    await tester.tap(find.byTooltip('New'));
+    await settle(tester);
+    await tester.tap(find.text('Draft'));
+    await settle(tester);
+    final b = ws.active!, draft = tester.widget<DraftViewport>(view()).draft;
+    for (final running in [false, true]) {
+      if (running) draft.start(DraftToolKind.line);
+      ws.activate(a);
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(a.selection, hasLength(1));
+      expect(draft.tool, isNull); // it was the other drawing's
+      ws.activate(b);
+      await settle(tester);
+    }
+  }, skip: engineSkip);
+
   testWidgets('a long press on a phone opens the menu; with a drag it is a selection box', (tester) async {
     final s = await drawing(tester, size: const Size(390, 844));
     final id = s.edit('circle', () => s.document.createEntity('circle'));
