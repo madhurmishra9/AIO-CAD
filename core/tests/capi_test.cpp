@@ -6,7 +6,7 @@
 #include "aiocad_core.h"
 
 TEST(CApi, Versions) {
-  EXPECT_STREQ(ac_version(), "1.0.0");
+  EXPECT_STREQ(ac_version(), "1.1.0");
   EXPECT_EQ(std::string(ac_occt_version()).rfind("7.9", 0), 0u) << ac_occt_version();
   EXPECT_NE(std::string(ac_renderer_version()), "");
 }

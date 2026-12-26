@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(aiocad_core VERSION 1.0.0 LANGUAGES C CXX)
+project(aiocad_core VERSION 1.1.0 LANGUAGES C CXX)
 
 # ---------------------------------------------------------------- options
 get_directory_property(_has_parent PARENT_DIRECTORY)

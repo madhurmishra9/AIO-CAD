@@ -58,6 +58,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1.0" date="2026-12-26">
+      <description>
+        <p>Copy and paste, also into another drawing, and new tools: array, chamfer, break, join and match properties.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-24">
       <description>
         <p>The first release.</p>
