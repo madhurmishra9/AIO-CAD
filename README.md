@@ -30,7 +30,7 @@ iOS is built and tested, but not offered yet ([why](docs/RELEASING.md#ios)). [`d
 - Decisions (stack, licensing, DWG): [`docs/DECISIONS.md`](docs/DECISIONS.md)
 - Architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - Known gaps: [`docs/KNOWN_GAPS.md`](docs/KNOWN_GAPS.md)
-- Current plan and demo: [`docs/plans/M8.md`](docs/plans/M8.md), [`docs/demos/M8.md`](docs/demos/M8.md)
+- Current plan and demo: [`docs/plans/M9.md`](docs/plans/M9.md), [`docs/demos/M9.md`](docs/demos/M9.md)
 - Making a release: [`docs/RELEASING.md`](docs/RELEASING.md)
 - Build instructions: [`CLAUDE.md`](CLAUDE.md#build-commands-linux-host)
 
