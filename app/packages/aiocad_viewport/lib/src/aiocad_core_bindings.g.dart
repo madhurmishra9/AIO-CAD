@@ -143,6 +143,117 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Char>, int)
       >();
 
+  /// Copy (ADR-028): objects as a small document of their own, *out_clip, with all they need. Writes
+  /// min(*out_count, capacity) ids of those that are in it. *out_left: how many can't be copied. Release it
+  /// with ac_document_destroy. Fails if there would be nothing in it.
+  int ac_clip_copy(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    ffi.Pointer<ffi.Pointer<ac_document>> out_clip,
+    ffi.Pointer<ffi.Uint64> out_ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+    ffi.Pointer<ffi.Size> out_left,
+  ) {
+    return _ac_clip_copy(
+      doc,
+      ids,
+      count,
+      out_clip,
+      out_ids,
+      capacity,
+      out_count,
+      out_left,
+    );
+  }
+
+  late final _ac_clip_copyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Pointer<ac_document>>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_clip_copy');
+  late final _ac_clip_copy = _ac_clip_copyPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Pointer<ac_document>>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// Paste: all of a clip, moved by (dx, dy), onto the drawing (space 0), a floor, a sheet or a sketch, in one
+  /// undo step. Writes min(*out_count, capacity) ids of the new objects. *out_left: how many can't be there.
+  int ac_clip_paste(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ac_document> clip,
+    int space,
+    double dx,
+    double dy,
+    ffi.Pointer<ffi.Uint64> out_ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+    ffi.Pointer<ffi.Size> out_left,
+  ) {
+    return _ac_clip_paste(
+      doc,
+      clip,
+      space,
+      dx,
+      dy,
+      out_ids,
+      capacity,
+      out_count,
+      out_left,
+    );
+  }
+
+  late final _ac_clip_pastePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_clip_paste');
+  late final _ac_clip_paste = _ac_clip_pastePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// From now on, a crash of this process adds some lines to the file at path (UTF-8): what happened and where.
   /// The system's own handling follows. "" stops it. Nothing is sent anywhere. [any thread]
   int ac_crash_log_start(ffi.Pointer<ffi.Char> path) {

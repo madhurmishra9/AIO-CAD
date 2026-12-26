@@ -14,6 +14,9 @@ namespace aiocad::plan {
 using doc::EntityId;
 
 inline constexpr std::string_view kLink = "link:";
+// The source of the blocks inside a linked drawing, which come and go with its block.
+inline constexpr std::string_view kPartOfLink = "linked:";
+inline std::string partOfLink(EntityId block) { return std::string(kPartOfLink) + std::to_string(block); }
 
 // In the open transaction: makes `block` (0: a new one called `name`) show the drawing `from`, or
 // the ground floor of its plan, in the same coordinates. Sheets and parts aren't taken. Its layers

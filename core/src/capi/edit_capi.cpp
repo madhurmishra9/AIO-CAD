@@ -11,6 +11,7 @@
 #include "capi/handles.h"
 #include "document/edit.h"
 #include "document/unused.h"
+#include "plan/clipboard.h"
 #include "plan/outline.h"
 #include "error.h"
 #include "draw2d/patterns.h"
@@ -165,6 +166,30 @@ int32_t ac_document_outline(ac_document* d, const uint64_t* ids, size_t count, d
       put(NAN), put(NAN);
     }
     if (out_count) *out_count = n;
+  });
+}
+
+int32_t ac_clip_copy(ac_document* d, const uint64_t* ids, size_t count, ac_document** out_clip, uint64_t* out_ids,
+                     size_t capacity, size_t* out_count, size_t* out_left) {
+  if ((!ids && count) || !out_clip) return fail(AC_ERR_INVALID_ARGUMENT, "null argument");
+  *out_clip = nullptr;
+  return withDoc(d, [&] {
+    auto copied = aiocad::plan::copyObjects(*d->impl, idsOf(ids, count));
+    writeIds(copied.objects, out_ids, capacity, out_count);
+    if (out_left) *out_left = copied.left;
+    auto clip = new ac_document;
+    clip->impl = std::move(copied.clip);
+    *out_clip = clip;
+  });
+}
+
+int32_t ac_clip_paste(ac_document* d, const ac_document* clip, uint64_t space, double dx, double dy, uint64_t* out_ids,
+                      size_t capacity, size_t* out_count, size_t* out_left) {
+  if (!clip || clip == d) return fail(AC_ERR_INVALID_ARGUMENT, "no clip");
+  return withDoc(d, [&] {
+    const auto pasted = aiocad::plan::paste(*d->impl, *clip->impl, space, {dx, dy});
+    writeIds(pasted.objects, out_ids, capacity, out_count);
+    if (out_left) *out_left = pasted.left;
   });
 }
 

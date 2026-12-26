@@ -540,6 +540,19 @@ AC_API int32_t ac_edit_explode(ac_document* doc, const uint64_t* ids, size_t cou
  */
 AC_API int32_t ac_document_outline(ac_document* doc, const uint64_t* ids, size_t count, double* box, double* xy,
                                    size_t capacity, size_t* out_count);
+/**
+ * Copy (ADR-028): objects as a small document of their own, *out_clip, with all they need. Writes
+ * min(*out_count, capacity) ids of those that are in it. *out_left: how many can't be copied. Release it
+ * with ac_document_destroy. Fails if there would be nothing in it.
+ */
+AC_API int32_t ac_clip_copy(ac_document* doc, const uint64_t* ids, size_t count, ac_document** out_clip, uint64_t* out_ids,
+                            size_t capacity, size_t* out_count, size_t* out_left);
+/**
+ * Paste: all of a clip, moved by (dx, dy), onto the drawing (space 0), a floor, a sheet or a sketch, in one
+ * undo step. Writes min(*out_count, capacity) ids of the new objects. *out_left: how many can't be there.
+ */
+AC_API int32_t ac_clip_paste(ac_document* doc, const ac_document* clip, uint64_t space, double dx, double dy,
+                             uint64_t* out_ids, size_t capacity, size_t* out_count, size_t* out_left);
 /** Layers, blocks, dimension styles and fonts that nothing uses: min(*out_count, capacity) ids, ascending. */
 AC_API int32_t ac_document_unused(ac_document* doc, uint64_t* out_ids, size_t capacity, size_t* out_count);
 /** Remove those of them that are unused, blocks with what is in them. *out_count: how many went. What an

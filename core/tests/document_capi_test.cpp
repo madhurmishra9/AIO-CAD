@@ -376,3 +376,31 @@ TEST(DocumentCApi, MoreEdits) {
   EXPECT_GT(n, 20u);
   EXPECT_TRUE(std::isnan(xy[n - 1]));
 }
+
+TEST(DocumentCApi, CopyAndPaste) {
+  Doc doc, other;
+  uint64_t c = 0, sheet = 0;
+  ASSERT_EQ(ac_document_begin(doc.d, "c"), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "circle", nullptr, &c), AC_OK);
+  ASSERT_EQ(ac_document_create_entity(doc.d, "sheet", nullptr, &sheet), AC_OK);
+  ASSERT_EQ(ac_document_commit(doc.d), AC_OK) << ac_last_error();
+  ac_document* clip = nullptr;
+  uint64_t out[4] = {};
+  size_t n = 0, left = 0;
+  const uint64_t ids[] = {c, sheet};
+  EXPECT_EQ(ac_clip_copy(doc.d, &sheet, 1, &clip, out, 4, &n, &left), AC_ERR_INVALID_ARGUMENT);
+  EXPECT_EQ(clip, nullptr);
+  ASSERT_EQ(ac_clip_copy(doc.d, ids, 2, &clip, out, 4, &n, &left), AC_OK) << ac_last_error();
+  EXPECT_EQ(n, 1u);
+  EXPECT_EQ(out[0], c);
+  EXPECT_EQ(left, 1u);
+  ASSERT_EQ(ac_clip_paste(other.d, clip, 0, 30, 40, out, 4, &n, &left), AC_OK) << ac_last_error();
+  EXPECT_EQ(n, 1u);
+  EXPECT_EQ(left, 0u);
+  double x = 0, y = 0;
+  ASSERT_EQ(ac_document_get_point(other.d, out[0], "centre", &x, &y), AC_OK);
+  EXPECT_EQ(x, 30);
+  EXPECT_EQ(ac_clip_paste(other.d, clip, 777, 0, 0, out, 4, &n, &left), AC_ERR_NOT_FOUND);
+  EXPECT_EQ(ac_clip_paste(clip, clip, 0, 0, 0, out, 4, &n, &left), AC_ERR_INVALID_ARGUMENT);
+  ac_document_destroy(clip);
+}

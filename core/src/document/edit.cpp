@@ -352,7 +352,7 @@ void transformEntity(Document& d, const Entity& e, const Affine& m) {
 }
 
 EntityId copyEntity(Document& d, const Entity& e) {
-  const EntityId id = d.create(e.type);
+  const EntityId id = d.create(e.type, isPlanObject(e) ? e.name : std::string());  // a room's
   for (const auto& [k, v] : e.props) {
     // A copy isn't attached to what the original is (copyAttachments attaches it to copies).
     if (k != "anchors" && k != "driving") d.set(id, k, v);
