@@ -63,6 +63,16 @@ const toolAliases = {
   'hatch': DraftToolKind.hatch,
   'f': DraftToolKind.fillet,
   'fillet': DraftToolKind.fillet,
+  'cha': DraftToolKind.chamfer,
+  'chamfer': DraftToolKind.chamfer,
+  'ar': DraftToolKind.array,
+  'array': DraftToolKind.array,
+  'br': DraftToolKind.breakAt,
+  'break': DraftToolKind.breakAt,
+  'j': DraftToolKind.join,
+  'join': DraftToolKind.join,
+  'ma': DraftToolKind.matchProperties,
+  'matchprop': DraftToolKind.matchProperties,
   'dli': DraftToolKind.dimLinear,
   'dimlinear': DraftToolKind.dimLinear,
   'dal': DraftToolKind.dimAligned,
@@ -391,19 +401,22 @@ class DraftController extends ChangeNotifier {
     _settle();
   }
 
+  /// Esc: ends the tool; without one, nothing is selected any more.
   void escape() {
-    final t = _tool;
+    if (_tool == null) host.session.selection = const [];
+    drop();
+  }
+
+  /// Ends the tool and whatever is being dragged, because something else shows now. What is selected stays.
+  void drop() {
     box = null;
     _dropDrag();
-    if (t == null) {
-      host.session.selection = const [];
-      notifyListeners();
-      return;
+    if (_tool case final t?) {
+      t.cancel();
+      _tool = null;
+      message = null;
+      _hoverShape(null);
     }
-    t.cancel();
-    _tool = null;
-    message = null;
-    _hoverShape(null);
     notifyListeners();
   }
 
@@ -468,6 +481,12 @@ class DraftController extends ChangeNotifier {
   void select(List<int> ids) {
     message = null;
     host.session.selection = ids;
+    notifyListeners();
+  }
+
+  /// Shows [text] by the command line, until the next step.
+  void say(String text) {
+    message = text;
     notifyListeners();
   }
 
@@ -588,11 +607,7 @@ class DraftController extends ChangeNotifier {
 
   /// The plan's automatic dimensions aren't objects: tapping one asks for its length.
   void _tapDimension() {
-    final d = host.session.document.planDimensionAt(
-      cursor,
-      aperture / 2 * host.pixelSize,
-      floor: host.session.floor,
-    );
+    final d = host.session.document.planDimensionAt(cursor, aperture / 2 * host.pixelSize, floor: host.session.floor);
     if (d == null) return;
     if (d.from == PlanDimensionEdit.none && d.to == PlanDimensionEdit.none) {
       message = host.strings.planDimensionFixed;
@@ -817,7 +832,7 @@ class DraftController extends ChangeNotifier {
     final ok = _guard(() {
       switch (input) {
         case AbsolutePoint(:final point):
-          tool.point(point);
+          tool.typedPoint(point);
         case RelativePoint(:final delta):
           tool.point((last ?? const Point2(0, 0)) + delta);
         case DistanceInput(:final distance):

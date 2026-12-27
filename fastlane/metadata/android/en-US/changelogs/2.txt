@@ -1,0 +1,2 @@
+Copy, cut and paste, also into another drawing.
+New drawing tools: array, chamfer, break, join and match properties.

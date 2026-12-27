@@ -7,6 +7,7 @@
 #include "document/document.h"
 #include "draw2d/fill.h"
 #include "plan/drawing.h"
+#include "plan/outline.h"
 
 using namespace aiocad;
 using namespace aiocad::plan;
@@ -182,4 +183,41 @@ TEST(PlanDrawing, PlotSetbacksAndNorth) {
   // The "N" sits beyond the circle towards north-east.
   EXPECT_GT(n->item.bounds.max.x, 12000 + 500);
   EXPECT_GT(n->item.bounds.max.y, 14000 + 500);
+}
+
+TEST(PlanDrawing, OutlinesForPreviews) {
+  doc::Document d;
+  d.begin("draw");
+  const EntityId w = d.create("wall"), beside = d.create("wall"), door = d.create("opening"), c = d.create("circle"), t = d.create("text");
+  d.set(beside, "start", doc::Point{0, 0});
+  d.set(beside, "end", doc::Point{0, 5000});
+  d.set(door, "wall", doc::Ref{w});
+  d.set(c, "centre", doc::Point{0, 0});
+  d.set(c, "radius", 10.0);
+  const EntityId block = d.create("block", "B"), inside = d.create("line"), ins = d.create("insert");
+  d.set(inside, "owner", doc::Ref{block});
+  d.set(ins, "block", doc::Ref{block});
+  d.set(ins, "position", doc::Point{500, 500});
+  d.commit();
+  // A circle's box is exact, though it is shown as a polygon.
+  Outline o = outlineOf(d, {c});
+  EXPECT_EQ(o.box.min.x, -10);
+  EXPECT_EQ(o.box.max.y, 10);
+  ASSERT_EQ(o.strokes.size(), 1u);
+  EXPECT_GT(o.strokes[0].size(), 30u);
+  // A wall alone, with its door: its end isn't cut to its neighbour.
+  o = outlineOf(d, {w});
+  EXPECT_NEAR(o.box.max.y, 1000, 500);  // the door's swing
+  EXPECT_NEAR(o.box.max.x, 3000, 1);
+  EXPECT_NEAR(o.box.min.x, 0, 1);
+  EXPECT_GT(o.strokes.size(), 2u);
+  // Text and what is in a block; the block's own line isn't drawn by itself.
+  EXPECT_EQ(outlineOf(d, {t}).strokes.size(), 1u);
+  o = outlineOf(d, {ins});
+  EXPECT_NEAR(o.box.min.x, 500, 1e-9);
+  // All of it; too much is boxes, or one box.
+  EXPECT_GT(outlineOf(d, {}).strokes.size(), 6u);
+  EXPECT_EQ(outlineOf(d, {}, 40).strokes.size(), 6u);
+  EXPECT_EQ(outlineOf(d, {}, 10).strokes.size(), 1u);
+  EXPECT_TRUE(outlineOf(doc::Document(), {}).box.empty());
 }

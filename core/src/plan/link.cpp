@@ -21,9 +21,6 @@ namespace {
 using doc::Entity;
 using doc::Ref;
 
-// Blocks inside a linked drawing: they come and go with it.
-std::string partOf(EntityId block) { return "linked:" + std::to_string(block); }
-
 std::string upper(std::string s) {
   for (char& c : s) c = char(std::toupper(static_cast<unsigned char>(c)));
   return s;
@@ -77,7 +74,7 @@ EntityId link(doc::Document& d, EntityId block, const std::string& name, const s
   if (block) {
     linked(d, block);
     for (EntityId id : d.listPending("block")) {
-      if (textOf(*d.getPending(id), "source") == partOf(block)) oldBlocks.push_back(id);
+      if (textOf(*d.getPending(id), "source") == partOfLink(block)) oldBlocks.push_back(id);
     }
   }
   for (EntityId id : d.listPending()) {
@@ -171,7 +168,7 @@ EntityId link(doc::Document& d, EntityId block, const std::string& name, const s
         const Entity& def = *byId.at(b);
         const EntityId made = here[b] = blockNamed(prefix + def.name);
         d.set(made, "base", def.props.at("base"));
-        d.set(made, "source", partOf(block));
+        d.set(made, "source", partOfLink(block));
         self(self, b, made);
       }
       if (e->type == "dimension") {
@@ -191,7 +188,7 @@ EntityId link(doc::Document& d, EntityId block, const std::string& name, const s
 void unlink(doc::Document& d, EntityId block) {
   linked(d, block);
   for (EntityId id : d.listPending("block")) {
-    if (id != block && textOf(*d.getPending(id), "source") != partOf(block)) continue;
+    if (id != block && textOf(*d.getPending(id), "source") != partOfLink(block)) continue;
     d.set(id, "source", std::string());
     d.set(id, "stamp", std::string());
   }

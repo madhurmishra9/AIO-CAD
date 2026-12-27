@@ -176,6 +176,17 @@ for attempt in 1 2; do
 done
 kill "$shot_watcher" 2>/dev/null || true
 
+: > "$OUT/emulator-edit-test.log"
+edit_rc=1
+for attempt in 1 2; do
+  echo "== edit flow test, attempt $attempt" | tee -a "$OUT/emulator-edit-test.log"
+  timeout -k 30 900 flutter test integration_test/edit_flow_test.dart -d "$DEV" --timeout 10m 2>&1 \
+    | tee -a "$OUT/emulator-edit-test.log"
+  edit_rc=${PIPESTATUS[0]}
+  [[ "$edit_rc" == 0 ]] && break
+  adb -s "$DEV" shell am force-stop "$APP_ID" || true
+done
+
 # Release build, installed once; the variants relaunch it with different debug properties.
 timeout -k 30 900 flutter run --release -d "$DEV" --no-resident > "$OUT/run-release.log" 2>&1 || true
 
@@ -286,6 +297,7 @@ kill_rc=$?
   echo "building flow test exit code: $building_rc"
   echo "advanced flow test exit code: $advanced_rc"
   echo "release flow test exit code: $release_rc"
+  echo "edit flow test exit code: $edit_rc"
   # The constrained box, in the colour of what can't move.
   python3 -I "$ROOT/tools/ci/check_drawing_png.py" "$OUT/constraints.png" \
     --region 0.05,0.15,0.95,0.8 --colour 1F9D55 --min-fraction 0.001 --min-columns 0.3
@@ -308,5 +320,5 @@ constraints_rc=$(sed -n 's/^constraints: exit //p' "$OUT/summary.txt")
 partshot_rc=$(sed -n 's/^part: exit //p' "$OUT/summary.txt")
 
 [[ "$test_rc" == 0 && "$flow_rc" == 0 && "$draft_rc" == 0 && "$plan_rc" == 0 && "$kill_rc" == 0 && "$default_rc" == 0 \
-   && "$plan2d_rc" == 0 && "$plan3d_rc" == 0 && "$rules_rc" == 0 && "$part_rc" == 0 && "$sheet_rc" == 0 && "$building_rc" == 0 && "$advanced_rc" == 0 && "$release_rc" == 0 \
+   && "$plan2d_rc" == 0 && "$plan3d_rc" == 0 && "$rules_rc" == 0 && "$part_rc" == 0 && "$sheet_rc" == 0 && "$building_rc" == 0 && "$advanced_rc" == 0 && "$release_rc" == 0 && "$edit_rc" == 0 \
    && "$constraints_rc" == 0 && "$partshot_rc" == 0 ]]

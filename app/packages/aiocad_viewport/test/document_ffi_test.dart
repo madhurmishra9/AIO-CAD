@@ -382,6 +382,27 @@ void main() {
       await bad.settled;
     });
 
+    test('copy and paste', () {
+      final from = AiocadDocument.create(core), to = AiocadDocument.create(core);
+      addTearDown(from.dispose);
+      addTearDown(to.dispose);
+      late int c, sheet;
+      from.edit('Draw', () {
+        c = from.createEntity('circle');
+        from.setPoint(c, 'centre', const Point2(10, 0));
+        sheet = from.createEntity('sheet');
+      });
+      final copied = from.copy([sheet, c]);
+      addTearDown(copied.clip.dispose);
+      expect(copied.objects, [c]);
+      expect(copied.left, 1);
+      final pasted = to.paste(copied.clip, by: const Point2(5, 5));
+      expect(pasted.left, 0);
+      expect(to.getPoint(pasted.objects.single, 'centre'), const Point2(15, 5));
+      expect(to.undoLabel, 'Paste');
+      expect(() => from.copy([sheet]), throwsA(isA<AiocadCoreException>()));
+    });
+
     test('explode and vertices, with constraints', () {
       final doc = AiocadDocument.create(core);
       addTearDown(doc.dispose);

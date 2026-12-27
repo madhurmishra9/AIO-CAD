@@ -4,8 +4,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <numeric>
+#include <string>
 #include <utility>
 
 #include "error.h"
@@ -559,6 +561,27 @@ Polyline subpolyline(const Polyline& pl, double s0, double s1) {
 
 // ------------------------------------------------------------------ trim
 
+namespace {
+
+// The part of a closed curve from `lo` round to `hi`, at most a period further. A spline's can't cross
+// its seam in one piece: then it is two.
+std::vector<Curve> wayRound(const Curve& c, double lo, double hi) {
+  if (!std::holds_alternative<Spline>(c)) return {subcurve(c, lo, hi)};
+  const Range r = range(c);
+  const double eps = paramTol(c), per = period(c);
+  if (lo >= r.t1 - eps) {
+    lo -= per;
+    hi -= per;
+  }
+  if (hi <= r.t1 + eps) return {subcurve(c, lo, std::min(hi, r.t1))};
+  std::vector<Curve> out;
+  if (r.t1 - lo > eps) out.push_back(subcurve(c, lo, r.t1));
+  if (hi - per - r.t0 > eps) out.push_back(subcurve(c, r.t0, hi - per));
+  return out;
+}
+
+}  // namespace
+
 std::vector<Curve> trim(const Curve& c, const std::vector<Curve>& cutters, Vec2 pick) {
   const Range r = range(c);
   const double tp = closest(c, pick).t;
@@ -593,21 +616,7 @@ std::vector<Curve> trim(const Curve& c, const std::vector<Curve>& cutters, Vec2 
       break;
     }
   }
-  // What remains runs from b round to a + period.
-  if (std::holds_alternative<Spline>(c)) {
-    double lo = b, hi = a + per;
-    if (lo >= r.t1 - eps) {
-      lo -= per;
-      hi -= per;
-    }
-    if (hi <= r.t1 + eps) return {subcurve(c, lo, std::min(hi, r.t1))};
-    // Across the seam: two pieces.
-    std::vector<Curve> out;
-    if (r.t1 - lo > eps) out.push_back(subcurve(c, lo, r.t1));
-    if (hi - per - r.t0 > eps) out.push_back(subcurve(c, r.t0, hi - per));
-    return out;
-  }
-  return {subcurve(c, b, a + per)};
+  return wayRound(c, b, a + per);  // what remains
 }
 
 std::vector<Polyline> trim(const Polyline& pl, const std::vector<Curve>& cutters, Vec2 pick) {
@@ -1274,42 +1283,77 @@ Fillet fillet(const Curve& a, Vec2 pickA, const Curve& b, Vec2 pickB, double r) 
   return out;
 }
 
-CornerFillet filletCorner(const Polyline& pl, size_t a, size_t b, double r) {
+namespace {
+
+constexpr const char* kChamferTooLarge = "the distances are too large for this corner";
+
+void checkChamfer(double da, double db) {
+  if (!std::isfinite(da) || !std::isfinite(db) || da < 0 || db < 0) bad("the chamfer distances must be >= 0");
+}
+
+}  // namespace
+
+Chamfer chamfer(const Line& a, Vec2 pickA, const Line& b, Vec2 pickB, double da, double db) {
+  checkChamfer(da, db);
+  const auto x = meet(carrierOf(a), carrierOf(b));
+  if (x.empty()) bad("the lines are parallel");
+  // The part of a line on the pick's side of the corner stays, from `d` away on.
+  const auto cut = [&](const Line& l, Vec2 pick, double d) -> std::pair<Line, Vec2> {
+    const Vec2 u = unit(l.b - l.a);
+    const double at = dot(u, x[0] - l.a), len = dist(l.a, l.b);
+    const bool end = std::clamp(dot(u, pick - l.a), 0.0, len) >= at;  // towards b
+    const double left = end ? len - at : at;
+    if (left - d <= len * 1e-9) bad(kChamferTooLarge);
+    const Vec2 p = d == 0 ? x[0] : x[0] + u * (end ? d : -d);
+    return {end ? Line{p, l.b} : Line{l.a, p}, p};
+  };
+  const auto [la, p] = cut(a, pickA, da);
+  const auto [lb, q] = cut(b, pickB, db);
+  Chamfer out{la, lb, std::nullopt};
+  if (da > 0 || db > 0) out.edge = Line{p, q};
+  return out;
+}
+
+namespace {
+
+// What goes between the two sides of a corner: from p on the first to q on the second.
+struct Between {
+  Vec2 p, q;
+  double bulge = 0;  // of the segment p-q, which isn't there if p == q
+};
+struct Corner {
+  Segment a, b;
+  Vec2 at;             // where side a ends
+  size_t between = 0;  // sides that are between them now
+  bool swapped = false;  // the sides were given against the direction of travel
+};
+
+// Where two sides, lengthened as need be, meet nearest to the corner.
+Vec2 sharp(const Corner& k) {
+  std::optional<Vec2> x;
+  for (Vec2 m : meet(carrierOf(k.a.curve), carrierOf(k.b.curve))) {
+    if (!x || dist(m, k.at) < dist(*x, k.at)) x = m;
+  }
+  if (!x) bad("these sides don't meet");
+  return *x;
+}
+
+template <class Make>
+CornerFillet replaceCorner(const Polyline& pl, size_t a, size_t b, const char* tooLarge, Make&& make) {
   const size_t n = segmentCount(pl);
-  if (a >= n || b >= n) bad("fillet: the polyline has no such segment");
+  if (a >= n || b >= n) bad("the polyline has no such side");
   if (a == b) bad("pick two different sides of the polyline");
   // `a` comes first, with as little as possible between them.
   auto gap = [&](size_t from, size_t to) { return pl.closed ? (to + n - from) % n : (to > from ? to - from : n); };
-  if (gap(b, a) < gap(a, b)) std::swap(a, b);
+  const bool swapped = gap(b, a) < gap(a, b);
+  if (swapped) std::swap(a, b);
   const size_t between = gap(a, b) - 1;
   if (between > 1) bad("pick two sides of the polyline that are next to each other");
   const auto sa = segmentOf(pl, a), sb = segmentOf(pl, b);
-  if (!sa || !sb) bad("fillet: that side of the polyline has no length");
+  if (!sa || !sb) bad("that side of the polyline has no length");
   // Of both, the ends away from the corner stay.
   const Vec2 from = pointAt(sa->curve, segParam(*sa, 0)), to = pointAt(sb->curve, segParam(*sb, 1));
-  const Vec2 corner = pointAt(sa->curve, segParam(*sa, 1));
-  Vec2 p, q;
-  double bulge = 0;
-  const char* tooLarge = "the radius is too large for this corner";
-  if (r == 0) {
-    if (between == 0) bad("this corner is sharp already: set a radius first");
-    std::optional<Vec2> x;
-    for (Vec2 m : meet(carrierOf(sa->curve), carrierOf(sb->curve))) {
-      if (!x || dist(m, corner) < dist(*x, corner)) x = m;
-    }
-    if (!x) bad("these sides don't meet");
-    p = q = *x;
-  } else {
-    const auto f = fillet(sa->curve, pointAt(sa->curve, segParam(*sa, 0.5)), sb->curve,
-                          pointAt(sb->curve, segParam(*sb, 0.5)), r);
-    const Vec2 s = start(*f.arc), e = end(*f.arc);
-    // The arc leaves side a in the direction that a runs in.
-    auto on = [&](const Segment& side, Vec2 v) { return dist(footOn(carrierOf(side.curve), v), v); };
-    const bool forwards = on(*sa, s) + on(*sb, e) <= on(*sa, e) + on(*sb, s);
-    p = forwards ? s : e;
-    q = forwards ? e : s;
-    bulge = bulgeOf(*f.arc, !forwards);
-  }
+  const auto [p, q, bulge] = make(Corner{*sa, *sb, pointAt(sa->curve, segParam(*sa, 1)), between, swapped});
   // The sides keep their directions, so what is left of each must run the way it did.
   const Curve ca = geom2d::between(sa->curve, sa->reversed, from, p);
   const Curve cb = geom2d::between(sb->curve, sb->reversed, q, to);
@@ -1338,7 +1382,7 @@ CornerFillet filletCorner(const Polyline& pl, size_t a, size_t b, double r) {
   auto& v = out.polyline.vertices;
   const size_t size = v.size();
   std::vector<Vertex> fresh{{p, bulge}};
-  if (bulge != 0) fresh.push_back({q, 0});
+  if (!(p == q)) fresh.push_back({q, 0});
   fresh.back().bulge = bulgeFor(cb, *sb);
   v[a].bulge = bulgeFor(ca, *sa);
   // The new ones go where the first old one was; going round the seam, that can be the start.
@@ -1356,10 +1400,44 @@ CornerFillet filletCorner(const Polyline& pl, size_t a, size_t b, double r) {
   return out;
 }
 
-AllCorners filletCorners(const Polyline& pl, double r) {
-  if (!std::isfinite(r) || !(r > 0)) bad("the fillet radius must be > 0");
+}  // namespace
+
+CornerFillet filletCorner(const Polyline& pl, size_t a, size_t b, double r) {
+  return replaceCorner(pl, a, b, "the radius is too large for this corner", [&](const Corner& k) -> Between {
+    if (r == 0) {
+      if (k.between == 0) bad("this corner is sharp already: set a radius first");
+      const Vec2 x = sharp(k);
+      return {x, x, 0};
+    }
+    const auto f = fillet(k.a.curve, pointAt(k.a.curve, segParam(k.a, 0.5)), k.b.curve,
+                          pointAt(k.b.curve, segParam(k.b, 0.5)), r);
+    const Vec2 s = start(*f.arc), e = end(*f.arc);
+    // The arc leaves side a in the direction that a runs in.
+    auto on = [&](const Segment& side, Vec2 v) { return dist(footOn(carrierOf(side.curve), v), v); };
+    const bool forwards = on(k.a, s) + on(k.b, e) <= on(k.a, e) + on(k.b, s);
+    return {forwards ? s : e, forwards ? e : s, bulgeOf(*f.arc, !forwards)};
+  });
+}
+
+CornerFillet chamferCorner(const Polyline& pl, size_t a, size_t b, double da, double db) {
+  checkChamfer(da, db);
+  return replaceCorner(pl, a, b, kChamferTooLarge, [&](const Corner& k) -> Between {
+    if (!std::holds_alternative<Line>(k.a.curve) || !std::holds_alternative<Line>(k.b.curve)) {
+      bad("chamfer works between straight sides");
+    }
+    if (da == 0 && db == 0 && k.between == 0) bad("this corner is sharp already: set a distance first");
+    const Vec2 x = sharp(k);
+    return {x - directionAt(k.a, 1) * (k.swapped ? db : da), x + directionAt(k.b, 0) * (k.swapped ? da : db), 0};
+  });
+}
+
+namespace {
+
+// `corner(polyline, side before, side after)` on all sharp corners where it fits.
+template <class F>
+AllCorners eachCorner(const Polyline& pl, F&& corner) {
   const size_t size = pl.vertices.size(), sides = segmentCount(pl);
-  if (size > 10000) bad("this polyline has too many corners to round at once");
+  if (size > 10000) bad("this polyline has too many corners to change at once");
   AllCorners out{pl, {}, {}};
   for (size_t i = 0; i < size; ++i) {
     out.vertexNow.push_back(i);
@@ -1377,7 +1455,7 @@ AllCorners filletCorners(const Polyline& pl, double r) {
     if (dot(u, v) > 0 && std::abs(cross(u, v)) < 1e-6 * norm(u) * norm(v)) continue;  // smooth
     CornerFillet f;
     try {
-      f = filletCorner(out.polyline, *a1, *b1, r);
+      f = corner(out.polyline, *a1, *b1);
     } catch (const Error&) {
       ++out.left;
       continue;
@@ -1386,6 +1464,229 @@ AllCorners filletCorners(const Polyline& pl, double r) {
     for (auto& now : out.sideNow) now = !now ? now : *now == f.b ? std::optional(f.bNow) : f.vertexNow[*now];
     out.polyline = std::move(f.polyline);
     ++out.rounded;
+  }
+  return out;
+}
+
+}  // namespace
+
+AllCorners filletCorners(const Polyline& pl, double r) {
+  if (!std::isfinite(r) || !(r > 0)) bad("the fillet radius must be > 0");
+  return eachCorner(pl, [r](const Polyline& p, size_t a, size_t b) { return filletCorner(p, a, b, r); });
+}
+
+AllCorners chamferCorners(const Polyline& pl, double da, double db) {
+  checkChamfer(da, db);
+  if (da == 0 && db == 0) bad("set a distance first");
+  return eachCorner(pl, [=](const Polyline& p, size_t a, size_t b) { return chamferCorner(p, a, b, da, db); });
+}
+
+// ------------------------------------------------------------------ break
+
+std::vector<Curve> breakAt(const Curve& c, Vec2 first, Vec2 second) {
+  const Range r = range(c);
+  const double eps = paramTol(c);
+  double a = closest(c, first).t, b = closest(c, second).t;
+  if (closed(c)) {
+    const double per = period(c);
+    double gone = std::fmod(b - a, per);
+    if (gone < 0) gone += per;
+    if (gone <= eps || gone >= per - eps) bad("a closed curve needs two points to break it between");
+    // Round shapes lose what is counter-clockwise from the first point; a spline the shorter way.
+    if (std::holds_alternative<Spline>(c) && gone > per / 2) {
+      std::swap(a, b);
+      gone = per - gone;
+    }
+    return wayRound(c, a + gone, a + per);
+  }
+  if (a > b) std::swap(a, b);
+  std::vector<Curve> out;
+  if (a > r.t0 + eps) out.push_back(subcurve(c, r.t0, a));
+  if (b < r.t1 - eps) out.push_back(subcurve(c, b, r.t1));
+  if (out.empty()) bad("nothing would be left of it: erase it instead");
+  if (out.size() == 1 && b - a <= eps) bad("that is its end: there is nothing to break there");
+  return out;
+}
+
+std::vector<Polyline> breakAt(const Polyline& pl, Vec2 first, Vec2 second) {
+  const size_t n = segmentCount(pl);
+  if (n == 0) bad("break: the polyline has no sides");
+  const double total = static_cast<double>(n), eps = 1e-9;
+  double a = closestParam(pl, first), b = closestParam(pl, second);
+  if (a > b) std::swap(a, b);
+  const bool one = b - a <= eps || (pl.closed && total - (b - a) <= eps);
+  if (pl.closed) {
+    if (one) return {subpolyline(pl, a, a + total)};  // it opens there
+    // The shorter way round goes.
+    const auto length = [](const Polyline& part) {
+      double sum = 0;
+      for (const Segment& s : segments(part)) sum += geom2d::length(s.curve);
+      return sum;
+    };
+    const double inside = length(subpolyline(pl, a, b)), outside = length(subpolyline(pl, b, a + total));
+    return {inside <= outside ? subpolyline(pl, b, a + total) : subpolyline(pl, a, b)};
+  }
+  std::vector<Polyline> out;
+  if (a > eps) out.push_back(subpolyline(pl, 0, a));
+  if (b < total - eps) out.push_back(subpolyline(pl, b, total));
+  if (out.empty()) bad("nothing would be left of it: erase it instead");
+  if (out.size() == 1 && one) bad("that is its end: there is nothing to break there");
+  return out;
+}
+
+// ------------------------------------------------------------------ join
+
+namespace {
+
+// The angles from the start of the first of these sweeps round to the end of the last, leaving out the
+// largest gap between them (of equal ones the last, going round from the first sweep). nullopt: they
+// close the circle.
+std::optional<std::pair<double, double>> around(std::vector<std::pair<double, double>> sweeps) {  // start, sweep
+  const double zero = sweeps.at(0).first;
+  for (auto& [s, _] : sweeps) {
+    s = normAngle(s - zero);
+    if (s > kTwoPi - 1e-9) s = 0;
+  }
+  for (size_t i = 0, n = sweeps.size(); i < n; ++i) {  // past the start again
+    if (const double over = sweeps[i].first + sweeps[i].second - kTwoPi; over > 0) sweeps.emplace_back(0, over);
+  }
+  std::sort(sweeps.begin(), sweeps.end());
+  double reach = 0, gap = 1e-9, from = 0, to = 0;
+  bool open = false;
+  for (const auto& [s, w] : sweeps) {
+    if (s - reach > gap) open = true, gap = s - reach, from = s, to = reach + kTwoPi;
+    reach = std::max(reach, s + w);
+  }
+  if (kTwoPi - reach > gap - 1e-9 && kTwoPi - reach > 1e-9) open = true, from = 0, to = reach;
+  if (!open) return std::nullopt;
+  return std::pair{zero + from, to - from};
+}
+
+}  // namespace
+
+std::optional<Curve> joinInLine(const std::vector<Curve>& curves) {
+  if (curves.size() < 2) return std::nullopt;
+  Box2 box;
+  for (const Curve& c : curves) box.add(bounds(c));
+  const double tol = 1e-6 + box.diagonal() * 1e-9;
+  if (const auto* l = std::get_if<Line>(&curves[0])) {
+    const Vec2 u = unit(l->b - l->a);
+    double lo = 0, hi = dist(l->a, l->b);
+    Vec2 a = l->a, b = l->b;
+    for (const Curve& c : curves) {
+      const auto* k = std::get_if<Line>(&c);
+      if (!k) return std::nullopt;
+      for (Vec2 p : {k->a, k->b}) {
+        if (std::abs(cross(u, p - l->a)) > tol) return std::nullopt;
+        const double s = dot(u, p - l->a);
+        if (s < lo) lo = s, a = p;
+        if (s > hi) hi = s, b = p;
+      }
+    }
+    return Line{a, b};
+  }
+  std::vector<std::pair<double, double>> sweeps;
+  if (const auto* first = std::get_if<Arc>(&curves[0])) {
+    for (const Curve& c : curves) {
+      const auto* k = std::get_if<Arc>(&c);
+      if (!k || dist(k->c, first->c) > tol || std::abs(k->r - first->r) > tol) return std::nullopt;
+      sweeps.emplace_back(k->start, sweep(k->start, k->end));
+    }
+    const auto all = around(std::move(sweeps));
+    if (!all) return Circle{first->c, first->r};
+    return Arc{first->c, first->r, normAngle(all->first), normAngle(all->first + all->second)};
+  }
+  if (const auto* first = std::get_if<Ellipse>(&curves[0])) {
+    for (const Curve& c : curves) {
+      const auto* k = std::get_if<Ellipse>(&c);
+      if (!k || closed(c) || dist(k->c, first->c) > tol) return std::nullopt;
+      const bool turned = dot(k->major, first->major) < 0;  // the same one, measured from its other end
+      if (dist(turned ? -k->major : k->major, first->major) > tol) return std::nullopt;
+      if (std::abs(k->ratio - first->ratio) * norm(first->major) > tol) return std::nullopt;
+      sweeps.emplace_back(k->t0 + (turned ? kPi : 0), k->t1 - k->t0);
+    }
+    Ellipse out = *first;
+    const auto all = around(std::move(sweeps));
+    out.t0 = all ? normAngle(all->first) : 0;
+    out.t1 = out.t0 + (all ? all->second : kTwoPi);
+    return out;
+  }
+  return std::nullopt;
+}
+
+std::vector<Chain> joinTouching(const std::vector<Polyline>& pieces) {
+  struct End {
+    Vec2 p;
+    size_t piece;
+    bool last;
+  };
+  Box2 box;
+  std::vector<End> ends;
+  for (size_t i = 0; i < pieces.size(); ++i) {
+    const auto& v = pieces[i].vertices;
+    for (const auto& q : v) box.add(q.p);
+    if (pieces[i].closed || v.size() < 2 || v.size() > 1'000'000) continue;
+    ends.push_back({v.front().p, i, false});
+    ends.push_back({v.back().p, i, true});
+  }
+  const double tol = 1e-6 + std::max({std::abs(box.min.x), std::abs(box.min.y), std::abs(box.max.x), std::abs(box.max.y)}) * 1e-12;
+  std::stable_sort(ends.begin(), ends.end(), [](const End& a, const End& b) { return a.p.x < b.p.x; });
+  std::vector<bool> used(pieces.size());
+  // An end that is free, at p; of several the one of the piece that was given first.
+  const auto at = [&](Vec2 p) -> const End* {
+    const End* best = nullptr;
+    auto it = std::lower_bound(ends.begin(), ends.end(), p.x - tol, [](const End& e, double x) { return e.p.x < x; });
+    for (; it != ends.end() && it->p.x <= p.x + tol; ++it) {
+      if (!used[it->piece] && dist(it->p, p) <= tol && (!best || it->piece < best->piece)) best = &*it;
+    }
+    return best;
+  };
+  std::vector<Chain> out;
+  for (size_t first = 0; first < pieces.size(); ++first) {
+    if (used[first] || pieces[first].closed || pieces[first].vertices.size() < 2) continue;
+    used[first] = true;
+    std::deque<ChainLink> links{{first, false}};
+    const auto tail = [&] { const auto& v = pieces[links.back().piece].vertices; return links.back().reversed ? v.front().p : v.back().p; };
+    const auto head = [&] { const auto& v = pieces[links.front().piece].vertices; return links.front().reversed ? v.back().p : v.front().p; };
+    while (dist(head(), tail()) > tol || links.size() == 1) {
+      const End* e = at(tail());
+      if (!e) break;
+      used[e->piece] = true;
+      links.push_back({e->piece, e->last});
+    }
+    while (dist(head(), tail()) > tol) {
+      const End* e = at(head());
+      if (!e) break;
+      used[e->piece] = true;
+      links.push_front({e->piece, !e->last});
+    }
+    if (links.size() < 2) continue;
+    Chain chain;
+    auto& v = chain.polyline.vertices;
+    for (ChainLink link : links) {
+      const auto& from = pieces[link.piece].vertices;
+      const size_t n = from.size();
+      if (!v.empty()) v.pop_back();  // its first point is there already
+      link.at = v.size();
+      for (size_t i = 0; i < n; ++i) {
+        if (!link.reversed) {
+          v.push_back({from[i].p, i + 1 < n ? from[i].bulge : 0});
+        } else {
+          v.push_back({from[n - 1 - i].p, i + 1 < n ? -from[n - 2 - i].bulge : 0});
+        }
+      }
+      chain.links.push_back(link);
+    }
+    if (dist(v.front().p, v.back().p) <= tol) {
+      // There and back again along one line isn't a shape.
+      if (v.size() == 3 && v[0].bulge == 0 && v[1].bulge == 0) {
+        for (size_t i = 1; i < chain.links.size(); ++i) used[chain.links[i].piece] = false;
+        continue;
+      }
+      v.pop_back();
+      chain.polyline.closed = true;
+    }
+    out.push_back(std::move(chain));
   }
   return out;
 }

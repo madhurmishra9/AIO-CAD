@@ -107,6 +107,95 @@ extension DrawingEdits on AiocadDocument {
         return (rounded: rounded.value, left: left.value);
       });
 
+  /// Cuts the corner of two lines, [da] from it on [a] and [db] on [b]; with one polyline twice, the
+  /// corner between two of its sides. Returns the new line's id, or 0 if there is none.
+  int chamfer(int a, Point2 pickA, int b, Point2 pickB, double da, double db) => using((arena) {
+        final out = arena<Uint64>();
+        core.check(core.raw.ac_edit_chamfer(handle, a, pickA.x, pickA.y, b, pickB.x, pickB.y, da, db, out));
+        return out.value;
+      });
+
+  /// Cuts all sharp corners of a polyline: how many, and how many the distances are too large for.
+  ({int cut, int left}) chamferAll(int polyline, double da, double db) => using((arena) {
+        final cut = arena<Size>(), left = arena<Size>();
+        core.check(core.raw.ac_edit_chamfer_all(handle, polyline, da, db, cut, left));
+        return (cut: cut.value, left: left.value);
+      });
+
+  /// Takes the piece between two places out of [target], or makes two of it at one place. Returns what
+  /// is left.
+  List<int> breakAt(int target, Point2 first, Point2 second) => using((arena) {
+        const capacity = 4; // at most two pieces
+        final out = arena<Uint64>(capacity);
+        final count = arena<Size>();
+        core.check(core.raw
+            .ac_edit_break(handle, target, first.x, first.y, second.x, second.y, out, capacity, count));
+        return List<int>.generate(math.min(count.value, capacity), (i) => out[i]);
+      });
+
+  /// Joins lines in line, arcs of one circle, or objects whose ends touch. Returns the joined objects,
+  /// and how many of [ids] are in none.
+  ({List<int> objects, int left}) join(List<int> ids) => using((arena) {
+        final out = arena<Uint64>(ids.length + 1);
+        final count = arena<Size>(), left = arena<Size>();
+        core.check(core.raw.ac_edit_join(handle, _ids(arena, ids), ids.length, out, ids.length, count, left));
+        return (objects: List<int>.generate(math.min(count.value, ids.length), (i) => out[i]), left: left.value);
+      });
+
+  /// Copies of [ids] by each of [maps], in one undo step. Returns the new objects.
+  List<int> array(List<int> ids, List<Affine2> maps, {String? label}) => using((arena) {
+        final cMaps = arena<Double>(math.max(1, maps.length * 6));
+        for (final (i, m) in maps.indexed) {
+          for (final (j, v) in [m.a, m.b, m.c, m.d, m.tx, m.ty].indexed) {
+            cMaps[i * 6 + j] = v;
+          }
+        }
+        const capacity = 20000; // 10,000 and the openings of walls
+        final out = arena<Uint64>(capacity);
+        final count = arena<Size>();
+        final cLabel = label == null ? nullptr : label.toNativeUtf8(allocator: arena).cast<Char>();
+        core.check(core.raw.ac_edit_array(
+            handle, _ids(arena, ids), ids.length, cMaps, maps.length, cLabel, out, capacity, count));
+        return List<int>.generate(math.min(count.value, capacity), (i) => out[i]);
+      });
+
+  /// Pastes all of [clip], made by [AiocadDocument.copy], moved by [by], onto [space]: 0, a floor, a sheet
+  /// or a sketch. The new objects, and how many can't be there.
+  ({List<int> objects, int left}) paste(AiocadDocument clip, {int space = 0, Point2 by = Point2.zero}) => using((arena) {
+        final capacity = clip.list().length;
+        final out = arena<Uint64>(capacity), n = arena<Size>(), left = arena<Size>();
+        core.check(core.raw.ac_clip_paste(handle, clip.handle, space, by.x, by.y, out, capacity, n, left));
+        return (objects: List<int>.generate(n.value, (i) => out[i]), left: left.value);
+      });
+
+  /// What [ids] look like as lines, and the box around them (null: nothing is drawn). Without ids,
+  /// everything that is drawn. Too much for a preview is shown as boxes.
+  ({Point2 min, Point2 max, List<List<Point2>> lines})? outline([List<int> ids = const []]) => using((arena) {
+        const capacity = 50000;
+        final xy = arena<Double>(capacity), box = arena<Double>(4);
+        final n = arena<Size>();
+        core.check(core.raw.ac_document_outline(handle, _ids(arena, ids), ids.length, box, xy, capacity, n));
+        if (box[0].isNaN) return null;
+        final lines = <List<Point2>>[];
+        var line = <Point2>[];
+        for (var i = 0; i + 1 < math.min(n.value, capacity); i += 2) {
+          if (xy[i].isNaN) {
+            lines.add(line);
+            line = [];
+          } else {
+            line.add(Point2(xy[i], xy[i + 1]));
+          }
+        }
+        return (min: Point2(box[0], box[1]), max: Point2(box[2], box[3]), lines: lines);
+      });
+
+  /// Gives [targets] the look of [source]. Returns how many changed.
+  int match(int source, List<int> targets) => using((arena) {
+        final changed = arena<Size>();
+        core.check(core.raw.ac_edit_match(handle, source, _ids(arena, targets), targets.length, changed));
+        return changed.value;
+      });
+
   /// Breaks polylines into lines and arcs, and block inserts into what their block holds.
   /// Returns the new objects.
   List<int> explode(List<int> ids) => using((arena) {

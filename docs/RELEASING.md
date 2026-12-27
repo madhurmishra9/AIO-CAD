@@ -72,4 +72,5 @@ Nothing is needed. The Flatpak in the release is installed from its file (`flatp
 ## If something goes wrong
 
 - *The draft lacks a package:* its job failed or its key is missing. The run says which. Delete the draft and the tag, put it right, and tag again. A published release isn't changed any more: bring out the next version.
+- *The tag starts nothing:* GitHub skips every workflow for a commit whose message contains `[skip ci]`, tags included. A squash merge copies the messages of all its commits, so take those lines out of the message when merging. If it has happened (it did for 1.0.0), start the workflow by hand on the tag: *Actions* → *Release* → *Run workflow*, and choose the tag under *Use workflow from*. It makes the draft as well.
 - *No Mac runner comes:* GitHub has few. The other packages don't wait for it beyond the job's own limit; run it again later (*Re-run failed jobs*).

@@ -418,3 +418,101 @@ TEST(Attachments, FilletingAPolylineKeepsWhatStillHolds) {
   EXPECT_THROW(edit::fillet(d.d, p, {60, 1}, p, {40, -1}, 5), Error);  // the same side twice
   EXPECT_EQ(vertices(d, p).size(), 5u);
 }
+
+TEST(Attachments, AChamferStaysJoined) {
+  Box b;
+  const EntityId edge = edit::chamfer(b.d, b.bottom, {60, 0}, b.right, {120, 40}, 10, 20);
+  ASSERT_NE(edge, kNoEntity);
+  EXPECT_EQ(count(b, "coincident"), 5u);
+  EXPECT_FALSE(driving(b, b.width));
+  expectAt(b, b.bottom, "end", {110, 0});
+  expectAt(b, edge, "end", {120, 20});
+  b.check();
+  const EntityId top = b.dim("linear", {{b.top, ""}}, 120, {{120, 80, 0}, {0, 80, 0}, {60, 95, 0}});
+  b.set(top, "length", 200.0);
+  EXPECT_NEAR(geom2d::norm(b.at(edge, "start") - b.at(b.bottom, "end")), 0, 1e-7);
+  EXPECT_NEAR(geom2d::norm(b.at(edge, "end") - b.at(b.right, "start")), 0, 1e-7);
+  b.check();
+  // Without constraints, a chamfer adds none.
+  Drawing f;
+  edit::chamfer(f.d, f.line({0, 0}, {50, 0}), {10, 0}, f.line({50, 0}, {50, 50}), {50, 40}, 5, 5);
+  EXPECT_EQ(count(f), 0u);
+}
+
+TEST(Attachments, ACornerCutWithinAPolyline) {
+  Drawing d;
+  const EntityId p = d.polyline({{0, 0, 0}, {100, 0, 0}, {100, 60, 0}, {0, 60, 0}}, true);
+  for (const auto& [kind, part] : {std::pair{"horizontal", "s0"}, {"vertical", "s1"}, {"horizontal", "s2"}, {"vertical", "s3"}}) d.rule(kind, {{p, part}});
+  const EntityId w = d.dim("linear", {{p, "s2"}}, 100, {{0, 60, 0}, {100, 60, 0}, {50, 80, 0}});
+  edit::chamfer(d.d, p, {50, 0}, p, {100, 30}, 10, 10);
+  EXPECT_EQ(count(d), 4u);
+  EXPECT_TRUE(driving(d, w));
+  EXPECT_EQ(vertices(d, p).size(), 5u);
+  d.check();
+  edit::chamferAll(d.d, p, 5, 5);
+  EXPECT_EQ(count(d), 4u);
+  d.check();
+}
+
+TEST(Attachments, BreakingALineKeepsWhatHolds) {
+  Box b;
+  const auto out = edit::breakAt(b.d, b.bottom, {40, 0}, {60, 0});
+  ASSERT_EQ(out.size(), 2u);
+  EXPECT_EQ(count(b, "coincident"), 4u);  // its corners go with their pieces
+  EXPECT_EQ(count(b, "horizontal"), 3u);  // both pieces are level
+  EXPECT_FALSE(driving(b, b.width));
+  b.check();
+}
+
+TEST(Attachments, JoiningKeepsConstraintsOnTheParts) {
+  // Four constrained lines become one closed polyline: it is as constrained as they were.
+  Box b;
+  const auto j = edit::join(b.d, {b.bottom, b.right, b.top, b.left});
+  ASSERT_EQ(j.objects.size(), 1u);
+  const EntityId p = j.objects[0];
+  EXPECT_EQ(b.d.lostRules(), 0u);  // the corners are its vertices now: nothing is lost
+  EXPECT_EQ(count(b, "coincident"), 0u);
+  EXPECT_EQ(count(b), 5u);
+  EXPECT_TRUE(driving(b, b.width));
+  EXPECT_EQ(anchors(b, b.width), (Anchors{{p, "s0"}}));
+  b.check();
+  b.set(b.width, "length", 200.0);
+  expectAt(b, p, "v2", {200, 80});
+  b.check();
+  b.d.undo();
+  b.d.undo();
+  EXPECT_TRUE(b.d.get(b.left));
+  EXPECT_EQ(count(b), 9u);
+
+  // Given the other way round, and against their direction: still on the same places.
+  Drawing d;
+  const EntityId l = d.line({50, 0}, {0, 0}), m = d.line({50, 0}, {50, 40}), at = d.line({50, 40}, {90, 90});
+  const EntityId r = d.rule("coincident", {{m, "end"}, {at, "start"}}), v = d.rule("vertical", {{m, ""}});
+  const EntityId q = edit::join(d.d, {l, m}).objects.at(0);
+  expectAt(d, q, "v2", {0, 0});  // it runs as the first does
+  EXPECT_EQ(anchors(d, r), (Anchors{{q, "v0"}, {at, "start"}}));
+  EXPECT_EQ(anchors(d, v), (Anchors{{q, "s0"}}));
+  d.check();
+
+  // Lines in line: ends that are ends still hold, a hatch has its boundary once.
+  Drawing e;
+  const EntityId x = e.line({0, 0}, {50, 0}), y = e.line({50, 0}, {100, 0}), up = e.line({100, 0}, {100, 50});
+  e.rule("coincident", {{x, "end"}, {y, "start"}});
+  const EntityId c = e.rule("coincident", {{y, "end"}, {up, "start"}});
+  EXPECT_EQ(edit::join(e.d, {x, y}).objects, (std::vector<EntityId>{x}));
+  EXPECT_EQ(anchors(e, c), (Anchors{{x, "end"}, {up, "start"}}));
+  EXPECT_EQ(count(e), 1u);
+  e.check();
+}
+
+TEST(Attachments, AnArrayHasItsConstraints) {
+  Box b;
+  const auto copies = edit::array(b.d, all(b), {Affine::translate({200, 0}), Affine::translate({400, 0}), Affine::rotate(geom2d::kPi / 2)});
+  EXPECT_EQ(copies.size(), 18u);
+  EXPECT_GT(count(b), 27u);
+  b.check();
+  b.set(copies[4], "length", 60.0);
+  expectAt(b, copies[1], "end", {260, 80});
+  expectAt(b, copies[7], "end", {520, 80});
+  b.check();
+}

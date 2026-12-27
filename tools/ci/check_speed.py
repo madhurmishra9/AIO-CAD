@@ -36,6 +36,11 @@ CORE = [
 ]
 MODEL = [
     ("Plan of 220 walls", r"plan with 220 walls.*build ([\d.]+) ms", 60, "ms"),
+    ("10,000 objects in a drawing of 50,000: copy", r"10000 objects in 50000: copy ([\d.]+) ms", 700, "ms"),
+    ("10,000 objects in a drawing of 50,000: paste", r"10000 objects in 50000: .*paste ([\d.]+) ms", 600, "ms"),
+    ("10,000 objects in a drawing of 50,000: array", r"10000 objects in 50000: .*array ([\d.]+) ms", 500, "ms"),
+    ("10,000 objects in a drawing of 50,000: match", r"10000 objects in 50000: .*match ([\d.]+) ms", 300, "ms"),
+    ("8,000 lines in a drawing of 50,000: join", r"10000 objects in 50000: .*join ([\d.]+) ms", 1500, "ms"),
     ("Outline in a grid of 40,000 cells", r"region in a 200 x 200 grid.*: ([\d.]+) ms", 400, "ms"),
     ("40 connected curves: change a dimension", r"solver, 40 connected.*dimension change ([\d.]+) ms", 30, "ms"),
     ("160 connected curves: change a dimension", r"solver, 160 connected.*dimension change ([\d.]+) ms", 500, "ms"),
@@ -69,7 +74,7 @@ def tests(build):
     rows = []
     for program, only, limits in [
         ("tests/aiocad_core_tests", "RenderDraft.FiftyThousandEntities:RenderDraft.ThreeFloors", CORE),
-        ("tests/model/aiocad_model_tests", "PlanAreas.TwoHundredWallsBuildQuickly:SolverBenchmark.*:*Region*", MODEL),
+        ("tests/model/aiocad_model_tests", "PlanAreas.TwoHundredWallsBuildQuickly:SolverBenchmark.*:EditBenchmark.*:*Region*", MODEL),
         ("tests/aiocad_part_tests", "Sample.*", PART),
     ]:
         # The best of up to three: another program on the machine can make one slow, but not one fast.

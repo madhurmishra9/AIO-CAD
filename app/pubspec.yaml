@@ -1,7 +1,7 @@
 name: aio_cad
 description: "AIO-CAD: offline-first CAD for parts, drafting and floor plans."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.14.3

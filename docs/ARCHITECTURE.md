@@ -31,8 +31,8 @@ Status: M7 (advanced 3D). This document describes what exists **now** and the in
 ├──────────────────────── aiocad_core (core/, C++20) ───────────────────────────┤
 │  document/ entities, schema 9 types, transactions, undo/redo, listeners        │
 │  expr/     expressions with units, variables, dependency order (M2)            │
-│  geom2d/   2D curves, intersections, edits (trim, extend, offset, fillet),     │
-│            regions (M2)                                                        │
+│  geom2d/   2D curves, intersections, regions (M2), edits: trim, extend,        │
+│            offset, fillet, chamfer, break, join                                │
 │  draw2d/   drawing entities → strokes and fills: line types, stroke fonts,     │
 │            dimensions, hatch patterns; spatial index, snaps (M2–M3)            │
 │  plan/     walls → outlines and joins, openings, rooms and areas, automatic    │

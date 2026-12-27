@@ -607,3 +607,33 @@ DWG (ADR-005) is scheduled when the M3 plan is written. Plan mode needs only the
 **Consequences.**
 - An unsigned Windows installer brings up SmartScreen's warning, and a disk image without a Developer ID has to be allowed in System Settings. `docs/RELEASING.md` says what signing costs.
 - Without the sandbox, macOS doesn't confine what a malicious file could do through a fault in a reader, as Windows and Linux don't. The readers are fuzzed (G30).
+
+---
+
+## ADR-028 — Copy and paste: a clip is a small document, and one function carries objects over
+
+**Status:** Accepted with the 1.1 plan (`docs/plans/M9.md`), 2026-12-26
+
+**Context.** Objects in a drawing lean on other things in it: layers, blocks, dimension styles, fonts, pictures, variables, and constraints between them. Copying to another drawing has to bring those along, and has to decide what happens where the other drawing already has something of that name.
+
+**Decision.**
+- **A clip is a document** (`core/src/plan/clipboard.cpp`), in memory, with the copied objects and all they need. It has no history and is never saved. What was copied stays as it was, also after the original was changed, erased or closed.
+- **One function carries objects from a document into another.** Copying uses it from the drawing to the clip, pasting from the clip to the drawing. The file format doesn't change.
+- **What has a name:**
+  - A layer: the one of that name in the drawing, with its own look; if there is none, it comes along.
+  - A block or a dimension style: the one of that name if it is the same (compared by what is in it, blocks inside included), else a new one called "Name 2".
+  - Fonts and pictures: by checksum, so once.
+- **What is attached:**
+  - A constraint comes along if everything it is on was copied.
+  - A dimension or a hatch keeps what it is on under the same condition. Otherwise it stays as it looks and drives nothing.
+  - A group comes along whole or not at all; its objects do in any case.
+- **A size computed from variables** stays computed if the drawing has those variables with the same values, and the same units. Otherwise it keeps its value. Pasting never adds variables or changes them.
+- **Walls** bring their doors and windows; a door without its wall can't be copied.
+- **Not copied:** views on sheets and what is attached to them, solids and assemblies. They depend on far more than what is selected.
+- **Pasted onto what is being drawn on:** the drawing, a floor, a sheet or a sketch. What can't be there (a wall on a sheet, a text in a sketch, a table in the drawing) is left out, and the app says how many.
+- **The clipboard is the app's own**, for all the drawings that are open. The system's clipboard isn't touched, so the app reads nothing that other apps put there, and Ctrl+V in the command line still pastes text until something was copied in a drawing.
+
+**Consequences.**
+- Copying between two running copies of the app isn't possible; for that there is Export, or a linked drawing.
+- A clip can hold a large picture or font for as long as the app runs. It is replaced by the next copy.
+- Two blocks with the same name and different content become two blocks. Pasting the same clip again finds the one made the first time.

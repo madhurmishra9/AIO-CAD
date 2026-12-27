@@ -48,6 +48,11 @@ target_link_libraries(aiocad_building_fuzz PRIVATE aiocad_plan aiocad_draw2d)
 target_compile_options(aiocad_building_fuzz PRIVATE -fsanitize=fuzzer)
 target_link_options(aiocad_building_fuzz PRIVATE -fsanitize=fuzzer)
 
+add_executable(aiocad_edit_fuzz edit_fuzz.cpp)
+target_link_libraries(aiocad_edit_fuzz PRIVATE aiocad_plan aiocad_draw2d)
+target_compile_options(aiocad_edit_fuzz PRIVATE -fsanitize=fuzzer)
+target_link_options(aiocad_edit_fuzz PRIVATE -fsanitize=fuzzer)
+
 add_executable(aiocad_font_fuzz font_fuzz.cpp)
 target_link_libraries(aiocad_font_fuzz PRIVATE aiocad_draw2d)
 target_compile_options(aiocad_font_fuzz PRIVATE -fsanitize=fuzzer)

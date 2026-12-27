@@ -506,3 +506,218 @@ TEST(Geom2dEdit, FilletArcsAndCircles) {
   EXPECT_NEAR(ta.start, 0, 1e-12);
   EXPECT_LT(ta.end, kPi / 2);
 }
+
+TEST(Geom2dEdit, ChamferLines) {
+  const Line a{{0, 0}, {100, 0}}, b{{0, 0}, {0, 100}};
+  Chamfer c = chamfer(a, {50, 0}, b, {0, 50}, 10, 20);
+  expectNear(c.a.a, {10, 0});
+  expectNear(c.a.b, {100, 0});
+  expectNear(c.b.a, {0, 20});
+  ASSERT_TRUE(c.edge);
+  expectNear(c.edge->a, {10, 0});
+  expectNear(c.edge->b, {0, 20});
+  // Lines that don't reach the corner are lengthened; a line keeps its direction.
+  c = chamfer(Line{{100, 0}, {30, 0}}, {80, 0}, Line{{0, 40}, {0, 90}}, {0, 60}, 10, 10);
+  expectNear(c.a.a, {100, 0});
+  expectNear(c.a.b, {10, 0});
+  expectNear(c.b.a, {0, 10});
+  // Of crossing lines, the picked parts stay.
+  c = chamfer(Line{{-50, 0}, {50, 0}}, {-20, 0}, Line{{0, -50}, {0, 50}}, {0, 20}, 5, 5);
+  expectNear(c.a.a, {-50, 0});
+  expectNear(c.a.b, {-5, 0});
+  expectNear(c.b.a, {0, 5});
+  // No distance: a sharp corner. One distance: the edge starts at the corner.
+  c = chamfer(Line{{30, 0}, {100, 0}}, {50, 0}, b, {0, 50}, 0, 0);
+  EXPECT_FALSE(c.edge);
+  expectNear(c.a.a, {0, 0});
+  c = chamfer(a, {50, 0}, b, {0, 50}, 0, 20);
+  ASSERT_TRUE(c.edge);
+  expectNear(c.edge->a, {0, 0});
+  EXPECT_THROW(chamfer(a, {50, 0}, b, {0, 50}, 100, 10), Error);
+  EXPECT_THROW(chamfer(a, {50, 0}, b, {0, 50}, -1, 10), Error);
+  EXPECT_THROW(chamfer(a, {50, 0}, Line{{0, 5}, {100, 5}}, {50, 5}, 1, 1), Error);
+}
+
+TEST(Geom2dEdit, ChamferPolylineCorners) {
+  const Polyline sq{{{{0, 0}}, {{100, 0}}, {{100, 100}}, {{0, 100}}}, true};
+  auto c = chamferCorner(sq, 0, 1, 10, 20);
+  ASSERT_EQ(c.polyline.vertices.size(), 5u);
+  expectNear(c.polyline.vertices[1].p, {90, 0});
+  expectNear(c.polyline.vertices[2].p, {100, 20});
+  EXPECT_EQ(c.vertexNow, (std::vector<std::optional<size_t>>{0, std::nullopt, 3, 4}));
+  EXPECT_EQ(c.bNow, 2u);
+  // The distances go with the sides, whichever was picked first.
+  c = chamferCorner(sq, 1, 0, 20, 10);
+  expectNear(c.polyline.vertices[1].p, {90, 0});
+  expectNear(c.polyline.vertices[2].p, {100, 20});
+  // A chamfer or a fillet that is there becomes another one, or sharp.
+  const Polyline once = c.polyline;
+  c = chamferCorner(once, 0, 2, 30, 30);
+  ASSERT_EQ(c.polyline.vertices.size(), 5u);
+  expectNear(c.polyline.vertices[1].p, {70, 0});
+  c = chamferCorner(once, 0, 2, 0, 0);
+  ASSERT_EQ(c.polyline.vertices.size(), 4u);
+  expectNear(c.polyline.vertices[1].p, {100, 0});
+  c = chamferCorner(filletCorner(sq, 3, 0, 10).polyline, 4, 1, 5, 5);  // across the seam
+  EXPECT_EQ(c.polyline.vertices.size(), 5u);
+  EXPECT_THROW(chamferCorner(sq, 0, 1, 100, 10), Error);
+  EXPECT_THROW(chamferCorner(sq, 0, 1, 0, 0), Error);
+  EXPECT_THROW(chamferCorner(sq, 0, 2, 1, 1), Error);
+  EXPECT_THROW(chamferCorner({{{{0, 0}, 0.5}, {{100, 0}}, {{100, 100}}}, false}, 0, 1, 5, 5), Error);
+
+  auto all = chamferCorners(sq, 10, 20);
+  EXPECT_EQ(all.rounded, 4u);
+  EXPECT_EQ(all.polyline.vertices.size(), 8u);
+  // Before each corner 10, after it 20.
+  for (size_t i = 0; i < 4; ++i) {
+    ASSERT_TRUE(all.sideNow[i]);
+    EXPECT_NEAR(length(segments(all.polyline)[*all.sideNow[i]].curve), 70, 1e-9);
+  }
+  // Beside an arc it doesn't fit.
+  all = chamferCorners({{{{0, 0}}, {{100, 0}, 0.3}, {{100, 80}}, {{0, 80}}, {{0, 40}}}, false}, 5, 5);
+  EXPECT_EQ(all.rounded, 1u);
+  EXPECT_EQ(all.left, 2u);
+  EXPECT_THROW(chamferCorners(sq, 0, 0), Error);
+}
+
+TEST(Geom2dEdit, Break) {
+  auto two = breakAt(Curve{Line{{0, 0}, {100, 0}}}, {60, 5}, {20, -5});  // in either order
+  ASSERT_EQ(two.size(), 2u);
+  expectNear(asLine(two[0]).b, {20, 0});
+  expectNear(asLine(two[1]).a, {60, 0});
+  two = breakAt(Curve{Line{{0, 0}, {100, 0}}}, {30, 0}, {30, 0});
+  ASSERT_EQ(two.size(), 2u);
+  expectNear(asLine(two[0]).b, asLine(two[1]).a);
+  two = breakAt(Curve{Line{{0, 0}, {100, 0}}}, {30, 0}, {200, 0});  // past the end
+  ASSERT_EQ(two.size(), 1u);
+  expectNear(asLine(two[0]).b, {30, 0});
+  EXPECT_THROW(breakAt(Curve{Line{{0, 0}, {100, 0}}}, {-5, 0}, {200, 0}), Error);
+  EXPECT_THROW(breakAt(Curve{Line{{0, 0}, {100, 0}}}, {0, 0}, {-5, 0}), Error);
+  // A circle loses what is counter-clockwise from the first point.
+  auto one = breakAt(Curve{Circle{{0, 0}, 10}}, {10, 0}, {0, 10});
+  ASSERT_EQ(one.size(), 1u);
+  EXPECT_NEAR(length(one[0]), 15 * kPi, 1e-9);
+  one = breakAt(Curve{Circle{{0, 0}, 10}}, {0, 10}, {10, 0});
+  EXPECT_NEAR(length(one[0]), 5 * kPi, 1e-9);
+  EXPECT_THROW(breakAt(Curve{Circle{{0, 0}, 10}}, {10, 0}, {20, 0}), Error);
+
+  const Polyline sq{{{{0, 0}}, {{100, 0}}, {{100, 100}}, {{0, 100}}}, true};
+  auto pl = breakAt(sq, {50, 0}, {50, 0});
+  ASSERT_EQ(pl.size(), 1u);
+  EXPECT_FALSE(pl[0].closed);
+  expectNear(pl[0].vertices.front().p, {50, 0});
+  expectNear(pl[0].vertices.back().p, {50, 0});
+  for (const auto& [p, q] : {std::pair{Vec2{50, 0}, Vec2{100, 30}}, {Vec2{100, 30}, Vec2{50, 0}}, {Vec2{0, 40}, Vec2{40, 0}}}) {
+    pl = breakAt(sq, p, q);
+    ASSERT_EQ(pl.size(), 1u);
+    double left = 0;
+    for (const auto& s : segments(pl[0])) left += length(s.curve);
+    EXPECT_NEAR(left, 320, 1e-9);
+  }
+  pl = breakAt({{{{0, 0}}, {{100, 0}}, {{100, 100}}}, false}, {100, 0}, {100, 0});
+  ASSERT_EQ(pl.size(), 2u);
+  EXPECT_EQ(pl[0].vertices.size(), 2u);
+}
+
+TEST(Geom2dEdit, JoinInLine) {
+  auto l = joinInLine({Line{{10, 10}, {20, 20}}, Line{{50, 50}, {40, 40}}, Line{{0, 0}, {5, 5}}});
+  ASSERT_TRUE(l);
+  expectNear(asLine(*l).a, {0, 0});
+  expectNear(asLine(*l).b, {50, 50});
+  EXPECT_FALSE(joinInLine({Line{{0, 0}, {10, 0}}, Line{{20, 1}, {30, 1}}}));
+  EXPECT_FALSE(joinInLine({Line{{0, 0}, {10, 0}}}));
+  EXPECT_FALSE(joinInLine({Line{{0, 0}, {10, 0}}, Circle{{0, 0}, 1}}));
+  const auto arc = [](double a, double b) { return Curve{Arc{{1, 2}, 10, normAngle(a * kDeg), normAngle(b * kDeg)}}; };
+  // The largest gap stays; of equal ones the one behind the first arc.
+  auto a = joinInLine({arc(0, 90), arc(100, 180)});
+  EXPECT_NEAR(length(*a), 10 * kPi, 1e-9);
+  a = joinInLine({arc(90, 180), arc(0, 80), arc(180, 200)});
+  EXPECT_NEAR(asArc(*a).start, 0, 1e-9);
+  EXPECT_NEAR(asArc(*a).end, 200 * kDeg, 1e-9);
+  a = joinInLine({arc(0, 90), arc(180, 270)});
+  EXPECT_NEAR(asArc(*a).start, 0, 1e-9);
+  EXPECT_NEAR(asArc(*a).end, 270 * kDeg, 1e-9);
+  a = joinInLine({arc(300, 60), arc(200, 310)});  // over each other, across 0
+  EXPECT_NEAR(asArc(*a).start, 200 * kDeg, 1e-9);
+  EXPECT_NEAR(asArc(*a).end, 60 * kDeg, 1e-9);
+  a = joinInLine({arc(10, 120), arc(120, 250), arc(250, 10)});
+  EXPECT_TRUE(std::holds_alternative<Circle>(*a));
+  EXPECT_FALSE(joinInLine({arc(0, 90), Arc{{1, 2}, 11, 2, 3}}));
+  // The same ellipse, once measured from its other end.
+  const auto e = joinInLine({Ellipse{{0, 0}, {10, 0}, 0.5, 0, 1}, Ellipse{{0, 0}, {-10, 0}, 0.5, 1 + kPi, 2 + kPi}});
+  ASSERT_TRUE(e);
+  expectNear(start(*e), {10, 0});
+  expectNear(end(*e), pointAt(Ellipse{{0, 0}, {10, 0}, 0.5, 0, kTwoPi}, 2));
+}
+
+TEST(Geom2dEdit, JoinTouching) {
+  const auto line = [](Vec2 a, Vec2 b) { return Polyline{{{a}, {b}}, false}; };
+  // Given in any order and direction; the first one says which way it runs.
+  auto c = joinTouching({line({0, 0}, {10, 0}), line({20, 10}, {10, 0}), line({0, 0}, {-5, 5}), line({70, 70}, {80, 80})});
+  ASSERT_EQ(c.size(), 1u);
+  ASSERT_EQ(c[0].links.size(), 3u);
+  EXPECT_EQ(c[0].links[0].piece, 2u);
+  EXPECT_TRUE(c[0].links[0].reversed);
+  EXPECT_EQ(c[0].links[1].at, 1u);
+  ASSERT_EQ(c[0].polyline.vertices.size(), 4u);
+  expectNear(c[0].polyline.vertices[0].p, {-5, 5});
+  expectNear(c[0].polyline.vertices[3].p, {20, 10});
+  EXPECT_FALSE(c[0].polyline.closed);
+  // An arc against its direction keeps its shape.
+  c = joinTouching({line({0, 0}, {10, 0}), Polyline{{{{10, 20}, -1}, {{10, 0}}}, false}});
+  ASSERT_EQ(c.size(), 1u);
+  EXPECT_EQ(c[0].polyline.vertices[1].bulge, 1);
+  // Two rectangles at once.
+  std::vector<Polyline> sides;
+  for (double x : {0.0, 100.0}) {
+    sides.push_back(line({x, 0}, {x + 50, 0}));
+    sides.push_back(line({x, 20}, {x + 50, 20}));
+    sides.push_back(line({x, 0}, {x, 20}));
+    sides.push_back(line({x + 50, 20}, {x + 50, 0}));
+  }
+  c = joinTouching(sides);
+  ASSERT_EQ(c.size(), 2u);
+  for (const auto& k : c) {
+    EXPECT_TRUE(k.polyline.closed);
+    EXPECT_EQ(k.polyline.vertices.size(), 4u);
+  }
+  // The same line twice isn't a shape; closed ones and lone ones join nothing.
+  EXPECT_TRUE(joinTouching({line({0, 0}, {10, 0}), line({10, 0}, {0, 0})}).empty());
+  EXPECT_TRUE(joinTouching({Polyline{{{{0, 0}}, {{1, 0}}, {{1, 1}}}, true}, line({0, 0}, {-5, 0})}).empty());
+  EXPECT_TRUE(joinTouching({}).empty());
+}
+
+TEST(Geom2dEdit, BrokenAndJoinedIsAsBefore) {
+  std::mt19937 rng(7);
+  std::uniform_real_distribution<double> u(-100, 100), f(0, 1), bulge(-1, 1);
+  for (int round = 0; round < 500; ++round) {
+    Polyline pl;
+    const size_t n = 2 + rng() % 8;
+    for (size_t i = 0; i < n; ++i) pl.vertices.push_back({{u(rng), u(rng)}, rng() % 2 ? bulge(rng) : 0});
+    pl.closed = n > 2 && rng() % 2;
+    const auto measure = [](const Polyline& p) {
+      double sum = 0;
+      for (const auto& s : segments(p)) sum += length(s.curve);
+      return sum;
+    };
+    const double sides = double(pl.closed ? n : n - 1);
+    const Vec2 at = pointAt(pl, f(rng) * sides);
+    std::vector<Polyline> parts = breakAt(pl, at, at);
+    if (parts.size() == 2 && rng() % 2) std::swap(parts[0], parts[1]);
+    double sum = 0;
+    for (const auto& p : parts) sum += measure(p);
+    EXPECT_NEAR(sum, measure(pl), 1e-6) << round;
+    if (parts.size() < 2) continue;
+    const auto again = joinTouching(parts);
+    ASSERT_EQ(again.size(), 1u) << round;
+    EXPECT_NEAR(measure(again[0].polyline), measure(pl), 1e-6) << round;
+    // All corners cut or left, and none lost.
+    try {
+      const auto all = chamferCorners(pl, 1, 2);
+      EXPECT_EQ(all.polyline.vertices.size(), n + all.rounded) << round;
+      EXPECT_EQ(all.polyline.closed, pl.closed);
+    } catch (const Error& e) {
+      ADD_FAILURE() << round << ": " << e.what();
+    }
+  }
+}

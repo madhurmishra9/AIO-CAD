@@ -128,20 +128,46 @@ void addRule(Document& d, const char* kind, Anchors anchors) {
   d.set(id, "anchors", std::move(anchors));
 }
 
-void copyAttachments(Document& d, const std::map<EntityId, EntityId>& copies, const geom2d::Affine& m) {
-  std::map<EntityId, Entity> rules;  // what to copy the attachments of
+Attached attachmentsOf(const Document& d, const std::set<EntityId>& originals) {
+  Attached out;
+  const RuleView view = d.pendingView();
+  for (EntityId id : originals) {
+    for (EntityId h : view.holders(id)) {
+      const Entity& e = *view.find(h);
+      if (e.type == "constraint" || originals.count(h)) out.emplace(h, e);
+    }
+  }
+  return out;
+}
+
+void dropImplied(Document& d, const std::vector<EntityId>& olds,
+                 const std::function<std::optional<Anchor>(const Anchor&)>& now) {
+  std::set<EntityId> implied;
   {
     const RuleView view = d.pendingView();
-    for (const auto& [id, _] : copies) {
+    for (EntityId id : olds) {
       for (EntityId h : view.holders(id)) {
         const Entity& e = *view.find(h);
-        if (e.type == "constraint" || copies.count(h)) rules.emplace(h, e);
+        if (e.type != "constraint") continue;
+        const Anchors& as = *anchorsOf(e);
+        std::set<std::pair<EntityId, std::string>> to;
+        const bool all = std::all_of(as.begin(), as.end(), [&](const Anchor& a) {
+          const auto n = now(a);
+          if (n) to.emplace(n->id, n->part);
+          return n.has_value();
+        });
+        if (all && as.size() > 1 && to.size() == 1) implied.insert(h);
       }
     }
   }
+  for (EntityId h : implied) d.remove(h);
+}
+
+void copyAttachments(Document& d, const Attached& attached, const std::map<EntityId, EntityId>& copies,
+                     const geom2d::Affine& m) {
   const double s = m.scaleFactor();
   const bool level = std::fabs(m.c) <= 1e-9 * s, quarter = std::fabs(m.a) <= 1e-9 * s;
-  for (const auto& [id, e] : rules) {
+  for (const auto& [id, e] : attached) {
     Anchors to = *anchorsOf(e);
     const bool inside = std::all_of(to.begin(), to.end(), [&](Anchor& a) {
       const auto it = copies.find(a.id);
@@ -229,7 +255,9 @@ void reattach(Document& d, const Entity& old, const Survivor& now, const std::ve
           as.push_back(a);
           continue;
         }
-        for (EntityId piece : pieces) as.push_back({piece, ""});
+        for (EntityId piece : pieces) {
+          if (std::find(as.begin(), as.end(), Anchor{piece, ""}) == as.end()) as.push_back({piece, ""});
+        }
       }
       if (as != *anchorsOf(e)) d.set(id, "anchors", as);
       continue;

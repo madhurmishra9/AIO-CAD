@@ -143,6 +143,117 @@ class AiocadCoreBindings {
         int Function(ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Char>, int)
       >();
 
+  /// Copy (ADR-028): objects as a small document of their own, *out_clip, with all they need. Writes
+  /// min(*out_count, capacity) ids of those that are in it. *out_left: how many can't be copied. Release it
+  /// with ac_document_destroy. Fails if there would be nothing in it.
+  int ac_clip_copy(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    ffi.Pointer<ffi.Pointer<ac_document>> out_clip,
+    ffi.Pointer<ffi.Uint64> out_ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+    ffi.Pointer<ffi.Size> out_left,
+  ) {
+    return _ac_clip_copy(
+      doc,
+      ids,
+      count,
+      out_clip,
+      out_ids,
+      capacity,
+      out_count,
+      out_left,
+    );
+  }
+
+  late final _ac_clip_copyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Pointer<ac_document>>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_clip_copy');
+  late final _ac_clip_copy = _ac_clip_copyPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Pointer<ac_document>>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// Paste: all of a clip, moved by (dx, dy), onto the drawing (space 0), a floor, a sheet or a sketch, in one
+  /// undo step. Writes min(*out_count, capacity) ids of the new objects. *out_left: how many can't be there.
+  int ac_clip_paste(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ac_document> clip,
+    int space,
+    double dx,
+    double dy,
+    ffi.Pointer<ffi.Uint64> out_ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+    ffi.Pointer<ffi.Size> out_left,
+  ) {
+    return _ac_clip_paste(
+      doc,
+      clip,
+      space,
+      dx,
+      dy,
+      out_ids,
+      capacity,
+      out_count,
+      out_left,
+    );
+  }
+
+  late final _ac_clip_pastePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_clip_paste');
+  late final _ac_clip_paste = _ac_clip_pastePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// From now on, a crash of this process adds some lines to the file at path (UTF-8): what happened and where.
   /// The system's own handling follows. "" stops it. Nothing is sent anywhere. [any thread]
   int ac_crash_log_start(ffi.Pointer<ffi.Char> path) {
@@ -1580,6 +1691,49 @@ class AiocadCoreBindings {
         )
       >();
 
+  /// What objects look like as lines, e.g. to show them under the pointer: polylines of x, y pairs, each ended
+  /// by a pair of NaNs. Without ids, everything drawn. Too much for a preview is shown as boxes. box: min x,
+  /// min y, max x, max y (NaN if nothing is drawn; may be NULL). Writes min(*out_count, capacity) doubles (xy
+  /// may be NULL); there are at most 50,000.
+  int ac_document_outline(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    ffi.Pointer<ffi.Double> box,
+    ffi.Pointer<ffi.Double> xy,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_document_outline(doc, ids, count, box, xy, capacity, out_count);
+  }
+
+  late final _ac_document_outlinePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Double>,
+            ffi.Pointer<ffi.Double>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_document_outline');
+  late final _ac_document_outline = _ac_document_outlinePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Double>,
+          ffi.Pointer<ffi.Double>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// AC_ERR_NOT_FOUND if the document doesn't have it: it was missing or damaged in the file.
   int ac_document_picture_size(
     ffi.Pointer<ac_document> doc,
@@ -2622,6 +2776,220 @@ class AiocadCoreBindings {
   late final _ac_drag_status = _ac_drag_statusPtr
       .asFunction<int Function(ffi.Pointer<ac_drag>)>();
 
+  /// Copies by several maps at once, as ac_edit_transform with copy != 0 makes them. maps: six numbers each,
+  /// a b c d tx ty. At most 10,000 new objects. label: the undo step's; NULL for "Array".
+  int ac_edit_array(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    ffi.Pointer<ffi.Double> maps,
+    int map_count,
+    ffi.Pointer<ffi.Char> label,
+    ffi.Pointer<ffi.Uint64> out_ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_edit_array(
+      doc,
+      ids,
+      count,
+      maps,
+      map_count,
+      label,
+      out_ids,
+      capacity,
+      out_count,
+    );
+  }
+
+  late final _ac_edit_arrayPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Double>,
+            ffi.Size,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_edit_array');
+  late final _ac_edit_array = _ac_edit_arrayPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Double>,
+          int,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// Take the piece between the places nearest to (ax, ay) and (bx, by) out of a curve. At one place: two
+  /// pieces, or a closed polyline opened there. A circle loses what is counter-clockwise from the first.
+  /// Writes min(*out_count, capacity) ids of what is left; there are at most two.
+  int ac_edit_break(
+    ffi.Pointer<ac_document> doc,
+    int target,
+    double ax,
+    double ay,
+    double bx,
+    double by,
+    ffi.Pointer<ffi.Uint64> out_ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+  ) {
+    return _ac_edit_break(
+      doc,
+      target,
+      ax,
+      ay,
+      bx,
+      by,
+      out_ids,
+      capacity,
+      out_count,
+    );
+  }
+
+  late final _ac_edit_breakPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_edit_break');
+  late final _ac_edit_break = _ac_edit_breakPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// Cut the corner of two lines, da away from it on a and db on b (>= 0; both 0 make a sharp corner and
+  /// *out_line = 0). With the same polyline twice: the corner between the two straight sides at the picks,
+  /// as ac_edit_fillet; *out_line = 0.
+  int ac_edit_chamfer(
+    ffi.Pointer<ac_document> doc,
+    int a,
+    double pick_ax,
+    double pick_ay,
+    int b,
+    double pick_bx,
+    double pick_by,
+    double da,
+    double db,
+    ffi.Pointer<ffi.Uint64> out_line,
+  ) {
+    return _ac_edit_chamfer(
+      doc,
+      a,
+      pick_ax,
+      pick_ay,
+      b,
+      pick_bx,
+      pick_by,
+      da,
+      db,
+      out_line,
+    );
+  }
+
+  late final _ac_edit_chamferPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Uint64>,
+          )
+        >
+      >('ac_edit_chamfer');
+  late final _ac_edit_chamfer = _ac_edit_chamferPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          int,
+          double,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Uint64>,
+        )
+      >();
+
+  /// Cuts all sharp corners between straight sides of a polyline, da before each and db after it. As ac_edit_fillet_all.
+  int ac_edit_chamfer_all(
+    ffi.Pointer<ac_document> doc,
+    int polyline,
+    double da,
+    double db,
+    ffi.Pointer<ffi.Size> out_cut,
+    ffi.Pointer<ffi.Size> out_left,
+  ) {
+    return _ac_edit_chamfer_all(doc, polyline, da, db, out_cut, out_left);
+  }
+
+  late final _ac_edit_chamfer_allPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Size>,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_edit_chamfer_all');
+  late final _ac_edit_chamfer_all = _ac_edit_chamfer_allPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          double,
+          double,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
   /// Break polylines into lines and arcs, and block inserts into what their block holds. Writes
   /// min(*out_count, capacity) ids of the new entities.
   int ac_edit_explode(
@@ -2946,6 +3314,91 @@ class AiocadCoreBindings {
           int,
           double,
           double,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// Join lines in line and arcs of one circle or ellipse, over gaps, or lines, arcs and open polylines
+  /// whose ends touch into polylines. Writes min(*out_count, capacity) ids of the joined objects, at most
+  /// count / 2 of them. *out_left: how many of ids were not joined. Fails if none could be.
+  int ac_edit_join(
+    ffi.Pointer<ac_document> doc,
+    ffi.Pointer<ffi.Uint64> ids,
+    int count,
+    ffi.Pointer<ffi.Uint64> out_ids,
+    int capacity,
+    ffi.Pointer<ffi.Size> out_count,
+    ffi.Pointer<ffi.Size> out_left,
+  ) {
+    return _ac_edit_join(
+      doc,
+      ids,
+      count,
+      out_ids,
+      capacity,
+      out_count,
+      out_left,
+    );
+  }
+
+  late final _ac_edit_joinPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_edit_join');
+  late final _ac_edit_join = _ac_edit_joinPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Uint64>,
+          int,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<ffi.Size>,
+        )
+      >();
+
+  /// Give targets the look of source: layer, colour, line type and weight, and between objects of one type
+  /// what else says how they look. *out_changed: how many of them changed.
+  int ac_edit_match(
+    ffi.Pointer<ac_document> doc,
+    int source,
+    ffi.Pointer<ffi.Uint64> targets,
+    int count,
+    ffi.Pointer<ffi.Size> out_changed,
+  ) {
+    return _ac_edit_match(doc, source, targets, count, out_changed);
+  }
+
+  late final _ac_edit_matchPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ac_document>,
+            ffi.Uint64,
+            ffi.Pointer<ffi.Uint64>,
+            ffi.Size,
+            ffi.Pointer<ffi.Size>,
+          )
+        >
+      >('ac_edit_match');
+  late final _ac_edit_match = _ac_edit_matchPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ac_document>,
+          int,
+          ffi.Pointer<ffi.Uint64>,
+          int,
           ffi.Pointer<ffi.Size>,
         )
       >();

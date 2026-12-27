@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../l10n/app_localizations.dart';
+import '../draft/clipboard.dart';
 import '../draft/constraint_ui.dart';
 import '../draft/draft_controller.dart';
 import '../draft/draft_menu.dart';
@@ -166,7 +167,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     super.didUpdateWidget(old);
     if (old.session != s) {
       old.session.removeListener(_rebuild);
-      _draft.escape();
+      _draft.drop();
       s.addListener(_rebuild);
       _viewport.sketch = 0; // the other document's
       _viewport.sheet = 0;
@@ -215,9 +216,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       _shownSpace = s.space;
       _viewport.sketch = s.sketch;
       _viewport.sheet = s.sheet;
-      final selection = s.selection;
-      _draft.escape();
-      s.selection = selection;
+      _draft.drop();
       _focusCommandLine();
     }
     _viewport.mode2d = _drafting;
@@ -409,6 +408,39 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
     unawaited(addParts(context, ws, s));
   }
 
+  /// Copies the selected objects for [_paste], in this drawing or another; [cut] erases them as well.
+  void _copy({bool cut = false}) {
+    if (!_drafting) return;
+    final l = AppLocalizations.of(context);
+    final sel = [
+      for (final id in s.selection)
+        if (!isRule(s.document.entityType(id))) id,
+    ];
+    if (sel.isEmpty) return _draft.say(l.clipSelect);
+    try {
+      final copied = s.document.copy(sel);
+      ws.clipboard = copied.clip;
+      if (cut) s.erase(l.clipCut, copied.objects);
+      _draft.say(
+        copied.left > 0
+            ? l.clipLeft(copied.left)
+            : cut
+            ? l.clipCutDone(copied.objects.length)
+            : l.clipCopied(copied.objects.length),
+      );
+    } on Object catch (e) {
+      showError(context, e);
+    }
+  }
+
+  void _paste() {
+    final clip = ws.clipboard;
+    if (!_drafting || clip == null) return;
+    ws.services.log.add('tool paste');
+    _draft.run(PasteTool(this, clip));
+    _focusCommandLine();
+  }
+
   void _deleteSelected() {
     if (_drafting) {
       final sel = s.selection;
@@ -578,6 +610,12 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
       key(LogicalKeyboardKey.digit0): _Command(_viewport.fitAll),
       const SingleActivator(LogicalKeyboardKey.f1): _Command(_showKeys),
       if (_drafting) key(LogicalKeyboardKey.keyA): _Command(_draft.selectAll, yieldsToText: true),
+      if (_drafting) ...{
+        key(LogicalKeyboardKey.keyC): _Command(_copy, yieldsToText: true),
+        key(LogicalKeyboardKey.keyX): _Command(() => _copy(cut: true), yieldsToText: true),
+        // With nothing copied here, it pastes text into the command line.
+        if (ws.clipboard != null) key(LogicalKeyboardKey.keyV): _Command(_paste, yieldsToText: true),
+      },
       key(LogicalKeyboardKey.keyZ): _Command(s.undo, yieldsToText: true),
       key(LogicalKeyboardKey.keyZ, shift: true): _Command(s.redo, yieldsToText: true),
       if (!_apple) key(LogicalKeyboardKey.keyY): _Command(s.redo, yieldsToText: true),
@@ -622,6 +660,9 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
               global,
               onTool: _startTool,
               onDelete: _deleteSelected,
+              onCopy: _copy,
+              onCut: () => _copy(cut: true),
+              onPaste: ws.clipboard == null ? null : _paste,
               onProperties: _phone ? _showProperties : null,
             ),
           ),
@@ -851,7 +892,7 @@ class _DocumentScreenState extends State<DocumentScreen> implements ToolHost {
                           }
                         },
                         itemBuilder: (context) => [
-                          PopupMenuItem(value: 'new', child: Text(l.newDocument)),
+                          PopupMenuItem(key: const Key('menu-new'), value: 'new', child: Text(l.newDocument)),
                           PopupMenuItem(value: 'open', child: Text(mobileStorage ? l.importDocument : l.openDocument)),
                           if (!s.mode.is2d)
                             PopupMenuItem(

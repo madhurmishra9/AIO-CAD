@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <set>
+
 #include "document/geometry.h"
 #include "error.h"
 
@@ -340,4 +342,139 @@ TEST(Edit, GroupsFollowTheirObjects) {
   EXPECT_EQ(members(g4).size(), 3u);
   d.undo();
   EXPECT_EQ(members(g3), (Refs{b, c}));
+}
+
+TEST(Edit, ChamferBreakJoin) {
+  Document d;
+  d.begin("layer");
+  const EntityId lay = d.create("layer", "Outline");
+  d.commit();
+  const EntityId h = addLine(d, {0, 0}, {100, 0}), v = addLine(d, {0, 0}, {0, 100});
+  d.begin("look");
+  d.set(h, "layer", Ref{lay});
+  d.set(v, "layer", Ref{lay});
+  d.set(h, "linetype", std::string("DASHED"));
+  d.commit();
+  const EntityId edge = edit::chamfer(d, h, {50, 0}, v, {0, 50}, 10, 20);
+  ASSERT_NE(edge, kNoEntity);
+  EXPECT_EQ(d.undoLabel(), "Chamfer");
+  expectPoint(pt(d, edge, "start"), {10, 0});
+  expectPoint(pt(d, edge, "end"), {0, 20});
+  EXPECT_EQ(std::get<Ref>(d.get(edge)->props.at("layer")).id, lay);
+  EXPECT_THROW(edit::chamfer(d, h, {50, 0}, addCircle(d, {0, 0}, 5), {5, 0}, 1, 1), Error);
+  // The three lines become one polyline, which looks like the first; breaking and joining it keeps the id.
+  const auto joined = edit::join(d, {v, edge, h});
+  ASSERT_EQ(joined.objects.size(), 1u);
+  EXPECT_EQ(joined.left, 0u);
+  EXPECT_EQ(d.undoLabel(), "Join");
+  const EntityId pl = joined.objects[0];
+  EXPECT_EQ(d.get(pl)->type, "polyline");
+  for (EntityId id : {v, edge, h}) EXPECT_FALSE(d.get(id));
+  EXPECT_EQ(std::get<Points>(d.get(pl)->props.at("vertices")).size(), 4u);
+  d.begin("width");
+  d.set(pl, "width", 2.0);
+  d.commit();
+  const auto parts = edit::breakAt(d, pl, {50, 0}, {60, 0});
+  ASSERT_EQ(parts.size(), 2u);
+  EXPECT_EQ(parts[0], pl);
+  EXPECT_EQ(num(d, parts[1], "width"), 2);
+  EXPECT_EQ(d.undoLabel(), "Break");
+  d.undo();
+  EXPECT_FALSE(d.get(parts[1]));
+  // Corners of a polyline: one, and all of them.
+  EXPECT_EQ(edit::chamfer(d, pl, {0, 60}, pl, {80, 0}, 0, 0), kNoEntity);  // sharp again
+  EXPECT_EQ(std::get<Points>(d.get(pl)->props.at("vertices")).size(), 3u);
+  EXPECT_EQ(edit::chamferAll(d, pl, 5, 5), (std::pair<size_t, size_t>{1, 0}));
+  EXPECT_THROW(edit::chamferAll(d, pl, 500, 5), Error);
+
+  // Lines in line: the first keeps its id, over the gap. Two groups of touching objects at once; the rest stays.
+  const EntityId p = addLine(d, {0, 500}, {10, 500}), q = addLine(d, {40, 500}, {30, 500}), lone = addLine(d, {900, 900}, {950, 950});
+  EXPECT_EQ(edit::join(d, {p, q}).objects, (std::vector<EntityId>{p}));
+  expectPoint(pt(d, p, "end"), {40, 500});
+  EXPECT_FALSE(d.get(q));
+  EXPECT_THROW(edit::join(d, {p, lone}), Error);
+  EXPECT_THROW(edit::join(d, {p, p}), Error);
+  const EntityId a1 = addLine(d, {0, 600}, {10, 600}), a2 = addLine(d, {10, 600}, {10, 610}), b1 = addLine(d, {0, 700}, {10, 700}),
+                 b2 = addLine(d, {10, 700}, {10, 710}), ring = addCircle(d, {0, 0}, 3);
+  const auto both = edit::join(d, {a1, b1, ring, lone, b2, a2});
+  EXPECT_EQ(both.objects.size(), 2u);
+  EXPECT_EQ(both.left, 2u);
+  EXPECT_TRUE(d.get(ring));
+  // Halves of a circle are a circle.
+  const auto half = edit::breakAt(d, ring, {3, 0}, {-3, 0});
+  ASSERT_EQ(half.size(), 1u);
+  EXPECT_EQ(d.get(half[0])->type, "arc");
+  d.begin("other half");
+  const EntityId other = d.create("arc");
+  for (const char* k : {"centre", "radius"}) d.set(other, k, d.getPending(half[0])->props.at(k));
+  d.set(other, "start_angle", 0.0);
+  d.set(other, "end_angle", 180.0);
+  d.commit();
+  const auto whole = edit::join(d, {half[0], other});
+  EXPECT_EQ(d.get(whole.objects[0])->type, "circle");
+}
+
+TEST(Edit, JoinedObjectsStayInTheGroup) {
+  Document d;
+  const EntityId a = addLine(d, {0, 0}, {10, 0}), b = addLine(d, {10, 0}, {10, 10}), c = addCircle(d, {0, 0}, 1);
+  d.begin("group");
+  const EntityId g = d.create("group");
+  d.set(g, "members", Refs{a, b, c});
+  d.commit();
+  const EntityId pl = edit::join(d, {a, b}).objects.at(0);
+  const Refs m = std::get<Refs>(d.get(g)->props.at("members"));
+  EXPECT_EQ(std::set<EntityId>(m.begin(), m.end()), (std::set<EntityId>{pl, c}));
+}
+
+TEST(Edit, Array) {
+  Document d;
+  d.begin("plan");
+  const EntityId w = d.create("wall");
+  d.set(w, "end", Point{4000, 0});
+  const EntityId o = d.create("opening");
+  d.set(o, "wall", Ref{w});
+  const EntityId c = d.create("circle");
+  const EntityId g = d.create("group");
+  d.set(g, "members", Refs{w, c});
+  d.commit();
+  std::vector<Affine> maps;
+  for (int i = 1; i < 4; ++i) maps.push_back(Affine::translate({0, 5000.0 * i}));
+  const auto out = edit::array(d, {w, c}, maps);
+  EXPECT_EQ(out.size(), 9u);
+  EXPECT_EQ(d.list("wall").size(), 4u);
+  EXPECT_EQ(d.list("group").size(), 4u);
+  std::set<EntityId> walls;
+  for (EntityId id : d.list("opening")) walls.insert(std::get<Ref>(d.get(id)->props.at("wall")).id);
+  EXPECT_EQ(walls.size(), 4u);
+  EXPECT_EQ(d.undoLabel(), "Array");
+  d.undo();
+  EXPECT_EQ(d.list("wall").size(), 1u);
+  EXPECT_THROW(edit::array(d, {w}, {}), Error);
+  EXPECT_THROW(edit::array(d, {w, c}, std::vector<Affine>(5001, Affine::translate({1, 0}))), Error);
+}
+
+TEST(Edit, MatchProperties) {
+  Document d;
+  const EntityId l = addLine(d, {0, 0}, {10, 0}), c = addCircle(d, {0, 0}, 5);
+  d.begin("look");
+  const EntityId lay = d.create("layer", "Red"), var = d.create("variable", "h");
+  d.set(var, "expression", std::string("7"));
+  d.set(l, "layer", Ref{lay});
+  d.set(l, "lineweight", int64_t{50});
+  const EntityId t = d.create("text"), t2 = d.create("text"), t3 = d.create("text");
+  d.set(t, "height", 10.0);
+  d.set(t, "text", std::string("one"));
+  d.setExpression(t3, "height", "h");
+  d.commit();
+  EXPECT_EQ(edit::match(d, l, {c, l, var}), 1u);
+  EXPECT_EQ(d.undoLabel(), "Match properties");
+  EXPECT_EQ(std::get<Ref>(d.get(c)->props.at("layer")).id, lay);
+  EXPECT_EQ(std::get<int64_t>(d.get(c)->props.at("lineweight")), 50);
+  EXPECT_EQ(num(d, c, "radius"), 5);
+  EXPECT_EQ(edit::match(d, l, {c}), 0u);
+  EXPECT_EQ(edit::match(d, t, {t2, t3, c}), 2u);  // the circle gets the layer back; t3 looks the same already
+  EXPECT_EQ(num(d, t2, "height"), 10);
+  EXPECT_EQ(std::get<std::string>(d.get(t2)->props.at("text")), "Text");
+  EXPECT_EQ(num(d, t3, "height"), 7);
+  EXPECT_THROW(edit::match(d, var, {c}), Error);
 }

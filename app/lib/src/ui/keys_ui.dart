@@ -50,6 +50,9 @@ class KeysScreen extends StatelessWidget {
         l.keysDrawing,
         [
           (withCtrl(l, 'A'), l.selectAll),
+          (withCtrl(l, 'C'), l.clipCopy),
+          (withCtrl(l, 'X'), l.clipCut),
+          (withCtrl(l, 'V'), l.toolPaste),
           (withCtrl(l, 'G'), l.opGroup),
           (withCtrlShift(l, 'G'), l.opUngroup),
           (l.keyEnter, l.keysEnter),

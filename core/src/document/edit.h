@@ -46,6 +46,41 @@ EntityId fillet(Document& d, EntityId a, Point pickA, EntityId b, Point pickB, d
 // large for: those stay. Throws if it fits nowhere.
 std::pair<size_t, size_t> filletAll(Document& d, EntityId polyline, double r, const std::string& label = "Fillet");
 
+// Cuts the corner of two lines, `da` away from it on `a` and `db` on `b`. Returns the new line's id
+// (kNoEntity if both are 0: a sharp corner). With one polyline twice: the corner between the two sides at
+// the picks, within the polyline (kNoEntity).
+EntityId chamfer(Document& d, EntityId a, Point pickA, EntityId b, Point pickB, double da, double db,
+                 const std::string& label = "Chamfer");
+// All sharp corners between straight sides: `da` before each corner, `db` after it. As filletAll.
+std::pair<size_t, size_t> chamferAll(Document& d, EntityId polyline, double da, double db,
+                                     const std::string& label = "Chamfer");
+
+// Takes the piece between two places out of a curve; at one place, makes two of it, or opens a closed
+// polyline (geom2d::breakAt). Returns what is left, `target` first if it survives in place.
+std::vector<EntityId> breakAt(Document& d, EntityId target, Point first, Point second,
+                              const std::string& label = "Break");
+
+// Joins lines in line and arcs of one circle or ellipse, over gaps between them; otherwise lines, arcs and
+// open polylines that touch, into as few polylines as there are. Each keeps the look, and the id if its
+// type stays, of the first of its objects in `ids`. Constraints stay with their parts. Throws if nothing
+// can be joined.
+struct Joined {
+  std::vector<EntityId> objects;  // the joined ones
+  size_t left = 0;                // how many of `ids` are in none
+};
+Joined join(Document& d, const std::vector<EntityId>& ids, const std::string& label = "Join");
+
+// Copies of the entities by each of `maps` (similarities), as transform() makes them. Throws if there
+// would be more than kMaxCopies.
+constexpr size_t kMaxCopies = 10'000;
+std::vector<EntityId> array(Document& d, const std::vector<EntityId>& ids, const std::vector<geom2d::Affine>& maps,
+                            const std::string& label = "Array");
+
+// Gives `targets` the look of `source`: layer, colour, line type and weight; between objects of one type
+// (and texts and fields) also text height and font, dimension style, hatch pattern, polyline width, and a
+// wall's thickness, height and fill (a column's and a beam's size). What an expression computes stays. Returns how many changed.
+size_t match(Document& d, EntityId source, const std::vector<EntityId>& targets, const std::string& label = "Match properties");
+
 // Breaks polylines into lines and arcs, and inserts into what their block holds. The pieces of a
 // polyline that has constraints stay joined by coincident ones. Returns the new entities. Throws
 // for anything else, and for inserts stretched more one way than the other.
